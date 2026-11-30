@@ -1,5 +1,7 @@
 # wica-interaction
 
+https://github.com/user-attachments/assets/a8a545ef-6e8d-4e8c-93e6-c19f0771d48c
+
 **An interaction application on the [WICA](https://github.com/funwithagents/wica-framework) agentic framework: a person speaks to an AI agent, and the agent speaks back, and acts back when it has a body.** The same program runs in different **embodiments**, chosen by the command you launch:
 
 - **`wica-interaction-computer`**: the agent on the machine it runs on. A microphone, the speakers, optionally a webcam for hand signs. A voice assistant.
