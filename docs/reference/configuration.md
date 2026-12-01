@@ -41,8 +41,8 @@ Every part is a field away from another provider. Change the block, install the 
 "wica": {
   "agent": {
     "provider": "huggingface-hub",
-    "model": "openai/gpt-oss-120b",
-    "hf_provider": "cerebras",
+    "model": "openai/gpt-oss-120b:cerebras",
+    "hf_provider": "auto",
     "api_key_env": "WICA_HF_TOKEN",
     "system_prompt_file": "prompts/computer.md",
     "context_window": 128000,
@@ -56,7 +56,7 @@ A WICA config, `{"agent": {...}}`, handed to `WicaConfig.from_dict`. The fields 
 | Field | What it does |
 |---|---|
 | `provider` | `anthropic`, `openai`, `gemini`, `mistral`, `huggingface-hub`, or `openai-chat-completions-compatible` (any server implementing OpenAI's Chat Completions API, a local model among them; it needs `base_url` and the `wica-openai-compatible` extra); the matching `wica-*` extra must be installed ([install.md](install.md#extras)). The old names `google_genai` and `mistralai` still load, with a deprecation warning |
-| `model` | the model id (the Hub `repo_id` for `huggingface-hub`, with `hf_provider` naming the backend that serves it) |
+| `model` | the model id. For `huggingface-hub`, the Hub `repo_id`, with the backend that serves it as a suffix (`<repo_id>:<backend>`) and `hf_provider` left at `auto`: the Hub router refuses requests that name some backends (Cerebras among them) in `hf_provider`. Without the suffix the Hub picks the backend |
 | `api_key_env` | the environment variable holding the key, read when the agent is built; never a literal key in a committed file |
 | `system_prompt_file` | the persona, relative to the config file: `prompts/computer.md` or `prompts/reachy.md` ([guides/personas.md](../guides/personas.md)) |
 | `model_kwargs` | forwarded to the provider's model constructor: `temperature`, Gemini's `thinking_level` |

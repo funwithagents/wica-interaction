@@ -2,8 +2,8 @@
   "wica": {
     "agent": {
       "provider": "huggingface-hub",
-      "model": "openai/gpt-oss-120b",
-      "hf_provider": "cerebras",
+      "model": "openai/gpt-oss-120b:cerebras",
+      "hf_provider": "auto",
       "api_key_env": "WICA_HF_TOKEN",
       "system_prompt_file": "prompts/reachy.md",
       "context_window": 128000,
