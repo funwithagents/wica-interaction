@@ -3,8 +3,8 @@
 ``load_config`` reads the file once, validates the shared part through
 ``wica_interaction.config.load_app_config`` (which also rejects any section outside this
 embodiment's set — a ``reachy`` section in a computer file is an error, not a silent no-op), and
-parses this embodiment's own: ``tts`` (required, delegated verbatim to tts-engine's loader),
-``audio_processing`` (optional, app-owned — it is a bridge between two engines, not an engine) and
+parses this embodiment's own: ``tts`` (optional, delegated verbatim to tts-engine's loader; absent,
+the agent's replies are shown on the page and nothing is spoken), ``audio_processing`` (optional, app-owned — it is a bridge between two engines, not an engine) and
 ``camera`` (optional, the webcam the gesture input reads). See specs/computer-embodiment.md and
 specs/audio-processing.md.
 """
@@ -112,27 +112,46 @@ class ComputerConfig:
     """This embodiment's whole config: the shared sections plus its voice, processing and webcam."""
 
     app: AppConfig
-    tts_engine: TTSEngineConfig
+    # `None`: no `tts` section, so no voice — the replies are text on the page.
+    tts_engine: TTSEngineConfig | None
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
+
+    @property
+    def echo_cancellation_on(self) -> bool:
+        """Whether echo cancellation runs: asked for, and there is a voice to cancel. With no
+        ``tts`` section nothing is played, so the feature is off whatever the file says."""
+        return (
+            self.audio_processing.echo_cancellation.enabled
+            and self.tts_engine is not None
+        )
+
+    @property
+    def processing_on(self) -> bool:
+        """Whether the processing coordinator should be built: a feature that runs is on."""
+        return (
+            self.echo_cancellation_on or self.audio_processing.noise_suppression.enabled
+        )
 
 
 def load_config(path: str) -> ComputerConfig:
     """Load the composed config at *path* for the computer embodiment.
 
     Raises ``ValueError`` if the file is missing, is not a JSON object, lacks a required section
-    (``wica``, ``asr``, ``tts``), or carries a section this embodiment does not know. Field-level
-    errors propagate from the owners' loaders unchanged (tts-engine's ``ConfigError`` is a
-    ``ValueError`` subclass, so the one error type holds for ``tts`` too).
+    (``wica``, ``asr``), or carries a section this embodiment does not know. ``tts`` is optional:
+    absent or ``null``, the config has no voice (``tts_engine`` is ``None``); present, it must be a
+    tts-engine document. Field-level errors propagate from the owners' loaders unchanged
+    (tts-engine's ``ConfigError`` is a ``ValueError`` subclass, so the one error type holds for
+    ``tts`` too).
     """
     data = read_config_file(path)
     app = load_app_config(data, path=path, sections=SECTIONS)
-    if "tts" not in data:
-        raise ValueError(f"config file {path!r} is missing required section(s): 'tts'")
     return ComputerConfig(
         app=app,
-        tts_engine=TTSEngineConfig.from_dict(
-            engine_block(data["tts"], name="tts", path=path)
+        tts_engine=(
+            TTSEngineConfig.from_dict(engine_block(data["tts"], name="tts", path=path))
+            if data.get("tts") is not None
+            else None
         ),
         audio_processing=_audio_processing_config(
             data.get("audio_processing"), path=path

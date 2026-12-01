@@ -522,13 +522,16 @@ def build_coordinator(config: ComputerConfig) -> AudioProcessingCoordinator:
             "audio processing captures at 16 kHz mono linear16: remove "
             "asr.engine.audio_source.audio_format, or turn audio processing off"
         )
+    # Echo cancellation runs only with a voice to cancel: with no `tts` section it is off, whatever
+    # the file asks (specs/audio-processing.md, "Without a voice").
+    echo_cancellation = config.echo_cancellation_on
     processor = WebRtcAudioProcessor(
-        echo_cancellation=ap.echo_cancellation.enabled,
+        echo_cancellation=echo_cancellation,
         stream_delay_ms=ap.echo_cancellation.stream_delay_ms,
         noise_suppression=ap.noise_suppression.enabled,
         ns_level=ap.noise_suppression.level,
     )
-    if ap.echo_cancellation.enabled:
+    if echo_cancellation:
         # Echo cancellation resamples the far-end reference (in bind_far_rate, during the TTS build);
         # validate that dependency here — at the caught build point — so a missing resampler degrades
         # like a missing backend instead of surfacing later as an uncaught error.
@@ -536,5 +539,7 @@ def build_coordinator(config: ComputerConfig) -> AudioProcessingCoordinator:
     return AudioProcessingCoordinator(
         processor,
         asr_device=audio.device,
-        tts_device=config.tts_engine.player.device,
+        tts_device=(
+            config.tts_engine.player.device if config.tts_engine is not None else None
+        ),
     )

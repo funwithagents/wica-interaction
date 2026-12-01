@@ -12,6 +12,10 @@ expose — the sink for the far-end reference, the source for the cleaned mic �
 failure in ``missing`` rather than raising, so a body with a degraded voice or no processing is
 still a body. The voice keeps the one contract every embodiment's ``say`` has: it stays wired, and
 with no engine it answers ``"TTS error: …"`` instead of disappearing.
+
+A config with no ``tts`` section is a body with no voice by choice, not a degraded one: its output
+Command is ``TextVoice.say``, which speaks nothing — the page shows the text — and nothing of
+tts-engine is built.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from typing import Any
 
 import numpy as np
 from asr_engine.audio import AudioSource
+from tts_engine.config import TTSEngineConfig
 from tts_engine.engine import TTSEngine
 from tts_engine.modules.base import TTSError
 from tts_engine.utterance import (
@@ -52,6 +57,32 @@ from wica_interaction.latency import EffectStart
 from wica_interaction.sayable import speakable
 
 logger = logging.getLogger(__name__)
+
+# What the text-only `say` answers for a tag with nothing in it.
+EMPTY_TEXT = "Error: text must not be empty"
+
+# Appended to the persona when the config has no `tts` section: the persona file describes a spoken
+# conversation, and the model must know its replies are read.
+TEXT_ONLY_ADDENDUM = """## Your replies are shown as text
+
+You have no voice on this computer. The person still talks to you out loud, but what you write \
+inside a `<say>…</say>` tag is shown to them as text on their screen, not spoken. Write it to be \
+read: keep it short and plain, with no headings, bullet points or code blocks, and write numbers \
+and times the usual written way ("3:20 PM")."""
+
+
+class TextVoice:
+    """The computer's output Command when the config has no ``tts`` section: a ``say`` that speaks
+    nothing. The page already shows what the agent set out to say, from the Command's own text, so
+    there is nothing to play and nothing to build. Its own class because the Command's name is the
+    tag the model writes (``say``) and its docstring is what the model is taught about it — which
+    must differ from the spoken voice's."""
+
+    async def say(self, text: OutputStream) -> str:
+        """Your replies to the user: shown as text on their screen. Nothing is spoken aloud."""
+        if not (await text.read()).strip():
+            return EMPTY_TEXT
+        return "OK"
 
 
 class WebcamSource:
@@ -234,15 +265,21 @@ class ComputerEmbodiment:
         )
         # Why there is no engine, once `enter()` failed to build one: what `say` answers with.
         self._voice_error: str | None = None
+        # No `tts` section (and no engine injected): the replies are text on the page.
+        self._text_only = config.tts_engine is None and tts_engine is None
+        self._text_voice = TextVoice()
         self.missing: list[str] = []
 
     async def enter(self) -> None:
         """Build the audio-processing coordinator (when a feature is on) and the voice, on the app
         loop. Neither failure is fatal: each is one ``missing`` line and the member it backs
         degrades — no coordinator means the mic goes straight to ASR, no engine means a ``say`` that
-        reports the TTS error."""
+        reports the TTS error. With no ``tts`` section there is no voice to build, and echo
+        cancellation, having nothing to cancel, is off."""
         ap = self._config.audio_processing
-        if ap.any_enabled:
+        if ap.echo_cancellation.enabled and not self._config.echo_cancellation_on:
+            logger.info("no tts section: echo cancellation has no voice to cancel, off")
+        if self._config.processing_on:
             try:
                 self._coordinator = self._factory(self._config)
             except Exception as exc:  # noqa: BLE001 - processing degrades alone, whatever broke it
@@ -254,14 +291,16 @@ class ComputerEmbodiment:
         # suppression processes the mic alone. So the sink is wired only when AEC is on.
         sink = (
             self._coordinator.sink
-            if self._coordinator is not None and ap.echo_cancellation.enabled
+            if self._coordinator is not None and self._config.echo_cancellation_on
             else None
         )
+        if self._text_only:
+            return
         try:
             engine = (
                 self._injected_engine
                 if self._injected_engine is not None
-                else TTSEngine(self._config.tts_engine, sink=sink)
+                else TTSEngine(_required(self._config.tts_engine), sink=sink)
             )
             if sink is not None:
                 assert (
@@ -289,8 +328,9 @@ class ComputerEmbodiment:
     def voice(self) -> Voice | None:
         """The ``say`` below, always — the same contract as the robot's: with no engine it stays
         wired and reports the TTS error itself, so the persona's `<say>` tag still reaches a real
-        output Command and the model can see why nothing was heard."""
-        return self.say
+        output Command and the model can see why nothing was heard. With no ``tts`` section it is
+        the text-only ``say``: the same tag, shown on the page instead of spoken."""
+        return self._text_voice.say if self._text_only else self.say
 
     async def say(self, text: OutputStream) -> str:
         """Your voice: spoken aloud to the user through the machine's speakers."""
@@ -339,12 +379,12 @@ class ComputerEmbodiment:
         """The voice's first sound (specs/latency-view.md, "`EffectStart`"). Through the engine's
         own player, the moment it started the device plus the latency the device reports. With echo
         cancellation the voice plays through the app's always-open stream instead, which the engine
-        does not stamp: the first audio it queued there, plus that stream's reported latency."""
+        does not stamp: the first audio it queued there, plus that stream's reported latency. With
+        no ``tts`` section nothing is declared: the text is on the page when ``say`` starts."""
+        if self._text_only:
+            return {}
         coordinator = self._coordinator
-        if (
-            coordinator is not None
-            and self._config.audio_processing.echo_cancellation.enabled
-        ):
+        if coordinator is not None and self._config.echo_cancellation_on:
             return {
                 "say": EffectStart(
                     UTTERANCE_SPAN,
@@ -383,4 +423,14 @@ class ComputerEmbodiment:
 
     @property
     def prompt_addendum(self) -> str:
-        return ""
+        """Empty with a voice. With no ``tts`` section, the section telling the model its replies
+        are read, not heard (the persona file describes a spoken conversation)."""
+        return TEXT_ONLY_ADDENDUM if self._text_only else ""
+
+
+def _required(config: TTSEngineConfig | None) -> TTSEngineConfig:
+    """The voice's config where one is needed: `enter()` builds an engine only with a ``tts``
+    section, so `None` here is a wiring bug, reported like any other voice build failure."""
+    if config is None:
+        raise RuntimeError("no tts section in the config")
+    return config
