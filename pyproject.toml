@@ -157,6 +157,11 @@ dependency-metadata = [
     { name = "pygobject", version = "3.46.0", requires-dist = ["pycairo>=1.16.0"] },
     { name = "pycairo", version = "1.29.1" },
 ]
+# reachy-mini caps the Hub client below 2 (`huggingface-hub<2.0.0`), and the agent's Hub provider
+# needs 2.5 or later: the first client that reaches a named `hf_provider` through the Hub router's
+# unified chat route, the only one the router still accepts. The override lifts the cap for this
+# project; drop it once reachy-mini accepts the 2.x client. (specs/project.md, "The Hub client")
+override-dependencies = ["huggingface-hub>=2.5"]
 
 [tool.ruff]
 target-version = "py312"  # keep in sync with requires-python
