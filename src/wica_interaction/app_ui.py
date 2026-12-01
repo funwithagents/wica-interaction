@@ -469,8 +469,8 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                 "and restart.**\n"
                 f"{items}\n>\n> The app still opens; you can type below to drive the agent wherever its "
                 "own key is set. With no embodiment, the `say` voice and its action commands are not "
-                "wired (the agent reasons but cannot speak or act); with a body but no voice, `say` "
-                "stays wired and reports a TTS error."
+                "wired (the agent reasons but cannot speak or act); with a body whose voice could not be "
+                "built, `say` stays wired and reports a TTS error."
             )
         # Two tabs (specs/app.md, "The layout"): the interaction and everything live around it,
         # then the latency view's detail — the statistics, one row per reaction, the selected

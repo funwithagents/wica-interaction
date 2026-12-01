@@ -160,6 +160,7 @@ def effects(self) -> Mapping[str, EffectStart]: ...
 |---|---|---|---|---|
 | Computer, the engine's own player | `say` | `tts_engine.utterance` / `playback_started` | the event's `tts_engine.output_latency_seconds` | the first sound |
 | Computer, echo cancellation on | `say` | `tts_engine.utterance` / `first_audio` | the app's stream's reported output latency (`AudioProcessingCoordinator.output_latency`), when it gives one | the first sound |
+| Computer, no `tts` section | `say` | none declared | — | the Command starting: the reply is on the page |
 | Reachy Mini | `say` | `reachy_mini_bridge.say` / `first_push` | none: the delay from the push to the sound is not measured, which its `note` says | the first audio sent to the robot |
 | Reachy Mini | `play_emotion` | `reachy_mini_bridge.play_emotion` / `motion_started` | none | the robot moving |
 

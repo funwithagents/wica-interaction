@@ -75,11 +75,42 @@ def test_happy_path_yields_the_shared_config_plus_this_bodys_sections(
     assert cfg.camera == CameraConfig(device=0)  # absent ⇒ the default device
 
 
-def test_missing_tts_section_names_it(tmp_path: Path) -> None:
+@pytest.mark.parametrize("absent", ["missing", "null"])
+def test_without_a_tts_section_the_config_has_no_voice(
+    tmp_path: Path, absent: str
+) -> None:
+    """`tts` is optional: absent or `null`, the file loads with no voice to build."""
+    config = _composed()
+    if absent == "missing":
+        del config["tts"]
+    else:
+        config["tts"] = None
+    cfg = load_config(_write(tmp_path, config))
+
+    assert cfg.tts_engine is None
+    assert cfg.app.asr_engine.module.type == "deepgram-v2"  # the rest is untouched
+
+
+def test_echo_cancellation_runs_only_with_a_voice_to_cancel(tmp_path: Path) -> None:
+    """Asked for in a file with no `tts`, echo cancellation is off rather than an error; noise
+    suppression, which needs no voice, still turns the processing on."""
     config = _composed()
     del config["tts"]
-    with pytest.raises(ValueError, match="missing required section.*'tts'"):
-        load_config(_write(tmp_path, config))
+    config["audio_processing"] = {"echo_cancellation": {"enabled": True}}
+    cfg = load_config(_write(tmp_path, config))
+    assert cfg.audio_processing.echo_cancellation.enabled  # the file, as written
+    assert not cfg.echo_cancellation_on
+    assert not cfg.processing_on
+
+    config["audio_processing"]["noise_suppression"] = {"enabled": True}
+    cfg = load_config(_write(tmp_path, config))
+    assert not cfg.echo_cancellation_on
+    assert cfg.processing_on
+
+    with_voice = _composed()
+    with_voice["audio_processing"] = {"echo_cancellation": {"enabled": True}}
+    cfg = load_config(_write(tmp_path, with_voice))
+    assert cfg.echo_cancellation_on and cfg.processing_on
 
 
 def test_tts_without_an_engine_block_raises(tmp_path: Path) -> None:
@@ -107,6 +138,7 @@ def test_loads_with_credentials_unset(
         monkeypatch.delenv(var, raising=False)
 
     cfg = load_config(_write(tmp_path, _composed()))
+    assert cfg.tts_engine is not None
     assert cfg.tts_engine.module["api_key_env"] == "ELEVENLABS_API_KEY"
 
 
@@ -168,6 +200,7 @@ def test_the_committed_template_loads() -> None:
         str(Path(__file__).resolve().parents[2] / "config.computer.example.json")
     )
     assert cfg.app.asr_engine.module.type == "mlx-audio"
+    assert cfg.tts_engine is not None
     assert cfg.tts_engine.module["type"] == "phonon"
     assert cfg.audio_processing.echo_cancellation.enabled is True
     assert cfg.app.vision is not None and cfg.app.vision.enabled is True

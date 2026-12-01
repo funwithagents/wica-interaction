@@ -46,9 +46,10 @@ def run[T](coro: Coroutine[Any, Any, T]) -> T:
 
 
 def _config(
-    *, aec: bool = False, ns: bool = False, camera: int | str = 0
+    *, aec: bool = False, ns: bool = False, camera: int | str = 0, tts: bool = True
 ) -> ComputerConfig:
-    """A ComputerConfig whose ASR section reads an input device, the one the processor opens."""
+    """A ComputerConfig whose ASR section reads an input device, the one the processor opens.
+    `tts=False` is a file with no `tts` section."""
     return ComputerConfig(
         app=AppConfig(
             wica=cast(Any, None),
@@ -59,7 +60,11 @@ def _config(
                 }
             ),
         ),
-        tts_engine=TTSEngineConfig.from_dict({"module": {"type": "elevenlabs"}}),
+        tts_engine=(
+            TTSEngineConfig.from_dict({"module": {"type": "elevenlabs"}})
+            if tts
+            else None
+        ),
         audio_processing=AudioProcessingConfig(
             echo_cancellation=EchoCancellationConfig(enabled=aec),
             noise_suppression=NoiseSuppressionConfig(enabled=ns),
@@ -74,10 +79,13 @@ def _entered(
     engine: FakeTTSEngine | None = None,
     factory: Any = None,
 ) -> ComputerEmbodiment:
-    """Construct the embodiment and enter it on a throwaway loop, as build_system does."""
+    """Construct the embodiment and enter it on a throwaway loop, as build_system does. A config
+    with no `tts` section gets no fake engine either: nothing is injected, as in the real app."""
+    if engine is None and config.tts_engine is not None:
+        engine = FakeTTSEngine()
     embodiment = ComputerEmbodiment(
         config,
-        tts_engine=cast(TTSEngine, engine if engine is not None else FakeTTSEngine()),
+        tts_engine=cast(TTSEngine, engine) if engine is not None else None,
         **({"coordinator_factory": factory} if factory is not None else {}),
     )
     run(embodiment.enter())
@@ -622,6 +630,81 @@ def test_a_non_positive_fps_is_rejected() -> None:
         WebcamSource(
             0, fps=0.0, opener=lambda _d: cast(FrameSource, FakeOpenCVSource())
         )
+
+
+# --- No `tts` section: the replies are text on the page ----------------------------------------
+
+
+def test_without_tts_the_voice_is_a_text_only_say_and_nothing_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file with no `tts` section is a choice, not a failure: no engine is built, no banner
+    line is added, and the output Command is still the `say` tag, streaming, answering `OK`."""
+
+    def no_engine(*_args: Any, **_kwargs: Any) -> TTSEngine:
+        raise AssertionError("no TTS engine is built without a tts section")
+
+    monkeypatch.setattr(embodiment_module, "TTSEngine", no_engine)
+    embodiment = _entered(_config(tts=False))
+
+    assert embodiment.missing == []
+    voice = embodiment.voice
+    assert voice is not None
+    assert voice.__name__ == "say"  # the tag the persona teaches
+    assert output_signature(voice).streams
+    assert "text" in (voice.__doc__ or "") and "spoken aloud to the user" not in (
+        voice.__doc__ or ""
+    )  # what the model is taught: read, not heard
+    assert run(asyncio.wait_for(voice(utterance("hello", " there")), 2.0)) == "OK"
+
+
+@pytest.mark.parametrize("pieces", [(), ("",), ("  \n",)])
+def test_without_tts_an_empty_tag_is_an_error_that_names_no_tts(
+    pieces: tuple[str, ...],
+) -> None:
+    voice = _entered(_config(tts=False)).voice
+    assert voice is not None
+    result = run(asyncio.wait_for(voice(utterance(*pieces)), 2.0))
+    assert result == "Error: text must not be empty"
+
+
+def test_without_tts_the_persona_is_told_its_replies_are_read() -> None:
+    assert "shown to them as text" in _entered(_config(tts=False)).prompt_addendum
+    assert _entered(_config()).prompt_addendum == ""
+
+
+def test_without_tts_the_text_is_the_effect_so_nothing_is_declared() -> None:
+    assert _entered(_config(tts=False)).effects() == {}
+
+
+def test_without_tts_echo_cancellation_is_off_and_builds_no_coordinator() -> None:
+    """Nothing is played, so there is no echo: the coordinator is not built for echo cancellation
+    alone, and the mic is the ASR engine's own."""
+    built: list[ComputerConfig] = []
+
+    def factory(config: ComputerConfig) -> AudioProcessingCoordinator:
+        built.append(config)
+        return cast(AudioProcessingCoordinator, FakeCoordinator())
+
+    embodiment = _entered(_config(aec=True, tts=False), factory=factory)
+
+    assert built == []
+    assert embodiment.mic is None
+    assert embodiment.missing == []
+
+
+def test_without_tts_noise_suppression_still_processes_the_mic() -> None:
+    coordinator = FakeCoordinator()
+    embodiment = _entered(
+        _config(aec=True, ns=True, tts=False),
+        factory=lambda _c: cast(AudioProcessingCoordinator, coordinator),
+    )
+
+    assert embodiment.mic is coordinator.source
+    assert coordinator.bound == []  # no voice, so no far rate to bind
+    assert embodiment.missing == []
+    run(embodiment.exit())
+    assert coordinator.closed == 1
 
 
 # --- The latency view's declaration (specs/latency-view.md, "`EffectStart`") --------------------

@@ -26,6 +26,12 @@ uv run python -c "import sounddevice; print(sounddevice.query_devices())"
 
 On macOS, the first run asks for microphone access, and camera access when vision is on, for the application the command runs in: your terminal, or your editor. Deny it and the recognizer hears nothing and the webcam fails to open; the latter shows on the Vision line ([the webcam](#the-webcam)). On Linux the microphone and speakers need PortAudio from the system ([install.md](../reference/install.md#system-packages)).
 
+## Without a voice
+
+The voice is optional. Remove the `tts` section from the config file and the app runs the same interaction with nothing spoken: you still talk to the agent and show it hand signs, and its replies appear in the conversation on the page. No voice provider, key or `tts-<name>` extra is needed, and the page shows no warning, since this is a choice and not a failure.
+
+Two things follow. The agent is told that its replies are read, so it writes them for the screen. And [echo cancellation](#echo-cancellation) is off even if the file enables it, as there is no voice for the microphone to pick up; noise suppression still works.
+
 ## Echo cancellation
 
 The microphone stays open while the voice plays, so the speaker's output travels through the air back into the microphone, the speech recognizer transcribes it, and it lands as something the person said: the agent reacts to its own voice. Echo cancellation taps what the voice is about to play as a reference signal and subtracts it from the microphone, in a WebRTC audio processor placed between the voice and the speech recognizer. It is on in the committed template and needs the `audio-processing` extra ([install.md](../reference/install.md#extras)).
