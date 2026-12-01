@@ -286,7 +286,7 @@ def build_system(
     try:
         wica = Wica.init(_seeded_wica_config(config.wica, addenda), loop=loop)
     except MissingSecretError as exc:
-        missing.append(f"Agent: environment variable {exc.env_var!r} is not set")
+        missing.append(f"Agent: environment variable {exc.variable!r} is not set")
     except ConfigError as exc:
         # After MissingSecretError (its subclass). resolve_system_prompt (in _seeded_wica_config) reads
         # `system_prompt_file` and raises this when the file is missing/unreadable — a config typo
