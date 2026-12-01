@@ -60,7 +60,7 @@ from asr_engine.engine import ASREngine
 from wica import Content, TextPart, Wica
 from wica.config import (
     ConfigError,
-    MissingEnvError,
+    MissingSecretError,
     WicaConfig,
     resolve_system_prompt,
 )
@@ -228,7 +228,7 @@ def build_system(
     corresponding member degrades on its own. The persona is resolved *here*, not inside
     ``Wica.init``, so the embodiment's ``prompt_addendum`` and the hand-signs section can be appended
     to it (see ``_seeded_wica_config``). Each remaining build that can raise on an unset key
-    (``Wica.init`` → ``MissingEnvError``, any other ``ConfigError`` such as an unreadable
+    (``Wica.init`` → ``MissingSecretError``, any other ``ConfigError`` such as an unreadable
     ``system_prompt_file``, or ``ImportError`` for a missing provider extra; ``ASREngine`` →
     ``ValueError``) is likewise caught into ``missing`` rather than crashing, so the returned system
     opens even with credentials or a body absent. ``asr_engine_factory`` / ``gesture_models`` inject
@@ -285,10 +285,10 @@ def build_system(
     wica: Wica | None = None
     try:
         wica = Wica.init(_seeded_wica_config(config.wica, addenda), loop=loop)
-    except MissingEnvError as exc:
+    except MissingSecretError as exc:
         missing.append(f"Agent: environment variable {exc.env_var!r} is not set")
     except ConfigError as exc:
-        # After MissingEnvError (its subclass). resolve_system_prompt (in _seeded_wica_config) reads
+        # After MissingSecretError (its subclass). resolve_system_prompt (in _seeded_wica_config) reads
         # `system_prompt_file` and raises this when the file is missing/unreadable — a config typo
         # degrades to the banner, not a traceback.
         missing.append(f"Agent: {exc}")
