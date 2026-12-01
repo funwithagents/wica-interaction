@@ -59,7 +59,8 @@
       "enabled": true,
       "width": 1280,
       "score_threshold": 0.6,
-      "target_fps": null
+      "target_fps": null,
+      "max_distance_m": 2.0
     },
     "motion": {
       "presence": true,

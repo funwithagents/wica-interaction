@@ -178,6 +178,7 @@ def test_a_face_detection_block_reaches_the_bridge_config(tmp_path: Path) -> Non
         "width": 640,
         "score_threshold": 0.75,
         "target_fps": 5,
+        "max_distance_m": 1.5,
     }
     config["reachy"]["motion"] = {"tracking": {"enabled": True}}
     cfg = load_config(_write(tmp_path, config))
@@ -186,6 +187,7 @@ def test_a_face_detection_block_reaches_the_bridge_config(tmp_path: Path) -> Non
     assert cfg.reachy.face_detection.width == 640
     assert cfg.reachy.face_detection.score_threshold == 0.75
     assert cfg.reachy.face_detection.target_fps == 5
+    assert cfg.reachy.face_detection.max_distance_m == 1.5
     assert cfg.reachy.motion.tracking.enabled is True
 
 
@@ -201,6 +203,21 @@ def test_a_score_threshold_outside_0_1_is_the_bridges_config_error(
         "score_threshold": threshold,
     }
     with pytest.raises(ValueError, match="score_threshold"):
+        load_config(_write(tmp_path, config))
+
+
+@pytest.mark.parametrize("distance", [0, -1, True, "2"])
+def test_a_max_distance_that_is_not_positive_is_the_bridges_config_error(
+    tmp_path: Path, distance: object
+) -> None:
+    """The range is a positive number of metres (or null): anything else is rejected at load as a
+    ValueError naming the field."""
+    config = _composed()
+    config["reachy"]["face_detection"] = {
+        "detector": "yunet",
+        "max_distance_m": distance,
+    }
+    with pytest.raises(ValueError, match="max_distance_m"):
         load_config(_write(tmp_path, config))
 
 
@@ -234,4 +251,5 @@ def test_the_committed_template_loads() -> None:
     assert cfg.reachy.face_detection.detector == "yunet"
     assert cfg.reachy.face_detection.enabled is True
     assert cfg.reachy.face_detection.score_threshold == 0.6
+    assert cfg.reachy.face_detection.max_distance_m == 2.0
     assert cfg.reachy.motion.tracking.enabled is False
