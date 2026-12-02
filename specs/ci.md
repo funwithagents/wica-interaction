@@ -1,6 +1,7 @@
 ---
 code:
   - .github/workflows/ci.yml
+  - .github/actions/apt-install/action.yml
 tests:
 ---
 
@@ -14,7 +15,7 @@ The verification gate of [AGENTS.md](../AGENTS.md) — lint, format, type check,
 
 This spec covers the **static gate, the fast tier and the end-to-end tier's two jobs**, one per embodiment ([e2e.md](e2e.md)). A nightly run with the production providers joins it later.
 
-The model is the sibling bridge's CI (`reachy-mini-bridge/specs/testing/ci.md`): the same runners, the same system packages for the robot SDK, the same shape of jobs.
+The model is the sibling bridge's CI (`reachy-mini-bridge/specs/testing/ci.md`): the same runners, the same system packages for the robot SDK where the robot's media runs, the same shape of jobs.
 
 ## Decided
 
@@ -30,14 +31,19 @@ The model is the sibling bridge's CI (`reachy-mini-bridge/specs/testing/ci.md`):
 
 ### System packages
 
-Installed before the sync on the Linux runner only; the workflow is the one place that lists them, the user-facing list being [docs/reference/install.md](../docs/reference/install.md) ("System packages"):
+Installed on the Linux runners only, before the sync where the sync needs them; the workflow is the one place that lists them, the user-facing list being [docs/reference/install.md](../docs/reference/install.md) ("System packages"). They come in **three lists**, and each job installs only the ones it uses:
 
-- **The robot SDK.** Upstream `reachy-mini`, pulled by the bridge, depends on PyGObject on Linux, which is sdist-only in the locked range and builds against the girepository and cairo headers with `pkg-config`; and on the system GStreamer: its introspection data and the base, good and bad plugin sets. The same set as the bridge's CI.
-- **Audio.** `libportaudio2`, which `sounddevice` loads when asr-engine and tts-engine import it.
-- **Echo cancellation.** A C++ toolchain, `build-essential` and `cmake`, since `aec-audio-processing` builds from source on Linux (on macOS too, with the toolchain the runner image ships: its 1.0.1 wheels are Windows-only).
-- **Hand signs.** `libgles2` and `libegl1`, which MediaPipe loads.
+| List | What | Installed by |
+|---|---|---|
+| `APT_RUNTIME` | What the app loads: `libportaudio2`, which `sounddevice` loads when asr-engine and tts-engine import it; `libgles2` and `libegl1`, which MediaPipe loads; PyGObject's and pycairo's shared libraries (`libgirepository-1.0-1`, `libcairo2`) and GLib's introspection data (`gir1.2-glib-2.0`), since upstream `reachy-mini`, pulled by the bridge, imports `gi` | the fast tier, the end-to-end jobs |
+| `APT_BUILD` | What the sdist-only packages build with: the girepository and cairo headers with `pkg-config` for PyGObject and pycairo (sdist-only in the locked range), and a C++ toolchain, `build-essential` and `cmake`, for `aec-audio-processing` (sdist-only on Linux and macOS: its 1.0.1 wheels are Windows-only) | every Linux job, **only when the uv cache misses** (below): a hit already holds the wheels built from them |
+| `APT_GSTREAMER` | The system GStreamer the robot's media runs on: its introspection data and the base, good and bad plugin sets. The same set as the bridge's CI | the end-to-end jobs only |
 
-macOS and Windows need none: GStreamer comes with the `reachy-mini` wheels, and the audio and echo-cancellation packages ship wheels.
+- **The fast tier never loads GStreamer.** Its robot tests run over fakes, and a whole run imports `gi` and GLib but no GStreamer module, so the plugin sets — about two thirds of the download, `gstreamer1.0-plugins-bad` alone pulling a speech synthesizer, a soundfont and video codecs — stay with the jobs that run the robot.
+- **The static gate needs no system library** to lint, format or type check: it installs `APT_BUILD` on a uv cache miss, and nothing otherwise.
+- **The `.deb` files are cached.** The archive mirror the hosted runners use is now and then slow enough to turn a 20-second install into several minutes (one fast-tier run spent over eight, at about 150 kB/s). A composite action, `.github/actions/apt-install`, installs a list through an Actions cache of the downloaded `.deb` files, keyed on the image, the sorted list and the ISO week: within a week a run installs from the cache and downloads nothing; a new week restores the last week's files, downloads what changed and saves the result, after dropping the files the archive no longer serves (`apt-get autoclean`). `apt-get update` always runs, so the installed versions are the archive's current ones, never a stale cache's. The files live in a directory of the action's own (`Dir::Cache::Archives`), out of reach of any image configuration that empties apt's.
+
+macOS and Windows need none: GStreamer comes with the `reachy-mini` wheels, and the audio and echo-cancellation packages ship wheels or build with the toolchain the image ships.
 
 ### The workflow
 
@@ -45,8 +51,8 @@ One file, `.github/workflows/ci.yml`. It triggers on `pull_request`, on `push` t
 
 | Job | Runners | What |
 |---|---|---|
-| `check` | `ubuntu-24.04` | `uv sync --locked`, then `ruff check .`, `ruff format --check .`, `pyright` |
-| `fast-tier` | `ubuntu-24.04`, `macos-15`, `windows-2025` | `uv sync --locked`, then `pytest` |
+| `check` | `ubuntu-24.04` | `APT_BUILD` on a uv cache miss, `uv sync --locked`, then `ruff check .`, `ruff format --check .`, `pyright` |
+| `fast-tier` | `ubuntu-24.04`, `macos-15`, `windows-2025` | on Linux `APT_RUNTIME` (and `APT_BUILD` on a uv cache miss), `uv sync --locked`, then `pytest` |
 | `e2e-computer` | `ubuntu-24.04` | `uv sync --locked`, the virtual cable, then `pytest tests-e2e/test_computer.py` |
 | `e2e-reachy` | `ubuntu-24.04` | `uv sync --locked`, the virtual cable, upstream's webrtc plugin, then `pytest tests-e2e/test_reachy.py` against the headless sim |
 
@@ -58,7 +64,7 @@ One file, `.github/workflows/ci.yml`. It triggers on `pull_request`, on `push` t
 - **The fast tier runs as locally**: `uv run pytest`, collecting `tests/` only (`testpaths`).
 - **Real-clock margins are sized for the hosted Mac.** The `macos-15` runner is a virtual machine whose short sleeps run several times long (the bridge measured a 10 ms sleep taking 34). A fast-tier test that asserts something has *not yet* happened inside a window — a hold, a stall — keeps that window at 0.5 s or more, so the check lands inside it there too.
 - **Paths are compared as POSIX.** A test that compares file paths with Markdown or frontmatter text builds them with `as_posix()`, so the Windows entry sees the same strings.
-- **Caches.** The uv setup action caches uv's cache, which its CI prune reduces to the wheels uv built itself. The ones that cost minutes are the sdist-only packages — `aec-audio-processing` on Linux and macOS (about two minutes), PyGObject and pycairo on Linux — so the cache is **keyed on their locked entries**, not on the whole `uv.lock`: a sibling bump, which changes the lock and nothing they build from, keeps the cache, and pull requests reuse `main`'s. The workflow names the packages in one pattern; a new sdist-only dependency joins it, or it rebuilds on every run.
+- **Caches.** The system packages' `.deb` files are cached per list and week ("System packages", above). The uv setup action caches uv's cache, which its CI prune reduces to the wheels uv built itself. The ones that cost minutes are the sdist-only packages — `aec-audio-processing` on Linux and macOS (about two minutes), PyGObject and pycairo on Linux — so the cache is **keyed on their locked entries**, not on the whole `uv.lock`: a sibling bump, which changes the lock and nothing they build from, keeps the cache, and pull requests reuse `main`'s. The key also holds **uv's version, pinned in the workflow** (`UV_VERSION`): a newer uv can stop reusing the wheels an older one built, and a key blind to it keeps reporting a hit over a stale cache — from uv 0.13.9 on, every Linux job rebuilt the three packages, about two minutes each, behind a hit. Bumping the pin is a deliberate change, as for the runner images; the next run rebuilds once and saves a fresh entry. The uv step runs before the system packages, since whether it hit decides whether `APT_BUILD` is installed; a hit that still had to build would then fail the sync loudly, never slow it silently. The workflow names the packages in one pattern; a new sdist-only dependency joins it, or it rebuilds on every run.
 - **The end-to-end jobs on Linux only.** The tier's devices are virtual: a PulseAudio null sink is the cable the person plays into, a source remapped over its monitor is the app's mic, a second null sink is the app's speaker, and its monitor is the echo device the room records the computer's voice from, to put it back on the cable ([e2e.md](e2e.md), "The room"). PortAudio, under `sounddevice`, lists ALSA devices only, so each gets an ALSA name (`wica_cable`, `wica_mic`, `wica_speaker`, `wica_echo`) through the ALSA pulse plugin (`libasound2-plugins`), written to `~/.asoundrc`; the jobs set the tier's `WICA_E2E_*_DEVICE` variables to them. The robot's job also makes each device findable by the bridge and the sim's daemon, and the mic and the speaker the defaults: they find devices through upstream's GStreamer listing, which matches PulseAudio's description, skips monitor sources (hence the remapped source), and on a host without PipeWire takes a virtual device only through its `device.string` (no `udev.id` or profile, as hardware has); so the mic and the speaker carry a description and a `device.string` equal to their name, which is both their PulseAudio and their ALSA name. It is the bridge's own live job otherwise (`reachy-mini-bridge/.github/workflows/ci.yml`, `e2e-sim`): Mesa's EGL renders the sim's camera offscreen, `gstreamer1.0-pulseaudio` and the ICE library serve the daemon's media, upstream's pinned action installs the Rust webrtc plugin no Ubuntu archive ships, and `REACHY_MINI_E2E_REQUIRED_CAPS=audio,camera,props:hand,props:face` fails a sim that comes up without them. macOS is the development machine, with BlackHole, and Windows would need VB-Audio's cable, so neither runs the job ([e2e.md](e2e.md), "Platforms"). The Hugging Face cache (the hand models, the phonon voice) is kept across runs, keyed on `uv.lock` with a fallback to the last one. On a failure the scenarios' evidence is uploaded as an artifact; the computer's job uploads it on every run, kept 30 days, since its `audio.npz` recordings are the data a better echo canceller is measured on ([audio-processing.md](audio-processing.md), open question 3).
 - **Timeouts.** Each job carries a `timeout-minutes` well under GitHub's default, so a hung job fails in minutes.
 
