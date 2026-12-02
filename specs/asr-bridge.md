@@ -78,7 +78,9 @@ class MutableMic:  # an asr-engine AudioSource
         audio_format: AudioFormat | None = None,
     ) -> None: ...
     @property
-    def audio_format(self) -> AudioFormat | None: ...  # the wrapped source's, or use()'s
+    def audio_format(
+        self,
+    ) -> AudioFormat | None: ...  # the wrapped source's, or use()'s
     def start(self) -> asyncio.Queue[bytes]: ...
     def stop(self) -> None: ...
 ```
