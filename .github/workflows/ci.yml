@@ -23,19 +23,27 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Linux only (docs/reference/install.md, "System packages"). Upstream reachy-mini, pulled by
-  # the bridge: PyGObject is sdist-only in the locked range and builds against the
-  # girepository and cairo headers; GStreamer comes from the system (introspection data, the
-  # base/good/bad plugin sets) — the bridge's own CI list. Then sounddevice's PortAudio, the
-  # C++ toolchain aec-audio-processing builds with, and the GLES/EGL libraries MediaPipe loads.
-  APT_PACKAGES: >-
+  # Linux only, in three lists, each job installing only what it uses (specs/ci.md, "System
+  # packages"), through the apt-install action's cache of .deb files.
+  # What the app loads at run time: sounddevice's PortAudio, the GLES/EGL libraries MediaPipe
+  # loads, and PyGObject's and pycairo's shared libraries with GLib's introspection data
+  # (upstream reachy-mini, pulled by the bridge, imports gi).
+  APT_RUNTIME: >-
+    libportaudio2
+    libgles2 libegl1
+    libgirepository-1.0-1 gir1.2-glib-2.0 libcairo2
+  # What the sdist-only packages build with, needed only when the uv cache misses: PyGObject and
+  # pycairo against the girepository and cairo headers, aec-audio-processing with a C++ toolchain.
+  APT_BUILD: >-
     libgirepository1.0-dev libcairo2-dev pkg-config
+    build-essential cmake
+  # The system GStreamer the robot's media runs on (introspection data, the base/good/bad plugin
+  # sets) — the bridge's own CI list. Only the end-to-end jobs run it: the fast tier never loads
+  # GStreamer.
+  APT_GSTREAMER: >-
     gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0
     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
     gstreamer1.0-tools
-    libportaudio2
-    build-essential cmake
-    libgles2 libegl1
   # The cache key. The uv cache keeps, after its CI prune, only the wheels uv built itself, and
   # the ones that cost minutes are these sdist-only packages: aec-audio-processing (Linux and
   # macOS, ~2 min — its wheels are Windows-only), PyGObject and pycairo (Linux). Keying on their
@@ -50,17 +58,21 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Acquire::http::Timeout=30 -o Acquire::Retries=3 $APT_PACKAGES
       - name: Cache key (the packages built from source)
         shell: bash
         run: grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
       - uses: astral-sh/setup-uv@v7
+        id: uv
         with:
           enable-cache: true
           cache-dependency-glob: .ci-source-builds
+      # The static gate loads nothing from the system: it needs packages only to build the
+      # sdist-only dependencies, which a cache hit already holds.
+      - name: System packages (to build from source, on a uv cache miss)
+        if: steps.uv.outputs.cache-hit != 'true'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: ${{ env.APT_BUILD }}
       - name: Sync (the dev group, against the lock)
         run: uv sync --locked
       - name: Lint
@@ -82,18 +94,19 @@ jobs:
         os: [ubuntu-24.04, macos-15, windows-2025]
     steps:
       - uses: actions/checkout@v7
-      - name: System packages
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Acquire::http::Timeout=30 -o Acquire::Retries=3 $APT_PACKAGES
       - name: Cache key (the packages built from source)
         shell: bash
         run: grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
       - uses: astral-sh/setup-uv@v7
+        id: uv
         with:
           enable-cache: true
           cache-dependency-glob: .ci-source-builds
+      - name: System packages (the app's run time; the build's on a uv cache miss)
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: ${{ env.APT_RUNTIME }} ${{ steps.uv.outputs.cache-hit != 'true' && env.APT_BUILD || '' }}
       - name: Sync (the dev group, against the lock)
         run: uv sync --locked
       - name: Fast tier
@@ -121,17 +134,21 @@ jobs:
       WICA_E2E_FAIL_ON_MISSING: '1'
     steps:
       - uses: actions/checkout@v7
-      - name: System packages (the app's, plus PulseAudio and its ALSA plugin)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Acquire::http::Timeout=30 -o Acquire::Retries=3 $APT_PACKAGES pulseaudio pulseaudio-utils libasound2-plugins
       - name: Cache key (the packages built from source)
         shell: bash
         run: grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
       - uses: astral-sh/setup-uv@v7
+        id: uv
         with:
           enable-cache: true
           cache-dependency-glob: .ci-source-builds
+      - name: System packages (the app's, its GStreamer, PulseAudio and its ALSA plugin)
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            ${{ env.APT_RUNTIME }} ${{ env.APT_GSTREAMER }}
+            ${{ steps.uv.outputs.cache-hit != 'true' && env.APT_BUILD || '' }}
+            pulseaudio pulseaudio-utils libasound2-plugins
       - name: Model cache (the hand models, the phonon voice)
         uses: actions/cache@v6
         with:
@@ -194,17 +211,22 @@ jobs:
       REACHY_MINI_E2E_REQUIRED_CAPS: audio,camera,props:hand,props:face
     steps:
       - uses: actions/checkout@v7
-      - name: System packages (the app's; PulseAudio and its ALSA and GStreamer plugins; the daemon's ICE library; Mesa's EGL for the offscreen camera)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Acquire::http::Timeout=30 -o Acquire::Retries=3 $APT_PACKAGES pulseaudio pulseaudio-utils libasound2-plugins gstreamer1.0-pulseaudio gstreamer1.0-nice libnice10 libgl1-mesa-dri libosmesa6
       - name: Cache key (the packages built from source)
         shell: bash
         run: grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
       - uses: astral-sh/setup-uv@v7
+        id: uv
         with:
           enable-cache: true
           cache-dependency-glob: .ci-source-builds
+      - name: System packages (the app's and its GStreamer; PulseAudio and its ALSA and GStreamer plugins; the daemon's ICE library; Mesa's EGL for the offscreen camera)
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            ${{ env.APT_RUNTIME }} ${{ env.APT_GSTREAMER }}
+            ${{ steps.uv.outputs.cache-hit != 'true' && env.APT_BUILD || '' }}
+            pulseaudio pulseaudio-utils libasound2-plugins
+            gstreamer1.0-pulseaudio gstreamer1.0-nice libnice10 libgl1-mesa-dri libosmesa6
       - name: Model cache (the hand models, the phonon voice, the emotions library)
         uses: actions/cache@v6
         with:
