@@ -50,6 +50,10 @@ env:
   # locked entries instead of the whole uv.lock keeps the cache across sibling bumps; a new
   # sdist-only dependency joins this pattern, or it rebuilds on every run.
   SOURCE_BUILDS: '^name = "(aec-audio-processing|pygobject|pycairo)"'
+  # uv, pinned: a newer uv can stop reusing the wheels an older one built, and the cache key above
+  # would not notice, so every job would rebuild while the cache reports a hit (it did, from
+  # 0.13.9 on). The version joins the key; bump it on purpose, and the next run rebuilds once.
+  UV_VERSION: 0.13.12
 
 jobs:
   check:
@@ -60,10 +64,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Cache key (the packages built from source)
         shell: bash
-        run: grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
+        run: |
+          grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
+          echo "uv $UV_VERSION" >> .ci-source-builds
       - uses: astral-sh/setup-uv@v7
         id: uv
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: .ci-source-builds
       # The static gate loads nothing from the system: it needs packages only to build the
@@ -96,10 +103,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Cache key (the packages built from source)
         shell: bash
-        run: grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
+        run: |
+          grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
+          echo "uv $UV_VERSION" >> .ci-source-builds
       - uses: astral-sh/setup-uv@v7
         id: uv
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: .ci-source-builds
       - name: System packages (the app's run time; the build's on a uv cache miss)
@@ -136,10 +146,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Cache key (the packages built from source)
         shell: bash
-        run: grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
+        run: |
+          grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
+          echo "uv $UV_VERSION" >> .ci-source-builds
       - uses: astral-sh/setup-uv@v7
         id: uv
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: .ci-source-builds
       - name: System packages (the app's, its GStreamer, PulseAudio and its ALSA plugin)
@@ -213,10 +226,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Cache key (the packages built from source)
         shell: bash
-        run: grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
+        run: |
+          grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
+          echo "uv $UV_VERSION" >> .ci-source-builds
       - uses: astral-sh/setup-uv@v7
         id: uv
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: .ci-source-builds
       - name: System packages (the app's and its GStreamer; PulseAudio and its ALSA and GStreamer plugins; the daemon's ICE library; Mesa's EGL for the offscreen camera)

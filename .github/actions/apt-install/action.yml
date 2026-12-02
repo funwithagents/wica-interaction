@@ -45,13 +45,15 @@ runs:
         # configuration may empty after each install.
         apt_opts=(-o "Dir::Cache::Archives=$archives" -o Acquire::http::Timeout=30 -o Acquire::Retries=3)
         sudo apt-get update
-        before=$(ls "$archives"/*.deb 2>/dev/null | wc -l)
+        shopt -s nullglob
+        restored=("$archives"/*.deb)
         sudo apt-get install -y --no-install-recommends "${apt_opts[@]}" $LIST
         # Drop the files the archive no longer serves, so the cache does not grow week on week.
         sudo apt-get autoclean "${apt_opts[@]}"
         sudo rm -rf "$archives/partial" "$archives/lock"
         sudo chown -R "$(id -u):$(id -g)" "$archives"
-        echo "apt-install: $(ls "$archives"/*.deb 2>/dev/null | wc -l) .deb files cached, $before restored"
+        cached=("$archives"/*.deb)
+        echo "apt-install: ${#restored[@]} .deb files restored, ${#cached[@]} cached"
     - name: Save the .deb files
       if: steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
