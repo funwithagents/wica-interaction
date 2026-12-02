@@ -1,8 +1,10 @@
 ---
 code:
   - src/wica_interaction/asr_bridge.py
+  - src/wica_interaction/mic.py
 tests:
   - tests/test_asr_bridge.py
+  - tests/test_mic.py
 ---
 
 # ASR bridge
@@ -42,13 +44,58 @@ The `on_final_segment` callback is **injected**, not the World itself, so the br
 The `ASREngine` reads from an injected **`audio_source`** (`AudioSource`, `asr-engine/specs/audio-source.md`: a synchronous `start() -> asyncio.Queue[bytes]` / `stop()` the engine drives). Which source — and whether there is one at all — is the embodiment's choice, not this module's ([embodiment.md](embodiment.md), `mic`):
 
 - the Reachy Mini embodiment supplies a `RobotMicSource` pumping the robot's echo-cancelled 16 kHz stream ([reachy-embodiment.md](reachy-embodiment.md));
-- the computer embodiment supplies the audio-processing coordinator's `source` when a feature is on ([audio-processing.md](audio-processing.md)), or `None`, in which case the engine opens its own `AudioCapture` on the ASR config's `audio_source.device`.
+- the computer embodiment supplies the audio-processing coordinator's `source` when a feature is on ([audio-processing.md](audio-processing.md)), or `None`, in which case the ASR config's `audio_source.device` is captured directly.
 
 **A supplied source declares its format.** Both sources carry an `audio_format` attribute (16 kHz mono linear16), which the engine takes as its source format and **converts** for an ASR module fed another one (`asr-engine/specs/format-conversion.md`): a 24 kHz module (`openai-realtime-compatible`) runs on either body, and no module has to "match the mic".
 
-**The source type follows the body.** The engine checks `asr.engine.audio_source.type` against how it is built — a source handed to it needs `"custom"`, and `"custom"` with none is an error. On the robot that is static, and its template says `{"type": "custom"}`. On the computer it is not: the file names an input device (`{"type": "input-device", "device": …}`), and whether the engine opens it or the audio processing opens it and hands over the cleaned capture is decided at `enter()`, by another section and by whether its extra is installed. So `system.asr_config_for(config, mic)` gives the engine the config it must see: with a mic supplied, an `"input-device"` block becomes `"custom"`; with none, or with any other type, the config is passed as written — `"custom"` already fits, and a `"file"` next to a supplied mic is the engine's own `ValueError` (an `ASR:` banner line), never silently overridden.
+**The source type follows the body.** The engine checks `asr.engine.audio_source.type` against how it is built — a source handed to it needs `"custom"`, and `"custom"` with none is an error. On the robot that is static, and its template says `{"type": "custom"}`. On the computer it is not: the file names an input device (`{"type": "input-device", "device": …}`), and whether the engine opens it or the audio processing opens it and hands over the cleaned capture is decided at `enter()`, by another section and by whether its extra is installed. So `system.asr_config_for(config, mic)` gives the engine the config it must see: with a mic supplied, an `"input-device"` block becomes `"custom"`; with none, or with any other type, the config is passed as written — `"custom"` already fits, and a `"file"` next to a supplied mic is the engine's own `ValueError` (an `ASR:` banner line), never silently overridden. Since the engine reads every microphone through the mutable mic (next section), an `"input-device"` block always reaches it as `"custom"`.
 
-The app builds `ASREngine(asr_config_for(cfg.asr_engine, embodiment.mic), audio_source=embodiment.mic)` and hands the engine to `AsrBridge`. The bridge never sees the source; what it gets is a way to report the source's **capture health** — `mic_error`, a callable returning the embodiment's `mic_error` (`None` while healthy) — because the engine can keep reporting `running` while its stream has died, and the ASR panel must show that.
+The app builds the engine over a `MutableMic` wrapping `embodiment.mic` (next section) and hands the engine to `AsrBridge`. The bridge never sees the source; what it gets is a way to report the source's **capture health** — `mic_error`, a callable returning the embodiment's `mic_error` (`None` while healthy) — because the engine can keep reporting `running` while its stream has died, and the ASR panel must show that.
+
+## Muting the microphone
+
+The person can mute the microphone from the page, talk to someone else in the room, and unmute: nothing said in between reaches the agent ([app.md](app.md), "What the user sees").
+
+Muting acts on the audio, upstream of the recognizer, and touches nothing else. `mic.py` holds a `MutableMic`: an `AudioSource` that wraps another one, and the source the engine is given whenever it listens to a microphone.
+
+- **Unmuted**, each chunk of the wrapped source passes through unchanged.
+- **Muted**, each chunk is replaced by silence of the same length, in the same format and at the same rhythm: zero bytes for `linear16`, `0xFF` for `mulaw`. The recognizer keeps receiving a continuous stream, so its connection stays up and unmuting is immediate; it hears a silent room.
+
+The engine, the bridge and the delivery to `speech_input` are the same muted or not, and none of them knows about the mute. `muted` is a plain attribute of the mic, written from the page's thread and read once per chunk.
+
+```python
+class MutableMic:  # an asr-engine AudioSource
+    def __init__(self, inner: AudioSource | None = None) -> None: ...
+
+    muted: bool  # False at construction
+    encoding: str  # of the chunks, when the wrapped source declares no format
+
+    @property
+    def wraps_a_source(self) -> bool: ...
+    def use(
+        self,
+        open_source: Callable[[], AudioSource],
+        audio_format: AudioFormat | None = None,
+    ) -> None: ...
+    @property
+    def audio_format(self) -> AudioFormat | None: ...  # the wrapped source's, or use()'s
+    def start(self) -> asyncio.Queue[bytes]: ...
+    def stop(self) -> None: ...
+```
+
+**What it wraps.** The embodiment's `mic` when it supplies one: the robot's, the computer's processed one. The mute then sits after the echo cancellation, which keeps hearing the real room and stays adapted while muted. When the embodiment supplies none, the engine would open the input device itself, out of the app's reach; so the mutable mic opens that capture instead, at each `start()`, through the factory `use` was given: an `AudioCapture` on the device the ASR config names, at the format the engine would have opened it at: each field of `audio_source.audio_format` the config sets, else the module's. That is the call the engine would have made; the mic declares that format, and the engine converts it for the module as before. The one exception is an ASR config that reads a file with no mic supplied: the engine reads it itself, there is nothing to mute, and the page offers no mute.
+
+**The format is the wrapped source's.** `audio_format` forwards what the wrapped source declares, or the format `use` was given for the capture it opens, so the engine converts as before. A source that declares nothing produces the engine's format, and its silence follows `encoding`, set to the engine's by whoever builds the engine.
+
+**What the mute means:**
+
+- **Words are discarded, not held back.** What is said while muted is never recognized; unmuting replays nothing.
+- **A sentence cut by the mute ends there.** Silence closes the utterance in progress, and what was said before muting is delivered as usual.
+- **A dictation stays open.** The mute does not end a dictation in progress; it only removes audio from it. In `timeout` mode the silence closes the passage as any pause does. In `trigger_word` mode no timer runs, so the passage stays open across the mute, and what is said before and after it arrives as one passage.
+- **Only hearing is muted.** Typed text still reaches the agent, the agent still speaks, hand signs and the robot's users still wake it.
+- **It is the app's, not a browser tab's.** Every open page shows the same state. The app starts unmuted; the mute is not in the config.
+- **The agent is not told.** A muted person is, to the agent, a silent person: no World entry, no persona line.
+- **The voice activity reads "no speech" while muted**, since silence is what the VAD hears. The page says the mic is muted ahead of it, so a mute never reads as a dead microphone.
 
 ## `AsrBridge`
 
@@ -143,9 +190,13 @@ Drive `AsrBridge` against a fake `ASREngine` (no audio, no network) that lets a 
 - The reply per mode: `timeout` speaks of the person stopping and asks for no word; `trigger_word` names the injected words and rules out a pause; with no mode passed it describes the mode the engine resolved.
 - `status()["capture_error"]` is whatever the injected `mic_error` returns at that moment, and `None` without one.
 
+`MutableMic` is driven over a fake source fed chunk by chunk (`tests/test_mic.py`): chunks pass through unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`; unmuting passes the next chunk through; a stop then a start feeds again; the wrapped source's declared format is forwarded; a mic built over no source opens the one `use` gave it, and raises with none given.
+
 The mic sources themselves are tested with their embodiments ([reachy-embodiment.md](reachy-embodiment.md), [audio-processing.md](audio-processing.md)).
 
 ## Open questions
 
 1. **Barge-in while the agent is speaking.** *Echo* is handled per embodiment — the XVF3800 on the robot, the audio-processing coordinator on the computer — so this module adds none. What remains deferred is *barge-in*: acting on speech that arrives mid-`say`, which the agent's one-call-at-a-time model drops ([app.md](app.md)).
 2. **Choosing the dictation segmentation mode.** Whether the agent should be able to pass `segmentation_mode` (e.g. pick `trigger_word` vs `timeout`) or always use the configured default is left open; the signature allows it, the system prompt can constrain it. Either way the reply describes the mode actually in force, so the choice no longer has to match any prompt text.
+3. **Starting muted.** A config key to start the app muted, for a noisy room, is not there; to add if wanted.
+4. **The mutable mic's queue is unbounded.** The robot's mic source bounds its queue and drops its oldest chunk when the engine stalls. The mutable mic drains that queue into its own, which has no bound, so a stalled engine now accumulates audio there. The engine drains continuously, reconnects included, so this is a deferral: give the mutable mic the same bound if a stall is ever observed.

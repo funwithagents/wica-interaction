@@ -122,6 +122,51 @@ def question(e2e: E2E) -> None:
     assert_checks(e2e, since=since)
 
 
+# How long after a sentence spoken into a muted mic a delivery would have shown.
+AFTER_MUTED_SPEECH_S = 5.0
+
+
+def muted(e2e: E2E) -> None:
+    """Scenario 6: a sentence spoken into a muted microphone delivers nothing; once unmuted, the
+    recognizer, fed silence meanwhile, hears the same sentence and the app answers it. The mute is
+    set as the page's button sets it."""
+    since = begin(e2e, "muted")
+    mic = e2e.system.mic
+    assert mic is not None, "the engine reads no microphone"
+    voice = e2e.run.probe.output_command_name
+    assert voice is not None
+
+    mic.muted = True
+    try:
+        t = time.monotonic()
+        e2e.person.say("Hello, what is your name?")
+        time.sleep(AFTER_MUTED_SPEECH_S)
+        heard = [
+            d
+            for d in e2e.inputs.delivered("speech_input")
+            if d.t >= t and isinstance(d.value, str) and d.value.strip()
+        ]
+        assert not heard, f"heard while muted: {heard}"
+    finally:
+        mic.muted = False
+
+    question_t = time.monotonic()
+    e2e.person.say("Hello, what is your name?")
+    heard_after = e2e.inputs.wait_for(
+        "speech_input",
+        lambda value: isinstance(value, str) and "name" in value.lower(),
+        within=HEARD_WITHIN_S,
+        after=question_t,
+    )
+    assert heard_after is not None, e2e.inputs.delivered("speech_input")
+
+    issued = e2e.run.expect_action(voice, within=REPLY_WITHIN_S)
+    assert issued.ok, issued.detail
+    spoken = e2e.run.expect_action(voice, state="complete", within=SPOKEN_WITHIN_S)
+    assert spoken.ok, spoken.detail
+    assert_checks(e2e, since=since)
+
+
 def hand_signs(e2e: E2E) -> None:
     """Scenario 3: nothing is delivered while no hand is in view; then each photo, shown in turn,
     is delivered as its sign on hand 1, and the agent reacts to it."""

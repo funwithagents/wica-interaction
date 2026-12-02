@@ -21,6 +21,7 @@ The page opens even when something could not be built, with one line per failure
 
 ## Nothing happens after I speak
 
+- **Is the microphone muted?** The ASR status then says `🔇 Muted`, and the button reads `Unmute microphone`: the recognizer is fed silence until you click it. The mute is the app's, so another open tab may have set it.
 - **Does the ASR line say `running`?** `stopped`, or `ASR unavailable`, means the recognizer was not built: see the banner. A `⚠️ capture:` tail means the engine runs but its microphone stream died (`mic stream failed: …` on the robot, `mic processing failed: …` on the computer with echo cancellation or noise suppression on): restart the app.
 - **Does the voice activity line turn 🟢 while you speak?** With a local recognizer and its VAD (`asr.engine.vad`), it says whether your voice reaches the recognizer at all: `⚪ no speech` while you talk means the mic is silent or too quiet, or the VAD's `threshold` too high. `⚠️ VAD failed` means it broke and everything goes through. `— no VAD` is normal for a cloud recognizer that ends utterances itself.
 - **Do your words appear in the live speech box?** If not, the recognizer hears nothing: the wrong device in `asr.engine.audio_source.device` (the computer; `null` is the system default), no microphone permission for the terminal (macOS), the robot's mic on another media session. With a device listed and still nothing, check the level with another application.

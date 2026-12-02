@@ -54,7 +54,7 @@ from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
-from asr_engine.audio import AudioSource
+from asr_engine.audio import AudioCapture, AudioFormat, AudioSource
 from asr_engine.config import ASREngineConfig, AudioSourceConfig
 from asr_engine.engine import ASREngine
 from wica import Content, TextPart, Wica
@@ -78,19 +78,52 @@ from wica_interaction.gesture_input import (
     sign_shown,
 )
 from wica_interaction.latency import LatencyCollector, install_tracing
+from wica_interaction.mic import MutableMic
 
 logger = logging.getLogger(__name__)
 
-# Builds the ASR engine over the embodiment's mic (`None` ⇒ the engine opens its own default
-# device). A seam so the lifecycle tests can hand in a fake *and* see which source it was given —
-# the hand-off that decides whether the robot listens through its own echo-cancelled mic.
-AsrEngineFactory = Callable[[ASREngineConfig, AudioSource | None], ASREngine]
+# Builds the ASR engine over the mutable mic wrapping the embodiment's mic (specs/asr-bridge.md,
+# "Muting the microphone"). A seam so the lifecycle tests can hand in a fake *and* see which source
+# it was given — the hand-off that decides whether the robot listens through its own
+# echo-cancelled mic.
+AsrEngineFactory = Callable[[ASREngineConfig, MutableMic], ASREngine]
 
 
-def _build_asr_engine(
-    config: ASREngineConfig, audio_source: AudioSource | None
-) -> ASREngine:
-    return ASREngine(asr_config_for(config, audio_source), audio_source=audio_source)
+def listens_through(config: ASREngineConfig, mic: MutableMic) -> bool:
+    """Whether the engine reads *mic*: it wraps the body's mic, or the config names an input
+    device, which the mic then opens itself. Otherwise (a file, with no body mic) the engine reads
+    its source itself and there is nothing to mute."""
+    return mic.wraps_a_source or config.audio_source.type == "input-device"
+
+
+def _build_asr_engine(config: ASREngineConfig, mic: MutableMic) -> ASREngine:
+    """The engine over *mic* (specs/asr-bridge.md, "Muting the microphone").
+
+    With no body mic, *mic* opens the configured input device at each start, in the format the
+    engine would have opened it at: each field of ``audio_source.audio_format`` the config sets,
+    else the module's. That format is known only once the module is built, so when the config sets
+    one that differs, the engine is built again over a mic declaring it, and converts as before.
+    """
+    if not listens_through(config, mic):
+        return ASREngine(config)
+    engine = ASREngine(asr_config_for(config, mic), audio_source=mic)
+    if not mic.wraps_a_source:
+        module = engine.module_audio_format
+        asked = config.audio_source.audio_format
+        device_format = AudioFormat(
+            sample_rate=asked.sample_rate or module.sample_rate,
+            channels=asked.channels or module.channels,
+            encoding=asked.encoding or module.encoding,
+        )
+        device = config.audio_source.device
+        mic.use(
+            lambda: AudioCapture(device, asyncio.get_running_loop(), device_format),
+            device_format,
+        )
+        if device_format != engine.audio_format:
+            engine = ASREngine(asr_config_for(config, mic), audio_source=mic)
+    mic.encoding = engine.audio_format.encoding
+    return engine
 
 
 def asr_config_for(
@@ -203,6 +236,9 @@ class AppSystem:
     # The latency view's collector (specs/latency-view.md): the spans of this run and the agent's
     # records, joined per reaction. None without an agent: there is no reaction to measure.
     latency: LatencyCollector | None = None
+    # The mic the ASR engine reads, the page's handle on the mute (specs/asr-bridge.md, "Muting
+    # the microphone"). None without speech-in, or when the engine reads a file.
+    mic: MutableMic | None = None
 
 
 def build_system(
@@ -233,7 +269,7 @@ def build_system(
     ``ValueError``) is likewise caught into ``missing`` rather than crashing, so the returned system
     opens even with credentials or a body absent. ``asr_engine_factory`` / ``gesture_models`` inject
     fakes for tests; the factory is called exactly as the real build is — only with a body, over its
-    ``mic`` — so a test sees the source the engine was given.
+    ``mic``, wrapped in the mutable mic — so a test sees the source the engine was given.
     """
     loop = asyncio.new_event_loop()
     threading.Thread(
@@ -345,13 +381,16 @@ def build_system(
 
     # --- Speech in: the ASR bridge, or None with a captured reason. Built after the agent, so its
     # on_final_segment callback (_deliver_speech) resolves forward with no placeholder. The engine
-    # reads the embodiment's mic (None there means it opens its own default device), so speech-in
-    # needs a body: with none, the bridge stays None and typed text still drives the agent. -------
+    # reads the embodiment's mic through the one the person can mute (which opens the configured
+    # device itself when the body supplies none), so speech-in needs a body: with none, the bridge
+    # stays None and typed text still drives the agent. ------------------------------------------
     bridge: AsrBridge | None = None
+    mic: MutableMic | None = None
     if body is not None:
         embodied = body  # bound for the closure below: `body` is not reassigned after this point
         try:
-            asr = asr_engine_factory(config.asr_engine, body.mic)
+            wrapper = MutableMic(body.mic)
+            asr = asr_engine_factory(config.asr_engine, wrapper)
             bridge = AsrBridge(
                 asr,
                 on_final_segment=_deliver_speech,
@@ -361,6 +400,8 @@ def build_system(
                 # The person speaking, for the latency timeline's You row.
                 on_speech=latency.speech if wica is not None else None,
             )
+            if listens_through(config.asr_engine, wrapper):
+                mic = wrapper
         except (ValueError, ImportError) as exc:
             missing.append(f"ASR: {exc}")
 
@@ -422,6 +463,7 @@ def build_system(
         inputs=tuple(inputs),
         input_displays=input_displays,
         latency=latency if wica is not None else None,
+        mic=mic,
     )
 
 

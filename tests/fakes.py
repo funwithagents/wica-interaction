@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
-from asr_engine.audio import AudioSource
+from asr_engine.audio import AudioFormat, AudioSource
 from asr_engine.vad.gate import VadState
 from vision_modules import Frame
 from wica import Command, Content, OutputStream, TextPart
@@ -86,6 +86,32 @@ class FakeASREngine:
 
     def status(self) -> dict[str, Any]:
         return {"running": self.started}
+
+
+class FakeAudioSource:
+    """An asr-engine ``AudioSource`` a test feeds chunk by chunk: ``feed`` puts a chunk on the queue
+    ``start()`` returned. ``audio_format`` is what it declares (``None``: nothing); ``starts`` and
+    ``stops`` count the lifecycle calls."""
+
+    def __init__(self, audio_format: AudioFormat | None = None) -> None:
+        if audio_format is not None:
+            self.audio_format = audio_format
+        self.queue: asyncio.Queue[bytes] | None = None
+        self.starts = 0
+        self.stops = 0
+
+    def start(self) -> asyncio.Queue[bytes]:
+        self.starts += 1
+        self.queue = asyncio.Queue()
+        return self.queue
+
+    def stop(self) -> None:
+        self.stops += 1
+        self.queue = None
+
+    def feed(self, chunk: bytes) -> None:
+        assert self.queue is not None, "feed() before start()"
+        self.queue.put_nowait(chunk)
 
 
 def asr_factory(

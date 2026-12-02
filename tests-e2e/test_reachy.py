@@ -26,6 +26,10 @@ def test_each_hand_sign_reaches_the_agent(reachy: E2E) -> None:
     scenarios.hand_signs(reachy)
 
 
+def test_nothing_is_heard_while_muted(reachy: E2E) -> None:
+    scenarios.muted(reachy)
+
+
 @pytest.mark.requires("audio", "camera", "props:face")
 def test_users_arriving_coming_close_and_leaving_reach_the_agent(reachy: E2E) -> None:
     scenarios.users(reachy)
