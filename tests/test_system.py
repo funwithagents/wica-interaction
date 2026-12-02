@@ -36,6 +36,7 @@ from wica.contrib.gradio import ReactionLog, TranscriptLog
 
 from tests.fakes import (
     FakeASREngine,
+    FakeAudioSource,
     FakeEmbodiment,
     ScriptedInput,
     asr_factory,
@@ -48,6 +49,7 @@ from wica_interaction.config import AppConfig, VisionConfig
 from wica_interaction.embodiment import Embodiment, InputEntry
 from wica_interaction.gesture_input import GestureModels
 from wica_interaction.latency import EffectStart
+from wica_interaction.mic import MutableMic
 from wica_interaction.system import (
     HAND_GESTURE_TTL,
     SPEECH_INPUT_TTL,
@@ -282,19 +284,103 @@ def test_missing_lines_from_enter_reach_the_banner() -> None:
         _shutdown(system)
 
 
+def _engine_side(system: AppSystem, fake_asr: FakeASREngine) -> asyncio.Queue[bytes]:
+    """Start the source the engine was built over on the app loop, as the engine does, and return
+    the queue the engine reads."""
+    assert system.loop is not None
+    source = fake_asr.audio_source
+    assert isinstance(source, MutableMic)
+
+    async def start() -> asyncio.Queue[bytes]:
+        return source.start()
+
+    return asyncio.run_coroutine_threadsafe(start(), system.loop).result(2.0)
+
+
+def _stop_engine_side(system: AppSystem) -> None:
+    """Stop the mic as the real engine does on its stop (the fake engine does not), so its pump is
+    not left pending when the loop closes."""
+    if system.mic is not None and system.loop is not None:
+        system.loop.call_soon_threadsafe(system.mic.stop)
+
+
+def _read_on(system: AppSystem, queue: asyncio.Queue[bytes]) -> bytes:
+    assert system.loop is not None
+    return asyncio.run_coroutine_threadsafe(
+        asyncio.wait_for(queue.get(), 1.0), system.loop
+    ).result(2.0)
+
+
+def _feed_on(system: AppSystem, source: FakeAudioSource, chunk: bytes) -> None:
+    assert system.loop is not None
+    system.loop.call_soon_threadsafe(source.feed, chunk)
+
+
 def test_the_mic_is_what_the_asr_engine_reads() -> None:
-    """The engine is built over `embodiment.mic` (a `None` there means it opens its own default
-    device), and its capture health reaches the ASR panel through the bridge's status."""
-    mic = cast(Any, object())  # an opaque AudioSource: only identity matters here
+    """The engine reads `embodiment.mic` through the mutable mic, and its capture health reaches
+    the ASR panel through the bridge's status."""
+    mic = FakeAudioSource()
     embodiment = FakeEmbodiment(mic=mic, mic_error="mic stream ended")
     fake_asr = FakeASREngine()
     system = _build(embodiment, script=[], asr=fake_asr)
     try:
-        # What the lifecycle handed the engine — not what the fake body holds: dropping the
-        # hand-off would leave the robot listening through the laptop's mic, echo and all.
-        assert fake_asr.audio_source is mic
+        # What the engine reads is the body's mic — not the laptop's: dropping the hand-off would
+        # leave the robot listening through the wrong microphone, echo and all.
+        assert system.mic is fake_asr.audio_source
+        queue = _engine_side(system, fake_asr)
+        _feed_on(system, mic, b"\x01\x02")
+        assert _read_on(system, queue) == b"\x01\x02"
         assert system.bridge is not None
         assert system.bridge.status()["capture_error"] == "mic stream ended"
+    finally:
+        _stop_engine_side(system)
+        _shutdown(system)
+
+
+def test_muting_feeds_the_engine_silence_and_unmuting_restores_the_mic() -> None:
+    mic = FakeAudioSource()
+    fake_asr = FakeASREngine()
+    system = _build(FakeEmbodiment(mic=mic), script=[], asr=fake_asr)
+    try:
+        assert system.mic is not None and not system.mic.muted  # the app starts unmuted
+        queue = _engine_side(system, fake_asr)
+        system.mic.muted = True
+        _feed_on(system, mic, b"\x01\x02\x03\x04")
+        assert _read_on(system, queue) == b"\x00\x00\x00\x00"
+        system.mic.muted = False
+        _feed_on(system, mic, b"\x05\x06")
+        assert _read_on(system, queue) == b"\x05\x06"
+    finally:
+        _stop_engine_side(system)
+        _shutdown(system)
+
+
+def test_a_body_without_a_mic_still_gets_a_mutable_mic() -> None:
+    """The computer without audio processing: the mic opens the configured device itself, so the
+    mute reaches it too."""
+    fake_asr = FakeASREngine()
+    system = _build(FakeEmbodiment(mic=None), script=[], asr=fake_asr)
+    try:
+        assert isinstance(fake_asr.audio_source, MutableMic)
+        assert not fake_asr.audio_source.wraps_a_source
+        assert system.mic is fake_asr.audio_source
+    finally:
+        _shutdown(system)
+
+
+def test_an_utterance_closed_while_muted_is_still_delivered() -> None:
+    """The mute is upstream of the recognizer only: a sentence the engine closes as the mute
+    begins (what was said before it) reaches the agent as usual."""
+    embodiment = FakeEmbodiment(mic=FakeAudioSource())
+    fake_asr = FakeASREngine()
+    system = _build(embodiment, script=_say_once("heard you"), asr=fake_asr)
+    try:
+        _wire(system)
+        _start(system)
+        assert system.mic is not None
+        system.mic.muted = True
+        _emit_segment(system, fake_asr, _final_segment("before the mute"))
+        assert _wait_until(lambda: embodiment.said == ["heard you"])
     finally:
         _shutdown(system)
 
@@ -562,24 +648,55 @@ def test_the_engine_is_built_over_the_bodys_mic_and_converts_it(
     """A mic the body supplies is the engine's source whether the file names an input device (the
     computer, whose echo canceller opened it), nothing, or `custom` (the robot) — and its 16 kHz is
     converted for a module fed another rate, not refused."""
-    engine = system_module._build_asr_engine(
-        _converting_asr_config(audio_source), _Mic16k()
-    )
+    mic = MutableMic(_Mic16k())
+    engine = system_module._build_asr_engine(_converting_asr_config(audio_source), mic)
 
     assert engine.audio_format.sample_rate == 16000
+    assert mic.encoding == "linear16"
     assert engine.module_audio_format.sample_rate == 24000
 
 
-def test_without_a_body_mic_the_engine_opens_the_configured_device() -> None:
-    """No mic supplied (the computer without audio processing): the config reaches the engine as
-    written, and the device is opened at what the module is fed."""
+def test_without_a_body_mic_the_mutable_mic_opens_the_configured_device() -> None:
+    """No mic supplied (the computer without audio processing): the mutable mic opens the device
+    the config names, at what the module is fed, as the engine itself would have."""
     config = _converting_asr_config(
         {"type": "input-device", "device": "Built-in Microphone"}
     )
 
     assert system_module.asr_config_for(config, None) is config
-    engine = system_module._build_asr_engine(config, None)
+    mic = MutableMic()
+    engine = system_module._build_asr_engine(config, mic)
     assert engine.audio_format.sample_rate == 24000
+    assert mic.audio_format == engine.audio_format
+    assert system_module.listens_through(config, mic)
+
+
+def test_a_device_format_the_config_sets_is_kept_and_converted() -> None:
+    """`audio_source.audio_format` is what the device is opened at, as before the mute: the mic
+    declares it and the engine converts it for the module."""
+    config = _converting_asr_config(
+        {
+            "type": "input-device",
+            "device": "Built-in Microphone",
+            "audio_format": {"sample_rate": 16000},
+        }
+    )
+
+    mic = MutableMic()
+    engine = system_module._build_asr_engine(config, mic)
+    assert mic.audio_format is not None and mic.audio_format.sample_rate == 16000
+    assert engine.audio_format.sample_rate == 16000
+    assert engine.module_audio_format.sample_rate == 24000
+
+
+def test_a_file_with_no_body_mic_is_read_by_the_engine_with_nothing_to_mute(
+    tmp_path: Path,
+) -> None:
+    wav = tmp_path / "speech.wav"
+    config = _converting_asr_config({"type": "file", "audio_file": str(wav)})
+    mic = MutableMic()
+
+    assert not system_module.listens_through(config, mic)
 
 
 def test_a_file_source_next_to_a_body_mic_is_refused_not_overridden(
@@ -592,7 +709,7 @@ def test_a_file_source_next_to_a_body_mic_is_refused_not_overridden(
     )
 
     with pytest.raises(ValueError, match="custom"):
-        system_module._build_asr_engine(config, _Mic16k())
+        system_module._build_asr_engine(config, MutableMic(_Mic16k()))
 
 
 def _asr_degrade_config() -> AppConfig:

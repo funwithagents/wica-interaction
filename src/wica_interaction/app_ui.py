@@ -149,6 +149,23 @@ def vad_line(vad: str | None) -> str:
     return _VAD_LINES.get(vad, _VAD_LINES[None])
 
 
+_MUTED = "🔇 **Muted:** the agent hears nothing until you unmute"
+
+
+def mute_label(system: AppSystem) -> str:
+    """The mute button's label: what a click does (specs/app.md, "The mute button")."""
+    muted = system.mic is not None and system.mic.muted
+    return "Unmute microphone" if muted else "Mute microphone"
+
+
+def toggle_mute(system: AppSystem) -> tuple[str, str]:
+    """Flip the mute, and return the button's new label and the ASR status line. Nothing to flip
+    when the engine reads no microphone."""
+    if system.mic is not None:
+        system.mic.muted = not system.mic.muted
+    return mute_label(system), tick_asr(system)[1]
+
+
 def tick_asr(system: AppSystem) -> tuple[str, str, Any, str]:
     """Refresh the ASR panel: live interim text, a status line, the Stop-dictation button's
     enabled state (interactive only while dictating), and the voice-activity line."""
@@ -170,6 +187,10 @@ def tick_asr(system: AppSystem) -> tuple[str, str, Any, str]:
     if status["capture_error"]:
         # The engine can still say "running" while its mic stream is dead — say so plainly.
         status_md += f" · ⚠️ **capture:** {status['capture_error']}"
+    elif system.mic is not None and system.mic.muted:
+        # Ahead of the voice-activity line, which reads "no speech" while muted: a mute must never
+        # read as a dead microphone (a dead one is reported first, as the more urgent fact).
+        status_md += f"\n\n{_MUTED}"
     return (
         display,
         status_md,
@@ -530,7 +551,15 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                             interactive=False,
                             lines=2,
                         )
-                        stop_dictation = gr.Button("Stop dictation", interactive=False)
+                        with gr.Row():
+                            stop_dictation = gr.Button(
+                                "Stop dictation", interactive=False
+                            )
+                            # The mute (specs/app.md, "The mute button"): the app's, so every tab
+                            # follows it on the ASR timer.
+                            mute = gr.Button(
+                                mute_label(system), visible=system.mic is not None
+                            )
                     with gr.Column(scale=1):
                         gr.Markdown("### Vision")
                         vision_status = gr.Markdown("_Vision status…_")
@@ -598,6 +627,7 @@ def build_ui(system: AppSystem) -> gr.Blocks:
         send.click(on_send, inputs=msg, outputs=msg)  # pyright: ignore[reportAttributeAccessIssue]
         msg.submit(on_send, inputs=msg, outputs=msg)  # pyright: ignore[reportAttributeAccessIssue]
         stop_dictation.click(on_stop_dictation)  # pyright: ignore[reportAttributeAccessIssue]
+        mute.click(lambda: toggle_mute(system), outputs=[mute, asr_status])  # pyright: ignore[reportAttributeAccessIssue]
         show_debug.change(  # pyright: ignore[reportAttributeAccessIssue]
             lambda show: gr.update(visible=show),
             inputs=show_debug,
@@ -625,8 +655,15 @@ def build_ui(system: AppSystem) -> gr.Blocks:
         # delays the live text (the contrib panels above each own theirs).
         asr_timer = gr.Timer(0.2)
         asr_timer.tick(
-            lambda: (*tick_asr(system), tick_vision(system)),
-            outputs=[asr_live, asr_status, stop_dictation, asr_vad, vision_status],
+            lambda: (*tick_asr(system), mute_label(system), tick_vision(system)),
+            outputs=[
+                asr_live,
+                asr_status,
+                stop_dictation,
+                asr_vad,
+                mute,
+                vision_status,
+            ],
         )  # pyright: ignore[reportAttributeAccessIssue]
         view_timer = gr.Timer(0.2)
         view_timer.tick(  # pyright: ignore[reportAttributeAccessIssue]

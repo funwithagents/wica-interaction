@@ -52,6 +52,7 @@ Shared concepts are top-level modules of `src/wica_interaction/`; each embodimen
 | `config.py` | The shared sections (`wica`/`asr`/`vision` → `AppConfig`), each delegated to its owner's loader; the file-reading and unknown-section rules every embodiment's loader reuses | [configuration.md](configuration.md) |
 | `embodiment.py` | The `Embodiment` protocol | [embodiment.md](embodiment.md) |
 | `asr_bridge.py` | Speech-in: the `ASREngine` over the embodiment's mic, segments → `speech_input` (final only) + the live view, the dictation command | [asr-bridge.md](asr-bridge.md) |
+| `mic.py` | The mic the person can mute: the source the engine reads, silence while muted | [asr-bridge.md](asr-bridge.md) |
 | `gesture_input.py` | Vision-in: the embodiment's camera through the hand + gesture pipeline → one `hand_gesture_<n>` sign per hand, delivered on change; the "Hand signs" persona section | [gesture-input.md](gesture-input.md) |
 | `system.py` | The lifecycle: `build_system(config, embodiment)`, `wire`, start/teardown, `run_app` | [app.md](app.md) |
 | `app_ui.py` | The Gradio presentation layer: the `display_entry` hook, the page (WICA's contrib panels next to the app's ASR panel + Vision line) | [app.md](app.md) |

@@ -27,14 +27,17 @@ from wica_interaction.app_ui import (
     build_ui,
     display_entry,
     entry_display,
+    mute_label,
     tick_asr,
     tick_view,
     tick_vision,
+    toggle_mute,
 )
 from wica_interaction.asr_bridge import AsrBridge
 from wica_interaction.embodiment import EmbodimentView
 from wica_interaction.gesture_input import GestureInput
 from wica_interaction.latency import LatencyCollector
+from wica_interaction.mic import MutableMic
 from wica_interaction.system import AppSystem
 
 
@@ -108,13 +111,15 @@ class _FakeEngine:
         return {"running": True}
 
 
-def _system_with_mic(capture_error: str | None) -> AppSystem:
+def _system_with_mic(
+    capture_error: str | None, mic: MutableMic | None = None
+) -> AppSystem:
     bridge = AsrBridge(
         cast(ASREngine, _FakeEngine()),
         on_final_segment=lambda _text: None,
         mic_error=lambda: capture_error,
     )
-    return _system(bridge=bridge)
+    return _system(bridge=bridge, mic=mic)
 
 
 def _system(
@@ -123,6 +128,7 @@ def _system(
     gesture: GestureInput | None = None,
     embodiment: FakeEmbodiment | None = None,
     display_name: str | None = None,
+    mic: MutableMic | None = None,
 ) -> AppSystem:
     """A bare `AppSystem` carrying only what the view under test reads. `display_name` defaults to
     the body's, as `build_system` sets it; pass it alone for a body that failed to enter."""
@@ -137,7 +143,41 @@ def _system(
         gesture=gesture,
         missing=[],
         submit_speech=lambda _text: None,
+        mic=mic,
     )
+
+
+def test_the_mute_button_flips_the_mic_and_says_what_a_click_does() -> None:
+    """A click mutes the mic the engine reads and the status says so; a second click unmutes."""
+    mic = MutableMic()
+    system = _system_with_mic(None, mic)
+    assert mute_label(system) == "Mute microphone"
+    assert "Muted" not in tick_asr(system)[1]
+
+    label, status = toggle_mute(system)
+    assert mic.muted
+    assert label == "Unmute microphone" and mute_label(system) == label
+    assert "Muted" in status and "hears nothing" in status
+
+    label, status = toggle_mute(system)
+    assert not mic.muted
+    assert label == "Mute microphone"
+    assert "Muted" not in status
+
+
+def test_a_dead_mic_is_reported_ahead_of_the_mute() -> None:
+    mic = MutableMic()
+    mic.muted = True
+    status = tick_asr(_system_with_mic("mic stream ended", mic))[1]
+    assert "mic stream ended" in status
+    assert "Muted" not in status
+
+
+def test_without_a_mic_the_mute_does_nothing() -> None:
+    """No mic the engine reads (no ASR, or a file): a click changes nothing."""
+    system = _system_with_mic(None)
+    assert toggle_mute(system)[0] == "Mute microphone"
+    assert "Muted" not in tick_asr(system)[1]
 
 
 def test_asr_status_line_flags_a_dead_mic_stream() -> None:

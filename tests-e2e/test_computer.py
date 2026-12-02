@@ -21,6 +21,10 @@ def test_each_hand_sign_reaches_the_agent(computer: E2E) -> None:
     scenarios.hand_signs(computer)
 
 
+def test_nothing_is_heard_while_muted(computer: E2E) -> None:
+    scenarios.muted(computer)
+
+
 class TestConversation:
     """One conversation on one running app, a step per test, in order (specs/e2e.md, "The
     conversation")."""
