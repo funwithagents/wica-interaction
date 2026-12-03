@@ -8,7 +8,7 @@ records, and joins them per reaction — by span parentage only — into a ``Rea
 moment the reaction could first be perceived). The page draws records (latency_view.py); this module
 draws nothing.
 
-It also opens the app's own span for what it perceives itself (a hand sign, the robot's users):
+It also opens the app's own span for what it perceives itself (a hand sign, the people the robot sees):
 ``perception``, a root span backdated to the input's origin and current while the input is written
 to the World, so the reaction joins it like a speech reaction joins the recognizer's span.
 
@@ -152,7 +152,7 @@ class Shares:
 @dataclass(frozen=True)
 class ReactionRecord:
     reaction_id: int
-    trigger: str  # "speech", "typed", "hand sign", "user event", "follow-up", or the entry's key
+    trigger: str  # "speech", "typed", "hand sign", "person event", "follow-up", or the entry's key
     label: str
     parent_reaction_id: int | None
     origin_at: datetime
@@ -383,8 +383,8 @@ def _default_describe(entry: WorldEntry) -> str:
 
 _KIND_OF_KEY = {
     "speech_input": "typed",
-    "user_event": "user event",
-    "personal_space": "user event",
+    "person_event": "person event",
+    "personal_space": "person event",
 }
 
 
@@ -676,7 +676,7 @@ class LatencyCollector:
             "speech": "your last word",
             "typed": "the message sent",
             "hand sign": "the first frame showing the sign",
-            "user event": "the first frame that saw the person",
+            "person event": "the first frame that saw the person",
         }.get(kind, "its delivery to the agent")
 
     def _effect_label(self, command: str | None) -> str:

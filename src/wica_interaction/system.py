@@ -631,7 +631,7 @@ def _shutdown(system: AppSystem) -> None:
         except Exception:  # one teardown step must not abort the rest
             logger.exception("teardown step 'wica.close' failed")
     # The body's inputs right after the agent, before anything the body owns stops: a producer reads
-    # from the body (the robot's users and head tracking), which its exit resets.
+    # from the body (the people the robot sees and its head tracking), which its exit resets.
     if loop is not None:
         for body_input, _deliver in system.inputs:
             _run_on_loop(loop, body_input.stop(), step="input.stop")

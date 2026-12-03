@@ -406,90 +406,92 @@ def never_heard_itself(e2e: E2E) -> None:
         )
 
 
-# --- The users (the robot's; specs/e2e.md, scenarios 4 and 5) -------------------------------------
+# --- The people (the robot's; specs/e2e.md, scenarios 4 and 5) -------------------------------------
 
 
 def _changes(value: Any, kind: str) -> list[int]:
-    """The users a `user_event` value says did *kind* (`arrived`, `left`)."""
+    """The people a `person_event` value says did *kind* (`arrived`, `left`)."""
     if not isinstance(value, tuple):
         return []
-    return [c.user for c in value if getattr(c, "kind", None) == kind]
+    return [c.person for c in value if getattr(c, "kind", None) == kind]
 
 
 def _present(value: Any) -> list[int]:
-    """The users a `users_in_view` value lists."""
-    return [u.user for u in value] if isinstance(value, tuple) else []
+    """The people a `people_in_view` value lists."""
+    return [u.person for u in value] if isinstance(value, tuple) else []
 
 
 def _inside(value: Any) -> int | None:
-    """The user a `personal_space` value has inside, if any."""
-    return getattr(value, "user", None)
+    """The person a `personal_space` value has inside, if any."""
+    return getattr(value, "person", None)
 
 
-def _user_arrives(e2e: E2E) -> int:
-    """Put a person in front of the robot: the arrival is delivered, `users_in_view` lists them,
-    and the agent reacts to the arrival. Their user number."""
-    reacted = reactions_to(e2e.run, "user_event")
+def _person_arrives(e2e: E2E) -> int:
+    """Put a person in front of the robot: the arrival is delivered, `people_in_view` lists them,
+    and the agent reacts to the arrival. Their person number."""
+    reacted = reactions_to(e2e.run, "person_event")
     t = time.monotonic()
     e2e.person.arrive(PERSON_FAR)
     arrived = e2e.inputs.wait_for(
-        "user_event",
+        "person_event",
         lambda value: bool(_changes(value, "arrived")),
         within=PERSON_WITHIN_S,
         after=t,
     )
-    assert arrived is not None, e2e.inputs.delivered("user_event")
-    user = _changes(arrived.value, "arrived")[0]
+    assert arrived is not None, e2e.inputs.delivered("person_event")
+    person = _changes(arrived.value, "arrived")[0]
     listed = e2e.inputs.wait_for(
-        "users_in_view",
-        lambda value: user in _present(value),
+        "people_in_view",
+        lambda value: person in _present(value),
         within=PERSON_WITHIN_S,
         after=t,
     )
-    assert listed is not None, e2e.inputs.delivered("users_in_view")
+    assert listed is not None, e2e.inputs.delivered("people_in_view")
     assert wait_until(
-        lambda: reactions_to(e2e.run, "user_event") > reacted, REPLY_WITHIN_S
-    ), "the agent never reacted to the user arriving"
+        lambda: reactions_to(e2e.run, "person_event") > reacted, REPLY_WITHIN_S
+    ), "the agent never reacted to the person arriving"
     assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
         "the agent never settled"
     )
-    return user
+    return person
 
 
-def users(e2e: E2E) -> None:
-    """Scenario 4: nobody is announced while nobody is there; a user arriving is delivered, listed
+def people(e2e: E2E) -> None:
+    """Scenario 4: nobody is announced while nobody is there; a person arriving is delivered, listed
     and reacted to; the agent follows them (asked out loud when it did not on its own); coming into
-    the personal space and stepping back out are each delivered, waking nothing; leaving — the user
+    the personal space and stepping back out are each delivered, waking nothing; leaving — the person
     the head follows — is delivered and reacted to."""
-    since = begin(e2e, "users")
+    since = begin(e2e, "people")
 
     t = time.monotonic()
     time.sleep(QUIET_S)
-    announced = [d for d in e2e.inputs.delivered("user_event") if d.t >= t and d.value]
-    assert not announced, f"a user announced with nobody there: {announced}"
+    announced = [
+        d for d in e2e.inputs.delivered("person_event") if d.t >= t and d.value
+    ]
+    assert not announced, f"a person announced with nobody there: {announced}"
 
     arrived_at = time.monotonic()
-    user = _user_arrives(e2e)
+    person = _person_arrives(e2e)
 
     def following(value: Any) -> bool:
-        return getattr(value, "user", None) is not None
+        return getattr(value, "person", None) is not None
 
     if not any(
         following(d.value)
-        for d in e2e.inputs.delivered("tracked_user")
+        for d in e2e.inputs.delivered("tracked_person")
         if d.t >= arrived_at
     ):
         e2e.run.report_issue(
             "minor",
-            "the agent did not follow the user who came into view on its own",
-            repr([d.value for d in e2e.inputs.delivered("tracked_user")]),
+            "the agent did not follow the person who came into view on its own",
+            repr([d.value for d in e2e.inputs.delivered("tracked_person")]),
         )
         e2e.person.say("Please look at me while we talk.")
     tracked = e2e.inputs.wait_for(
-        "tracked_user", following, within=SPOKEN_WITHIN_S, after=arrived_at
+        "tracked_person", following, within=SPOKEN_WITHIN_S, after=arrived_at
     )
     assert tracked is not None, (
-        e2e.inputs.delivered("tracked_user"),
+        e2e.inputs.delivered("tracked_person"),
         [e.name for e in e2e.run.timeline() if e.kind == "command_issued"],
     )
     assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
@@ -506,7 +508,7 @@ def users(e2e: E2E) -> None:
     )
     assert inside is not None, (
         e2e.inputs.delivered("personal_space"),
-        e2e.inputs.delivered("tracked_user")[-3:],
+        e2e.inputs.delivered("tracked_person")[-3:],
     )
 
     t = time.monotonic()
@@ -522,31 +524,31 @@ def users(e2e: E2E) -> None:
         "the personal space woke the agent"
     )
 
-    reacted = reactions_to(e2e.run, "user_event")
+    reacted = reactions_to(e2e.run, "person_event")
     t = time.monotonic()
     e2e.person.leave()
     left = e2e.inputs.wait_for(
-        "user_event",
+        "person_event",
         lambda value: bool(_changes(value, "left")),
         within=GONE_WITHIN_S,
         after=t,
     )
-    assert left is not None, e2e.inputs.delivered("user_event")
+    assert left is not None, e2e.inputs.delivered("person_event")
     assert wait_until(
-        lambda: reactions_to(e2e.run, "user_event") > reacted, REPLY_WITHIN_S
-    ), "the agent never reacted to the user leaving"
+        lambda: reactions_to(e2e.run, "person_event") > reacted, REPLY_WITHIN_S
+    ), "the agent never reacted to the person leaving"
     assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
         "the agent never settled"
     )
-    e2e.run.note(f"the person was user {user}")
+    e2e.run.note(f"the person was number {person}")
     assert_checks(e2e, since=since)
 
 
-def a_move_keeps_the_user(e2e: E2E) -> None:
-    """Scenario 5: with a user in front of it, the robot plays an emotion — its head turned away for
-    part of it — and the user is not reported gone."""
-    since = begin(e2e, "a move keeps the user")
-    _user_arrives(e2e)
+def a_move_keeps_the_person(e2e: E2E) -> None:
+    """Scenario 5: with a person in front of it, the robot plays an emotion — its head turned away for
+    part of it — and the person is not reported gone."""
+    since = begin(e2e, "a move keeps the person")
+    _person_arrives(e2e)
 
     asked = time.monotonic()
     e2e.person.say("Can you show me that you are happy?")
@@ -557,10 +559,10 @@ def a_move_keeps_the_user(e2e: E2E) -> None:
     time.sleep(AFTER_A_MOVE_S)
     gone = [
         d
-        for d in e2e.inputs.delivered("user_event")
+        for d in e2e.inputs.delivered("person_event")
         if d.t >= asked and _changes(d.value, "left")
     ]
-    assert not gone, f"the user was reported gone during an emotion: {gone}"
+    assert not gone, f"the person was reported gone during an emotion: {gone}"
     assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
         "the agent never settled"
     )

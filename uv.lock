@@ -3782,7 +3782,7 @@ wheels = [
 [[package]]
 name = "reachy-mini-bridge"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/reachy-mini-bridge?rev=main#f0310f8d0f4278b3eb94f05de24751a612894853" }
+source = { git = "https://github.com/funwithagents/reachy-mini-bridge?rev=main#55c93738200a390e8c541b61f872bf82f3033511" }
 dependencies = [
     { name = "numpy" },
     { name = "opentelemetry-api" },

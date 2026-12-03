@@ -1,15 +1,15 @@
-"""What the page shows of the Reachy Mini: its camera with the detected faces, and its users.
+"""What the page shows of the Reachy Mini: its camera with the detected faces, and its people.
 
 The robot's ``view()`` (specs/reachy-embodiment.md, "The page view"; specs/embodiment.md, "``view()``
 is display-ready"). Everything is read from the bridge's published reports — ``camera``,
-``faces``, ``users``, ``head_tracking`` — so a tick is a few attribute reads and some numpy, no
+``faces``, ``people``, ``head_tracking`` — so a tick is a few attribute reads and some numpy, no
 round trip to the robot.
 
 - The frame: a green square on each detected face, the one the head follows drawn thicker, the
   picture mirrored like a selfie, and each face's ``#<track_id>`` stamped after the flip so it reads
   the right way round.
-- The status: whom the head follows, then one row per user present — who is *present*, which
-  outlasts who is in the picture: through an emotion that turns the head away, a user stays listed,
+- The status: whom the head follows, then one row per person present — who is *present*, which
+  outlasts who is in the picture: through an emotion that turns the head away, a person stays listed,
   out of view, under the same number.
 """
 
@@ -19,10 +19,10 @@ from collections.abc import Sequence
 
 import numpy as np
 import numpy.typing as npt
-from reachy_mini_bridge import HeadTrackingReport, ReachyMiniBridge, UsersReport
+from reachy_mini_bridge import HeadTrackingReport, PeopleReport, ReachyMiniBridge
 
 from wica_interaction.embodiment import EmbodimentView, display_frame
-from wica_interaction.reachy.users import place, rounded, side_of
+from wica_interaction.reachy.people import place, rounded, side_of
 
 # A face's square: its side as a share of the frame's height, and its colour (RGB).
 FACE_MARKER_SIZE = 0.15
@@ -47,12 +47,12 @@ _GLYPHS: dict[str, tuple[str, ...]] = {
 }
 
 
-def robot_view(bridge: ReachyMiniBridge, *, users: bool) -> EmbodimentView:
+def robot_view(bridge: ReachyMiniBridge, *, people: bool) -> EmbodimentView:
     """The page's view of the robot: the camera's newest frame with the faces of the newest face
-    report, mirrored; and, when the robot sees people (*users*: a detector configured), the head line
-    and the users table. Nothing to show before the first frame or after the session."""
+    report, mirrored; and, when the robot sees people (*people*: a detector configured), the head line
+    and the people table. Nothing to show before the first frame or after the session."""
     tracking = bridge.head_tracking.value
-    status = users_markdown(bridge.users.value, tracking) if users else ""
+    status = people_markdown(bridge.people.value, tracking) if people else ""
     camera = bridge.camera.latest()
     if camera is None:
         return EmbodimentView(status=status)
@@ -147,7 +147,7 @@ def _stamp_label(
 
 def head_line(tracking: HeadTrackingReport) -> str:
     """Whom the head follows: ``follows #4`` (pinned or not), ``watching`` (waiting for a pinned
-    user it does not follow), or ``tracking off``."""
+    person it does not follow), or ``tracking off``."""
     if not tracking.active:
         return "**Head:** tracking off"
     pinned = tracking.pinned_track_id
@@ -158,27 +158,27 @@ def head_line(tracking: HeadTrackingReport) -> str:
     return f"**Head:** watching{waiting}"
 
 
-def users_markdown(users: UsersReport, tracking: HeadTrackingReport) -> str:
-    """Under a "Users" subheading, the head line, then one row per user present: ``●`` on the one the head follows, whether
+def people_markdown(people: PeopleReport, tracking: HeadTrackingReport) -> str:
+    """Under a "People" subheading, the head line, then one row per person present: ``●`` on the one the head follows, whether
     they were seen on the last observation and the camera frames where they are, how long they have
     been missing in view, and where they are — the side and distance as the agent is told them (the
     camera's own left and right, not the mirrored picture's)."""
-    head = f"#### Users\n\n{head_line(tracking)}"
-    if not users.active:
+    head = f"#### People\n\n{head_line(tracking)}"
+    if not people.active:
         return f"{head}\n\n_No detector is looking._"
-    if not users.users:
+    if not people.people:
         return f"{head}\n\n_Nobody present._"
     followed = tracking.track_id if tracking.active else None
     rows = [
-        "| user | seen | in view | missing | where |",
+        "| person | seen | in view | missing | where |",
         "|---|---|---|---|---|",
     ]
-    for user in users.users:
-        mark = "● " if user.track_id == followed else ""
-        where = place(side_of(user.face), rounded(user.face.distance_m))
+    for person in people.people:
+        mark = "● " if person.track_id == followed else ""
+        where = place(side_of(person.face), rounded(person.face.distance_m))
         rows.append(
-            f"| {mark}#{user.track_id} | {_yes(user.seen)} | {_yes(user.in_view)} | "
-            f"{user.missing_s:.1f} s | {where} |"
+            f"| {mark}#{person.track_id} | {_yes(person.seen)} | {_yes(person.in_view)} | "
+            f"{person.missing_s:.1f} s | {where} |"
         )
     return f"{head}\n\n" + "\n".join(rows)
 
