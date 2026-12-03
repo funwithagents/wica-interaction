@@ -10,7 +10,7 @@ code:
   - src/wica_interaction/computer/embodiment.py
   - src/wica_interaction/computer/audio_processing.py
   - src/wica_interaction/reachy/embodiment.py
-  - src/wica_interaction/reachy/users.py
+  - src/wica_interaction/reachy/people.py
 tests:
   - tests/test_latency.py
   - tests/test_latency_view.py
@@ -20,7 +20,7 @@ tests:
   - tests/test_gesture_input.py
   - tests/computer/test_embodiment.py
   - tests/reachy/test_embodiment.py
-  - tests/reachy/test_users.py
+  - tests/reachy/test_people.py
 ---
 
 # The latency view
@@ -51,7 +51,7 @@ Before this spec only the agent's own share was measured (WICA's `ReactionTrace`
 |---|---|---|---|
 | `speech` | an `asr_engine.segment` span among the reaction span's ancestors | the end of the last speech frame: the segment span's start, when its `asr_engine.speech_end_source` is `vad` | no VAD, a gate that failed open, no speech detected: the span starts at `finalized`, the measure starts there, flagged `origin unknown` |
 | `hand sign` | a `wica_interaction.perception` span among the ancestors, trigger `hand sign` | the first frame of the unbroken run that showed the sign | a `hand_gesture_<n>` write with no perception span: the measure starts at the write, flagged |
-| `user event` (robot) | a perception span, trigger `user event` | for an arrival, the first sighting of the arriving user's track; otherwise the report's frame | a `user_event` or `personal_space` write with no perception span: from the write, flagged |
+| `person event` (robot) | a perception span, trigger `person event` | for an arrival, the first sighting of the arriving person's track; otherwise the report's frame | a `person_event` or `personal_space` write with no perception span: from the write, flagged |
 | `follow-up` | the parent trigger is a Command's completion (`agent:command:<call_id>`) or the `agent:next` note | the trigger's World write | — |
 | `typed` | a `speech_input` write with no segment span above it | the World write | — |
 
@@ -90,7 +90,7 @@ A reaction has a head (what led to the World write), a middle (the agent) and a 
 |---|---|---|
 | `speech` | `You`, `Hearing` | **you speaking** (`You`): the voice detector's start of speech (`asr_engine.speech_started_unix_ns`) → its end, when both are known. **transcribing as you speak** (context, below): the recognizer's first partial transcript → `finalized`. **waiting for end of turn** (*wait*): end of speech → `end_decided`, when both are known; its detail names who decided: `silence <min_silence_duration_ms> ms` (`asr_engine.end_decided_by` is `vad_gate`) or `the recognizer's end of turn` (`module`). **final transcript** (*work*): → `finalized`; its detail: `arrives with the recognizer's end of turn` when the recognizer decided (its final and its decision are one message, so this step is about zero and the recognizer's own work sits in the wait before it), `the whole transcription: no partial came before` when no partial preceded it (a batch recognizer), `what was left to transcribe after the end of turn` otherwise. When the span carries `asr_engine.segmentation.end_of_speech_timeout_s`, the last part of the final transcript, as long as that timer and no longer than the step, is a separate **dictation silence timer** step (*wait*). **handed to the agent** (*work*): `finalized` → the World write. With the end of speech unknown, a zero-length **before the final transcript** step (*not measured*) comes first |
 | `hand sign` | `Seeing` | the perception span's steps (below), then **handed to the agent** (*work*): → the World write |
-| `user event` | `Seeing` | **confirming the person** (*wait*, arrivals only): first sighting → the report's frame; then **handed to the agent** |
+| `person event` | `Seeing` | **confirming the person** (*wait*, arrivals only): first sighting → the report's frame; then **handed to the agent** |
 | `typed`, `follow-up` | — | none |
 
 **Transcribing as you speak** is a context step: a streaming recognizer starts as the voice detector opens and sends partial transcripts while the person speaks, so recognition overlaps the speech. The ASR bridge reports when each stretch of speech's first partial was emitted (`on_speech`, [asr-bridge.md](asr-bridge.md)), and the collector joins it to the segment by its exact start of speech, the integer nanoseconds `asr-engine` puts in `asr_engine.speech_started_unix_ns`. It is drawn thinner and lighter, under the steps it overlaps, and counts in no share. A recognizer that sends no partial before the end of turn has none.
@@ -195,16 +195,16 @@ The recognizer opens its own span. For what this app perceives itself, it opens 
 |---|---|---|
 | Tracer | `wica_interaction` | every span this app opens |
 | Span | `wica_interaction.perception` | one delivered perception, from its origin to the end of its World write. Always a root span, whatever is current |
-| Attribute | `wica_interaction.trigger` | the trigger kind: `hand sign`, `user event` |
+| Attribute | `wica_interaction.trigger` | the trigger kind: `hand sign`, `person event` |
 | Span | `wica_interaction.step` | one step of the head, a child of the perception span, with explicit start and end times |
 | Attribute | `wica_interaction.step.name`, `wica_interaction.step.kind` | the step's name; its kind |
 
 - The producer opens it when it delivers, **backdated to the origin**, current during the World write, so the reaction descends from it.
 - **Hand signs.** `HoldFilter` keeps with a candidate the `FrameStamp` of its first observation: the frame's `ts`, the result's `StageTiming`s, and when the watcher read it ([gesture-input.md](gesture-input.md)). When the hold elapses on a sign, `GestureInput` opens the span with, per stage, **waiting for \<stage\>** (*wait*, the stage's pacing) and the stage's work (`hand detection`, `classification`; another stage under its own name), then **read by the app** (*work*, the watcher reading the result) and **holding the sign** (*wait*, to the delivery). A stage's start a few microseconds before the previous stamp is the clock's resolution, floored at it. A release (`None`) wakes nobody and opens no span.
-- **The robot's users.** `UsersInput` opens it around each `user_event` write ([reachy-embodiment.md](reachy-embodiment.md)).
+- **The robot's people.** `PeopleInput` opens it around each `person_event` write ([reachy-embodiment.md](reachy-embodiment.md)).
 - **Continuous work gets no span.** Frames, detections and stage results are stamps on values, read when a perception is delivered.
 
-**Clocks.** Every stamp in a record is wall-clock UTC, the clock of WICA's records and of OpenTelemetry. `vision-modules` and the bridge stamp on `time.perf_counter()`; `wall_clock_ns` converts such a stamp by reading `time.perf_counter()` and the wall clock together, and the users input uses the bridge's own `tracing.wall_clock`. The hold filter's logic stays on `time.monotonic()`: it answers "has enough time passed?", not "when did this happen?".
+**Clocks.** Every stamp in a record is wall-clock UTC, the clock of WICA's records and of OpenTelemetry. `vision-modules` and the bridge stamp on `time.perf_counter()`; `wall_clock_ns` converts such a stamp by reading `time.perf_counter()` and the wall clock together, and the people input uses the bridge's own `tracing.wall_clock`. The hold filter's logic stays on `time.monotonic()`: it answers "has enough time passed?", not "when did this happen?".
 
 ### Installing the SDK
 
@@ -297,12 +297,12 @@ Four parts, drawn by pure functions from a `LatencySnapshot` to markup (`latency
 First on the page, full width above the Conversation and Camera row, under a **Latency** heading:
 
 1. **The glance line.** For the newest record with a total: the total, one bar split into input, agent and output, the waits lighter, the three phases in seconds with the input's and the agent's waits, and the median and 90th percentile of its trigger kind.
-2. **The live timeline.** The last 30 seconds, one row per lane, named after who does what: `You` (the person speaking, from the recognizer's speech stamps, the first interim opening a stretch and the final ending it), `Hearing` (the recognizer), `Seeing` (the hand pipeline, the robot's users), `Agent`, `Voice`, `Actions`. A step still running is drawn up to now and grows. A dropped input is a red mark on the `Agent` row. A legend names the kinds.
+2. **The live timeline.** The last 30 seconds, one row per lane, named after who does what: `You` (the person speaking, from the recognizer's speech stamps, the first interim opening a stretch and the final ending it), `Hearing` (the recognizer), `Seeing` (the hand pipeline, the robot's people), `Agent`, `Voice`, `Actions`. A step still running is drawn up to now and grows. A dropped input is a red mark on the `Agent` row. A legend names the kinds.
 
 On the page's **Latency** tab, next to the **Interaction** tab that holds everything else:
 
 3. **The summary and the table.** The statistics as a table per trigger kind, a **Reset statistics** button, then one row per record, top to bottom in the order they happened: number, trigger, label, `input: wait`, `input: work`, `agent: wait`, `agent: work`, `output`, the total, the flags. A follow-up sits right under its parent, indented with `↳`, a follow-up of a follow-up further. The table is the app's own markup (`latency_view.table`) in a `gr.HTML` with browser code of its own, not a `gr.Dataframe`: a Dataframe draws only the rows in view, measured from its size, so rows added while that size stays put did not show until the frame was resized. The table is redrawn whole on each change, scrolls inside a fixed height (360 px) under its pinned header row, and its browser code (`js_on_load`) keeps the reader's place across redraws. It **follows the newest row** while the newest is the one selected and the table is scrolled to the bottom; a click on a row selects it, through the server function `select_reaction`; the **Latest ↓** button scrolls down and selects the newest. With none selected, the newest record's waterfall is shown and followed.
-4. **The waterfall** of the selected record, titled with both ends of its measure — `reaction 9 · hand sign · 1.77 s from the first frame showing the sign to the first audio sent to the robot (say)`, the origin's label by trigger kind (`your last word`, `the message sent`, `the first frame showing the sign`, `the first frame that saw the person`, `the end of <command>`, `the agent's note to go on`; `the final transcript` or `its delivery to the agent` when the origin is unknown) — with the effect's `note` and an unknown origin each on a line of their own under it: every step on one time axis, one row each, grouped by lane and labelled `<lane> · <plain name> · <detail>`, the origin dashed and the effect start in red with its note, then two thin signal rows on the same axis, whichever reaction each bar belongs to: **inputs** (the person speaking, every delivered perception) and **outputs** (every Command's effect: the voice heard, the robot moving, an action running), each bar in its lane's colour. The inputs row lacks what woke nothing (a sign held and released, a user the robot does not attend to): the app does not record those yet.
+4. **The waterfall** of the selected record, titled with both ends of its measure — `reaction 9 · hand sign · 1.77 s from the first frame showing the sign to the first audio sent to the robot (say)`, the origin's label by trigger kind (`your last word`, `the message sent`, `the first frame showing the sign`, `the first frame that saw the person`, `the end of <command>`, `the agent's note to go on`; `the final transcript` or `its delivery to the agent` when the origin is unknown) — with the effect's `note` and an unknown origin each on a line of their own under it: every step on one time axis, one row each, grouped by lane and labelled `<lane> · <plain name> · <detail>`, the origin dashed and the effect start in red with its note, then two thin signal rows on the same axis, whichever reaction each bar belongs to: **inputs** (the person speaking, every delivered perception) and **outputs** (every Command's effect: the voice heard, the robot moving, an action running), each bar in its lane's colour. The inputs row lacks what woke nothing (a sign held and released, a person the robot does not attend to): the app does not record those yet.
 
 - **The kinds are told apart by pattern as well as colour**: work solid, a wait light, not measured hatched (drawn at a minimum width when it has no length), an effect darkest.
 - **Refresh.** `LatencyPanel.tick`, on a timer of its own at 0.2 s, returns each part, or `gr.skip()` when it is what was last sent: an idle page sends nothing, and an idle timeline renders constant markup. The summary, the table and the waterfall are read only while the Latency tab is open.
@@ -319,7 +319,7 @@ Under the stage rates, the Vision panel shows, for the newest classifier result,
 - **`app_ui.py`**: `LatencyPanel`, the components, the timer, the row selection and the reset button; the collector's labels from the page's display hook.
 - **`system.py`**: the collector and `install_tracing` before `Wica.init`, `attach` after it; the embodiment's `effects()` handed over in `wire`; `AppSystem.latency`.
 - **`asr_bridge.py`**: `on_speech`, the person's speech for the `You` row ([asr-bridge.md](asr-bridge.md)).
-- **`gesture_input.py`**, **`reachy/users.py`**: the perception span when they deliver.
+- **`gesture_input.py`**, **`reachy/people.py`**: the perception span when they deliver.
 - **`computer/embodiment.py`**, **`reachy/embodiment.py`**: `effects()`; **`computer/audio_processing.py`**: the stream's output latency.
 
 ## Open questions

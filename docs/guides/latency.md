@@ -13,7 +13,7 @@ Each reaction is measured from the moment the person finished giving their input
 | speech | the end of the last word the voice-activity detector heard. Without a VAD (`asr.engine.vad` absent), or once it has failed open, the start is unknown: the measure starts when the final transcript was produced, and the reaction is flagged `origin unknown` |
 | typed text | the moment it was sent |
 | hand sign | the first camera frame that showed the sign, before the hold ([hand-signs.md](hand-signs.md)) |
-| user event (robot) | for an arrival, the first frame that saw the person, before the robot confirmed them; otherwise the frame that was reported |
+| person event (robot) | for an arrival, the first frame that saw the person, before the robot confirmed them; otherwise the frame that was reported |
 | follow-up | the end of the command, or the note, that woke the agent again |
 
 What comes before that start is not measured: the camera's own delay, the microphone's capture delay, the moment a sign was really shown.
@@ -34,7 +34,7 @@ A reaction that speaks and acts ends at whichever comes first. A reaction that d
 ### At the top of the page
 
 - **The glance line**: the last reaction's total, as one bar split into input (to the World write), agent (to the start of the command that took effect) and output (to its effect). Configured waits are lighter, and the input's and the agent's waits are given apart: the end of turn or a sign's hold is not the agent gathering its inputs. The median and 90th percentile of its kind of trigger sit beside it.
-- **The timeline**: the last 30 seconds, one row per lane. *You* is the person speaking, *Hearing* the speech recognizer, *Seeing* the hand pipeline and the robot's users, *Agent* the model, *Voice* and *Actions* what the body did. A step still running grows, a command whose effect is not known yet included (shown *in progress*). A red mark on the *Agent* row is an input dropped because the agent was busy.
+- **The timeline**: the last 30 seconds, one row per lane. *You* is the person speaking, *Hearing* the speech recognizer, *Seeing* the hand pipeline and the robot's people, *Agent* the model, *Voice* and *Actions* what the body did. A step still running grows, a command whose effect is not known yet included (shown *in progress*). A red mark on the *Agent* row is an input dropped because the agent was busy.
 
 Each step is drawn as one of three kinds:
 
@@ -76,7 +76,7 @@ A step named after a library's event is shown in plain words; the hover text kee
 
 - **The statistics**: per kind of trigger, the count, the median and the 90th percentile of the total, and the median of each phase. The first reaction of the run is cold and left out, and so are follow-ups, reactions whose start is unknown and reactions that failed. **Reset statistics** starts them over.
 - **The table**: one row per reaction, top to bottom in the order they happened, scrolling under its header row, a follow-up right under the reaction it follows, indented. Its columns, in seconds: *input: wait* (the end of turn, a sign's hold, the stages' pacing), *input: work* (the final transcript, detection and classification), *agent: wait* (gathering inputs), *agent: work* (the prompt and the model), *output* (the voice or the action up to its effect), then the total and the flags. While the newest row is selected and the table is scrolled to the bottom, it follows each new reaction; select an older row and it stays put while you read. **Latest ↓** scrolls down and selects the newest again.
-- **The waterfall** of the row you select, the newest by default: every step on one time axis, one row each, the start dashed and the effect in red. Under it, two signal rows on the same axis: *inputs*, your speech and every sign or user the app delivered, and *outputs*, every effect (the voice heard, the robot moving), whichever reaction they belong to. A bar can be checked by eye against them, and a reaction overlapping another shows. What woke nothing is not on them yet.
+- **The waterfall** of the row you select, the newest by default: every step on one time axis, one row each, the start dashed and the effect in red. Under it, two signal rows on the same axis: *inputs*, your speech and every sign or person the app delivered, and *outputs*, every effect (the voice heard, the robot moving), whichever reaction they belong to. A bar can be checked by eye against them, and a reaction overlapping another shows. What woke nothing is not on them yet.
 
 ### The flags
 

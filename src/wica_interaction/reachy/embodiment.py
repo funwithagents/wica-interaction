@@ -6,7 +6,7 @@ protocol the shared lifecycle is written against: ``say`` out of the robot's spe
 reader of the microphone), ``RobotCameraFeed`` over its camera feed
 (``bridge.camera``, the bridge's one reader of the camera), and the action Commands of
 [robot_control.py](robot_control.py) — following a person with its head among them, when it sees
-people: with a face detector configured, ``UsersInput`` ([users.py](users.py)) tells the agent who
+people: with a face detector configured, ``PeopleInput`` ([people.py](people.py)) tells the agent who
 arrives and leaves, who is present, who is in its personal space and whom it follows, through
 ``inputs()``. All of it rides the *same*
 bridge instance — one robot connection,
@@ -46,8 +46,8 @@ from wica_interaction.embodiment import (
 from wica_interaction.gesture_input import CameraFeed
 from wica_interaction.latency import EffectStart
 from wica_interaction.reachy.config import ReachyConfig
+from wica_interaction.reachy.people import PeopleInput, people_prompt_section
 from wica_interaction.reachy.robot_control import RobotControl, emotions_prompt_section
-from wica_interaction.reachy.users import UsersInput, users_prompt_section
 from wica_interaction.reachy.view import robot_view
 from wica_interaction.sayable import speakable
 
@@ -204,7 +204,7 @@ class ReachyEmbodiment:
         self._injected = bridge is not None
         self._mic: RobotMicSource | None = None
         self._emotions: tuple[str, ...] | None = None
-        self._users: UsersInput | None = None
+        self._people: PeopleInput | None = None
         self.missing: list[str] = []
 
     async def enter(self) -> None:
@@ -247,25 +247,25 @@ class ReachyEmbodiment:
             self.missing.append(f"Robot: emotions unavailable: {exc}")
         self._mic = RobotMicSource(bridge)
         if self._config.reachy.face_detection.detector is not None:
-            await self._see_users(bridge)
+            await self._see_people(bridge)
 
-    async def _see_users(self, bridge: ReachyMiniBridge) -> None:
-        """With a face detector configured: detection on for the whole session, and the users
-        input built (the lifecycle starts it once the agent runs). The users the agent is told
-        about are the bridge's users present, which exist only while detection runs — tracking
+    async def _see_people(self, bridge: ReachyMiniBridge) -> None:
+        """With a face detector configured: detection on for the whole session, and the people
+        input built (the lifecycle starts it once the agent runs). The people the agent is told
+        about are the bridge's people present, which exist only while detection runs — tracking
         alone would not keep it running: the agent's ``stop_tracking`` would stop the loop and every
-        user would leave. A failure costs the users (no input, no tracking Commands), never the
+        person would leave. A failure costs the people (no input, no tracking Commands), never the
         rest of the robot."""
         try:
             if not self._config.reachy.face_detection.enabled:
                 logger.info(
-                    "face detection turned on for the session: the users input needs it "
+                    "face detection turned on for the session: the people input needs it "
                     "(reachy.face_detection.enabled is false in the config)"
                 )
                 await bridge.set_face_detection(True)
-            self._users = UsersInput(bridge)
-        except Exception as exc:  # noqa: BLE001 - the users degrade alone, never the robot
-            self.missing.append(f"Users: {exc}")
+            self._people = PeopleInput(bridge)
+        except Exception as exc:  # noqa: BLE001 - the people degrade alone, never the robot
+            self.missing.append(f"People: {exc}")
 
     async def exit(self) -> None:
         """Stop the bridge's session: the motion loop, the camera feed, the media session, the
@@ -313,12 +313,12 @@ class ReachyEmbodiment:
         naming the names fetched at enter), the motors, and — when it sees people — tracking."""
         assert self._bridge is not None
         return RobotControl(
-            self._bridge, emotions=self._emotions, tracking=self._users is not None
+            self._bridge, emotions=self._emotions, tracking=self._people is not None
         ).commands()
 
     def inputs(self) -> Sequence[Input]:
-        """The users in view, when the robot sees people (a face detector configured)."""
-        return (self._users,) if self._users is not None else ()
+        """The people in view, when the robot sees people (a face detector configured)."""
+        return (self._people,) if self._people is not None else ()
 
     def effects(self) -> Mapping[str, EffectStart]:
         """The voice's first audio handed to the robot's speaker, and an emotion's first motion
@@ -338,18 +338,18 @@ class ReachyEmbodiment:
 
     def view(self) -> EmbodimentView:
         """The robot on the page: its camera with the detected faces and their numbers, and — when
-        it sees people — whom the head follows and the users present (``reachy/view.py``). Nothing
+        it sees people — whom the head follows and the people present (``reachy/view.py``). Nothing
         before the robot came up."""
         if self._bridge is None:
             return EmbodimentView()
-        return robot_view(self._bridge, users=self._users is not None)
+        return robot_view(self._bridge, people=self._people is not None)
 
     @property
     def prompt_addendum(self) -> str:
-        """The emotion names, when fetched, then the users section, when the robot sees people."""
+        """The emotion names, when fetched, then the people section, when the robot sees people."""
         sections = []
         if self._emotions:
             sections.append(emotions_prompt_section(self._emotions))
-        if self._users is not None:
-            sections.append(users_prompt_section())
+        if self._people is not None:
+            sections.append(people_prompt_section())
         return "".join(sections)

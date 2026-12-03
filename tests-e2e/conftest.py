@@ -46,15 +46,15 @@ from wica_interaction.system import AppSystem, _shutdown, _start, build_system, 
 CONFIGS = Path(__file__).resolve().parent / "configs"
 
 # The app's inputs a scenario reads back: speech, the hands (`vision.max_hands` is 2) and, on the
-# robot, its users (an entry a body does not register is skipped).
+# robot, the people it sees (an entry a body does not register is skipped).
 INPUT_KEYS = (
     "speech_input",
     "hand_gesture_1",
     "hand_gesture_2",
-    "user_event",
-    "users_in_view",
+    "person_event",
+    "people_in_view",
     "personal_space",
-    "tracked_user",
+    "tracked_person",
 )
 
 # Each photo's prop is 0.36 m wide (0.24 m tall): the size the hand-render spike validated.

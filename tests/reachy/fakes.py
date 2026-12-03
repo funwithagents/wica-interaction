@@ -135,7 +135,7 @@ class FakeReachyMiniBridge:
 class ScriptedFaces:
     """A `FaceDetector` for the bridge's `custom` source, scripted by the test: `show` the faces the
     next frames hold, `hide` them all. The bridge runs it once per frame of its `fake` backend (a
-    small synthetic frame), so everything downstream — the confirmation of a user, the tracks, the
+    small synthetic frame), so everything downstream — the confirmation of a person, the tracks, the
     departures, the head tracker's pin and personal space — is the real bridge's.
 
     A face is placed by `x` (the bridge's normalised image coordinate, -1 left … 1 right) and `size`

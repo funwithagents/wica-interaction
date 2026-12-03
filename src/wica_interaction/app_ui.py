@@ -564,7 +564,7 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                         gr.Markdown("### Vision")
                         vision_status = gr.Markdown("_Vision status…_")
                         # What the body knows of what it sees: on the robot, whom the head follows and
-                        # the users present.
+                        # the people present.
                         camera_status = gr.Markdown("_No camera frame yet._")
                         if system.gesture is not None:
                             # As in the vision-modules hand demo: save what each stage last consumed.

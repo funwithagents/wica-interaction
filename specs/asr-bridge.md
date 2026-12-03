@@ -94,7 +94,7 @@ class MutableMic:  # an asr-engine AudioSource
 - **Words are discarded, not held back.** What is said while muted is never recognized; unmuting replays nothing.
 - **A sentence cut by the mute ends there.** Silence closes the utterance in progress, and what was said before muting is delivered as usual.
 - **A dictation stays open.** The mute does not end a dictation in progress; it only removes audio from it. In `timeout` mode the silence closes the passage as any pause does. In `trigger_word` mode no timer runs, so the passage stays open across the mute, and what is said before and after it arrives as one passage.
-- **Only hearing is muted.** Typed text still reaches the agent, the agent still speaks, hand signs and the robot's users still wake it.
+- **Only hearing is muted.** Typed text still reaches the agent, the agent still speaks, hand signs and the robot's people still wake it.
 - **It is the app's, not a browser tab's.** Every open page shows the same state. The app starts unmuted; the mute is not in the config.
 - **The agent is not told.** A muted person is, to the agent, a silent person: no World entry, no persona line.
 - **The voice activity reads "no speech" while muted**, since silence is what the VAD hears. The page says the mic is muted ahead of it, so a mute never reads as a dead microphone.

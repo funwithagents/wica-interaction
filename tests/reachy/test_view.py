@@ -1,8 +1,8 @@
 """Functional tests for the robot's page view (specs/reachy-embodiment.md, "The page view").
 
-The drawing and the users table are pinned as pure functions; `robot_view` is driven over a real
+The drawing and the people table are pinned as pure functions; `robot_view` is driven over a real
 `ReachyMiniBridge` on its `fake` backend, its face detector a `ScriptedFaces` (the bridge's `custom`
-source), so the faces, users and head tracking it shows are what the bridge actually published.
+source), so the faces, people and head tracking it shows are what the bridge actually published.
 """
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ import numpy as np
 from reachy_mini_bridge import (
     Face,
     HeadTrackingReport,
+    PeopleReport,
+    Person,
     ReachyMiniBridge,
-    User,
-    UsersReport,
 )
 from reachy_mini_bridge.config import ReachyMiniConfig
 
@@ -32,8 +32,8 @@ from wica_interaction.reachy.view import (
     FACE_MARKER_RGB,
     draw_faces,
     head_line,
+    people_markdown,
     robot_view,
-    users_markdown,
 )
 
 GREEN = np.array(FACE_MARKER_RGB, dtype=np.uint8)
@@ -81,11 +81,11 @@ def test_a_label_goes_below_the_square_at_the_top_of_the_frame() -> None:
     assert rows.max() > half + 2  # glyphs under the square's bottom edge
 
 
-# --- The users table ---------------------------------------------------------------------------------
+# --- The people table ---------------------------------------------------------------------------------
 
 
-def _user(track_id: int, *, x: float = 0.0, in_view: bool = True) -> User:
-    return User(
+def _person(track_id: int, *, x: float = 0.0, in_view: bool = True) -> Person:
+    return Person(
         track_id=track_id,
         seen=in_view,
         in_view=in_view,
@@ -96,8 +96,8 @@ def _user(track_id: int, *, x: float = 0.0, in_view: bool = True) -> User:
     )
 
 
-def _users(*users: User, active: bool = True) -> UsersReport:
-    return UsersReport(users=users, arrived=(), left=(), ts=0.0, active=active)
+def _people(*people: Person, active: bool = True) -> PeopleReport:
+    return PeopleReport(people=people, arrived=(), left=(), ts=0.0, active=active)
 
 
 def _tracking(**fields: Any) -> HeadTrackingReport:
@@ -125,18 +125,18 @@ def test_the_head_line_says_whom_the_head_follows() -> None:
     )
 
 
-def test_the_users_table_lists_who_is_present_and_marks_the_followed_one() -> None:
-    text = users_markdown(
-        _users(_user(3), _user(5, x=-0.8, in_view=False)), _tracking(track_id=3)
+def test_the_people_table_lists_who_is_present_and_marks_the_followed_one() -> None:
+    text = people_markdown(
+        _people(_person(3), _person(5, x=-0.8, in_view=False)), _tracking(track_id=3)
     )
-    assert text.startswith("#### Users\n\n**Head:** follows #3\n\n| user |")
+    assert text.startswith("#### People\n\n**Head:** follows #3\n\n| person |")
     assert "| ● #3 | yes | yes | 0.0 s | about 0.7 m away, in front of you |" in text
     # Out of view through a move of the robot's own: still present, under the same number.
     assert "| #5 | no | no | 1.5 s | about 0.7 m away, to your left |" in text
-    assert users_markdown(_users(), _tracking(active=False)).endswith(
+    assert people_markdown(_people(), _tracking(active=False)).endswith(
         "_Nobody present._"
     )
-    assert users_markdown(_users(active=False), _tracking(active=False)).endswith(
+    assert people_markdown(_people(active=False), _tracking(active=False)).endswith(
         "_No detector is looking._"
     )
 
@@ -153,31 +153,31 @@ async def _until(predicate: Callable[[], bool], timeout: float = 6.0) -> bool:
     return predicate()
 
 
-def test_the_page_shows_the_robots_camera_its_faces_and_its_users() -> None:
+def test_the_page_shows_the_robots_camera_its_faces_and_its_people() -> None:
     async def scenario() -> None:
         faces = ScriptedFaces()
         bridge = ReachyMiniBridge(seeing_config(faces))
         await bridge.start()
         try:
             assert await _until(
-                lambda: robot_view(bridge, users=True).frame is not None
+                lambda: robot_view(bridge, people=True).frame is not None
             )
             # The detector looks once it has seen its first frame: nobody, then.
             assert await _until(
-                lambda: "_Nobody present._" in robot_view(bridge, users=True).status
+                lambda: "_Nobody present._" in robot_view(bridge, people=True).status
             )
-            view = robot_view(bridge, users=True)
+            view = robot_view(bridge, people=True)
             assert view.frame is not None and not _green(view.frame).any()
 
             faces.show((-0.6, 0.2))  # on the camera's left
             row = re.compile(r"\| #(\d+) \| yes \| yes \|")
             assert await _until(
-                lambda: bool(row.search(robot_view(bridge, users=True).status))
+                lambda: bool(row.search(robot_view(bridge, people=True).status))
             )
-            view = robot_view(bridge, users=True)
+            view = robot_view(bridge, people=True)
             match = row.search(view.status)
             assert match is not None
-            user = int(match.group(1))
+            person = int(match.group(1))
             assert view.frame is not None
             green = _green(view.frame)
             width = green.shape[1]
@@ -185,24 +185,25 @@ def test_the_page_shows_the_robots_camera_its_faces_and_its_users() -> None:
             assert green[:, width // 2 :].sum() > 0
             assert green[:, : width // 2].sum() == 0
 
-            await bridge.start_head_tracking(track_id=user)
+            await bridge.start_head_tracking(track_id=person)
             assert await _until(
                 lambda: (
-                    f"follows #{user}, pinned" in robot_view(bridge, users=True).status
+                    f"follows #{person}, pinned"
+                    in robot_view(bridge, people=True).status
                 )
             )
-            assert f"| ● #{user} |" in robot_view(bridge, users=True).status
-            # Without a detector configured the page shows no users.
-            assert robot_view(bridge, users=False).status == ""
+            assert f"| ● #{person} |" in robot_view(bridge, people=True).status
+            # Without a detector configured the page shows no people.
+            assert robot_view(bridge, people=False).status == ""
         finally:
             await bridge.stop()
-        assert robot_view(bridge, users=True).frame is None  # the session is over
+        assert robot_view(bridge, people=True).frame is None  # the session is over
 
     asyncio.run(scenario())
 
 
-def test_the_robot_shows_its_camera_and_its_users_once_it_came_up() -> None:
-    """The real body's `view()`: nothing before `enter()`; then the camera, and the users table
+def test_the_robot_shows_its_camera_and_its_people_once_it_came_up() -> None:
+    """The real body's `view()`: nothing before `enter()`; then the camera, and the people table
     because a detector is configured — none without one."""
 
     async def scenario() -> None:
@@ -216,7 +217,7 @@ def test_the_robot_shows_its_camera_and_its_users_once_it_came_up() -> None:
         try:
             assert await _until(lambda: seeing.view().frame is not None)
             assert seeing.view().status.startswith(
-                "#### Users\n\n**Head:** tracking off"
+                "#### People\n\n**Head:** tracking off"
             )
         finally:
             await seeing.exit()

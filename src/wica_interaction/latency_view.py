@@ -385,7 +385,7 @@ def table(snapshot: LatencySnapshot, selected: int | None) -> str:
 
 def signals(snapshot: LatencySnapshot, axis: _Axis) -> tuple[list[str], list[str]]:
     """Everything perceived and everything done on *axis*, whichever reaction it belongs to: the
-    inputs are the person's speech and every delivered perception (a sign, a user), the outputs
+    inputs are the person's speech and every delivered perception (a sign, a person), the outputs
     every Command's effect (the voice heard, the robot moving, an action running). Each bar has
     its lane's colour, so overlapping reactions read apart."""
     now = snapshot.now

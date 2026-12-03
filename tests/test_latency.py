@@ -419,7 +419,7 @@ def test_the_perception_span_is_a_root_whatever_was_current() -> None:
     install_tracing(collector, environ={})
     with (
         _tracer.start_as_current_span("an earlier reaction's command"),
-        perception("user event", time.time_ns()),
+        perception("person event", time.time_ns()),
     ):
         current = trace.get_current_span()
     assert current.get_span_context().is_valid
