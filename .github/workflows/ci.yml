@@ -5,10 +5,10 @@
 # dev environment installs on — Linux x86_64, macOS on Apple silicon, Windows x86_64 — since
 # the fast tier needs no device, no network and no key, and is where each platform's install
 # and code paths meet a real machine. Linux arm64 is left out: MediaPipe ships no wheel there,
-# so the dev group does not install. `e2e-computer` and `e2e-reachy` run the end-to-end tier's
-# scenarios on Linux, one job per embodiment, with the two provider keys as secrets: on pushes to
-# main and on a manual run (any branch), not on pull requests, since each run pays the LLM and the
-# ASR.
+# so the dev group does not install. `e2e-computer`, `e2e-reachy` and `e2e-naoqi` run the
+# end-to-end tier's scenarios on Linux, one job per embodiment (the Nao's once per NAOqi version),
+# with the two provider keys as secrets: on pushes to main and on a manual run (any branch), not
+# on pull requests, since each run pays the LLM and the ASR.
 
 name: CI
 
@@ -282,5 +282,134 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: e2e-reachy-evidence
+          path: ${{ runner.temp }}/e2e
+          if-no-files-found: ignore
+
+  e2e-naoqi:
+    name: e2e (naoqi ${{ matrix.version }})
+    # The end-to-end tier on the NAOqi embodiment (specs/e2e.md): the real app on a headless
+    # naoqi-sim, Aldebaran's NAOqi in Docker, which the bridge's harness starts; the person's voice
+    # is played into the sim's fake microphone, so the job needs no virtual cable. The bridge's own
+    # live job is the model (naoqi-bridge/.github/workflows/ci.yml, `e2e-sim`), images included.
+    # Not a required check yet; on main and by hand only, as the others.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      # One sim per machine (it publishes 9559): one runner per version.
+      fail-fast: false
+      matrix:
+        version: ["2.1", "2.8"]
+    env:
+      WICA_ANTHROPIC_API_KEY: ${{ secrets.WICA_ANTHROPIC_API_KEY }}
+      DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+      WICA_E2E_FAIL_ON_MISSING: '1'
+      # Asked for by name: a sim that cannot start fails the job instead of skipping, and so does
+      # one that comes up without what the scenarios use.
+      NAOQI_E2E_TARGET: sim
+      NAOQI_E2E_SIM_VERSION: ${{ matrix.version }}
+      NAOQI_E2E_REQUIRED_CAPS: sim,audio_inject,camera,face_props
+      # The environment that holds naoqi-sim instead of the Reachy simulator (specs/project.md,
+      # "Two simulators, one at a time"): the sync below installs it, every `uv run` keeps it.
+      UV_NO_SYNC: '1'
+    steps:
+      # The 2.8 image and its `docker save` archive take about 13 GB: drop the toolchains the
+      # project never uses. Both entries, so they stay alike.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v7
+      - name: Cache key (the packages built from source)
+        shell: bash
+        run: |
+          grep -A3 -E "$SOURCE_BUILDS" uv.lock > .ci-source-builds
+          echo "uv $UV_VERSION" >> .ci-source-builds
+      - uses: astral-sh/setup-uv@v7
+        id: uv
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: .ci-source-builds
+      - name: System packages (the app's and its GStreamer; Mesa's EGL for the sim's camera)
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            ${{ env.APT_RUNTIME }} ${{ env.APT_GSTREAMER }}
+            ${{ steps.uv.outputs.cache-hit != 'true' && env.APT_BUILD || '' }}
+            libgl1-mesa-dri
+      - name: Model cache (the hand models, the phonon voice)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: hf-e2e-naoqi-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: hf-e2e-naoqi-${{ runner.os }}-
+      - name: Sync (the dev group with naoqi-sim in place of the Reachy simulator, against the lock)
+        run: uv sync --locked --no-group sim-reachy --group sim-naoqi
+      # naoqi-sim's image data and its record of the verified images, at a path the cache below
+      # knows.
+      - name: Image data folder
+        run: echo "NAOQI_SIM_IMAGE_DATA=$RUNNER_TEMP/image-data" >> "$GITHUB_ENV"
+      # What naoqi-sim compares to the image labels (its version, the digest of its container
+      # recipes), and its suite pins, which the labels do not see: the key changes exactly when a
+      # start would find the images outdated.
+      - name: Image cache key
+        id: key
+        run: |
+          stamp=$(uv run python -c "import hashlib, pathlib; from naoqi_sim import docker_images as d, suite; print(f'{d.naoqi_sim_version()}-{d.recipes_digest()}-{hashlib.sha256(pathlib.Path(suite.__file__).read_bytes()).hexdigest()[:16]}')")
+          echo "key=naoqi-${{ matrix.version }}-$stamp" >> "$GITHUB_OUTPUT"
+      # The version's NAOqi image and the engines' images (`docker save`), and the record of their
+      # verified IDs. The images contain Aldebaran's software: this repository's cache only, never
+      # a registry or an artifact. The downloads are never cached.
+      - name: Images (restore)
+        id: images
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ runner.temp }}/images.tar
+            ${{ runner.temp }}/image-data/images.json
+          key: ${{ steps.key.outputs.key }}
+      - name: Load the cached images
+        if: steps.images.outputs.cache-hit == 'true'
+        run: |
+          docker load -i "$RUNNER_TEMP/images.tar"
+          rm "$RUNNER_TEMP/images.tar"
+      - name: Fetch, build and verify the images (naoqi-sim fetch-and-build-images)
+        if: steps.images.outputs.cache-hit != 'true'
+        run: |
+          uv run naoqi-sim fetch-and-build-images --naoqi ${{ matrix.version }}
+          # Every image a start of the version needs: NAOqi's and the engines'. A newer naoqi-sim
+          # lists them itself (`tags`); the locked one names NAOqi's only.
+          images=$(uv run python -c "from naoqi_sim.docker_images import IMAGES; i = IMAGES['${{ matrix.version }}']; print(' '.join(getattr(i, 'tags', None) or (i.image, 'naoqi-sim/tts:dev', 'naoqi-sim/perception:dev', 'naoqi-sim/asr:dev')))")
+          docker save -o "$RUNNER_TEMP/images.tar" $images
+          rm -rf "$NAOQI_SIM_IMAGE_DATA/${{ matrix.version }}"
+      # Saved right after the build, so a failing run doesn't build again next time.
+      - name: Images (save)
+        if: steps.images.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ runner.temp }}/images.tar
+            ${{ runner.temp }}/image-data/images.json
+          key: ${{ steps.key.outputs.key }}
+      - name: Drop the saved archive
+        if: steps.images.outputs.cache-hit != 'true'
+        run: rm -f "$RUNNER_TEMP/images.tar"
+      - name: End-to-end, naoqi
+        run: uv run pytest tests-e2e/test_naoqi.py -v -rs -o log_cli=true --log-cli-level=WARNING --basetemp=${{ runner.temp }}/e2e
+      - name: Container logs
+        if: failure()
+        run: |
+          for c in $(docker ps -a --filter name=naoqi-sim- --format '{{.Names}}'); do
+            echo "::group::$c"
+            docker logs --tail 300 "$c" 2>&1
+            echo "::endgroup::"
+          done
+      - name: Evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-naoqi-${{ matrix.version }}-evidence
           path: ${{ runner.temp }}/e2e
           if-no-files-found: ignore

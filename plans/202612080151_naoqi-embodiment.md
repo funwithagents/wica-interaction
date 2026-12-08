@@ -2,7 +2,7 @@
 
 **Status:** Done
 
-Implements [specs/naoqi-embodiment.md](../specs/naoqi-embodiment.md), with the packaging it needs ([specs/project.md](../specs/project.md), "Two simulators, one at a time") and its end-to-end scenarios ([specs/e2e.md](../specs/e2e.md), "The NAOqi embodiment"): a third body over `naoqi-bridge`, run as `wica-interaction-naoqi`. Left out: a conversation class in the end-to-end tier, CI jobs for the Nao's tests, a run on a physical robot.
+Implements [specs/naoqi-embodiment.md](../specs/naoqi-embodiment.md), with the packaging it needs ([specs/project.md](../specs/project.md), "Two simulators, one at a time") and its end-to-end scenarios ([specs/e2e.md](../specs/e2e.md), "The NAOqi embodiment"): a third body over `naoqi-bridge`, run as `wica-interaction-naoqi`. Left out: a conversation class in the end-to-end tier, a run on a physical robot.
 
 ## Scope
 
@@ -15,6 +15,7 @@ Implements [specs/naoqi-embodiment.md](../specs/naoqi-embodiment.md), with the p
 - `prompts/naoqi.md`, `config.naoqi.example.json` — the persona and the template
 - `tests/naoqi/` — the fast tests, on the bridge's `fake` backend
 - `tests-e2e/` — `test_naoqi.py`, `configs/naoqi.json`, the Nao's fixtures in `conftest.py`, `SimStage` and `SimVoice` in `person.py`, the Nao's scenarios in `scenarios.py`
+- `.github/workflows/ci.yml` — the `e2e-naoqi` job, once per NAOqi version ([specs/ci.md](../specs/ci.md))
 - `tests/test_docs.py` — the naoqi template and the `naoqi` section's fields join the checks
 - `AGENTS.md`, `README.md`, `docs/` (a guide, `guides/nao.md`; the install, configuration and agent references; the index), `specs/` (the new spec; `_index.md`, `_overview.md`, `embodiment.md`, `configuration.md`, `project.md`, `e2e.md`)
 
@@ -27,6 +28,7 @@ Implements [specs/naoqi-embodiment.md](../specs/naoqi-embodiment.md), with the p
 5. The entry point, the persona, the template.
 6. The project map, the specs, the docs, and the two documentation checks extended.
 7. The end-to-end fixtures and scenarios; a second environment holding naoqi-sim; the scenarios run on a NAOqi 2.1 sim and a 2.8 sim.
+8. The CI job: `e2e-naoqi`, one entry per NAOqi version, the sim's images built on the runner and cached; started by hand on the branch.
 
 ## Verification
 
