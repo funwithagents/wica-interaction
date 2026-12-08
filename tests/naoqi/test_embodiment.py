@@ -1,0 +1,448 @@
+"""Functional tests for the NAOqi embodiment (specs/naoqi-embodiment.md, "Testing").
+
+Everything runs on the bridge's own ``fake`` backend — no robot, no ``qi``, no Docker: the protocol
+members after ``enter()``, the voice speaking in sentences, the microphone that goes silent while
+the robot speaks, the camera adapter, and the lifecycle driving the whole body.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from typing import Any
+
+import pytest
+from asr_engine.audio import AudioFormat
+from naoqi_bridge import NaoqiBridge
+from naoqi_bridge.fake_robot import FakeNaoqiRobot
+from wica import Command
+from wica.text_output import output_signature
+
+from tests.fakes import utterance
+from tests.naoqi.fakes import bridge_config, instant, naoqi_config, until
+from tests.test_gesture_input import ScriptedClassifier, ScriptedDetector, _scores
+from wica_interaction.gesture_input import GestureInput, GestureModels
+from wica_interaction.naoqi.config import HearingConfig, VoiceConfig
+from wica_interaction.naoqi.embodiment import (
+    NaoqiEmbodiment,
+    RobotCameraFeed,
+    RobotMicSource,
+    Sentences,
+    SpeechGate,
+    speak_in_sentences,
+)
+from wica_interaction.naoqi.people import PeopleInput
+from wica_interaction.naoqi.touch import TouchInput
+
+
+def run(coro: Any) -> Any:
+    return asyncio.run(coro)
+
+
+async def _entered(
+    **config: Any,
+) -> tuple[NaoqiEmbodiment, NaoqiBridge, FakeNaoqiRobot]:
+    """An entered embodiment over a bridge of its own building, and that bridge's fake robot."""
+    cfg = naoqi_config(**config)
+    bridge = NaoqiBridge(cfg.bridge)
+    embodiment = NaoqiEmbodiment(cfg, bridge=bridge)
+    await embodiment.enter()
+    return embodiment, bridge, instant(bridge.robot)
+
+
+def _spoken(robot: FakeNaoqiRobot) -> list[str]:
+    return [args["text"] for name, args in robot.commands if name == "say"]
+
+
+def _names(embodiment: NaoqiEmbodiment) -> list[str]:
+    return [
+        c.tool.name if isinstance(c, Command) else c.__name__
+        for c in embodiment.commands()
+    ]
+
+
+# --- enter() and the protocol members ------------------------------------------------------------
+
+
+def test_construction_does_no_io_and_enter_brings_every_member_up() -> None:
+    async def scenario() -> None:
+        cfg = naoqi_config()
+        bridge = NaoqiBridge(cfg.bridge)
+        embodiment = NaoqiEmbodiment(cfg, bridge=bridge)
+        assert not bridge.running
+        assert embodiment.prompt_addendum == ""
+
+        await embodiment.enter()
+        try:
+            assert bridge.running
+            assert embodiment.missing == []
+            assert embodiment.voice is not None
+            assert isinstance(embodiment.mic, RobotMicSource)
+            assert embodiment.mic_error is None
+            # No people perception configured: touch is the body's one input, and no tracking.
+            assert [type(i) for i in embodiment.inputs()] == [TouchInput]
+            assert "start_tracking" not in _names(embodiment)
+            assert _names(embodiment)[:4] == ["wake_up", "rest", "stand_up", "sit_down"]
+            addendum = embodiment.prompt_addendum
+            assert "play_reaction" in addendum and "Touch" in addendum
+            assert "The people around you" not in addendum
+            for reaction in bridge.get_expressive_reaction_types():
+                assert reaction in addendum
+        finally:
+            await embodiment.exit()
+        assert not bridge.running
+
+    run(scenario())
+
+
+def test_with_people_perception_the_robot_sees_people_and_can_follow_them() -> None:
+    async def scenario() -> None:
+        embodiment, _, _ = await _entered(people=True)
+        try:
+            assert [type(i) for i in embodiment.inputs()] == [PeopleInput, TouchInput]
+            assert _names(embodiment)[-2:] == ["start_tracking", "stop_tracking"]
+            assert "The people around you" in embodiment.prompt_addendum
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_the_voices_language_is_set_on_the_robot_at_enter() -> None:
+    async def scenario() -> None:
+        embodiment, _, robot = await _entered(voice=VoiceConfig(language="French"))
+        try:
+            languages = [a for name, a in robot.commands if name == "set_language"]
+            assert languages == [{"language": "French"}]
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_a_robot_that_cannot_be_reached_raises_with_the_offline_hint() -> None:
+    class Unreachable(NaoqiBridge):
+        backend = "real"  # type: ignore[assignment]
+
+        async def start(self) -> None:
+            raise ConnectionError("no robot at 10.0.0.9")
+
+    embodiment = NaoqiEmbodiment(naoqi_config(), bridge=Unreachable(bridge_config()))
+    with pytest.raises(RuntimeError, match="no robot at 10.0.0.9") as raised:
+        run(embodiment.enter())
+    assert '"fake"' in str(raised.value)
+    assert embodiment.view().frame is None  # nothing to show, and no raise
+
+
+# --- The voice -----------------------------------------------------------------------------------
+
+
+def test_the_voice_is_a_streaming_output_command_named_say() -> None:
+    async def scenario() -> None:
+        embodiment, _, _ = await _entered()
+        try:
+            voice = embodiment.voice
+            assert voice is not None and voice.__name__ == "say"
+            assert output_signature(voice).streams
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_say_speaks_the_cleaned_text_through_the_robot_and_answers_ok() -> None:
+    async def scenario() -> None:
+        embodiment, _, robot = await _entered()
+        try:
+            reply = await embodiment.say(
+                utterance("Hello **there**! ", "How are you? 🙂")
+            )
+            assert reply == "OK"
+            assert " ".join(_spoken(robot)) == "Hello there! How are you?"
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+@pytest.mark.parametrize("body", [(), ("",), ("   ",), ("… !",), ("🙂",)])
+def test_nothing_sayable_answers_the_empty_error_without_touching_the_robot(
+    body: tuple[str, ...],
+) -> None:
+    async def scenario() -> None:
+        embodiment, _, robot = await _entered()
+        try:
+            assert await embodiment.say(utterance(*body)) == (
+                "TTS error: text must not be empty"
+            )
+            assert _spoken(robot) == []
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_a_failing_robot_voice_is_a_readable_tts_error() -> None:
+    async def scenario() -> None:
+        embodiment, bridge, _ = await _entered()
+        try:
+
+            async def broken(text: str) -> None:
+                raise RuntimeError("the speech engine is down")
+
+            bridge.say = broken  # type: ignore[method-assign]
+            assert await embodiment.say(utterance("Hello.")) == (
+                "TTS error: the speech engine is down"
+            )
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_the_first_sentence_is_spoken_before_the_tag_closes() -> None:
+    async def scenario() -> None:
+        embodiment, _, robot = await _entered()
+        try:
+            stream = utterance("One moment. I am ", close=False)
+            saying = asyncio.ensure_future(embodiment.say(stream))
+            assert await until(lambda: _spoken(robot) == ["One moment."])
+            assert not saying.done()
+
+            stream.push("still thinking.")
+            stream.close()
+            assert await saying == "OK"
+            assert _spoken(robot) == ["One moment.", "I am still thinking."]
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_cancelling_say_stops_the_robots_speech() -> None:
+    async def scenario() -> None:
+        embodiment, _, robot = await _entered()
+        try:
+            robot.speech_duration_s = 30.0
+            saying = asyncio.ensure_future(embodiment.say(utterance("A long story.")))
+            assert await until(lambda: robot.speaking)
+            saying.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await saying
+            assert not robot.speaking
+            assert any(name == "stop_speech" for name, _ in robot.commands)
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_sentences_written_while_the_robot_speaks_are_said_in_one_call() -> None:
+    async def scenario() -> None:
+        said: list[str] = []
+        release = asyncio.Event()
+
+        async def say(text: str) -> None:
+            said.append(text)
+            if len(said) == 1:
+                await release.wait()
+
+        async def words() -> AsyncIterator[str]:
+            for piece in ("First. ", "Second. ", "Third! "):
+                yield piece
+                await asyncio.sleep(0)
+            release.set()  # the robot finishes its first sentence: two more are waiting
+            while len(said) < 2:
+                await asyncio.sleep(0)
+            yield "And the"
+            yield " last"
+
+        await speak_in_sentences(words(), say)
+        assert said == ["First.", "Second. Third!", "And the last"]
+
+    run(scenario())
+
+
+def test_sentences_cut_only_at_a_finished_sentence() -> None:
+    sentences = Sentences()
+    sentences.feed("Hello there")
+    assert sentences.take() == ""
+    sentences.feed("! It is 3.5 metres")
+    assert sentences.take() == "Hello there!"
+    sentences.feed(" away.")
+    assert (
+        sentences.take() == ""
+    )  # a full stop may still be followed by more of the number
+    assert sentences.take(final=True) == "It is 3.5 metres away."
+    assert sentences.take(final=True) == ""
+
+
+# --- The microphone ------------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 50.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_the_gate_closes_while_speaking_and_reopens_a_moment_after() -> None:
+    clock = Clock()
+    gate = SpeechGate(0.5, clock=clock)
+    assert not gate.closed
+    with gate.speaking():
+        assert gate.closed
+    assert gate.closed  # the loudspeakers' tail
+    clock.now += 0.6
+    assert not gate.closed
+
+    always_open = SpeechGate(0.5, enabled=False, clock=clock)
+    with always_open.speaking():
+        assert not always_open.closed
+
+
+def _loud(robot: FakeNaoqiRobot) -> bytes:
+    """One loud buffer pushed as NAOqi would; the fake's own pushes are silence."""
+    buffer = b"\x10\x27" * 1360
+    robot.emit_audio(1, 1360, buffer)
+    return buffer
+
+
+def test_the_mic_source_declares_the_robots_format_and_passes_its_audio_on() -> None:
+    async def scenario() -> None:
+        embodiment, bridge, robot = await _entered()
+        try:
+            mic = embodiment.mic
+            assert isinstance(mic, RobotMicSource)
+            assert mic.audio_format == AudioFormat(
+                sample_rate=bridge.mic.sample_rate, channels=1, encoding="linear16"
+            )
+            queue = mic.start()
+            await asyncio.sleep(0.05)  # the pump subscribes
+            loud = _loud(robot)
+
+            async def heard() -> bytes:
+                while True:
+                    chunk = await queue.get()
+                    if any(chunk):
+                        return chunk
+
+            assert await asyncio.wait_for(heard(), 2.0) == loud
+            mic.stop()
+            assert mic.capture_error is None
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_the_recognizer_hears_silence_while_the_robot_speaks() -> None:
+    async def scenario() -> None:
+        embodiment, _, robot = await _entered(hearing=HearingConfig(resume_after_s=0.0))
+        try:
+            mic = embodiment.mic
+            assert mic is not None
+            queue = mic.start()
+            await asyncio.sleep(0.05)
+            robot.speech_duration_s = 30.0
+            saying = asyncio.ensure_future(embodiment.say(utterance("A long story.")))
+            assert await until(lambda: robot.speaking)
+            while not queue.empty():
+                queue.get_nowait()
+
+            loud = _loud(robot)  # the robot's own voice, back in its microphones
+            await asyncio.sleep(0.1)
+            heard = [queue.get_nowait() for _ in range(queue.qsize())]
+            assert heard and not any(any(chunk) for chunk in heard)
+            assert sum(len(chunk) for chunk in heard) >= len(loud)  # silence, not a gap
+
+            saying.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await saying
+            _loud(robot)
+            assert await until(
+                lambda: any(any(queue.get_nowait()) for _ in range(queue.qsize()))
+            )
+            mic.stop()
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_a_session_that_ends_under_the_mic_is_a_capture_error() -> None:
+    async def scenario() -> None:
+        embodiment, bridge, _ = await _entered()
+        mic = embodiment.mic
+        assert isinstance(mic, RobotMicSource)
+        mic.start()
+        await asyncio.sleep(0.05)
+        await bridge.stop()
+        assert await until(lambda: embodiment.mic_error == "mic stream ended")
+        mic.start()  # restartable: the error is cleared, then set again by the dead session
+        assert await until(lambda: embodiment.mic_error is not None)
+        mic.stop()
+
+    run(scenario())
+
+
+# --- The camera ----------------------------------------------------------------------------------
+
+
+def test_the_camera_feed_forwards_the_bridges_top_camera_and_never_stops_it() -> None:
+    async def scenario() -> None:
+        embodiment, bridge, _ = await _entered(camera=True)
+        try:
+            feed = embodiment.camera(fps=5.0)
+            assert isinstance(feed, RobotCameraFeed)
+            top = bridge.cameras["top"]
+            assert await until(lambda: top.latest() is not None)
+            feed.open()
+            assert feed.latest() is top.latest()
+            assert feed.published_count == top.published_count
+            assert feed.capture_error is None
+            feed.close()
+            assert top.running  # the session's feed, not the adapter's to stop
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+class AlwaysAHand(ScriptedDetector):
+    """A hand in every frame: the fake robot's test pattern starts on a black pixel."""
+
+    def detect(self, image_bgr: Any, ts: float) -> Any:
+        return super().detect(image_bgr | 1, ts)
+
+
+def test_a_sign_on_the_robots_camera_reaches_the_gesture_input() -> None:
+    """The robot path end to end over the fake's frames, with the scripted hand models."""
+
+    async def scenario() -> list[tuple[int, str | None]]:
+        embodiment, bridge, _ = await _entered(camera=True)
+        delivered: list[tuple[int, str | None]] = []
+        try:
+            assert await until(lambda: bridge.cameras["top"].latest() is not None)
+            gesture = GestureInput(
+                embodiment.camera(fps=20.0),
+                on_gesture=lambda hand, sign: delivered.append((hand, sign)),
+                fps=20.0,
+                hold_s=0.0,
+                models=GestureModels(
+                    detector=AlwaysAHand(),
+                    classifier=ScriptedClassifier(_scores("fist", 0.9)),
+                ),
+            )
+            await asyncio.to_thread(gesture.start)
+            try:
+                assert await until(lambda: delivered, timeout=5.0)
+            finally:
+                await asyncio.to_thread(gesture.stop)
+        finally:
+            await embodiment.exit()
+        return delivered
+
+    assert run(scenario())[0] == (1, "stop")

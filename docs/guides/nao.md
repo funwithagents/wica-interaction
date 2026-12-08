@@ -1,0 +1,105 @@
+# The Nao embodiment
+
+The agent in a Nao, the humanoid robot that runs Aldebaran's NAOqi: it speaks in the robot's own voice, listens through its microphone, sees through its top camera, wakes its motors, stands, sits and plays what the robot has installed, and is told about the people in front of it and a touch on its head, all through [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge). It runs as `wica-interaction-naoqi --config <file>`. The design, with its rationale, is in [specs/naoqi-embodiment.md](../../specs/naoqi-embodiment.md).
+
+> **Status.** Run on naoqi-sim, NAOqi 2.1 and 2.8, on macOS (Apple silicon). **Not yet run on a physical Nao**: the bridge itself is verified on a Nao v5 (NAOqi 2.1.4.13), this app on top of it is not. If you try, an issue saying what happened is the most useful thing you can send.
+
+## What it is
+
+One `NaoqiBridge` session backs everything: the voice, the microphone stream, the camera feed, the action commands and what the robot perceives. The robot side of the config file is the `naoqi` section: the bridge's own config under `bridge`, and two small blocks of the app's, `voice` and `hearing` ([reference](../reference/configuration.md#naoqi-the-nao)).
+
+Install it with the `naoqi` extra and the providers your config selects:
+
+```
+uv sync --no-dev --extra naoqi --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra vision
+```
+
+No voice extra: the voice is the robot's.
+
+## A Nao on the network
+
+Copy [config.naoqi.example.json](../../config.naoqi.example.json), set `naoqi.bridge.robot.ip` to the robot's address (it says it when you press its chest button), and run:
+
+```
+uv run wica-interaction-naoqi --config config.naoqi.local.json
+```
+
+The robot starts at rest, its motors off. It listens and answers at once; it moves only once the agent has woken it up, which it does when you ask it to stand, sit or play something. **Clear the floor around it first**: waking a Nao makes it stand.
+
+Over Wi-Fi a Nao's camera delivers a few frames a second at `qvga`; hand signs then take longer to be seen. A wired robot holds 10 frames a second.
+
+## The simulator
+
+[naoqi-sim](https://github.com/funwithagents/naoqi-sim) runs Aldebaran's own NAOqi, 2.1 or 2.8, in a Docker container, with a window showing the robot and your machine's loudspeaker, microphone and webcam as its devices. It needs Docker, the `naoqi-sim` extra, and its images built once:
+
+```
+uv sync --no-dev --extra naoqi --extra naoqi-sim --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra vision
+uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.8
+```
+
+**`naoqi-sim` and `reachy-sim` cannot be installed together**: the two simulators need different MuJoCo versions. An install holds one of them; with the development groups, that is `uv sync --no-group sim-reachy --group sim-naoqi` (in an environment of its own, `UV_PROJECT_ENVIRONMENT=.venv-naoqi-sim`, to keep both).
+
+Then, in your copy of the template, replace the `backend` and `robot` lines of `naoqi.bridge` with:
+
+```json
+"backend": "sim",
+"sim": {
+  "spawn": "auto",
+  "config": {
+    "naoqi": { "version": "2.1" },
+    "viewer": { "headless": false },
+    "audio_input": { "source": "mic" },
+    "video_input": { "top": { "source": "webcam", "device": 0 } }
+  }
+}
+```
+
+`sim.config` is a naoqi-sim config as it stands; the bridge's [simulator guide](https://github.com/funwithagents/naoqi-bridge/blob/main/docs/guides/simulator.md) says what each block sets and what to do when the sim does not start. With your webcam as the robot's top camera, your hand signs reach the agent; with the rendered camera (`"source": "render"`) the robot sees the simulated scene instead.
+
+A simulated Nao has the expressive reactions and nothing else installed: no dance, no arm movement. The agent is given no command for what the robot cannot play.
+
+## Offline: the fake backend
+
+`"backend": "fake"` (or no `naoqi` section at all) is the bridge's in-process stand-in: no robot, no Docker. It records every command, pushes silent audio and a test pattern, so the whole app runs and the agent reasons and acts on typed text. When a `real` or `sim` connection fails, the banner's `Nao:` line carries the bridge's error and this hint.
+
+## The voice, and why the robot does not hear you while it speaks
+
+The voice is NAOqi's own text-to-speech, in the language `naoqi.voice.language` names. NAOqi speaks whole texts, so a reply reaches the robot one or more sentences at a time: the first as soon as the model has written it, the following ones as the robot finishes.
+
+A Nao's microphones hear its own loudspeakers, and nothing on the robot cancels that echo. So **while the robot speaks, the recognizer is fed silence**, until half a second after its last word (`naoqi.hearing.resume_after_s`). What you say meanwhile is lost: wait for it to finish, or interrupt it another way:
+
+- show the `stop` hand sign ([hand-signs.md](hand-signs.md)), with vision on;
+- touch its head.
+
+`naoqi.hearing.while_speaking: true` keeps the recognizer listening, for a robot whose voice is muted. With a voice it can hear, the robot answers itself.
+
+## What it can do
+
+| Command | What happens |
+|---|---|
+| `wake_up`, `rest` | the motors on (the robot gets up from rest), or a safe crouch and the motors off |
+| `stand_up`, `sit_down` | a change of posture, several seconds; they need the motors on |
+| `play_reaction(name)` | one of the robot's expressive reactions (`Happy`, `Proud`, `Laugh`, `Sad`, … as installed), a short animation with its sound |
+| `dance(name)`, `body_action(name)` | a dance or an arm movement, when the robot has some installed |
+| `set_eyes_color(color)` | the colour of the eyes; needs no motors |
+| `start_tracking(person)`, `stop_tracking` | follow a person with the head, when the robot sees people |
+
+What a robot can play is read from it when the session starts and given to the model by name, in each command's description and in the persona. A command asked with the motors off answers `Can't do that: the motors are off. Call wake_up first.`, which the agent acts on; the app never wakes the robot by itself. The full list, with what the model reads, is in [reference/agent.md](../reference/agent.md#the-commands).
+
+## The people in front of the robot
+
+With `naoqi.bridge.perception.people.enabled`, NAOqi's own people perception runs on the robot and the agent is told what it sees:
+
+- `person_event`: someone came into view, or the person the head follows left. These two wake the agent, which may greet or see them off.
+- `people_in_view`: who is there now, each with a number, a side and a distance.
+- `tracked_person`: whom the head follows.
+
+Following a person is the agent's choice (`start_tracking`), through NAOqi's basic awareness; the head moves only while the motors are on. A number is NAOqi's label for someone while it sees them: a person who walks around may come back under another.
+
+## A touch on its head
+
+A hand on the head's sensors is a `touch_event` that wakes the agent: it is how you get its attention, and how you interrupt it while it speaks. The persona tells it to stop what it is doing when touched while speaking, and to say so.
+
+## The page
+
+The Camera panel shows the top camera, mirrored, when vision is on; under it, the robot's posture and, when it sees people, whom its head follows and who is present.

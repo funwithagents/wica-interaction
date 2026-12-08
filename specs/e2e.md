@@ -7,10 +7,12 @@ code:
   - tests-e2e/scenarios.py
   - tests-e2e/configs/computer.json
   - tests-e2e/configs/reachy.json
+  - tests-e2e/configs/naoqi.json
   - tests-e2e/fixtures/README.md
 tests:
   - tests-e2e/test_computer.py
   - tests-e2e/test_reachy.py
+  - tests-e2e/test_naoqi.py
 ---
 
 # End-to-end tier
@@ -119,6 +121,34 @@ So the computer's echo is on whenever the run gives it a virtual speaker: always
 - **The portraits.** The harness puts its pool of four portraits (`face_1` … `face_4`, `props:face`) in every scene it spawns, hidden, life size — so YuNet's box reads the portrait's true distance. The people scenarios use `face_1`, a frontal face: at 0.70 m, about 0.65 m from the camera, well outside the personal space (0.40 m) and inside YuNet's reliable range at the detection width of 640; at 0.30 m, about 0.25 m away, well inside it. The bridge's own live tests found 0.45 m, its default position, to sit on the personal space's boundary, where the distance's noise flickers it.
 - **The hand position is measured.** In a spike on 2026-11-09, the real gesture pipeline read the sim's render of all five photos correctly, with scores of 0.71–0.83, at every distance from 0.30 m to 0.60 m. Beyond that the detector loses the hand: the failure is "no hand", never a wrong sign. 0.45 m, the bridge's default prop position, is the middle of the reliable band. The props' material is emissive, so lighting is not a variable.
 
+#### The NAOqi embodiment
+
+| Device | Replacement | Set through |
+|---|---|---|
+| Robot | a naoqi-sim: Aldebaran's own NAOqi, 2.1 or 2.8, in Docker | the bridge's harness (`naoqi_bridge.testing`), which starts one for the session; our embodiment builds its own bridge borrowing it (`sim.spawn: "never"`) |
+| Robot's mic | the sim's fake audio source | `sim.fake_audio.play(samples, 48000)`: the person's line, synthesized with phonon in the test's process |
+| Robot's loudspeaker | none (`audio_output: silent`), but **the fake microphone still hears the robot's voice**, as a Nao's microphones do | the harness's sim config |
+| A person in front of the robot | a face prop, a portrait NAOqi's own perception detects, 1 m ahead at (1.0, 0, 0.45) m in the robot's frame | `sim.props.spawn("face", …, frame="robot")` / `despawn` |
+| A hand in front of the robot | **none**: the sim has no picture prop | the hand scenarios stay the other bodies' |
+| A touch on its head | the sim's touch input, where it has one | `sim.touch.tap("Head")` |
+
+- **No cable, no room.** naoqi-sim has an audio input made for tests, so the person's voice needs no virtual device and no process of its own: `SimVoice` synthesizes each line and plays it into the sim. The tier's `devices` fixture is not requested, and the Nao's tests run on a machine with no BlackHole.
+- **The harness, without its plugin.** `naoqi_bridge.testing`'s pytest plugin owns the session's sim through an autouse fixture, and both bridges' plugins register a `requires` marker: registered here, it would start a sim for the computer's tests and clash with the Reachy plugin's marker. So the conftest calls what the plugin is built on (`open_target(live_settings())`) from a session fixture of its own, `naoqi_target`, requested by the Nao's tests alone, and gates on the target's capabilities with `requires_caps` (`sim`, `audio_inject`, `camera`, `face_props`).
+- **Its own environment.** naoqi-sim and the Reachy simulator cannot be installed together ([project.md](project.md), "Two simulators, one at a time"): the Nao's tests run from the environment that holds naoqi-sim (`uv sync --no-group sim-reachy --group sim-naoqi`), where the Reachy tests skip, and skip in the default one. Once per version: `NAOQI_E2E_SIM_VERSION=2.1` (the default) and `2.8`.
+- **The echo is the scenario.** The sim plays the robot's voice into its own microphones, so `test_the_robot_does_not_hear_its_own_voice` asserts what the room's echo check only records on the computer: after a spoken turn and its reply, no `speech_input` is the robot's own words ([naoqi-embodiment.md](naoqi-embodiment.md), "The microphone").
+
+| # | Scenario | The person | Expected |
+|---|---|---|---|
+| 1 | Startup | nothing | the system builds with nothing in `missing`; the ASR runs on the robot's microphone and the top camera's rendered frames reach the hand models |
+| 2 | Spoken turn | "Hello, what is your name?" | a final `speech_input` containing "name", then a `say` issued and completed |
+| 3 | Its own voice | the same question | the reply completes, and until 5 s after it no `speech_input` is made of the robot's words |
+| 4 | Muted | as on the other bodies | as on the other bodies |
+| 5 | People | nobody; a face 1 m ahead; "Please look at me while we talk." if the agent did not follow it on its own; the face taken away | no `person_event` with nobody there; an arrival, `people_in_view` listing the person, a reaction; `tracked_person` naming them; once taken away, a `person_event` saying they left and a reaction |
+| 6 | A reaction | "Please wake up, and then show me that you are happy." | `wake_up` completes, then `play_reaction`, and the agent speaks |
+| 7 | A touch | a tap on the head (skipped on a sim with no touch input) | a `touch_event`, and a reaction to it |
+
+No conversation class yet: the stops (a shown `stop`, a touch while speaking) and the dictated note on this body are still to add.
+
 #### The hand photos
 
 The five hand photos and the `no_hand` photo are copied from vision-modules' live-tier fixtures (`vision-modules/tests-e2e/fixtures/`, original photos under its MIT license) into `tests-e2e/fixtures/`, with a README that records where they came from. They are committed here, rather than read from a sibling checkout as the old live gesture test did, because CI has no sibling checkout.
@@ -199,13 +229,14 @@ One test class per embodiment (`TestConversation`), one test per step. The steps
 tests-e2e/
   conftest.py       # the bridge's plugin, the sim's devices and props; the devices, the keys, each embodiment's fixture
   support.py        # require_env, require_device, WICA_E2E_FAIL_ON_MISSING, InputLog, the checks
-  person.py         # Person, FileCamera, SceneStage, the photos and their signs
+  person.py         # Person, FileCamera, SceneStage, SimStage and SimVoice (the Nao's sim), the photos and their signs
   room.py           # the room: the person's voice and the app's echo, a process of its own
   scenarios.py      # the focused scenarios and the conversation's steps, written once, run by each embodiment's file
-  configs/          # computer.json, reachy.json
+  configs/          # computer.json, reachy.json, naoqi.json
   fixtures/         # the hand photos, no_hand, README
   test_computer.py  # the focused scenarios and the computer's TestConversation
   test_reachy.py    # the focused scenarios, the people scenarios and the robot's TestConversation
+  test_naoqi.py     # the Nao's focused scenarios, on a naoqi-sim
 ```
 
 - **One directory, one run.** `tests-e2e/conftest.py` loads the bridge's plugin (`reachy_mini_bridge.testing.fixtures`) for the whole tier. The computer's tests request none of its fixtures, so they never start a sim. `uv run pytest tests-e2e` runs both embodiments, and either file can be run on its own. The files sit flat in `tests-e2e/`, which is not a package, so they import `support` and `person` as the type checker resolves them: from their own directory.

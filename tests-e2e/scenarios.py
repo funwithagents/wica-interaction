@@ -567,3 +567,176 @@ def a_move_keeps_the_person(e2e: E2E) -> None:
         "the agent never settled"
     )
     assert_checks(e2e, since=since)
+
+
+# --- The Nao (specs/e2e.md, "The NAOqi embodiment") --------------------------------------------------
+
+# How long after a reply the robot's own words would have come back as a speech input.
+AFTER_A_REPLY_S = 5.0
+# A posture move, then a reaction played to its end.
+MOVED_WITHIN_S = 90.0
+
+
+def heard_only_the_person(e2e: E2E) -> None:
+    """After a spoken turn on a body whose microphones hear its loudspeakers: none of the speech
+    inputs is the robot's own reply. The sim plays the robot's voice into its microphones as a
+    Nao's room does, so this is the recognizer being fed silence while the robot speaks."""
+    since = begin(e2e, "the robot does not hear itself")
+    voice = e2e.run.probe.output_command_name
+    assert voice is not None
+
+    t = time.monotonic()
+    e2e.person.say("Hello, what is your name?")
+    heard = e2e.inputs.wait_for(
+        "speech_input",
+        lambda value: isinstance(value, str) and "name" in value.lower(),
+        within=HEARD_WITHIN_S,
+        after=t,
+    )
+    assert heard is not None, e2e.inputs.delivered("speech_input")
+    spoken = e2e.run.expect_action(voice, state="complete", within=SPOKEN_WITHIN_S)
+    assert spoken.ok, spoken.detail
+    time.sleep(AFTER_A_REPLY_S)
+    assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
+        "the agent never settled"
+    )
+    own = echoes(e2e.run, e2e.inputs, e2e.person.said)
+    assert not own, f"the robot heard its own voice: {own}"
+    assert_checks(e2e, since=since)
+
+
+def nao_people(e2e: E2E, pos: tuple[float, float, float]) -> None:
+    """Nobody is announced while nobody is there; a person arriving is delivered, listed and
+    reacted to; the agent follows them (asked out loud when it did not on its own); leaving — the
+    person the head follows — is delivered and reacted to."""
+    since = begin(e2e, "people")
+
+    t = time.monotonic()
+    time.sleep(QUIET_S)
+    announced = [
+        d for d in e2e.inputs.delivered("person_event") if d.t >= t and d.value
+    ]
+    assert not announced, f"a person announced with nobody there: {announced}"
+
+    reacted = reactions_to(e2e.run, "person_event")
+    arrived_at = time.monotonic()
+    e2e.person.arrive(pos)
+    arrived = e2e.inputs.wait_for(
+        "person_event",
+        lambda value: bool(_changes(value, "arrived")),
+        within=PERSON_WITHIN_S,
+        after=arrived_at,
+    )
+    assert arrived is not None, e2e.inputs.delivered("person_event")
+    person = _changes(arrived.value, "arrived")[0]
+    listed = e2e.inputs.wait_for(
+        "people_in_view",
+        lambda value: person in _present(value),
+        within=PERSON_WITHIN_S,
+        after=arrived_at,
+    )
+    assert listed is not None, e2e.inputs.delivered("people_in_view")
+    assert wait_until(
+        lambda: reactions_to(e2e.run, "person_event") > reacted, REPLY_WITHIN_S
+    ), "the agent never reacted to the person arriving"
+    assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
+        "the agent never settled"
+    )
+
+    def following(value: Any) -> bool:
+        return getattr(value, "person", None) is not None
+
+    if not any(
+        following(d.value)
+        for d in e2e.inputs.delivered("tracked_person")
+        if d.t >= arrived_at
+    ):
+        e2e.run.report_issue(
+            "minor",
+            "the agent did not follow the person on its own (the persona asks it to)",
+            repr([d.value for d in e2e.inputs.delivered("tracked_person")]),
+        )
+        e2e.person.say("Please look at me while we talk.")
+    tracked = e2e.inputs.wait_for(
+        "tracked_person", following, within=SPOKEN_WITHIN_S, after=arrived_at
+    )
+    assert tracked is not None, (
+        e2e.inputs.delivered("tracked_person"),
+        e2e.inputs.delivered("speech_input"),
+    )
+    assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
+        "the agent never settled"
+    )
+
+    reacted = reactions_to(e2e.run, "person_event")
+    left_at = time.monotonic()
+    e2e.person.leave()
+    left = e2e.inputs.wait_for(
+        "person_event",
+        lambda value: bool(_changes(value, "left")),
+        within=GONE_WITHIN_S,
+        after=left_at,
+    )
+    assert left is not None, (
+        e2e.inputs.delivered("person_event"),
+        e2e.inputs.delivered("people_in_view")[-3:],
+        e2e.inputs.delivered("tracked_person")[-3:],
+    )
+    assert wait_until(
+        lambda: reactions_to(e2e.run, "person_event") > reacted, REPLY_WITHIN_S
+    ), "the agent never reacted to the person leaving"
+    assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
+        "the agent never settled"
+    )
+    assert_checks(e2e, since=since)
+
+
+def nao_reaction(e2e: E2E) -> None:
+    """Asked to wake up and show it is happy, the agent turns the motors on, then plays a
+    reaction to its end, and speaks. The order is the persona's (wake up before you move), and a
+    reaction asked with the motors off answers the fix, so either way both complete."""
+    since = begin(e2e, "a reaction")
+    voice = e2e.run.probe.output_command_name
+    assert voice is not None
+
+    t = time.monotonic()
+    e2e.person.say("Please wake up, and then show me that you are happy.")
+    heard = e2e.inputs.wait_for(
+        "speech_input",
+        lambda value: isinstance(value, str) and "happy" in value.lower(),
+        within=HEARD_WITHIN_S,
+        after=t,
+    )
+    assert heard is not None, e2e.inputs.delivered("speech_input")
+
+    woken = e2e.run.expect_action("wake_up", state="complete", within=MOVED_WITHIN_S)
+    assert woken.ok, woken.detail
+    played = e2e.run.expect_action(
+        "play_reaction", state="complete", within=MOVED_WITHIN_S
+    )
+    assert played.ok, played.detail
+    assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
+        "the agent never settled"
+    )
+    spans = [s for s in command_spans(e2e.run) if s[1] >= since]
+    assert [s for s in spans if s[0] == voice], "the agent never spoke"
+    assert_checks(e2e, since=since)
+
+
+def nao_touch(e2e: E2E, tap: Any) -> None:
+    """A tap on the head is delivered as a touch and the agent reacts to it."""
+    since = begin(e2e, "a touch")
+    reacted = reactions_to(e2e.run, "touch_event")
+    t = time.monotonic()
+    tap()
+    touched = e2e.inputs.wait_for(
+        "touch_event", lambda value: value is not None, within=SIGN_WITHIN_S, after=t
+    )
+    assert touched is not None, e2e.inputs.delivered("touch_event")
+    assert wait_until(
+        lambda: reactions_to(e2e.run, "touch_event") > reacted, REPLY_WITHIN_S
+    ), "the agent never reacted to the touch"
+    assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
+        "the agent never settled"
+    )
+    assert_checks(e2e, since=since)
