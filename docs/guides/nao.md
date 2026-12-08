@@ -2,7 +2,7 @@
 
 The agent in a Nao or a Pepper, the humanoid robots that run Aldebaran's NAOqi: it speaks in the robot's own voice, listens through its microphone, sees through its top camera, wakes its motors, stands, sits (a Nao only) and plays what the robot has installed, and is told about the people in front of it and a touch on its head, all through [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge). It runs as `wica-interaction-naoqi --config <file>`. The design, with its rationale, is in [specs/naoqi-embodiment.md](../../specs/naoqi-embodiment.md).
 
-> **Status.** Run on naoqi-sim on macOS (Apple silicon): a Nao on NAOqi 2.1 and 2.8, a Pepper on NAOqi 2.5. **Not yet run on a physical robot**: the bridge itself is verified on a Nao v5 (NAOqi 2.1.4.13) and a Pepper 1.8a (NAOqi 2.5.10.7), this app on top of it is not. If you try, an issue saying what happened is the most useful thing you can send.
+> **Status.** Run on naoqi-sim, on macOS (Apple silicon) and in CI on Linux: a Nao on NAOqi 2.1 and 2.8, a Pepper on NAOqi 2.5. **Not yet run on a physical robot**: the bridge itself is verified on a Nao v5 (NAOqi 2.1.4.13) and a Pepper 1.8a (NAOqi 2.5.10.7), this app on top of it is not. If you try, an issue saying what happened is the most useful thing you can send.
 
 ## What it is
 
@@ -26,7 +26,7 @@ Copy [config.naoqi.example.json](../../config.naoqi.example.json), set `naoqi.br
 uv run wica-interaction-naoqi --config config.naoqi.local.json
 ```
 
-The robot starts at rest, its motors off. It listens and answers at once; it moves only once the agent has woken it up, which it does when you ask it to stand, sit or play something. **Clear the floor around it first**: waking a Nao makes it stand.
+The robot starts at rest, its motors off. It listens and answers at once; it moves only once the agent has woken it up, which it does when you ask it to stand, sit or play something. **Clear the space around it first**: waking a Nao makes it stand, and a Pepper straightens to its full height.
 
 Over Wi-Fi a Nao's camera delivers a few frames a second at `qvga`; hand signs then take longer to be seen. A wired robot holds 10 frames a second.
 
