@@ -36,6 +36,10 @@ reachy = ["reachy-mini-bridge"]
 # The MuJoCo simulator the `sim` robot backend runs on, the bridge's own `sim` extra: its own extra,
 # not part of `reachy`, because a deployment on a real robot needs none of it.
 reachy-sim = ["reachy-mini-bridge[sim]"]
+# The NAOqi embodiment (a Nao): naoqi-bridge, with `qi` where a wheel exists.
+naoqi = ["naoqi-bridge"]
+# naoqi-sim, the simulator the `sim` robot backend runs on (Docker), the bridge's own `sim` extra.
+naoqi-sim = ["naoqi-bridge[sim]"]
 # The hand-sign input, either embodiment: MediaPipe + the torch/transformers HaGRID classifier, and
 # the library's `opencv` extra for its webcam source (the computer's camera) and its snapshot
 # writer (the Vision snapshot buttons) — both imported lazily, only when that feature runs.
@@ -86,7 +90,7 @@ tts-piper = ["tts-engine[piper]"]
 # over OTLP/HTTP; the page needs none of it.
 otlp = ["opentelemetry-exporter-otlp-proto-http>=1.20,<2"]
 all = [
-    "wica-interaction[computer,audio-processing,reachy,reachy-sim,vision,otlp]",
+    "wica-interaction[computer,audio-processing,reachy,reachy-sim,naoqi,vision,otlp]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-deepgram,asr-mistral,asr-openai-compatible,asr-mlx-audio,asr-silero]",
     "wica-interaction[tts-elevenlabs,tts-gradium,tts-mistral,tts-deepgram,tts-gemini,tts-cartesia,tts-openai,tts-openai-compatible]",
@@ -96,6 +100,7 @@ all = [
 [project.scripts]
 wica-interaction-computer = "wica_interaction.computer.app:main"
 wica-interaction-reachy = "wica_interaction.reachy.app:main"
+wica-interaction-naoqi = "wica_interaction.naoqi.app:main"
 
 [build-system]
 requires = ["uv_build>=0.11.29,<0.12.0"]
@@ -114,10 +119,14 @@ dev = [
     "wica-interaction[computer,audio-processing,reachy,vision]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-mlx-audio,asr-deepgram,asr-silero,tts-elevenlabs,tts-gradium,tts-pocket,tts-phonon]",
-    # The simulator, what the reachy template targets, for manual/e2e testing against a simulated
-    # robot.
-    "wica-interaction[reachy-sim]",
+    # The NAOqi embodiment, its simulator and the bridge's live-test harness (the e2e tier's sim).
+    "wica-interaction[naoqi]",
+    "naoqi-bridge[test]",
 ]
+# naoqi-sim instead of the Reachy Mini simulator: the two need different MuJoCo versions, so one
+# environment holds one of them (`uv sync --no-group sim-reachy --group sim-naoqi`).
+sim-naoqi = ["wica-interaction[naoqi-sim]"]
+sim-reachy = ["wica-interaction[reachy-sim]"]
 
 [tool.uv.sources]
 # Self-reference for the `dev` group above, which pulls the package's own extras.
@@ -134,6 +143,9 @@ asr-engine = { git = "https://github.com/funwithagents/asr-engine", rev = "main"
 tts-engine = { git = "https://github.com/funwithagents/tts-engine", rev = "main" }
 reachy-mini-bridge = { git = "https://github.com/funwithagents/reachy-mini-bridge", rev = "main" }
 vision-modules = { git = "https://github.com/funwithagents/vision-modules", rev = "main" }
+# On its `pepper` branch until that branch is merged there (the Pepper support this app follows):
+# back to `rev = "main"` then, with a relock.
+naoqi-bridge = { git = "https://github.com/funwithagents/naoqi-bridge", rev = "pepper" }
 # PyPI's Linux torch wheel is the CUDA build and drags gigabytes of NVIDIA libraries; on Linux
 # torch resolves from PyTorch's CPU index instead, the same choice as the siblings that pull it
 # (`vision-modules[hand]`, `tts-engine[pocket]`). `explicit`: only `torch` comes from there.
@@ -147,6 +159,15 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv]
+default-groups = ["dev", "sim-reachy"]
+conflicts = [
+    [{ extra = "reachy-sim" }, { extra = "naoqi-sim" }],
+    [{ extra = "all" }, { extra = "naoqi-sim" }],
+    [{ group = "sim-reachy" }, { group = "sim-naoqi" }],
+    [{ group = "sim-reachy" }, { extra = "naoqi-sim" }],
+    [{ group = "sim-naoqi" }, { extra = "reachy-sim" }],
+    [{ group = "sim-naoqi" }, { extra = "all" }],
+]
 # reachy-mini (a reachy-mini-bridge dependency) gates PyGObject to Linux (macOS/Windows use the
 # self-contained gstreamer-bundle). PyGObject/pycairo are sdist-only in the pinned range, so uv's
 # universal lock would try to *build* them on a non-Linux host just to read their metadata (needs
@@ -161,7 +182,7 @@ dependency-metadata = [
 # needs 2.5 or later: the first client that reaches a named `hf_provider` through the Hub router's
 # unified chat route, the only one the router still accepts. The override lifts the cap for this
 # project; drop it once reachy-mini accepts the 2.x client. (specs/project.md, "The Hub client")
-override-dependencies = ["huggingface-hub>=2.5"]
+override-dependencies = ["huggingface-hub>=2.5", "websockets>=12,<16"]
 
 [tool.ruff]
 target-version = "py312"  # keep in sync with requires-python

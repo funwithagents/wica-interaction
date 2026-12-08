@@ -10,6 +10,7 @@ Each engine section is **that engine's own document, nested verbatim**: the `wic
 |---|---|---|
 | `wica-interaction-computer` | [config.computer.example.json](../../config.computer.example.json) | `wica`, `asr`, `vision`, `tts`, `audio_processing`, `camera` |
 | `wica-interaction-reachy` | [config.reachy.example.json](../../config.reachy.example.json) | `wica`, `asr`, `vision`, `reachy` |
+| `wica-interaction-naoqi` | [config.naoqi.example.json](../../config.naoqi.example.json) | `wica`, `asr`, `vision`, `naoqi` |
 
 `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`system_prompt_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
 
@@ -249,6 +250,45 @@ Robot only. The section is a reachy-mini-bridge config, handed whole to `ReachyM
 
 Absent, the section means the `real` backend with the bridge's defaults and no voice. On the robot the app listens through the robot's echo-cancelled microphone, whatever rate the ASR module is fed.
 
+## `naoqi`: the Nao and the Pepper
+
+```json
+"naoqi": {
+  "bridge": {
+    "backend": "real",
+    "robot": { "ip": "192.168.1.42" },
+    "streams": {
+      "audio": { "enabled": true, "channel": "front" },
+      "cameras": { "top": { "enabled": true, "resolution": "qvga", "fps": 10 } }
+    },
+    "perception": { "people": { "enabled": true } },
+    "awareness": { "enabled": false, "engagement_mode": "SemiEngaged", "tracking_mode": "Head" }
+  },
+  "voice": { "language": "English" },
+  "hearing": { "while_speaking": false, "resume_after_s": 0.5 }
+}
+```
+
+Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge) config as it stands, every field, default and rule the bridge's own: [its configuration reference](https://github.com/funwithagents/naoqi-bridge/blob/main/docs/reference/configuration.md). What matters here:
+
+| Field | What it does here |
+|---|---|
+| `bridge.backend` | `"real"` (a Nao or a Pepper at `robot.ip`; which one is read from the robot), `"sim"` (naoqi-sim, with the `naoqi-sim` extra: [../guides/nao.md](../guides/nao.md#the-simulator)) or `"fake"` (the default: an offline stand-in, no robot) |
+| `bridge.streams.audio` | the robot's microphone, the app's only ear: **switched on whatever the file says**; `channel` picks `front`, `rear`, `left` or `right` |
+| `bridge.streams.cameras.top` | the camera the hand signs read: **switched on when `vision.enabled` is `true`**; `resolution` and `fps` are yours (`qvga` unless the robot is wired) |
+| `bridge.perception.people.enabled` | whether the robot sees people: with it the agent is told who arrives and leaves and can follow a person with its head ([../guides/nao.md](../guides/nao.md#the-people-in-front-of-the-robot)) |
+| `bridge.awareness` | how the head follows when the agent starts tracking: `engagement_mode` for "whoever draws your attention", `tracking_mode` for both. `enabled: true` starts it with the session instead of leaving it to the agent |
+
+The other two are the app's:
+
+| Field | Default | What it does |
+|---|---|---|
+| `voice.language` | `null` | the robot's text-to-speech language, one it has installed (`"English"`, `"French"`); `null` keeps the one it is set to |
+| `hearing.while_speaking` | `false` | `false`: the recognizer is fed silence while the robot speaks, since its microphones hear its loudspeakers; `true` keeps listening |
+| `hearing.resume_after_s` | `0.5` | how long after the robot's last word the recognizer hears again |
+
+There is no `tts` block: the voice is the robot's own.
+
 ## Keys stay in the environment
 
 Every section references its key by **environment variable name** (`api_key_env`), never by value, so the templates are safe to commit. The templates need one, `WICA_HF_TOKEN`, a Hugging Face token for the agent; their speech recognizer and voice run locally and need none. A hosted recognizer or voice adds its own variable, named in its `api_key_env` (the e2e tier's configs, for instance, use `WICA_ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY`).
@@ -261,7 +301,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 
 - a file that is missing, unreadable, not JSON, or not a JSON object;
 - a missing `wica` or `asr` section, or an `asr` section without an `engine` block;
-- a top-level key the command does not accept: `reachy` in a computer file; `tts`, `audio_processing` or `camera` in a reachy file; anything misspelt;
+- a top-level key the command does not accept: `reachy` or `naoqi` in a computer file; `tts`, `audio_processing` or `camera` in a reachy file; anything misspelt;
 - an engine section its owner rejects, with the owner's own message: an unknown `agent` key, both `system_prompt` and `system_prompt_file`, a `daemon.spawn` on the `fake` backend, `motion.tracking.enabled` with no `face_detection.detector`, a `motion.tracking` written as a boolean;
 - in the app-owned sections, an unknown key, a wrong type, or an out-of-range value, naming the file and the field: `vision.threshold` outside `[0, 1]`, `max_hands` below 1 or not an integer, a negative `hold_s` or `release_hold_s`, a `camera.device` that is neither an int nor a string, a `noise_suppression.level` outside `0` to `3`.
 

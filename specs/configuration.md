@@ -11,7 +11,7 @@ tests:
 
 ## Purpose
 
-The whole app is stood up from **one JSON config file** carrying the sub-configurations of the pieces it wires together: `wica` (the agent), `asr` (speech in), optionally `vision` (the hand-sign input), plus the sections of the **embodiment** the file is for — `tts` / `audio_processing` / `camera` for the computer, `reachy` for the robot. Switching provider, voice, ASR backend, robot backend, camera or persona is a file edit, not a code change. This spec defines the shared part of that file and how a section becomes a live config, **reusing each engine's own loader and validation** rather than re-implementing it; the embodiment sections are specified in [computer-embodiment.md](computer-embodiment.md) and [reachy-embodiment.md](reachy-embodiment.md).
+The whole app is stood up from **one JSON config file** carrying the sub-configurations of the pieces it wires together: `wica` (the agent), `asr` (speech in), optionally `vision` (the hand-sign input), plus the sections of the **embodiment** the file is for — `tts` / `audio_processing` / `camera` for the computer, `reachy` for the Reachy Mini, `naoqi` for the Nao. Switching provider, voice, ASR backend, robot backend, camera or persona is a file edit, not a code change. This spec defines the shared part of that file and how a section becomes a live config, **reusing each engine's own loader and validation** rather than re-implementing it; the embodiment sections are specified in [computer-embodiment.md](computer-embodiment.md) and [reachy-embodiment.md](reachy-embodiment.md).
 
 ## Each engine owns its config schema
 
@@ -21,6 +21,7 @@ Each sibling engine already defines and validates its own config, and we do **no
 - **ASR** — `ASREngineConfig.from_dict(engine_block)` (`asr-engine/specs/configuration.md`) builds the ASR engine config from an `engine` block.
 - **TTS** (computer) — `TTSEngineConfig.from_dict(engine_block)` (`tts-engine/specs/configuration.md`), the same shape one level down.
 - **`reachy`** — `ReachyMiniConfig.from_dict(...)` (`reachy-mini-bridge/specs/core/config.md`), the bridge's own declarative config, voice included.
+- **`naoqi`** — its `bridge` block is `NaoqiBridgeConfig.from_dict(...)` (`naoqi-bridge/specs/config.md`), the bridge's own config; the `voice` and `hearing` blocks next to it are the app's ([naoqi-embodiment.md](naoqi-embodiment.md), "Configuration").
 
 Nesting each engine's native document verbatim (rather than flattening the keys) keeps the file a thin *composition* of schemas the engines already own: an engine adding or renaming a field needs no change here, and a reader can follow each section straight to that engine's config spec.
 
@@ -94,7 +95,7 @@ Two layers, so the shared rules live once and each embodiment adds only its own 
    - `wica` → `WicaConfig.from_dict(data["wica"], base_dir=os.path.dirname(path))`
    - `asr` → `ASREngineConfig.from_dict(data["asr"]["engine"])` (a section that is not an object with an `engine` block is a `ValueError`)
    - `vision` → `VisionConfig.from_dict(data["vision"], path=path)` when present and not `null`, else `None`
-3. **Each embodiment loads its own file.** `computer/config.py` and `reachy/config.py` each expose `load_config(path) -> ComputerConfig | ReachyConfig`: read the file once, call `load_app_config` with its section set, parse its own sections into the same object (`.app` holds the `AppConfig`). The entry point calls that loader ([app.md](app.md), "Wiring and lifecycle").
+3. **Each embodiment loads its own file.** `computer/config.py`, `reachy/config.py` and `naoqi/config.py` each expose `load_config(path) -> ComputerConfig | ReachyConfig | NaoqiConfig`: read the file once, call `load_app_config` with its section set, parse its own sections into the same object (`.app` holds the `AppConfig`). The entry point calls that loader ([app.md](app.md), "Wiring and lifecycle").
 
 **One error type.** Everything a loader can raise for a bad file is a `ValueError`, so `run_app` has a single thing to catch to open in degraded mode ([app.md](app.md), "Degraded start"). This falls out for free: WICA's, tts-engine's and the bridge's `ConfigError` all subclass `ValueError`, the ASR loader raises `ValueError` directly, and the app's own `VisionConfig`/`CameraConfig`/`AudioProcessingConfig` parsers raise it too. Field-level errors propagate unchanged, keeping the owner's message; nothing is re-wrapped or swallowed.
 

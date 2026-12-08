@@ -8,8 +8,9 @@ One **interaction application** on the **WICA** agentic framework, in which a pe
 
 - **`wica-interaction-computer`** — the agent on the machine it runs on: a local microphone, the speakers (a [`tts-engine`](https://github.com/funwithagents/tts-engine) voice), optionally a webcam. A plain voice assistant; formerly the sibling `vocal-interaction-wica` repo.
 - **`wica-interaction-reachy`** — the agent in a [Reachy Mini](https://github.com/pollen-robotics/reachy_mini): it speaks out of the robot's speaker, listens through the robot's echo-cancelled mic, sees through the robot's camera, plays emotions and manages its motors, all through [`reachy-mini-bridge`](https://github.com/funwithagents/reachy-mini-bridge)'s `ReachyMiniBridge`.
+- **`wica-interaction-naoqi`** — the agent in a Nao or a Pepper, the robots running Aldebaran's NAOqi (which one is read from the robot): it speaks in the robot's own voice, listens through its microphone (silent to the recognizer while the robot speaks), sees through its top camera, wakes and rests its motors, stands, sits and plays what the robot has installed, and perceives the people in front of it and a touch on its head, all through [`naoqi-bridge`](https://github.com/funwithagents/naoqi-bridge)'s `NaoqiBridge` ([naoqi-embodiment.md](naoqi-embodiment.md)).
 
-Everything WICA-side is shared — the World and its `speech_input` entry, the dictation commands, the hand-sign entries, the transcript and observability panels, the lifecycle. What varies is captured by one small protocol, the **[Embodiment](embodiment.md)**: where audio comes in and goes out, what the agent can act with, what it sees through. A future body (a Nao) is one more subpackage implementing it.
+Everything WICA-side is shared — the World and its `speech_input` entry, the dictation commands, the hand-sign entries, the transcript and observability panels, the lifecycle. What varies is captured by one small protocol, the **[Embodiment](embodiment.md)**: where audio comes in and goes out, what the agent can act with, what it sees through. A body is one subpackage implementing it; the Nao, the third, needed no change to the protocol.
 
 The building blocks are **first-party sibling packages**, each a git dependency on its GitHub repo ([project.md](project.md), "Sibling sources"), consumed **in-process** as libraries (no MCP servers), selected by extras ([project.md](project.md)): [**WICA**](https://github.com/funwithagents/wica-framework) (the agent), the [**ASR engine**](https://github.com/funwithagents/asr-engine) (speech in), the [**TTS engine**](https://github.com/funwithagents/tts-engine) (the computer's voice, and the voice the bridge builds for the robot), [**`vision-modules`**](https://github.com/funwithagents/vision-modules) (the hand pipeline), and [**`reachy-mini-bridge`**](https://github.com/funwithagents/reachy-mini-bridge) (the robot). Compared with WICA's conversation demo (`wica-framework/specs/conversation-demo.md`; a text box faking speech), speech in is a live mic, speech out real audio, the robot really moves — while the same observability panels (WICA's `wica.contrib.gradio`) let you watch the framework work.
 
@@ -32,7 +33,7 @@ WICA's model is that you don't thread a conversation — you maintain **World st
 
 The load-bearing rule: **partial speech is visible but inert; only a *closed* segment reaches the agent**, exactly once, as one complete utterance. Vision follows the same shape: the classifier runs continuously, but only a *change* reaches the World and only a sign being *shown* wakes the agent — which decides from context what the sign means, except `stop` ([gesture-input.md](gesture-input.md)).
 
-**Echo, per embodiment.** The mic must not hear the agent's own voice. On the robot the XVF3800 does it in firmware, which is why the robot embodiment plays and listens through the bridge ([reachy-embodiment.md](reachy-embodiment.md)). On the computer, an opt-in WebRTC coordinator subtracts the TTS playback from the mic ([audio-processing.md](audio-processing.md)).
+**Echo, per embodiment.** The mic must not hear the agent's own voice. On the robot the XVF3800 does it in firmware, which is why the robot embodiment plays and listens through the bridge ([reachy-embodiment.md](reachy-embodiment.md)). On the computer, an opt-in WebRTC coordinator subtracts the TTS playback from the mic ([audio-processing.md](audio-processing.md)). On the Nao nothing cancels it, so the recognizer is fed silence while the robot speaks ([naoqi-embodiment.md](naoqi-embodiment.md), "The microphone").
 
 ## The two modes
 
@@ -58,12 +59,13 @@ Shared concepts are top-level modules of `src/wica_interaction/`; each embodimen
 | `app_ui.py` | The Gradio presentation layer: the `display_entry` hook, the page (WICA's contrib panels next to the app's ASR panel + Vision line) | [app.md](app.md) |
 | `computer/` | `ComputerEmbodiment` (TTS voice, processed or raw mic, webcam), its config, `audio_processing.py`, the `wica-interaction-computer` entry point | [computer-embodiment.md](computer-embodiment.md), [audio-processing.md](audio-processing.md) |
 | `reachy/` | `ReachyEmbodiment` (one `ReachyMiniBridge` behind `say`, the mic and the camera), `robot_control.py`, its config, the `wica-interaction-reachy` entry point | [reachy-embodiment.md](reachy-embodiment.md) |
+| `naoqi/` | `NaoqiEmbodiment` (one `NaoqiBridge` behind `say`, the gated mic and the top camera), `robot_control.py`, `people.py`, `touch.py`, its config, the `wica-interaction-naoqi` entry point | [naoqi-embodiment.md](naoqi-embodiment.md) |
 
 Plus two cross-cutting specs: [project.md](project.md) (tooling/layout/extras) and [testing.md](testing.md) (the two-tier test strategy).
 
 ## Configuration in one file
 
-Each embodiment is stood up from a single JSON file: the shared sections `wica`, `asr`, `vision` plus the embodiment's own — `tts`, `audio_processing`, `camera` for the computer; `reachy` (a verbatim bridge config, voice included) for the robot. Each engine section holds *exactly* the document that engine's own loader expects. Switching provider, voice, ASR backend, robot backend, camera or persona is a file edit, not a code change. Keys are referenced by env-var name, never stored; a missing key surfaces as that engine's own error, and the app still opens and says what to set. One template per embodiment is committed (`config.computer.example.json`, `config.reachy.example.json`). Full detail: [configuration.md](configuration.md).
+Each embodiment is stood up from a single JSON file: the shared sections `wica`, `asr`, `vision` plus the embodiment's own — `tts`, `audio_processing`, `camera` for the computer; `reachy` (a verbatim bridge config, voice included) for the Reachy Mini; `naoqi` (the bridge's config under `bridge`, plus `voice` and `hearing`) for the Nao. Each engine section holds *exactly* the document that engine's own loader expects. Switching provider, voice, ASR backend, robot backend, camera or persona is a file edit, not a code change. Keys are referenced by env-var name, never stored; a missing key surfaces as that engine's own error, and the app still opens and says what to set. One template per embodiment is committed (`config.computer.example.json`, `config.reachy.example.json`). Full detail: [configuration.md](configuration.md).
 
 ## What it is (and isn't) — v1
 
@@ -78,7 +80,7 @@ Each embodiment is stood up from a single JSON file: the shared sections `wica`,
 To **run** the app rather than change it, the user documentation is the place: [../docs/index.md](../docs/index.md), by task, with [../docs/getting-started.md](../docs/getting-started.md) first and the config file in [../docs/reference/configuration.md](../docs/reference/configuration.md). The specs below are for the design and its rationale:
 
 - The whole product & UI: [app.md](app.md)
-- The seam between the app and a body: [embodiment.md](embodiment.md), then [computer-embodiment.md](computer-embodiment.md) / [reachy-embodiment.md](reachy-embodiment.md)
+- The seam between the app and a body: [embodiment.md](embodiment.md), then [computer-embodiment.md](computer-embodiment.md) / [reachy-embodiment.md](reachy-embodiment.md) / [naoqi-embodiment.md](naoqi-embodiment.md)
 - The speech-in rule and dictation: [asr-bridge.md](asr-bridge.md)
 - The hand signs: [gesture-input.md](gesture-input.md)
 - The config file: [configuration.md](configuration.md)

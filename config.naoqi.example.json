@@ -1,0 +1,75 @@
+{
+  "wica": {
+    "agent": {
+      "provider": "huggingface-hub",
+      "model": "openai/gpt-oss-120b",
+      "hf_provider": "cerebras",
+      "api_key_env": "WICA_HF_TOKEN",
+      "system_prompt_file": "prompts/naoqi.md",
+      "context_window": 128000,
+      "history_budget": 0.5
+    }
+  },
+  "asr": {
+    "engine": {
+      "module": {
+        "type": "mlx-audio",
+        "model": "mlx-community/parakeet-tdt-0.6b-v3",
+        "interim_interval_s": 0.5
+      },
+      "vad": {
+        "type": "silero",
+        "min_silence_duration_ms": 300
+      }
+    }
+  },
+  "vision": {
+    "enabled": true,
+    "threshold": 0.65,
+    "fps": 10,
+    "max_hands": 2,
+    "hold_s": 0.3,
+    "release_hold_s": 0.5,
+    "device": null
+  },
+  "naoqi": {
+    "bridge": {
+      "backend": "real",
+      "robot": {
+        "ip": "192.168.1.42",
+        "port": 9559,
+        "connect_timeout_s": 5.0
+      },
+      "streams": {
+        "audio": {
+          "enabled": true,
+          "channel": "front"
+        },
+        "cameras": {
+          "top": {
+            "enabled": true,
+            "resolution": "qvga",
+            "fps": 10
+          }
+        }
+      },
+      "perception": {
+        "people": {
+          "enabled": true
+        }
+      },
+      "awareness": {
+        "enabled": false,
+        "engagement_mode": "SemiEngaged",
+        "tracking_mode": "Head"
+      }
+    },
+    "voice": {
+      "language": "English"
+    },
+    "hearing": {
+      "while_speaking": false,
+      "resume_after_s": 0.5
+    }
+  }
+}

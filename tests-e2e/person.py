@@ -10,13 +10,18 @@ robot's people input sees (specs/e2e.md, "The Reachy Mini embodiment").
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
+
+import numpy as np
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 NO_HAND = FIXTURES / "no_hand.jpg"
@@ -108,6 +113,88 @@ class SceneStage:
         self._scene.despawn(self.PERSON)
 
 
+# Where a NAOqi robot's person stands (FRAME_ROBOT: x ahead, y to its left, z up from the floor,
+# metres), by robot: a metre ahead, at the height its top camera sees. A Nao's camera is about
+# 0.4 m up whether it crouches or stands; an awake Pepper's is 1.17 m up and looks a little upward,
+# and a Pepper at rest looks at the floor (the bridge's live tier measured both on the sims).
+NAOQI_PERSON = {"nao": (1.0, 0.0, 0.45), "pepper": (1.0, 0.0, 1.4)}
+
+
+class SimStage:
+    """A NAOqi robot's camera stage: naoqi-sim's world. A person is a face prop, a portrait NAOqi's own
+    perception detects, placed in the robot's frame. The sim has no picture prop, so no hand can
+    be shown to its camera: `show` fails, `hide` has nothing to take away."""
+
+    def __init__(self, props: Any) -> None:
+        self._props = props
+        self._person: str | None = None
+
+    def show(self, photo: str) -> None:
+        raise NotImplementedError("naoqi-sim has no prop to show a hand photo with")
+
+    def hide(self) -> None:
+        """Nothing: no hand is ever shown."""
+
+    def arrive(self, pos: tuple[float, float, float]) -> None:
+        self._person = self._props.spawn("face", pos, frame="robot").name
+
+    def step_to(self, pos: tuple[float, float, float], duration: float) -> None:
+        assert self._person is not None, "nobody arrived"
+        self._props.place(self._person, pos, frame="robot", duration=duration)
+        time.sleep(duration)
+
+    def leave(self) -> None:
+        if self._person is not None:
+            self._props.despawn(self._person)
+            self._person = None
+
+    def clear(self) -> None:
+        self._props.clear()
+        self._person = None
+
+
+class SimVoice:
+    """The person's voice on a naoqi-sim (a Nao's or a Pepper's): each line synthesized here with phonon and played into
+    the robot's microphones through the sim's fake audio source (`sim.fake_audio`) — no cable, no
+    room. `say` returns once the line has been played."""
+
+    RATE = 48000  # what the sim's fake source takes
+
+    def __init__(self, fake_audio: Any, voice: str = PERSON_VOICE) -> None:
+        self._fake_audio = fake_audio
+        self._voice = voice
+
+    def __call__(self, text: str) -> None:
+        samples = asyncio.run(self._synthesize(text))
+        self._fake_audio.play(samples, self.RATE)
+        time.sleep(len(samples) / self.RATE + 0.1)
+
+    async def _synthesize(self, text: str) -> np.ndarray:
+        from tts_engine.config import TTSEngineConfig
+        from tts_engine.engine import TTSEngine
+
+        chunks: list[bytes] = []
+
+        class Sink:
+            def feed(self, chunk: bytes) -> None:
+                chunks.append(chunk)
+
+            def drain(self) -> None:
+                pass
+
+        config = TTSEngineConfig.from_dict(
+            {"module": {"type": "phonon", "voice": self._voice}}
+        )
+        async with TTSEngine(config, sink=Sink()) as engine:
+            rate = engine.sample_rate
+            await engine.say(text)
+        voice = np.frombuffer(b"".join(chunks), np.int16).astype(np.float64)
+        # To the sim's rate, by linear interpolation: plenty for a recognizer.
+        n = round(len(voice) * self.RATE / rate)
+        at = np.arange(n) * rate / self.RATE
+        return np.interp(at, np.arange(len(voice)), voice).astype(np.int16)
+
+
 class Person:
     """The person: a voice in the room (`room.py`), started on the first `say` — with the app's echo
     when *echo_device* is given — and a hand shown on the *stage*. `said` keeps every line spoken,
@@ -115,11 +202,15 @@ class Person:
 
     def __init__(
         self,
-        voice_device: str,
+        voice_device: str | None,
         stage: Stage,
         echo_device: str | None = None,
         room_log: Path | None = None,
+        *,
+        speak: Callable[[str], None] | None = None,
     ) -> None:
+        # *speak*: a voice that needs no room (the Nao's sim), used in place of the cable.
+        self._speak = speak
         self._device = voice_device
         self._stage = stage
         self._echo = echo_device
@@ -129,6 +220,7 @@ class Person:
 
     def _started(self) -> subprocess.Popen[str]:
         if self._voice is None:
+            assert self._device is not None, "no cable to speak into"
             echo = [self._echo] if self._echo is not None else []
             self._voice = subprocess.Popen(
                 [sys.executable, str(ROOM), self._device, PERSON_VOICE, *echo],
@@ -155,6 +247,10 @@ class Person:
 
     def say(self, text: str) -> None:
         """Speak *text* into the cable; returns once it has been played."""
+        if self._speak is not None:
+            self.said.append(text)
+            self._speak(" ".join(text.split()))
+            return
         voice = self._started()
         assert voice.stdin is not None
         self.said.append(text)
@@ -170,9 +266,9 @@ class Person:
         """Take the hand away."""
         self._stage.hide()
 
-    def _scene(self) -> SceneStage:
-        if not isinstance(self._stage, SceneStage):
-            raise TypeError("a person stands only in the robot's sim scene")
+    def _scene(self) -> SceneStage | SimStage:
+        if not isinstance(self._stage, SceneStage | SimStage):
+            raise TypeError("a person stands only in a robot's sim scene")
         return self._stage
 
     def arrive(self, pos: tuple[float, float, float] = PERSON_FAR) -> None:

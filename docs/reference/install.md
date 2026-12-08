@@ -1,6 +1,6 @@
 # Install
 
-Python 3.12+ and [`uv`](https://docs.astral.sh/uv/). The app is not on PyPI; it runs from a checkout, and its first-party dependencies (`wica`, `asr-engine`, `tts-engine`, `reachy-mini-bridge`, `vision-modules`) come from GitHub, each pinned to an exact commit by `uv.lock`, so an install needs no checkout next door.
+Python 3.12+ and [`uv`](https://docs.astral.sh/uv/). The app is not on PyPI; it runs from a checkout, and its first-party dependencies (`wica`, `asr-engine`, `tts-engine`, `reachy-mini-bridge`, `naoqi-bridge`, `vision-modules`) come from GitHub, each pinned to an exact commit by `uv.lock`, so an install needs no checkout next door.
 
 ```
 git clone https://github.com/funwithagents/wica-interaction.git
@@ -31,7 +31,7 @@ uv sync --no-dev --extra all
 uv sync --dev
 ```
 
-Another provider is one more extra, named after it ([Extras](#extras)), and a change of its block in the config: [configuration.md](configuration.md#what-the-templates-run-and-the-other-choices) says where each provider is documented. `--no-dev` keeps an install to what you selected: a bare `uv sync` includes the `dev` group, which pulls both bodies, the simulator and the tooling. The **simulator** (MuJoCo) is its own extra, `reachy-sim`, next to `reachy` rather than part of it, since a deployment on a real robot needs none of it: the reachy template targets the simulator, so an install that runs it as committed adds `reachy-sim`. Selecting a provider whose extra is not installed does not fail the install or the config load: it lands on that engine's banner line when the app starts, naming the extra to add ([../guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). The body's own extra is the exception: `wica-interaction-computer` needs `computer` and `wica-interaction-reachy` needs `reachy`, and without it the command fails at import, before the page opens.
+Another provider is one more extra, named after it ([Extras](#extras)), and a change of its block in the config: [configuration.md](configuration.md#what-the-templates-run-and-the-other-choices) says where each provider is documented. `--no-dev` keeps an install to what you selected: a bare `uv sync` includes the `dev` group, which pulls both bodies, the simulator and the tooling. The **simulator** (MuJoCo) is its own extra, `reachy-sim`, next to `reachy` rather than part of it, since a deployment on a real robot needs none of it: the reachy template targets the simulator, so an install that runs it as committed adds `reachy-sim`. Selecting a provider whose extra is not installed does not fail the install or the config load: it lands on that engine's banner line when the app starts, naming the extra to add ([../guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). The body's own extra is the exception: `wica-interaction-computer` needs `computer`, `wica-interaction-reachy` needs `reachy` and `wica-interaction-naoqi` needs `naoqi`, and without it the command fails at import, before the page opens.
 
 ## Extras
 
@@ -44,6 +44,8 @@ One extra per body, per optional feature, per provider, named after the sibling'
 | `audio-processing` | `aec-audio-processing`, `samplerate` | the computer's echo cancellation and noise suppression |
 | `reachy` | `reachy-mini-bridge` | the Reachy Mini embodiment (pulls the upstream `reachy-mini` SDK), the robot itself |
 | `reachy-sim` | `reachy-mini-bridge[sim]` | the MuJoCo simulator the `sim` backend runs on, what the reachy template targets; a real robot needs none of it |
+| `naoqi` | `naoqi-bridge` | the NAOqi embodiment, a Nao or a Pepper (pulls `qi`, the NAOqi client library, on macOS arm64, Linux x86_64 and Windows x64; elsewhere only the bridge's offline `fake` backend runs) |
+| `naoqi-sim` | `naoqi-bridge[sim]` | naoqi-sim, the simulator the NAOqi embodiment's `sim` backend runs on (a Nao or a Pepper) (Docker); a real robot needs none of it. **Cannot be installed together with `reachy-sim`**: the two need different MuJoCo versions ([../guides/nao.md](../guides/nao.md#the-simulator)) |
 | `vision` | `vision-modules[hand,opencv]` | the hand-sign input, either body: MediaPipe, the torch classifier, OpenCV for the webcam and the snapshots |
 | `otlp` | `opentelemetry-exporter-otlp-proto-http` | sending the app's traces to a tracing backend (`WICA_INTERACTION_TRACES=otlp`, [../guides/latency.md](../guides/latency.md)); the page's latency view needs none of it |
 | `wica-anthropic` | `wica[anthropic]` | the Anthropic agent provider |
@@ -81,7 +83,7 @@ What the lock file resolves on each platform, checked on 2026-11-09, apart from 
 | Platform | Resolves | Not available | Run |
 |---|---|---|---|
 | macOS, Apple silicon | everything | | **yes**: developed here; the computer embodiment, and the robot embodiment on the simulator and on a Reachy Mini Lite over USB |
-| Linux x86_64 | everything, with the [system packages](#system-packages) below | | in CI only: the fast tier on every change, and both embodiments end to end on every push to `main`, over virtual audio devices, the robot on the headless simulator; not on a desk with real devices |
+| Linux x86_64 | everything, with the [system packages](#system-packages) below | | in CI only: the fast tier on every change, and the three embodiments end to end on every push to `main`, over virtual audio devices, the robots on their headless simulators (a Nao on NAOqi 2.1 and 2.8, a Pepper on 2.5); not on a desk with real devices |
 | Linux arm64 (a Raspberry Pi, a Jetson) | everything but the `vision` extra | hand signs: MediaPipe ships no wheel, so the `vision` extra does not install, and neither does the `dev` group that pulls it | not yet |
 | Windows x86_64 | everything | | the fast tier, in CI on every change; the app itself has not run there, the robot path is unvalidated, and the simulator's viewer and a Lite over USB are untried |
 | macOS, Intel | the base, the agent providers, the hosted voices, the robot | hand signs and the local voices: torch, MediaPipe and onnxruntime ship no wheel for an Intel Mac | not yet |
@@ -118,4 +120,4 @@ A download that fails (no network on first run) does not crash the app: hand sig
 
 ## Moving to a newer commit of a sibling
 
-The siblings are git dependencies on their `main` branch, pinned by `uv.lock`. To take a newer commit of one: `uv lock --upgrade-package <name>` (`wica`, `asr-engine`, `tts-engine`, `reachy-mini-bridge` or `vision-modules`), then `uv sync --dev`, and commit the lock. Working on a sibling from a checkout next door is a development setup, described in [AGENTS.md](../../AGENTS.md#developing-against-a-sibling-checkout).
+The siblings are git dependencies on their `main` branch, pinned by `uv.lock`. To take a newer commit of one: `uv lock --upgrade-package <name>` (`wica`, `asr-engine`, `tts-engine`, `reachy-mini-bridge`, `naoqi-bridge` or `vision-modules`), then `uv sync --dev`, and commit the lock. Working on a sibling from a checkout next door is a development setup, described in [AGENTS.md](../../AGENTS.md#developing-against-a-sibling-checkout).
