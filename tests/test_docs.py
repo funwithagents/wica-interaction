@@ -160,7 +160,7 @@ def test_the_install_page_lists_every_extra() -> None:
             },
         ),
         (
-            "`naoqi`: the Nao",
+            "`naoqi`: the Nao and the Pepper",
             {f"voice.{f.name}" for f in dataclasses.fields(VoiceConfig)}
             | {f"hearing.{f.name}" for f in dataclasses.fields(HearingConfig)}
             | {

@@ -12,7 +12,13 @@ round trip to the robot.
 
 from __future__ import annotations
 
-from naoqi_bridge import AwarenessReport, NaoqiBridge, PeopleReport, PostureState
+from naoqi_bridge import (
+    AwarenessReport,
+    NaoqiBridge,
+    PeopleReport,
+    PostureState,
+    RobotInfo,
+)
 
 from wica_interaction.embodiment import EmbodimentView, display_frame
 from wica_interaction.naoqi.people import place, rounded, side_of
@@ -22,7 +28,12 @@ def robot_view(bridge: NaoqiBridge, *, people: bool) -> EmbodimentView:
     """The page's view of the robot: the top camera's newest frame, mirrored, when that camera is
     on; the posture line; and, when the robot sees people (*people*), the head line and the people
     table."""
-    lines = [posture_line(bridge.posture.value)]
+    # Which robot it is exists only inside a session: a robot that could not be reached, or a
+    # session that ended, shows the rest.
+    lines = [
+        robot_line(bridge.robot_info) if bridge.running else "",
+        posture_line(bridge.posture.value),
+    ]
     if people:
         lines.append(people_markdown(bridge.people.value, bridge.awareness.value))
     status = "\n\n".join(line for line in lines if line)
@@ -31,6 +42,16 @@ def robot_view(bridge: NaoqiBridge, *, people: bool) -> EmbodimentView:
         return EmbodimentView(status=status)
     # Mirrored for display only: what the agent is told keeps the robot's own left and right.
     return EmbodimentView(frame=display_frame(camera.image)[:, ::-1], status=status)
+
+
+def robot_line(robot: RobotInfo) -> str:
+    """Which robot this is, as it says it: its model, else NAOqi's own name for its body, with
+    the body's version; empty for a robot that does not say."""
+    name = {"nao": "Nao", "pepper": "Pepper"}.get(robot.model or "", robot.body_type)
+    if name is None:
+        return ""
+    version = f" (body {robot.body_version})" if robot.body_version else ""
+    return f"**Robot:** {name}{version}"
 
 
 def posture_line(posture: PostureState | None) -> str:

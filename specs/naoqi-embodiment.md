@@ -25,15 +25,17 @@ tests:
 
 ## Purpose
 
-The agent embodied in a robot that runs **NAOqi**, Aldebaran's robot software — today a **Nao**: it speaks in the robot's own voice, listens through the robot's microphone, sees through its top camera, and acts — wakes its motors and rests them, stands and sits, plays the reactions, dances and arm movements installed on the robot, colours its eyes, follows a person with its head — through `naoqi-bridge`'s `NaoqiBridge`. It also perceives on its own: the **people** NAOqi sees in front of it, and a **touch** on its head. One implementation of the [Embodiment](embodiment.md) protocol, the third body after the [computer](computer-embodiment.md) and the [Reachy Mini](reachy-embodiment.md). Its persona is [prompts/naoqi.md](../prompts/naoqi.md). It runs as `wica-interaction-naoqi --config <file>`.
+The agent embodied in a robot that runs **NAOqi**, Aldebaran's robot software — a **Nao** or a **Pepper**: it speaks in the robot's own voice, listens through the robot's microphone, sees through its top camera, and acts — wakes its motors and rests them, stands and, on a Nao, sits, plays the reactions, dances and arm, hand and head movements installed on the robot, colours its eyes, follows a person with its head — through `naoqi-bridge`'s `NaoqiBridge`. It also perceives on its own: the **people** NAOqi sees in front of it, and a **touch** on its head. One implementation of the [Embodiment](embodiment.md) protocol, the third body after the [computer](computer-embodiment.md) and the [Reachy Mini](reachy-embodiment.md). Its persona is [prompts/naoqi.md](../prompts/naoqi.md). It runs as `wica-interaction-naoqi --config <file>`.
 
-The package, the command and the config section are named after the software (`naoqi`), since that is what the bridge drives and a Pepper runs it too; what a person sees on the page is the robot (`display_name` is `"Nao"`, the only robot verified).
+The package, the command and the config section are named after the software (`naoqi`), since that is what the bridge drives, the same way on either robot; what a person sees on the page is the robot the session found (`display_name`: `"Nao"` or `"Pepper"`).
+
+**Which robot it is comes from the robot, never from the config.** The bridge reads it at the session's start (`bridge.robot_info`: the model, the body's type and version, the postures it can go to), and this body follows that data in three places, with no other branch on the model: the Commands it registers (no `sit_down` on a robot without a Sit posture), the persona's "Your body" section, and the name on the page. One config file, one persona file and one command serve both robots.
 
 ## What differs from the other bodies
 
 The protocol holds as it is: nothing in the shared lifecycle changed for this body. Four things are its own:
 
-| | Computer | Reachy Mini | Nao |
+| | Computer | Reachy Mini | Nao, Pepper |
 |---|---|---|---|
 | The voice | a `tts-engine` synthesizer, streamed | the bridge's `tts-engine` synthesizer, streamed | **NAOqi's own text-to-speech**, which takes whole texts: a reply is said one or more sentences at a time |
 | Its own echo | cancelled in software, opt-in | cancelled in the robot's hardware | **not cancelled**: the recognizer is fed silence while the robot speaks |
@@ -73,7 +75,7 @@ class NaoqiConfig:
 ```
 
 - **`naoqi` wraps the bridge's config, as the bridge's own servers do** (`{"bridge": …, "server": …}` there). `bridge` is handed whole to `NaoqiBridgeConfig.from_dict`: every field, default and validation rule is the bridge's own (`naoqi-bridge/specs/config.md`), so the block copies to and from a bridge server's config. The Reachy section is the bridge's config itself because that bridge holds the voice; here the app needs two settings the bridge has no place for, and a second top-level section for one body would break "one section per body".
-  - `backend` — `"fake"` (the bridge's default: an in-process stand-in, no robot), `"sim"` (naoqi-sim: Aldebaran's NAOqi 2.1 or 2.8 in Docker, started or borrowed by the bridge) or `"real"` (a Nao at `robot.ip`).
+  - `backend` — `"fake"` (the bridge's default: an in-process stand-in, no robot), `"sim"` (naoqi-sim: Aldebaran's NAOqi in Docker, a Nao on 2.1 or 2.8 and a Pepper on 2.5, started or borrowed by the bridge) or `"real"` (a Nao or a Pepper at `robot.ip`).
   - `streams`, `perception`, `awareness`, `sim`, `viewer` — the bridge's.
 - **The streams this body cannot run without are switched on whatever the file says** (`with_required_streams`): the microphone always, since it is the app's only ear; the top camera when `vision.enabled`, since the hand signs read it. A stream the file left off is switched on with an `INFO` log, its other fields (`channel`, `resolution`, `fps`) kept. Rejecting the file instead would make a working config depend on a switch whose only valid value is `true`.
 - **People perception is the file's switch**: `bridge.perception.people.enabled` decides whether the robot sees people (the input, the tracking Commands, the persona section). It costs the robot its camera processing, so it is not forced; the template turns it on.
@@ -86,7 +88,7 @@ An absent `naoqi` section is the bridge's default, the offline `fake`. A `sim` b
 
 ```python
 class NaoqiEmbodiment:
-    display_name = "Nao"
+    display_name: str  # "NAOqi robot" until enter(), then "Nao" or "Pepper"
 
     def __init__(
         self, config: NaoqiConfig, *, bridge: NaoqiBridge | None = None
@@ -167,6 +169,7 @@ class RobotControl:
         body_actions: Sequence[str] = (),
         tracking: bool = False,
         awareness: AwarenessSettings | None = None,
+        robot: RobotInfo | None = None,
     ) -> None: ...
     def commands(self) -> tuple[Command | Callable[..., Any], ...]: ...
 ```
@@ -175,16 +178,18 @@ class RobotControl:
 |---|---|---|
 | `wake_up()` | `wake_up()` | — |
 | `rest()` | `rest()` | — |
-| `stand_up()`, `sit_down()` | `stand_up()`, `sit_down()` | yes |
+| `stand_up()` | `stand_up()` | yes |
+| `sit_down()`, on a robot with a Sit posture | `sit_down()` | yes |
 | `set_eyes_color(color)` | `change_eyes_color(color)` | no |
 | `play_reaction(name)` | `expressive_reaction(name)` | yes |
 | `dance(name)` | `dance(name)` | yes |
 | `body_action(name)` | `body_action(name)` | yes |
 | `start_tracking(person=None)`, `stop_tracking()` | `start_awareness(…)`, `stop_awareness()` | no (the head moves only with them on) |
 
-- **The catalog decides what is registered.** `play_reaction`, `dance` and `body_action` are each registered only when the robot has something of that kind, as a `Command` whose description lists the valid names; a simulated Nao has reactions and nothing else, a stock Nao all three. The names are also seeded into the persona (`moves_prompt_section`, "What you can play"), so there is no listing Command to spend a turn on. A name the catalog does not hold answers the valid ones, without a call to the robot. Apps (`run_app`) are not exposed: an app takes the robot over, speech included (open question 4).
+- **The robot decides whether it sits.** `sit_down` is registered when the robot's postures include `Sit`, or when it named none (the read failed: NAOqi's own answer then decides). A Pepper has no Sit posture, so it has no `sit_down`; called all the same, the bridge refuses it by name (`NotSupportedError`) before anything moves, and the Command answers that message.
+- **The catalog decides what is registered.** `play_reaction`, `dance` and `body_action` are each registered only when the robot has something of that kind, as a `Command` whose description lists the valid names; a simulated robot has reactions and nothing else, a stock Nao or Pepper all three. A body action is an arm, hand or head movement (raise an arm, open a hand, nod). The names are also seeded into the persona (`moves_prompt_section`, "What you can play"), so there is no listing Command to spend a turn on. A name the catalog does not hold answers the valid ones, without a call to the robot. Apps (`run_app`) are not exposed: an app takes the robot over, speech included (open question 4).
 - **Non-raising.** A verb that moves the body with the motors off (`MotorsOffError`) answers `"Can't do that: the motors are off. Call wake_up first."`; any other failure `"<verb> failed: <message>"`; success a short confirmation. Each awaits its verb to the end, so the Command stays `running` for the move's duration and cancelling it stops the move (the bridge's guarantee).
-- **The motors are the agent's, and off at start.** A Nao at rest has its motors off, and waking it makes it stiffen and stand: the app never does that on its own, at `enter()` or before a move. The persona tells the agent to wake up before it moves and not to wake up just to talk; the precondition message is the recovery. This is the opposite of the Reachy persona ("assume the motors on"), because the body's normal state is the opposite.
+- **The motors are the agent's, and off at start.** A robot at rest has its motors off, and waking it makes it stiffen and get up (a Pepper straightens to its full height, which takes about 16 s on the simulator): the app never does that on its own, at `enter()` or before a move. **A Pepper at rest leans forward with its head down, so its camera sees the floor**: it perceives no person and no hand sign until the agent wakes it, which its "Your body" section says (open question 5). The persona tells the agent to wake up before it moves and not to wake up just to talk; the precondition message is the recovery. This is the opposite of the Reachy persona ("assume the motors on"), because the body's normal state is the opposite.
 - **Tracking is NAOqi's basic awareness**, registered only when the robot sees people. `start_tracking(person)` engages that person, held on them (`engagement_mode: "FullyEngaged"`); `start_tracking()` lets awareness choose, in the config's `bridge.awareness.engagement_mode`; both use the config's `tracking_mode`. The agent says *whether* and *whom*, the config *how*. A person no longer present (the bridge's `ValueError`) answers `"Can't follow person <n>: they are not in view."`. With the motors off awareness starts all the same and the head does not move; the Command's description says so.
 - **Not agent-facing:** breathing, the gestures NAOqi adds to speech, Autonomous Life.
 
@@ -223,7 +228,7 @@ A Nao's head has three tactile sensors (front, middle, rear); the bridge re-emit
 `robot_view(bridge, people=…)`, from `naoqi/view.py`, one read of what the bridge already published:
 
 - **The frame** — the top camera's newest image through `display_frame`, mirrored. No face is boxed: NAOqi's people perception gives a person's place around the robot, not a box in the image. Without the camera (vision off), no frame.
-- **The status** — `**Posture:** Stand` (or `moving to Sit`), from `bridge.posture`; then, when the robot sees people, a **head line** (`follows #3, pinned`, `watching`, `tracking off`) and a **people table**, one row per person present: `#id` (`●` on the one the head follows), `seen`, where.
+- **The status** — `**Robot:** Pepper (body 1.1.0)`, from `bridge.robot_info` (the model, else NAOqi's own name for the body; nothing for a robot that does not say, or outside a session); `**Posture:** Stand` (or `moving to Sit`), from `bridge.posture`; then, when the robot sees people, a **head line** (`follows #3, pinned`, `watching`, `tracking off`) and a **people table**, one row per person present: `#id` (`●` on the one the head follows), `seen`, where.
 
 ## Entry point
 
@@ -233,30 +238,30 @@ A Nao's head has three tactile sensors (front, middle, rear); the bridge re-emit
 
 ## Persona
 
-[prompts/naoqi.md](../prompts/naoqi.md): the voice and mind of a Nao. Beyond the shared voice and dictation rules, it carries what is this body's:
+[prompts/naoqi.md](../prompts/naoqi.md): the voice and mind of a humanoid robot, written for either robot; which one it is is appended at startup as **"Your body"** (`body_prompt_section`, from the model the robot reports: a Nao's size and legs; a Pepper's size, hands, wheels and tablet it has no command for, that waking takes a while, that at rest it sees only the floor, and that it cannot sit). A robot that does not say which it is gets no such section. Beyond the shared voice and dictation rules, it carries what is this body's:
 
 - **While you speak, you hear nothing**: replies short, and how a person can still interrupt.
 - **The motors are off at start**: `wake_up` before moving, `rest` to finish, never woken just to talk.
 - **What it can play** is listed further down (the seeded section); a reaction is kept for a real moment, a dance for when it is asked.
 - The shared **self-knowledge rules** and the **one-body rules** (no two colliding actions in a turn; order across turns; a spoken answer to every request), worded for this body: speech collides with a reaction or a dance, a change of posture with anything else that moves it.
 
-The people and touch sections are appended at startup, as the hand-signs section is.
+The body section, what it can play, and the people and touch sections are appended at startup, as the hand-signs section is.
 
 ## Testing
 
 `tests/naoqi/` — the bridge's own `fake` backend (no robot, no `qi`, no Docker), whose robot records every command in NAOqi's terms, starts with its motors off, serves a fixed catalog and lets a test raise NAOqi's events:
 
 - **Config:** the `bridge` block is the bridge's config; an absent section is the fake with the app's defaults; the microphone is switched on whatever the file says and the top camera follows vision, their other fields kept; a malformed section is a `ValueError` naming the field; another body's section is rejected; the committed template loads.
-- **Enter / members:** construction does no I/O; `enter()` starts the bridge and wires every member; with people perception, the people input, the tracking pair and the persona section; the language is set on the robot; a robot that cannot be reached raises with the offline hint; `exit()` stops the bridge.
+- **Enter / members:** the name is the family's before `enter()` and the robot's after; on a fake that says it is a Pepper, the name, no `sit_down`, the body section and the page's robot line; construction does no I/O; `enter()` starts the bridge and wires every member; with people perception, the people input, the tracking pair and the persona section; the language is set on the robot; a robot that cannot be reached raises with the offline hint; `exit()` stops the bridge.
 - **`say`:** a streaming output Command named `say`; the cleaned text reaches the robot and `say` answers `"OK"`; nothing sayable answers the empty error without a call; a failing voice is a readable `TTS error`; the first sentence is spoken before the tag closes; a cancel stops the robot's speech; sentences written while the robot speaks are said in one call; a sentence is cut only where it ends.
 - **The microphone:** the gate closes while speaking and reopens after the delay; the source declares the robot's format and passes its audio on; while the robot speaks the recognizer receives silence of the same length, and the audio again after; a session that ends under the source is a `capture_error`.
 - **The camera:** the adapter forwards the bridge's feed and never stops it; a sign on the fake's frames reaches the gesture input.
-- **`RobotControl`:** the Commands follow the catalog and name what it holds; a move with the motors off answers the fix and sends nothing; a posture not reached is a readable failure; playing runs the catalog's behavior, an unknown name lists the valid ones; the eyes need no motors; tracking is registered only when the robot sees people, starts awareness in the config's modes, pins a person present, refuses one who is not, and stops.
+- **`RobotControl`:** a Pepper has no `sit_down`, is told its body and that it cannot sit, and a `sit_down` called all the same is refused by name with nothing sent; a robot that does not say which it is keeps every Command; the Commands follow the catalog and name what it holds; a move with the motors off answers the fix and sends nothing; a posture not reached is a readable failure; playing runs the catalog's behavior, an unknown name lists the valid ones; the eyes need no motors; tracking is registered only when the robot sees people, starts awareness in the config's modes, pins a person present, refuses one who is not, and stops.
 - **`PeopleInput`:** the three entries and which wakes; the empty room at start; an arrival with nobody tracked; someone already there; no event once someone is followed; the followed person leaving; a person nobody follows leaving; two arrivals joined; a move rewriting the standing entry only when its words change; perception switched off; `stop`. The wordings as pure functions.
 - **`TouchInput`:** a press is one waking event, a release none; a stroke is one touch, a later press a new one; the wordings.
 - **The page view:** the top camera mirrored, the posture line; no camera; the people table and the head line.
 
-The live tier runs the real app on a naoqi-sim, NAOqi 2.1 and 2.8 ([e2e.md](e2e.md), "The NAOqi embodiment").
+The live tier runs the real app on a naoqi-sim: a Nao on NAOqi 2.1 and 2.8, a Pepper on 2.5 ([e2e.md](e2e.md), "The NAOqi embodiment").
 
 ## Open questions
 
@@ -264,6 +269,6 @@ The live tier runs the real app on a naoqi-sim, NAOqi 2.1 and 2.8 ([e2e.md](e2e.
 2. **Barge-in by voice.** Fed silence while it speaks, the robot cannot be interrupted out loud. What would lift it: the played audio as a canceller's reference (NAOqi does not give its synthesizer's), a voice played by the app on the robot (the bridge has no audio output), or a recognizer robust to the robot's own voice. The sounds of reactions and dances are not gated either.
 3. **The latency view's effect.** The bridge has no OpenTelemetry stamps: a reply's measure stops when `say` starts, not at the robot's first sound. NAOqi raises `ALTextToSpeech/TextStarted`; a stamp there is a change for the bridge.
 4. **Apps.** The bridge's `run_app` runs an installed application, which speaks and listens by itself; whether the agent may hand the robot over, and how it gets it back, is not designed.
-5. **A wake-up of the app's own.** `wake_up` at `enter()` behind a config switch would save the agent a turn; it moves a robot nobody asked to move. Deferred until asked for.
-6. **Touch elsewhere.** A Nao also has hand and foot sensors, which the bridge does not read.
-7. **Nao v6 and Pepper.** The bridge is verified on a Nao v5 (NAOqi 2.1.4.13) and on the 2.1 and 2.8 simulators. A Pepper has no Sit posture and no head sensors of this kind; this body's Commands and persona would follow the robot's model once the bridge reports it.
+5. **A wake-up of the app's own.** `wake_up` at `enter()` behind a config switch would save the agent a turn; it moves a robot nobody asked to move. It matters more on a Pepper, which sees nobody until it is awake: a person who walks up to a resting Pepper is not announced, and has to speak first. Deferred until asked for.
+6. **Touch elsewhere.** A Nao also has hand and foot sensors, a Pepper hand sensors and bumpers, which the bridge does not read.
+7. **What a Pepper has more.** Its wheels, its tablet and its hand-to-hand gestures (a handshake, a high-five) have no verb in the bridge, so no Command here; the persona says it stays where it is. A Nao v6 on a real robot is not verified by the bridge yet.

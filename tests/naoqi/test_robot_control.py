@@ -15,8 +15,12 @@ from naoqi_bridge import NaoqiBridge
 from naoqi_bridge.fake_robot import FakeNaoqiRobot
 from wica import Command
 
-from tests.naoqi.fakes import arrive, started, until
-from wica_interaction.naoqi.robot_control import RobotControl, moves_prompt_section
+from tests.naoqi.fakes import a_pepper, arrive, started, until
+from wica_interaction.naoqi.robot_control import (
+    RobotControl,
+    body_prompt_section,
+    moves_prompt_section,
+)
 
 
 def run(coro: Any) -> Any:
@@ -78,6 +82,45 @@ def test_commands_follow_the_catalog_and_name_what_it_holds() -> None:
             assert "dance" not in _names(bare)
             assert "body_action" not in _names(bare)
             assert "dance" not in moves_prompt_section(bare)
+
+    run(scenario())
+
+
+def test_a_pepper_has_no_sit_down_and_is_told_which_body_it_has() -> None:
+    async def scenario() -> None:
+        async with started() as (bridge, _):
+            nao = _control(bridge, robot=bridge.robot_info)
+            assert "sit_down" in _names(nao)
+            section = body_prompt_section(nao.robot)
+            assert "You are a Nao" in section and "cannot sit" not in section
+        with a_pepper():
+            async with started() as (bridge, robot):
+                pepper = _control(bridge, robot=bridge.robot_info)
+                assert _names(pepper)[:4] == [
+                    "wake_up",
+                    "rest",
+                    "stand_up",
+                    "set_eyes_color",
+                ]
+                section = body_prompt_section(pepper.robot)
+                assert "You are a Pepper" in section
+                assert "You cannot sit" in section
+                # Called all the same (a model inventing the command): refused by name, a
+                # readable answer, and nothing sent to the robot.
+                await pepper.wake_up()
+                reply = await pepper.sit_down()
+                assert reply.startswith("sit_down failed") and "Pepper" in reply
+                assert not _sent(robot, "go_to_posture")
+
+    run(scenario())
+
+
+def test_a_robot_that_does_not_say_which_it_is_keeps_every_command() -> None:
+    async def scenario() -> None:
+        async with started() as (bridge, _):
+            # No robot given, as a session whose read failed: nothing is assumed missing.
+            assert "sit_down" in _names(_control(bridge))
+            assert body_prompt_section(None) == ""
 
     run(scenario())
 

@@ -250,7 +250,7 @@ Robot only. The section is a reachy-mini-bridge config, handed whole to `ReachyM
 
 Absent, the section means the `real` backend with the bridge's defaults and no voice. On the robot the app listens through the robot's echo-cancelled microphone, whatever rate the ASR module is fed.
 
-## `naoqi`: the Nao
+## `naoqi`: the Nao and the Pepper
 
 ```json
 "naoqi": {
@@ -273,7 +273,7 @@ Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoq
 
 | Field | What it does here |
 |---|---|
-| `bridge.backend` | `"real"` (a Nao at `robot.ip`), `"sim"` (naoqi-sim, with the `naoqi-sim` extra: [../guides/nao.md](../guides/nao.md#the-simulator)) or `"fake"` (the default: an offline stand-in, no robot) |
+| `bridge.backend` | `"real"` (a Nao or a Pepper at `robot.ip`; which one is read from the robot), `"sim"` (naoqi-sim, with the `naoqi-sim` extra: [../guides/nao.md](../guides/nao.md#the-simulator)) or `"fake"` (the default: an offline stand-in, no robot) |
 | `bridge.streams.audio` | the robot's microphone, the app's only ear: **switched on whatever the file says**; `channel` picks `front`, `rear`, `left` or `right` |
 | `bridge.streams.cameras.top` | the camera the hand signs read: **switched on when `vision.enabled` is `true`**; `resolution` and `fps` are yours (`qvga` unless the robot is wired) |
 | `bridge.perception.people.enabled` | whether the robot sees people: with it the agent is told who arrives and leaves and can follow a person with its head ([../guides/nao.md](../guides/nao.md#the-people-in-front-of-the-robot)) |

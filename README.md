@@ -6,7 +6,7 @@ https://github.com/user-attachments/assets/a8a545ef-6e8d-4e8c-93e6-c19f0771d48c
 
 - **`wica-interaction-computer`**: the agent on the machine it runs on. A microphone, the speakers, optionally a webcam for hand signs. A voice assistant.
 - **`wica-interaction-reachy`**: the agent in a [Reachy Mini](https://github.com/pollen-robotics/reachy_mini). It speaks out of the robot's speaker, listens through the robot's echo-cancelled microphone, sees hand signs through the robot's camera, plays emotions and manages its motors.
-- **`wica-interaction-naoqi`**: the agent in a Nao, the humanoid robot running Aldebaran's NAOqi. It speaks in the robot's own voice, listens through its microphone, sees hand signs through its top camera, wakes up, stands, sits and plays the reactions the robot has installed, and is told about the people in front of it and a touch on its head. Run on the NAOqi simulator, not yet on a physical robot ([docs/guides/nao.md](docs/guides/nao.md)).
+- **`wica-interaction-naoqi`**: the agent in a Nao or a Pepper, the humanoid robots running Aldebaran's NAOqi; which one is read from the robot. It speaks in the robot's own voice, listens through its microphone, sees hand signs through its top camera, wakes up, stands, sits and plays the reactions the robot has installed, and is told about the people in front of it and a touch on its head. Run on the NAOqi simulator, not yet on a physical robot ([docs/guides/nao.md](docs/guides/nao.md)).
 
 Speech in is a live speech recognizer, speech out real audio, and the robot really moves. Everything the agent is, the World it reasons over, its Commands, its persona, the page you watch it on, is shared; what a body adds is captured by one small protocol, the [Embodiment](specs/embodiment.md).
 
@@ -30,7 +30,7 @@ Speech in is a live speech recognizer, speech out real audio, and the robot real
 | Feature | What it is |
 |---|---|
 | **A spoken conversation** | A speech recognizer over the body's microphone turns each closed utterance into one `speech_input` the agent reasons over; the agent answers through `say`, a Command that plays real audio and stays visibly running for the duration of the speech ([docs/reference/agent.md](docs/reference/agent.md)) |
-| **One app, several bodies** | The computer, the Reachy Mini and the Nao are three implementations of one protocol: where audio comes in and goes out, what the agent can act with, what it sees through. The lifecycle, the World, the dictation Commands and the page are written once ([specs/embodiment.md](specs/embodiment.md)) |
+| **One app, several bodies** | The computer, the Reachy Mini and the NAOqi robots (a Nao, a Pepper) are three implementations of one protocol: where audio comes in and goes out, what the agent can act with, what it sees through. The lifecycle, the World, the dictation Commands and the page are written once ([specs/embodiment.md](specs/embodiment.md)) |
 | **A robot that acts** | On the Reachy Mini the agent plays emotions, manages the motors and chooses whom its head follows through Commands over [`reachy-mini-bridge`](https://github.com/funwithagents/reachy-mini-bridge); the robot breathes and sways with its voice on its own ([docs/guides/reachy-mini.md](docs/guides/reachy-mini.md)) |
 | **A robot that sees the people around it** | With a face detector, the Reachy Mini tells the agent who comes into view and who leaves, who is there now, who is in its personal space and whom its head follows, so it can greet, see off and attend to the people in front of it ([docs/guides/reachy-mini.md](docs/guides/reachy-mini.md#the-people-in-front-of-the-robot)) |
 | **Hand signs** | The body's camera runs through [`vision-modules`](https://github.com/funwithagents/vision-modules)' hand pipeline; a small vocabulary (`stop`, `like`, `dislike`, `ok`, `one` to `five`), one sign per hand, reaches the agent once it has held for half a second, and the agent decides what a sign means, except `stop` ([docs/guides/hand-signs.md](docs/guides/hand-signs.md)) |
@@ -91,7 +91,7 @@ Start at [docs/index.md](docs/index.md), the documentation by task. The pages us
 | [docs/reference/configuration.md](docs/reference/configuration.md) | The one JSON file section by section, the templates, what a loader rejects |
 | [docs/reference/install.md](docs/reference/install.md) | Every extra, the platforms, the system packages, the first-run downloads |
 | [docs/reference/agent.md](docs/reference/agent.md) | What the model sees and can do: the World entries, the Commands, the persona sections, the transcript |
-| [docs/guides/](docs/index.md#by-task) | The computer, the Reachy Mini, the Nao, hand signs, dictation, personas, latency, benchmarking (planned, not built yet), limits, troubleshooting |
+| [docs/guides/](docs/index.md#by-task) | The computer, the Reachy Mini, the Nao and the Pepper, hand signs, dictation, personas, latency, benchmarking (planned, not built yet), limits, troubleshooting |
 
 ## How it is developed
 

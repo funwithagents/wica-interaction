@@ -19,7 +19,7 @@ from wica import Command
 from wica.text_output import output_signature
 
 from tests.fakes import utterance
-from tests.naoqi.fakes import bridge_config, instant, naoqi_config, until
+from tests.naoqi.fakes import a_pepper, bridge_config, instant, naoqi_config, until
 from tests.test_gesture_input import ScriptedClassifier, ScriptedDetector, _scores
 from wica_interaction.gesture_input import GestureInput, GestureModels
 from wica_interaction.naoqi.config import HearingConfig, VoiceConfig
@@ -71,6 +71,7 @@ def test_construction_does_no_io_and_enter_brings_every_member_up() -> None:
         embodiment = NaoqiEmbodiment(cfg, bridge=bridge)
         assert not bridge.running
         assert embodiment.prompt_addendum == ""
+        assert embodiment.display_name == "NAOqi robot"
 
         await embodiment.enter()
         try:
@@ -83,7 +84,9 @@ def test_construction_does_no_io_and_enter_brings_every_member_up() -> None:
             assert [type(i) for i in embodiment.inputs()] == [TouchInput]
             assert "start_tracking" not in _names(embodiment)
             assert _names(embodiment)[:4] == ["wake_up", "rest", "stand_up", "sit_down"]
+            assert embodiment.display_name == "Nao"
             addendum = embodiment.prompt_addendum
+            assert "You are a Nao" in addendum
             assert "play_reaction" in addendum and "Touch" in addendum
             assert "The people around you" not in addendum
             for reaction in bridge.get_expressive_reaction_types():
@@ -91,6 +94,23 @@ def test_construction_does_no_io_and_enter_brings_every_member_up() -> None:
         finally:
             await embodiment.exit()
         assert not bridge.running
+
+    run(scenario())
+
+
+def test_on_a_pepper_the_body_is_a_pepper_without_sit_down() -> None:
+    async def scenario() -> None:
+        with a_pepper():
+            embodiment = NaoqiEmbodiment(naoqi_config())
+            await embodiment.enter()
+            try:
+                assert embodiment.display_name == "Pepper"
+                assert "sit_down" not in _names(embodiment)
+                addendum = embodiment.prompt_addendum
+                assert "You are a Pepper" in addendum and "You cannot sit" in addendum
+                assert "**Robot:** Pepper" in embodiment.view().status
+            finally:
+                await embodiment.exit()
 
     run(scenario())
 

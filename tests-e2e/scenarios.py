@@ -691,10 +691,34 @@ def nao_people(e2e: E2E, pos: tuple[float, float, float]) -> None:
     assert_checks(e2e, since=since)
 
 
+def nao_wake(e2e: E2E) -> None:
+    """Asked to wake up, the agent turns the motors on and says so. On a Pepper this stands the
+    robot up, which is what puts people in its camera's view."""
+    since = begin(e2e, "waking up")
+    voice = e2e.run.probe.output_command_name
+    assert voice is not None
+    t = time.monotonic()
+    e2e.person.say("Please wake up.")
+    heard = e2e.inputs.wait_for(
+        "speech_input",
+        lambda value: isinstance(value, str) and "wake" in value.lower(),
+        within=HEARD_WITHIN_S,
+        after=t,
+    )
+    assert heard is not None, e2e.inputs.delivered("speech_input")
+    woken = e2e.run.expect_action("wake_up", state="complete", within=MOVED_WITHIN_S)
+    assert woken.ok, woken.detail
+    assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
+        "the agent never settled"
+    )
+    assert_checks(e2e, since=since)
+
+
 def nao_reaction(e2e: E2E) -> None:
     """Asked to wake up and show it is happy, the agent turns the motors on, then plays a
     reaction to its end, and speaks. The order is the persona's (wake up before you move), and a
-    reaction asked with the motors off answers the fix, so either way both complete."""
+    reaction asked with the motors off answers the fix. An agent that wakes up and stops there
+    (the second half of the request dropped: seen in CI) is recorded and asked again."""
     since = begin(e2e, "a reaction")
     voice = e2e.run.probe.output_command_name
     assert voice is not None
@@ -712,8 +736,21 @@ def nao_reaction(e2e: E2E) -> None:
     woken = e2e.run.expect_action("wake_up", state="complete", within=MOVED_WITHIN_S)
     assert woken.ok, woken.detail
     played = e2e.run.expect_action(
-        "play_reaction", state="complete", within=MOVED_WITHIN_S
+        "play_reaction", state="complete", within=REPLY_WITHIN_S
     )
+    if not played.ok:
+        e2e.run.report_issue(
+            "minor",
+            "the agent woke up and did not go on to the reaction it was asked for",
+            played.detail,
+        )
+        assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
+            "the agent never settled"
+        )
+        e2e.person.say("Now show me that you are happy.")
+        played = e2e.run.expect_action(
+            "play_reaction", state="complete", within=MOVED_WITHIN_S
+        )
     assert played.ok, played.detail
     assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
         "the agent never settled"

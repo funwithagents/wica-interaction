@@ -142,5 +142,7 @@ def test_the_committed_template_loads() -> None:
     assert cfg.bridge.streams.audio.enabled
     assert cfg.bridge.streams.cameras.top.enabled  # the template has vision on
     assert cfg.bridge.perception.people.enabled
-    assert cfg.app.wica.agent.system_prompt_file is not None
-    assert cfg.app.wica.agent.system_prompt_file.endswith("prompts/naoqi.md")
+    prompt = cfg.app.wica.agent.system_prompt_file
+    assert prompt is not None
+    # As POSIX: the loader resolves the path with the platform's separators.
+    assert Path(prompt).as_posix().endswith("prompts/naoqi.md")

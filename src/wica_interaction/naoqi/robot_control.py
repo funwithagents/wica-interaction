@@ -2,9 +2,14 @@
 
 A thin, **non-raising** adapter that turns ``NaoqiBridge`` verbs into WICA Commands the agent
 chooses among (specs/naoqi-embodiment.md, "``RobotControl``"): wake the motors and rest them, stand
-up and sit down, play one of the robot's expressive reactions, colour its eyes, and — when the robot
-has them installed — dance and move its arms; when it sees people, follow one with its head through
-NAOqi's basic awareness. ``say`` is not here: that is the output Command (embodiment.py).
+up and — on a robot that can, a Nao — sit down, play one of the robot's expressive reactions,
+colour its eyes, and — when the robot has them installed — dance and move its arms, hands or head;
+when it sees people, follow one with its head through NAOqi's basic awareness. ``say`` is not here:
+that is the output Command (embodiment.py).
+
+Which robot it is comes from the robot (``bridge.robot_info``), never from the config: a Pepper
+names no Sit posture, so it gets no ``sit_down``, and the persona is told which body it has
+(``body_prompt_section``).
 
 What a robot can play is its catalog, read once at the session's start: the names go into each
 Command's description and into the persona (``moves_prompt_section``), and a Command whose catalog
@@ -24,7 +29,7 @@ from naoqi_bridge import MotorsOffError
 from wica import Command
 
 if TYPE_CHECKING:
-    from naoqi_bridge import AwarenessSettings, NaoqiBridge
+    from naoqi_bridge import AwarenessSettings, NaoqiBridge, RobotInfo
 
 _MOTORS_OFF = "Can't do that: the motors are off. Call wake_up first."
 
@@ -42,9 +47,42 @@ _DANCE_DESCRIPTION = (
     "robot must be standing with room around it, and the motors on."
 )
 _BODY_ACTION_DESCRIPTION = (
-    "Move the arms: one of the arm movements installed on the robot. Valid names: {names}. "
-    "The motors must be on."
+    "Move a part of your body: one of the arm, hand and head movements installed on the "
+    "robot. Valid names: {names}. The motors must be on."
 )
+
+# What the persona is told of its body, by the model the robot reports. A robot that does not
+# say which it is gets no section: the persona's own words ("a humanoid robot") stand.
+_BODIES = {
+    "nao": (
+        "You are a Nao: a small humanoid robot, about knee-high, with two arms, two legs and "
+        "a head that turns. You stand and sit on the floor."
+    ),
+    "pepper": (
+        "You are a Pepper: a humanoid robot about as tall as a ten-year-old child, with two "
+        "arms, hands that open and close, a head that turns, a tablet on your chest and a "
+        "wheeled base in place of legs. You have no command for the wheels or the tablet: you "
+        "stay where you are. `wake_up` stands you upright and takes a while, up to twenty "
+        "seconds; at rest you lean forward with your head down, so you see only the floor: "
+        "nobody in front of you, and no hand sign, until you wake up."
+    ),
+}
+_NO_SIT = " You cannot sit: you have no `sit_down` command."
+
+
+def can_sit(robot: RobotInfo | None) -> bool:
+    """Whether the robot has a Sit posture. A robot that named no postures (the read failed, or a
+    caller that does not say) is taken to have one: NAOqi's answer then decides."""
+    return robot is None or not robot.postures or "Sit" in robot.postures
+
+
+def body_prompt_section(robot: RobotInfo | None) -> str:
+    """The persona addendum saying which body this is, from what the robot reports; empty when it
+    does not say. Starts with a blank line, as every addendum section does."""
+    body = _BODIES.get(robot.model or "") if robot is not None else None
+    if body is None:
+        return ""
+    return "\n\n## Your body\n\n" + body + ("" if can_sit(robot) else _NO_SIT)
 
 
 def moves_prompt_section(control: RobotControl) -> str:
@@ -65,13 +103,13 @@ def moves_prompt_section(control: RobotControl) -> str:
         )
     if control.body_actions:
         lines.append(
-            "The arm movements you can do with `body_action`, by exact name: "
+            "The arm, hand and head movements you can do with `body_action`, by exact name: "
             + ", ".join(control.body_actions)
             + "."
         )
     if not lines:
         lines.append(
-            "This robot has no reaction, dance or arm movement installed: you have no "
+            "This robot has no reaction, dance or body movement installed: you have no "
             "command for any."
         )
     lines.append("These are the only ones; do not invent others.")
@@ -90,8 +128,10 @@ class RobotControl:
         body_actions: Sequence[str] = (),
         tracking: bool = False,
         awareness: AwarenessSettings | None = None,
+        robot: RobotInfo | None = None,
     ) -> None:
         self._bridge = bridge
+        self.robot = robot
         self.reactions = tuple(reactions)
         self.dances = tuple(dances)
         self.body_actions = tuple(body_actions)
@@ -99,15 +139,17 @@ class RobotControl:
         self._awareness = awareness
 
     def commands(self) -> tuple[Command | Callable[..., Any], ...]:
-        """The Commands to register, in order: the motors and postures, the eyes, then what the
-        catalog holds (each described by its names), then — with *tracking* — the tracking pair."""
+        """The Commands to register, in order: the motors and postures (``sit_down`` only on a
+        robot that can sit), the eyes, then what the catalog holds (each described by its names),
+        then — with *tracking* — the tracking pair."""
         actions: list[Command | Callable[..., Any]] = [
             self.wake_up,
             self.rest,
             self.stand_up,
-            self.sit_down,
-            self.set_eyes_color,
         ]
+        if can_sit(self.robot):
+            actions.append(self.sit_down)
+        actions.append(self.set_eyes_color)
         for method, names, description in (
             (self.play_reaction, self.reactions, _REACTION_DESCRIPTION),
             (self.dance, self.dances, _DANCE_DESCRIPTION),
@@ -135,7 +177,7 @@ class RobotControl:
 
     async def wake_up(self) -> str:
         """Turn your motors on, so you can move: your body stiffens and you get up from rest. They
-        are off when you start. Do it before you move, stand, sit or play anything."""
+        are off when you start. Do it before you move, change posture or play anything."""
         return await self._do(
             "wake_up", self._bridge.wake_up, "OK — your motors are on."
         )
@@ -186,7 +228,7 @@ class RobotControl:
         return await self._play("dance", self._bridge.dance, name, self.dances)
 
     async def body_action(self, name: str) -> str:
-        """Move the arms: one of the arm movements installed on the robot."""
+        """Move a part of your body: one of the arm, hand and head movements installed."""
         return await self._play(
             "body_action", self._bridge.body_action, name, self.body_actions
         )

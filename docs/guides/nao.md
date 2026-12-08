@@ -1,12 +1,14 @@
-# The Nao embodiment
+# The Nao and Pepper embodiment
 
-The agent in a Nao, the humanoid robot that runs Aldebaran's NAOqi: it speaks in the robot's own voice, listens through its microphone, sees through its top camera, wakes its motors, stands, sits and plays what the robot has installed, and is told about the people in front of it and a touch on its head, all through [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge). It runs as `wica-interaction-naoqi --config <file>`. The design, with its rationale, is in [specs/naoqi-embodiment.md](../../specs/naoqi-embodiment.md).
+The agent in a Nao or a Pepper, the humanoid robots that run Aldebaran's NAOqi: it speaks in the robot's own voice, listens through its microphone, sees through its top camera, wakes its motors, stands, sits (a Nao only) and plays what the robot has installed, and is told about the people in front of it and a touch on its head, all through [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge). It runs as `wica-interaction-naoqi --config <file>`. The design, with its rationale, is in [specs/naoqi-embodiment.md](../../specs/naoqi-embodiment.md).
 
-> **Status.** Run on naoqi-sim, NAOqi 2.1 and 2.8, on macOS (Apple silicon). **Not yet run on a physical Nao**: the bridge itself is verified on a Nao v5 (NAOqi 2.1.4.13), this app on top of it is not. If you try, an issue saying what happened is the most useful thing you can send.
+> **Status.** Run on naoqi-sim on macOS (Apple silicon): a Nao on NAOqi 2.1 and 2.8, a Pepper on NAOqi 2.5. **Not yet run on a physical robot**: the bridge itself is verified on a Nao v5 (NAOqi 2.1.4.13) and a Pepper 1.8a (NAOqi 2.5.10.7), this app on top of it is not. If you try, an issue saying what happened is the most useful thing you can send.
 
 ## What it is
 
-One `NaoqiBridge` session backs everything: the voice, the microphone stream, the camera feed, the action commands and what the robot perceives. The robot side of the config file is the `naoqi` section: the bridge's own config under `bridge`, and two small blocks of the app's, `voice` and `hearing` ([reference](../reference/configuration.md#naoqi-the-nao)).
+**One embodiment for both robots.** The same command, config file and persona drive a Nao and a Pepper: the app asks the robot which one it is when the session starts, and follows the answer. Nothing in the config names the model. [A Pepper](#a-pepper) below says what differs.
+
+One `NaoqiBridge` session backs everything: the voice, the microphone stream, the camera feed, the action commands and what the robot perceives. The robot side of the config file is the `naoqi` section: the bridge's own config under `bridge`, and two small blocks of the app's, `voice` and `hearing` ([reference](../reference/configuration.md#naoqi-the-nao-and-the-pepper)).
 
 Install it with the `naoqi` extra and the providers your config selects:
 
@@ -16,7 +18,7 @@ uv sync --no-dev --extra naoqi --extra wica-huggingface-hub --extra asr-mlx-audi
 
 No voice extra: the voice is the robot's.
 
-## A Nao on the network
+## A robot on the network
 
 Copy [config.naoqi.example.json](../../config.naoqi.example.json), set `naoqi.bridge.robot.ip` to the robot's address (it says it when you press its chest button), and run:
 
@@ -30,11 +32,11 @@ Over Wi-Fi a Nao's camera delivers a few frames a second at `qvga`; hand signs t
 
 ## The simulator
 
-[naoqi-sim](https://github.com/funwithagents/naoqi-sim) runs Aldebaran's own NAOqi, 2.1 or 2.8, in a Docker container, with a window showing the robot and your machine's loudspeaker, microphone and webcam as its devices. It needs Docker, the `naoqi-sim` extra, and its images built once:
+[naoqi-sim](https://github.com/funwithagents/naoqi-sim) runs Aldebaran's own NAOqi in a Docker container (a Nao on 2.1 or 2.8, a Pepper on 2.5), with a window showing the robot and your machine's loudspeaker, microphone and webcam as its devices. It needs Docker, the `naoqi-sim` extra, and its images built once:
 
 ```
 uv sync --no-dev --extra naoqi --extra naoqi-sim --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra vision
-uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.8
+uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.5 2.8
 ```
 
 **`naoqi-sim` and `reachy-sim` cannot be installed together**: the two simulators need different MuJoCo versions. An install holds one of them; with the development groups, that is `uv sync --no-group sim-reachy --group sim-naoqi` (in an environment of its own, `UV_PROJECT_ENVIRONMENT=.venv-naoqi-sim`, to keep both).
@@ -56,7 +58,7 @@ Then, in your copy of the template, replace the `backend` and `robot` lines of `
 
 `sim.config` is a naoqi-sim config as it stands; the bridge's [simulator guide](https://github.com/funwithagents/naoqi-bridge/blob/main/docs/guides/simulator.md) says what each block sets and what to do when the sim does not start. With your webcam as the robot's top camera, your hand signs reach the agent; with the rendered camera (`"source": "render"`) the robot sees the simulated scene instead.
 
-A simulated Nao has the expressive reactions and nothing else installed: no dance, no arm movement. The agent is given no command for what the robot cannot play.
+`"version": "2.5"` runs a Pepper. A simulated robot has the expressive reactions and nothing else installed: no dance, no arm, hand or head movement. The agent is given no command for what the robot cannot play.
 
 ## Offline: the fake backend
 
@@ -78,13 +80,25 @@ A Nao's microphones hear its own loudspeakers, and nothing on the robot cancels 
 | Command | What happens |
 |---|---|
 | `wake_up`, `rest` | the motors on (the robot gets up from rest), or a safe crouch and the motors off |
-| `stand_up`, `sit_down` | a change of posture, several seconds; they need the motors on |
-| `play_reaction(name)` | one of the robot's expressive reactions (`Happy`, `Proud`, `Laugh`, `Sad`, … as installed), a short animation with its sound |
-| `dance(name)`, `body_action(name)` | a dance or an arm movement, when the robot has some installed |
+| `stand_up`, `sit_down` | a change of posture, several seconds; they need the motors on. A Pepper has no `sit_down` |
+| `play_reaction(name)` | one of the robot's expressive reactions (`Happy`, `Proud`, `Laugh`, `Sad`, `Surprised`, `Excited`, … as installed), a short animation with its sound |
+| `dance(name)`, `body_action(name)` | a dance, or an arm, hand or head movement, when the robot has some installed |
 | `set_eyes_color(color)` | the colour of the eyes; needs no motors |
 | `start_tracking(person)`, `stop_tracking` | follow a person with the head, when the robot sees people |
 
 What a robot can play is read from it when the session starts and given to the model by name, in each command's description and in the persona. A command asked with the motors off answers `Can't do that: the motors are off. Call wake_up first.`, which the agent acts on; the app never wakes the robot by itself. The full list, with what the model reads, is in [reference/agent.md](../reference/agent.md#the-commands).
+
+## A Pepper
+
+What changes when the robot is a Pepper, all of it read from the robot:
+
+- **No `sit_down`.** A Pepper has no sitting posture, so the agent is given no command for it and is told it cannot sit.
+- **It sees nobody until it is awake.** At rest a Pepper leans forward with its head down: its camera sees the floor. No person is announced and no hand sign is seen until the agent calls `wake_up`, which it does when asked; the app never wakes a robot by itself. So speak to a resting Pepper first ("wake up").
+- **Waking takes longer.** `wake_up` straightens the robot to its full height: about 16 seconds on the simulator.
+- **It stays where it is.** The wheels and the tablet have no command; the agent is told so, and says so when asked to come closer.
+- **The page** names the robot: the panel is titled "Pepper", and its status line reads `Robot: Pepper (body 1.1.0)`.
+
+The voice, the microphone and why it is closed while the robot speaks, the reactions, the eyes, the people and the touch on the head work as on a Nao.
 
 ## The people in front of the robot
 

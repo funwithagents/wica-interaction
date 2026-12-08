@@ -1,4 +1,4 @@
-"""The agent embodied in a NAOqi robot (a Nao): one ``NaoqiBridge`` behind the voice, the mic and the camera.
+"""The agent embodied in a NAOqi robot (a Nao or a Pepper): one ``NaoqiBridge`` behind the voice, the mic and the camera.
 
 Everything robot-specific sits behind the [Embodiment](../embodiment.py) protocol the shared
 lifecycle is written against: ``say`` through the robot's own text-to-speech, sentence by sentence;
@@ -39,7 +39,11 @@ from wica_interaction.latency import EffectStart
 from wica_interaction.mic import silence_like
 from wica_interaction.naoqi.config import NaoqiConfig
 from wica_interaction.naoqi.people import PeopleInput, people_prompt_section
-from wica_interaction.naoqi.robot_control import RobotControl, moves_prompt_section
+from wica_interaction.naoqi.robot_control import (
+    RobotControl,
+    body_prompt_section,
+    moves_prompt_section,
+)
 from wica_interaction.naoqi.touch import TouchInput, touch_prompt_section
 from wica_interaction.naoqi.view import robot_view
 from wica_interaction.sayable import speakable
@@ -260,6 +264,10 @@ async def speak_in_sentences(
             await reader
 
 
+_UNKNOWN_ROBOT = "NAOqi robot"
+_MODEL_NAMES = {"nao": "Nao", "pepper": "Pepper"}
+
+
 class NaoqiEmbodiment:
     """The agent embodied in a NAOqi robot (specs/naoqi-embodiment.md).
 
@@ -268,8 +276,6 @@ class NaoqiEmbodiment:
     ``enter`` (specs/embodiment.md, "Member by member"). Degradation is per component: ``enter``
     raises only when the robot itself cannot be reached.
     """
-
-    display_name = "Nao"
 
     def __init__(
         self, config: NaoqiConfig, *, bridge: NaoqiBridge | None = None
@@ -284,6 +290,9 @@ class NaoqiEmbodiment:
         self._people: PeopleInput | None = None
         self._touch: TouchInput | None = None
         self.missing: list[str] = []
+        # The robot's name once the session has read which one it is ("Nao", "Pepper"); until
+        # then, and for a robot that does not say, the family's.
+        self.display_name = _UNKNOWN_ROBOT
 
     async def enter(self) -> None:
         """Bring the robot up: the bridge's session (on ``sim``, the simulator first), the voice's
@@ -307,6 +316,9 @@ class NaoqiEmbodiment:
                 await bridge.set_tts_language(language)
             except Exception as exc:  # noqa: BLE001 - the voice keeps the robot's own language
                 self.missing.append(f"TTS: language {language!r} unavailable: {exc}")
+        # Which robot this is, as it reported it at the session's start.
+        robot = bridge.robot_info
+        self.display_name = _MODEL_NAMES.get(robot.model or "", _UNKNOWN_ROBOT)
         self._mic = RobotMicSource(bridge, self._gate)
         people = bridge.config.perception.people.enabled
         # The catalog is read at the session's start: what this robot has installed.
@@ -317,6 +329,7 @@ class NaoqiEmbodiment:
             body_actions=[a.id for a in bridge.get_body_action_behaviors()],
             tracking=people,
             awareness=bridge.config.awareness,
+            robot=robot,
         )
         if people:
             self._people = PeopleInput(bridge)
@@ -386,10 +399,14 @@ class NaoqiEmbodiment:
 
     @property
     def prompt_addendum(self) -> str:
-        """What this robot can play, then the people section when it sees people, then touch."""
+        """Which body this is, what it can play, then the people section when it sees people, then
+        touch."""
         if self._control is None:
             return ""
-        sections = [moves_prompt_section(self._control)]
+        sections = [
+            body_prompt_section(self._control.robot),
+            moves_prompt_section(self._control),
+        ]
         if self._people is not None:
             sections.append(people_prompt_section())
         sections.append(touch_prompt_section())

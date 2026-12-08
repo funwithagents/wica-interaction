@@ -1,6 +1,6 @@
 """A touch on the robot's head, as the agent's input: ``TouchInput``.
 
-A Nao has three tactile sensors on top of its head (front, middle, rear), and the bridge re-emits
+A Nao and a Pepper have three tactile sensors on top of its head (front, middle, rear), and the bridge re-emits
 each press and release on ``bridge.on_touch``. This module words a press as one World entry,
 ``touch_event``, one-shot like ``speech_input``, which wakes the agent: a hand on the head is
 someone asking for its attention. A stroke presses several sensors in a row; presses closer

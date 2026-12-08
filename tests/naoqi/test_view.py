@@ -32,6 +32,7 @@ def test_the_frame_is_the_top_camera_mirrored_and_the_status_names_the_posture()
             assert np.array_equal(view.frame, frame.image[:, ::-1, ::-1])
             posture = bridge.posture.value
             assert posture is not None
+            assert "**Robot:** Nao (body 5.0.0)" in view.status
             assert f"**Posture:** {posture.posture}" in view.status
             assert "People" not in view.status
 

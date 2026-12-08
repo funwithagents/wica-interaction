@@ -15,7 +15,7 @@ def _load(path: str) -> tuple[AppConfig, Embodiment]:
 
 
 def main() -> None:
-    run_app(description="Talk to a WICA-driven Nao.", load=_load)
+    run_app(description="Talk to a WICA-driven Nao or Pepper.", load=_load)
 
 
 if __name__ == "__main__":

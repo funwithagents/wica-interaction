@@ -3,12 +3,12 @@ revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "python_full_version == '3.13.*' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'linux'",
     "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
@@ -2528,12 +2528,12 @@ version = "3.3.7"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "python_full_version == '3.13.*' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'linux'",
     "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
@@ -2565,21 +2565,21 @@ version = "4.1.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "python_full_version == '3.13.*' and sys_platform == 'linux'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'linux'",
     "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "glfw" },
-    { name = "mujoco-core" },
-    { name = "mujoco-studio" },
-    { name = "numpy" },
-    { name = "pyopengl" },
+    { name = "glfw", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "mujoco-core", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "mujoco-studio", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "numpy", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "pyopengl", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/2b/8f/fd5a2f687a7215933894c026a7b5180442c0c63f0832d735f88a51244777/mujoco-4.1.0.tar.gz", hash = "sha256:a4e1bc9b979abaf090890cabb1456cfe6590586d0359e12c610813c6c1d1a079", size = 154890, upload-time = "2026-12-01T16:33:29.527Z" }
 wheels = [
@@ -2591,7 +2591,7 @@ name = "mujoco-core"
 version = "4.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "numpy" },
+    { name = "numpy", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/80/5e/b3eb11ce0b83990a817c250dbbb23ae52d52f29ae11ccb9bfe4e640c2f87/mujoco_core-4.1.0.tar.gz", hash = "sha256:5be81b551dbc497ef570cdf59595838a34ed4ab475544ac9578017fe49023f7c", size = 1916919, upload-time = "2026-12-01T16:32:01.986Z" }
 wheels = [
@@ -2626,10 +2626,10 @@ name = "mujoco-studio"
 version = "4.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "mujoco-core" },
-    { name = "mujoco-studio-wasm" },
-    { name = "numpy" },
-    { name = "websockets" },
+    { name = "mujoco-core", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "mujoco-studio-wasm", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "numpy", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "websockets", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d2/fe/8f519600b9d0258cda1c1b6d3dca09b87cd6450a938a328fb887440b1fb2/mujoco_studio-4.1.0.tar.gz", hash = "sha256:10c42f9eeae272e72548ef925529d09f6fd28002fb8365f8f4b71554ff7c6d92", size = 435165, upload-time = "2026-12-01T16:33:08.874Z" }
 wheels = [
@@ -2809,7 +2809,7 @@ wheels = [
 [[package]]
 name = "naoqi-bridge"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/naoqi-bridge?rev=main#2e4f62f7fbb8ad6e7b52edc2478ac004474e14c9" }
+source = { git = "https://github.com/funwithagents/naoqi-bridge?rev=pepper#10b6aba123b28adef9f23679287c16a0396e5b0a" }
 dependencies = [
     { name = "mcp" },
     { name = "numpy" },
@@ -2829,29 +2829,29 @@ test = [
 [[package]]
 name = "naoqi-sim"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/naoqi-sim?rev=b354c861f751227170150e9dbae99ec8d0add94f#b354c861f751227170150e9dbae99ec8d0add94f" }
+source = { git = "https://github.com/funwithagents/naoqi-sim?rev=93ed2cdfd7db3e176926b89641b22017d2d1c9f3#93ed2cdfd7db3e176926b89641b22017d2d1c9f3" }
 dependencies = [
-    { name = "numpy" },
-    { name = "platformdirs", version = "4.14.9", source = { registry = "https://pypi.org/simple" } },
-    { name = "qi" },
-    { name = "sounddevice" },
+    { name = "numpy", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "platformdirs", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "qi", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "sounddevice", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
 ]
 
 [package.optional-dependencies]
 viewer = [
-    { name = "naoqi-viewer" },
+    { name = "naoqi-viewer", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
 ]
 
 [[package]]
 name = "naoqi-viewer"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/naoqi-viewer?rev=727e136df8cf7b0d50df45ab588dc79d35196062#727e136df8cf7b0d50df45ab588dc79d35196062" }
+source = { git = "https://github.com/funwithagents/naoqi-viewer?rev=a150aef4140ac9f0c27999cc377fbc05dfec365f#a150aef4140ac9f0c27999cc377fbc05dfec365f" }
 dependencies = [
-    { name = "mujoco", version = "4.1.0", source = { registry = "https://pypi.org/simple" } },
-    { name = "numpy" },
-    { name = "platformdirs", version = "4.14.9", source = { registry = "https://pypi.org/simple" } },
-    { name = "pyyaml" },
-    { name = "qi" },
+    { name = "mujoco", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "numpy", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "platformdirs", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "pyyaml", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
+    { name = "qi", marker = "python_full_version >= '3.13' or sys_platform != 'emscripten'" },
 ]
 
 [[package]]
@@ -3418,41 +3418,8 @@ wheels = [
 
 [[package]]
 name = "platformdirs"
-version = "4.11.8"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and sys_platform == 'linux'",
-    "python_full_version >= '3.14' and sys_platform == 'win32'",
-    "python_full_version >= '3.14' and sys_platform != 'linux' and sys_platform != 'win32'",
-    "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.13.*' and sys_platform != 'linux' and sys_platform != 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten'",
-    "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
-]
-sdist = { url = "https://files.pythonhosted.org/packages/53/18/f3bb8ef0d3b930692343da8aa4d3cbcd6749477c053959395ac81965a6e9/platformdirs-4.11.8.tar.gz", hash = "sha256:f23abafea7dd4276d1f29104b83598d7dcc567cafd07c9c951e66665645437fc", size = 37182, upload-time = "2026-09-08T22:20:42.866Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f4/e1/5b7b8bbb55084d1425bcb9bc823ff519e1b2be05f6ebb0089e2eacc38413/platformdirs-4.11.8-py3-none-any.whl", hash = "sha256:52f2f181bbfde907966932cc8312d967d02976422d66d537ea16092b8e291081", size = 24027, upload-time = "2026-09-08T22:20:41.537Z" },
-]
-
-[[package]]
-name = "platformdirs"
 version = "4.14.9"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and sys_platform == 'linux'",
-    "python_full_version < '3.13' and sys_platform == 'linux'",
-    "python_full_version >= '3.14' and sys_platform == 'win32'",
-    "python_full_version >= '3.14' and sys_platform != 'linux' and sys_platform != 'win32'",
-    "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.13.*' and sys_platform != 'linux' and sys_platform != 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten'",
-    "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
-]
 sdist = { url = "https://files.pythonhosted.org/packages/d6/96/549558270586699a271a18b1111482dc3fc39baa0ef61d183e230d2c961d/platformdirs-4.14.9.tar.gz", hash = "sha256:c6b188e03ffd4dfe1bf8c4bcb47cd94711af244a9852dbff60297bd753684d5d", size = 87729, upload-time = "2026-11-27T20:53:44.721Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/3b/e7/fc53dfd2f9469cce9be9c58385bdcdb5087e790c135c9dadd4cc8401bb3d/platformdirs-4.14.9-py3-none-any.whl", hash = "sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea", size = 94272, upload-time = "2026-11-27T20:53:43.511Z" },
@@ -4093,8 +4060,7 @@ dependencies = [
     { name = "numpy" },
     { name = "onnxruntime" },
     { name = "pip" },
-    { name = "platformdirs", version = "4.11.8", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-16-wica-interaction-reachy-sim' or extra == 'extra-16-wica-interaction-all' and (extra == 'extra-16-wica-interaction-naoqi-sim' or extra == 'group-16-wica-interaction-sim-naoqi') or (extra == 'extra-16-wica-interaction-naoqi-sim' or extra == 'group-16-wica-interaction-sim-naoqi') and extra == 'group-16-wica-interaction-sim-reachy'" },
-    { name = "platformdirs", version = "4.14.9", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-16-wica-interaction-naoqi-sim' or extra != 'extra-16-wica-interaction-reachy-sim' or extra == 'group-16-wica-interaction-sim-naoqi'" },
+    { name = "platformdirs" },
     { name = "psutil" },
     { name = "pulsectl", marker = "sys_platform == 'linux'" },
     { name = "pycaw", marker = "sys_platform == 'win32'" },
@@ -5647,8 +5613,8 @@ requires-dist = [
     { name = "asr-engine", extras = ["openai-compatible"], marker = "extra == 'asr-openai-compatible'", git = "https://github.com/funwithagents/asr-engine?rev=main" },
     { name = "asr-engine", extras = ["silero"], marker = "extra == 'asr-silero'", git = "https://github.com/funwithagents/asr-engine?rev=main" },
     { name = "gradio", specifier = ">=6" },
-    { name = "naoqi-bridge", marker = "extra == 'naoqi'", git = "https://github.com/funwithagents/naoqi-bridge?rev=main" },
-    { name = "naoqi-bridge", extras = ["sim"], marker = "extra == 'naoqi-sim'", git = "https://github.com/funwithagents/naoqi-bridge?rev=main" },
+    { name = "naoqi-bridge", marker = "extra == 'naoqi'", git = "https://github.com/funwithagents/naoqi-bridge?rev=pepper" },
+    { name = "naoqi-bridge", extras = ["sim"], marker = "extra == 'naoqi-sim'", git = "https://github.com/funwithagents/naoqi-bridge?rev=pepper" },
     { name = "numpy" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otlp'", specifier = ">=1.20,<2" },
     { name = "opentelemetry-sdk", specifier = ">=1.20,<2" },
@@ -5688,7 +5654,7 @@ provides-extras = ["computer", "audio-processing", "reachy", "reachy-sim", "naoq
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "naoqi-bridge", extras = ["test"], git = "https://github.com/funwithagents/naoqi-bridge?rev=main" },
+    { name = "naoqi-bridge", extras = ["test"], git = "https://github.com/funwithagents/naoqi-bridge?rev=pepper" },
     { name = "pyright", specifier = ">=1.1.411" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "ruff", specifier = ">=0.16.6" },

@@ -44,8 +44,8 @@ One extra per body, per optional feature, per provider, named after the sibling'
 | `audio-processing` | `aec-audio-processing`, `samplerate` | the computer's echo cancellation and noise suppression |
 | `reachy` | `reachy-mini-bridge` | the Reachy Mini embodiment (pulls the upstream `reachy-mini` SDK), the robot itself |
 | `reachy-sim` | `reachy-mini-bridge[sim]` | the MuJoCo simulator the `sim` backend runs on, what the reachy template targets; a real robot needs none of it |
-| `naoqi` | `naoqi-bridge` | the NAOqi embodiment, a Nao (pulls `qi`, the NAOqi client library, on macOS arm64, Linux x86_64 and Windows x64; elsewhere only the bridge's offline `fake` backend runs) |
-| `naoqi-sim` | `naoqi-bridge[sim]` | naoqi-sim, the simulator the Nao's `sim` backend runs on (Docker); a real robot needs none of it. **Cannot be installed together with `reachy-sim`**: the two need different MuJoCo versions ([../guides/nao.md](../guides/nao.md#the-simulator)) |
+| `naoqi` | `naoqi-bridge` | the NAOqi embodiment, a Nao or a Pepper (pulls `qi`, the NAOqi client library, on macOS arm64, Linux x86_64 and Windows x64; elsewhere only the bridge's offline `fake` backend runs) |
+| `naoqi-sim` | `naoqi-bridge[sim]` | naoqi-sim, the simulator the NAOqi embodiment's `sim` backend runs on (a Nao or a Pepper) (Docker); a real robot needs none of it. **Cannot be installed together with `reachy-sim`**: the two need different MuJoCo versions ([../guides/nao.md](../guides/nao.md#the-simulator)) |
 | `vision` | `vision-modules[hand,opencv]` | the hand-sign input, either body: MediaPipe, the torch classifier, OpenCV for the webcam and the snapshots |
 | `otlp` | `opentelemetry-exporter-otlp-proto-http` | sending the app's traces to a tracing backend (`WICA_INTERACTION_TRACES=otlp`, [../guides/latency.md](../guides/latency.md)); the page's latency view needs none of it |
 | `wica-anthropic` | `wica[anthropic]` | the Anthropic agent provider |

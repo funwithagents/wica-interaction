@@ -143,7 +143,9 @@ asr-engine = { git = "https://github.com/funwithagents/asr-engine", rev = "main"
 tts-engine = { git = "https://github.com/funwithagents/tts-engine", rev = "main" }
 reachy-mini-bridge = { git = "https://github.com/funwithagents/reachy-mini-bridge", rev = "main" }
 vision-modules = { git = "https://github.com/funwithagents/vision-modules", rev = "main" }
-naoqi-bridge = { git = "https://github.com/funwithagents/naoqi-bridge", rev = "main" }
+# On its `pepper` branch until that branch is merged there (the Pepper support this app follows):
+# back to `rev = "main"` then, with a relock.
+naoqi-bridge = { git = "https://github.com/funwithagents/naoqi-bridge", rev = "pepper" }
 # PyPI's Linux torch wheel is the CUDA build and drags gigabytes of NVIDIA libraries; on Linux
 # torch resolves from PyTorch's CPU index instead, the same choice as the siblings that pull it
 # (`vision-modules[hand]`, `tts-engine[pocket]`). `explicit`: only `torch` comes from there.

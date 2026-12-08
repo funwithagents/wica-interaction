@@ -113,13 +113,15 @@ class SceneStage:
         self._scene.despawn(self.PERSON)
 
 
-# Where the Nao's person stands (FRAME_ROBOT: x ahead, y to its left, z up from the floor, metres):
-# a metre ahead, near the height of its top camera whether it crouches or stands.
-NAO_PERSON = (1.0, 0.0, 0.45)
+# Where a NAOqi robot's person stands (FRAME_ROBOT: x ahead, y to its left, z up from the floor,
+# metres), by robot: a metre ahead, at the height its top camera sees. A Nao's camera is about
+# 0.4 m up whether it crouches or stands; an awake Pepper's is 1.17 m up and looks a little upward,
+# and a Pepper at rest looks at the floor (the bridge's live tier measured both on the sims).
+NAOQI_PERSON = {"nao": (1.0, 0.0, 0.45), "pepper": (1.0, 0.0, 1.4)}
 
 
 class SimStage:
-    """The Nao's camera stage: naoqi-sim's world. A person is a face prop, a portrait NAOqi's own
+    """A NAOqi robot's camera stage: naoqi-sim's world. A person is a face prop, a portrait NAOqi's own
     perception detects, placed in the robot's frame. The sim has no picture prop, so no hand can
     be shown to its camera: `show` fails, `hide` has nothing to take away."""
 
@@ -152,7 +154,7 @@ class SimStage:
 
 
 class SimVoice:
-    """The person's voice on a naoqi-sim: each line synthesized here with phonon and played into
+    """The person's voice on a naoqi-sim (a Nao's or a Pepper's): each line synthesized here with phonon and played into
     the robot's microphones through the sim's fake audio source (`sim.fake_audio`) — no cable, no
     room. `say` returns once the line has been played."""
 

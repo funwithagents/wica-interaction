@@ -6,9 +6,10 @@
 # the fast tier needs no device, no network and no key, and is where each platform's install
 # and code paths meet a real machine. Linux arm64 is left out: MediaPipe ships no wheel there,
 # so the dev group does not install. `e2e-computer`, `e2e-reachy` and `e2e-naoqi` run the
-# end-to-end tier's scenarios on Linux, one job per embodiment (the Nao's once per NAOqi version),
-# with the two provider keys as secrets: on pushes to main and on a manual run (any branch), not
-# on pull requests, since each run pays the LLM and the ASR.
+# end-to-end tier's scenarios on Linux, one job per embodiment (the NAOqi robots' once per NAOqi
+# version: a Nao on 2.1 and 2.8, a Pepper on 2.5), with the two provider keys as secrets: on
+# pushes to main and on a manual run (any branch), not on pull requests, since each run pays the
+# LLM and the ASR.
 
 name: CI
 
@@ -299,7 +300,7 @@ jobs:
       # One sim per machine (it publishes 9559): one runner per version.
       fail-fast: false
       matrix:
-        version: ["2.1", "2.8"]
+        version: ["2.1", "2.5", "2.8"]
     env:
       WICA_ANTHROPIC_API_KEY: ${{ secrets.WICA_ANTHROPIC_API_KEY }}
       DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
@@ -314,7 +315,7 @@ jobs:
       UV_NO_SYNC: '1'
     steps:
       # The 2.8 image and its `docker save` archive take about 13 GB: drop the toolchains the
-      # project never uses. Both entries, so they stay alike.
+      # project never uses. Every entry, so they stay alike.
       - name: Free disk space
         run: |
           df -h /
@@ -379,9 +380,8 @@ jobs:
         if: steps.images.outputs.cache-hit != 'true'
         run: |
           uv run naoqi-sim fetch-and-build-images --naoqi ${{ matrix.version }}
-          # Every image a start of the version needs: NAOqi's and the engines'. A newer naoqi-sim
-          # lists them itself (`tags`); the locked one names NAOqi's only.
-          images=$(uv run python -c "from naoqi_sim.docker_images import IMAGES; i = IMAGES['${{ matrix.version }}']; print(' '.join(getattr(i, 'tags', None) or (i.image, 'naoqi-sim/tts:dev', 'naoqi-sim/perception:dev', 'naoqi-sim/asr:dev')))")
+          # Every image a start of the version needs: NAOqi's, the engines', a Pepper's tablet.
+          images=$(uv run python -c "from naoqi_sim.docker_images import IMAGES; i = IMAGES['${{ matrix.version }}']; print(' '.join(i.tags))")
           docker save -o "$RUNNER_TEMP/images.tar" $images
           rm -rf "$NAOQI_SIM_IMAGE_DATA/${{ matrix.version }}"
       # Saved right after the build, so a failing run doesn't build again next time.

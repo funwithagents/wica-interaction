@@ -11,12 +11,12 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any, cast
 
 from naoqi_bridge import NaoqiBridge, NaoqiBridgeConfig
-from naoqi_bridge.fake_robot import FakeNaoqiRobot, fake_person
+from naoqi_bridge.fake_robot import PEPPER, FakeNaoqiRobot, fake_person
 
 from wica_interaction.config import AppConfig
 from wica_interaction.naoqi.config import (
@@ -59,6 +59,17 @@ def instant(robot: Any) -> FakeNaoqiRobot:
     robot.posture_duration_s = 0.0
     robot.behavior_duration_s = 0.0
     return robot
+
+
+@contextmanager
+def a_pepper() -> Iterator[None]:
+    """The fake says it is a Pepper to every bridge started inside: no Sit posture."""
+    before = FakeNaoqiRobot.ROBOT
+    FakeNaoqiRobot.ROBOT = PEPPER
+    try:
+        yield
+    finally:
+        FakeNaoqiRobot.ROBOT = before
 
 
 @asynccontextmanager
