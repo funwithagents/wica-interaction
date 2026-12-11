@@ -141,7 +141,9 @@ class WebcamSource:
         self._open_device()
 
     def _open_device(self) -> None:
-        if self._opened:
+        # Nothing to open once closed: a poll that was already past its closed check when `close()`
+        # ran must not open the device again only to release it.
+        if self._opened or self._closed.is_set():
             return
         try:
             self._inner.open()

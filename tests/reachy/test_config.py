@@ -1,7 +1,7 @@
 """Functional tests for the Reachy Mini embodiment's config loader (specs/reachy-embodiment.md).
 
 The shared sections are tested in ``tests/test_config.py``; what is pinned here is this loader's
-own section — the verbatim bridge config — and that it rejects a section belonging to another body.
+own section — the verbatim bridge config — and that a computer section next to it is refused.
 """
 
 from __future__ import annotations
@@ -12,7 +12,15 @@ from pathlib import Path
 import pytest
 from reachy_mini_bridge.config import ReachyMiniConfig
 
-from wica_interaction.reachy.config import ReachyConfig, load_config
+from wica_interaction.config import load_config as load_any_config
+from wica_interaction.reachy.config import ReachyConfig
+
+
+def load_config(path: str) -> ReachyConfig:
+    """The file at *path* through the app's one loader, which must describe this body."""
+    config = load_any_config(path)
+    assert isinstance(config, ReachyConfig)
+    return config
 
 
 def _composed() -> dict:
@@ -59,6 +67,7 @@ def test_happy_path_yields_the_shared_config_and_a_bridge_config(
     assert isinstance(cfg, ReachyConfig)
     # The shared sections live under `.app`, untouched by this loader.
     assert cfg.app.wica.agent.provider == "anthropic"
+    assert cfg.app.asr_engine is not None
     assert cfg.app.asr_engine.module.type == "deepgram-v2"
 
     # The `reachy` section is a verbatim bridge config, delegated to ReachyMiniConfig.from_dict.
@@ -94,20 +103,14 @@ def test_reachy_audio_profile_is_carried(tmp_path: Path) -> None:
     assert cfg.reachy.audio.xvf3800 == [["AEC_ENABLE", [1]]]
 
 
-def test_reachy_absent_defaults_to_the_bridges_own_defaults(tmp_path: Path) -> None:
-    config = _composed()
-    config.pop("reachy", None)
-    cfg = load_config(_write(tmp_path, config))
-    assert cfg.reachy == ReachyMiniConfig()
-    assert cfg.reachy.backend == "real"
-    assert cfg.reachy.tts is None
-
-
-def test_reachy_empty_object_defaults_the_same_way(tmp_path: Path) -> None:
+def test_an_empty_reachy_section_is_the_bridges_own_defaults(tmp_path: Path) -> None:
+    # `{}` still selects the robot: the section is present, every field at the bridge's default.
     config = _composed()
     config["reachy"] = {}
     cfg = load_config(_write(tmp_path, config))
     assert cfg.reachy == ReachyMiniConfig()
+    assert cfg.reachy.backend == "real"
+    assert cfg.reachy.tts is None
 
 
 def test_invalid_reachy_backend_raises(tmp_path: Path) -> None:
@@ -150,20 +153,31 @@ def test_reachy_not_an_object_raises(tmp_path: Path) -> None:
         load_config(_write(tmp_path, config))
 
 
-def test_reachy_section_is_optional_but_required_sections_stay(tmp_path: Path) -> None:
-    # `reachy` missing is fine; a missing *required* section still raises even with reachy set.
+def test_a_missing_required_section_still_raises(tmp_path: Path) -> None:
     config = _composed()
     del config["wica"]
     with pytest.raises(ValueError, match="missing required section.*'wica'"):
         load_config(_write(tmp_path, config))
 
 
-def test_a_computer_section_is_rejected(tmp_path: Path) -> None:
-    # A computer file handed to the reachy command fails on its own sections, rather than being
-    # silently ignored (specs/configuration.md, "Each embodiment loads its own file").
+@pytest.mark.parametrize(
+    ("section", "document"),
+    [
+        ("tts", {"engine": {}}),
+        ("audio_processing", {}),
+        ("camera", {"device": 0}),
+    ],
+)
+def test_a_computer_section_next_to_the_robots_is_refused(
+    tmp_path: Path, section: str, document: dict
+) -> None:
+    # The robot has its own voice, microphone and camera: a computer section in the same file is
+    # refused with the reason, not silently ignored (specs/configuration.md, "Rules across sections").
     config = _composed()
-    config["tts"] = {"engine": {}}
-    with pytest.raises(ValueError, match="unknown section.*'tts'"):
+    config[section] = document
+    with pytest.raises(
+        ValueError, match=f"'reachy' and '{section}' cannot both be set"
+    ):
         load_config(_write(tmp_path, config))
 
 

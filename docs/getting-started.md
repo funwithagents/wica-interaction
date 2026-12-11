@@ -30,7 +30,7 @@ The local speech recognizer, `mlx-audio`, runs on **Apple silicon** only. On ano
 
 ```
 export WICA_HF_TOKEN=hf_...
-uv run wica-interaction-computer --config config.computer.local.json
+uv run wica-interaction --config config.computer.local.json
 ```
 
 Open the address Gradio prints (`http://127.0.0.1:7860`) and say something. What happens:
@@ -52,7 +52,7 @@ The reachy template targets the **MuJoCo simulator**, which the bridge spawns fo
 ```
 cp config.reachy.example.json config.reachy.local.json
 export WICA_HF_TOKEN=hf_...
-uv run wica-interaction-reachy --config config.reachy.local.json
+uv run wica-interaction --config config.reachy.local.json
 ```
 
 The viewer opens with the webcam picture in its corner, the page opens as before, and the robot speaks with the local `phonon` voice, as the computer does. Ask it to show you it is happy: a **🦾 play_emotion** item runs, the simulated robot moves, and the robot confirms out loud in its next turn. The first emotion loads the recorded-moves library, another first-run download.

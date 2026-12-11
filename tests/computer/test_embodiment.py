@@ -412,7 +412,9 @@ def test_camera_is_the_webcam_behind_a_stream_feed(
         assert frame is not None and frame.image is _FRAME
     finally:
         feed.close()
-    assert inner.closes == 1
+    # Released, and not left open: a poll racing the close may open the device once more, and then
+    # closes it again, so every open has its close.
+    assert inner.closes >= 1 and inner.closes == inner.opens
 
     # An unopenable device: the webcam's error is the feed's, and open() does not raise.
     inner.raise_on_open = "device 2 not found"

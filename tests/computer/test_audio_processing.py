@@ -35,8 +35,15 @@ from wica_interaction.computer.config import (
     ComputerConfig,
     EchoCancellationConfig,
     NoiseSuppressionConfig,
-    load_config,
 )
+from wica_interaction.config import load_config as load_any_config
+
+
+def load_config(path: str) -> ComputerConfig:
+    """The file at *path* through the app's one loader, which must describe this body."""
+    config = load_any_config(path)
+    assert isinstance(config, ComputerConfig)
+    return config
 
 
 def run[T](coro: Coroutine[Any, Any, T]) -> T:

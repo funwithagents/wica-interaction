@@ -1,7 +1,7 @@
 """Functional tests for the computer embodiment's config loader (specs/computer-embodiment.md).
 
 The shared sections are tested in ``tests/test_config.py``; what is pinned here is this loader's own
-sections — ``tts`` and ``camera`` — and that it rejects a section belonging to another body. The
+sections — ``tts`` and ``camera``. The
 ``audio_processing`` cases live with that feature, in ``test_audio_processing.py``.
 """
 
@@ -13,7 +13,15 @@ from pathlib import Path
 import pytest
 from tts_engine.config import TTSEngineConfig
 
-from wica_interaction.computer.config import CameraConfig, ComputerConfig, load_config
+from wica_interaction.computer.config import CameraConfig, ComputerConfig
+from wica_interaction.config import load_config as load_any_config
+
+
+def load_config(path: str) -> ComputerConfig:
+    """The file at *path* through the app's one loader, which must describe this body."""
+    config = load_any_config(path)
+    assert isinstance(config, ComputerConfig)
+    return config
 
 
 def _composed() -> dict:
@@ -64,6 +72,7 @@ def test_happy_path_yields_the_shared_config_plus_this_bodys_sections(
     assert isinstance(cfg, ComputerConfig)
     # The shared sections live under `.app`, untouched by this loader.
     assert cfg.app.wica.agent.provider == "anthropic"
+    assert cfg.app.asr_engine is not None
     assert cfg.app.asr_engine.module.type == "deepgram-v2"
     assert cfg.app.vision is None
 
@@ -88,6 +97,7 @@ def test_without_a_tts_section_the_config_has_no_voice(
     cfg = load_config(_write(tmp_path, config))
 
     assert cfg.tts_engine is None
+    assert cfg.app.asr_engine is not None
     assert cfg.app.asr_engine.module.type == "deepgram-v2"  # the rest is untouched
 
 
@@ -142,15 +152,6 @@ def test_loads_with_credentials_unset(
     assert cfg.tts_engine.module["api_key_env"] == "ELEVENLABS_API_KEY"
 
 
-def test_a_reachy_section_is_rejected(tmp_path: Path) -> None:
-    # A robot file handed to the computer command fails on its own section, rather than being
-    # silently ignored (specs/configuration.md, "Each embodiment loads its own file").
-    config = _composed()
-    config["reachy"] = {"backend": "sim"}
-    with pytest.raises(ValueError, match="unknown section.*'reachy'"):
-        load_config(_write(tmp_path, config))
-
-
 # --- The `camera` section (specs/computer-embodiment.md, "Configuration") ----------------------
 
 
@@ -199,6 +200,7 @@ def test_the_committed_template_loads() -> None:
     cfg = load_config(
         str(Path(__file__).resolve().parents[2] / "config.computer.example.json")
     )
+    assert cfg.app.asr_engine is not None
     assert cfg.app.asr_engine.module.type == "mlx-audio"
     assert cfg.tts_engine is not None
     assert cfg.tts_engine.module["type"] == "phonon"

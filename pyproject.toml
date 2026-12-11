@@ -94,8 +94,7 @@ all = [
 ]
 
 [project.scripts]
-wica-interaction-computer = "wica_interaction.computer.app:main"
-wica-interaction-reachy = "wica_interaction.reachy.app:main"
+wica-interaction = "wica_interaction.app:main"
 
 [build-system]
 requires = ["uv_build>=0.11.29,<0.12.0"]

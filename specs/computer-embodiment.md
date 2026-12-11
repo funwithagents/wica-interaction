@@ -2,7 +2,6 @@
 code:
   - src/wica_interaction/computer/embodiment.py
   - src/wica_interaction/computer/config.py
-  - src/wica_interaction/computer/app.py
   - prompts/computer.md
 tests:
   - tests/computer/test_embodiment.py
@@ -15,11 +14,11 @@ tests:
 
 ## Purpose
 
-The agent embodied in **the machine the app runs on**: speech in from a local microphone, speech out through the local speakers via a `tts-engine` `TTSEngine`, optionally the mic cleaned by [audio processing](audio-processing.md) (WebRTC echo cancellation and noise suppression) and the person's hand signs read through a **webcam**. It has no actions beyond speaking. The voice is optional: a config with no `tts` section runs the same interaction with the agent's replies shown on the page and nothing spoken ("Without a voice", below). This is the former `vocal-interaction-wica` app, ported here as one implementation of the [Embodiment](embodiment.md) protocol; its persona is a plain voice assistant, [prompts/computer.md](../prompts/computer.md). It runs as `wica-interaction-computer --config <file>`.
+The agent embodied in **the machine the app runs on**: speech in from a local microphone, speech out through the local speakers via a `tts-engine` `TTSEngine`, optionally the mic cleaned by [audio processing](audio-processing.md) (WebRTC echo cancellation and noise suppression) and the person's hand signs read through a **webcam**. It has no actions beyond speaking. The voice is optional: a config with no `tts` section runs the same interaction with the agent's replies shown on the page and nothing spoken ("Without a voice", below). This is the former `vocal-interaction-wica` app, ported here as one implementation of the [Embodiment](embodiment.md) protocol; its persona is a plain voice assistant, [prompts/computer.md](../prompts/computer.md). It is the body of a config that names no robot ([configuration.md](configuration.md), "One file, one body"): `wica-interaction --config <file>`.
 
 ## Configuration
 
-The file carries the shared sections (`wica`, `asr`, optional `vision` — [configuration.md](configuration.md)) plus this embodiment's own, parsed by `computer/config.py`'s `load_config(path) -> ComputerConfig`:
+The file carries the shared sections (`wica`, `asr`, optional `vision` — [configuration.md](configuration.md)) plus this embodiment's own, parsed by `computer/config.py`'s `from_data(data, app, *, path) -> ComputerConfig`, which the one loader calls for a file naming no robot:
 
 ```json
 {
@@ -160,19 +159,7 @@ class WebcamSource:
 
 ## Entry point
 
-`wica_interaction.computer.app:main` — `wica-interaction-computer` in `[project.scripts]`:
-
-```python
-def _load(path: str) -> tuple[AppConfig, Embodiment]:
-    config = load_config(path)
-    return config.app, ComputerEmbodiment(config)
-
-
-def main() -> None:
-    run_app(description="Talk to a WICA voice assistant.", load=_load)
-```
-
-`run_app` in `system.py` does the rest ([app.md](app.md), "Wiring and lifecycle"): `--config` (required), load or degrade, build, UI, wire, serve, tear down. The module imports `tts_engine` and this package only — never `reachy_mini_bridge` — so a `wica-interaction[computer]` install has no robot SDK to import ([project.md](project.md)).
+The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecycle"): its `embodiment_for` constructs a `ComputerEmbodiment` from a `ComputerConfig`. This package imports `tts_engine` and never `reachy_mini_bridge`, and is itself imported only for a computer file, so a `wica-interaction[computer]` install has no robot SDK to import ([project.md](project.md)).
 
 ## Persona
 
@@ -182,7 +169,7 @@ def main() -> None:
 
 `tests/computer/` — deterministic, no audio device, no camera, no provider ([testing.md](testing.md)):
 
-- **Config:** `load_config` on a computer file yields the shared `AppConfig` plus `tts_engine`, `audio_processing`, `camera`; `tts` missing or `null` loads with `tts_engine` `None`, and echo cancellation asked for in such a file is not on while noise suppression still is; `tts` without an `engine` block, a `camera` that is not an object or has an unknown key, a `reachy` section, each raise `ValueError` naming the file; `camera` absent ⇒ device `0`; the `audio_processing` cases are in [audio-processing.md](audio-processing.md).
+- **Config:** `load_config` on a file naming no robot yields the shared `AppConfig` plus `tts_engine`, `audio_processing`, `camera`; `tts` missing or `null` loads with `tts_engine` `None`, and echo cancellation asked for in such a file is not on while noise suppression still is; `tts` without an `engine` block, a `camera` that is not an object or has an unknown key, each raise `ValueError` naming the file; `camera` absent ⇒ device `0`; the `audio_processing` cases are in [audio-processing.md](audio-processing.md).
 - **Voice:** with an injected fake `TTSEngine`, WICA reads the voice as a streaming output Command; a tag's pieces reach `say_stream` and `say` returns `"OK"`; the first words reach the engine before the tag closes and `say` returns only after it; an empty, `""`, whitespace-only or punctuation-only tag returns the empty-text error without calling the engine; what reaches the engine is the cleaned text; a `TTSError` maps to `"TTS error: …"`.
 - **Enter:** with a fake engine, `voice` is set, `mic` is `None` with processing off; a `coordinator_factory` returning a fake coordinator makes `mic` its `source`, and with echo cancellation on the engine is built with its `sink` and `bind_far_rate` is called with the engine's rate; a factory raising `ImportError`, or an exception nobody foresaw, degrades to `Audio processing: …` in `missing` with a still-working voice; `mic_error` is the coordinator's `capture_error`, and `None` without one; a `TTSEngine` build raising `ConfigError`, `ImportError` or any other exception degrades to `TTS: …` with `voice` still the `say`, which returns the TTS error naming the cause; `commands()` is empty and `prompt_addendum` is `""`.
 - **Webcam:** `WebcamSource` over an injected fake `OpenCVSource`-like object: `read()` paces to `fps`, the first read returning at once and a later one returning what the device holds when its interval ends (not a frame held back from its start); an `open()` that raises sets `capture_error` and a later success clears it; `close()` makes `read()` return `None` promptly; an open that completes after `close()` is released; a device whose stream ends after each frame (as an image file's does) is reopened in the same poll, delivering every poll with no `capture_error`, while a device that has delivered nothing yet is not reopened; a stream that ends and whose reopen fails sets `capture_error` (`camera open failed`), and the source heals once the device opens again. `camera(fps=…)` returns a `StreamFeed` whose `capture_error` is that webcam's (an unopenable device shows through it) and whose `open()` / `close()` open and close the device.

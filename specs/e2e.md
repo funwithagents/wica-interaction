@@ -53,7 +53,7 @@ The production providers (the example configs' providers) are not this tier's co
 
 - **One committed config per embodiment**: `tests-e2e/configs/computer.json` and `tests-e2e/configs/reachy.json`. Each holds the providers above, with keys read from the environment, and the template's persona (`prompts/computer.md`, `prompts/reachy.md`). The computer's echo cancellation follows the room (below): on when the room puts the app's voice back on the cable, off when it does not — no echo is a headset's case, where the guide says to turn it off.
 - **The fixture fills in what the run controls**: the device names (below), the computer's echo cancellation, the computer's camera file, and the robot's connection block (`robot_options(host, port)` from the bridge's harness, with `daemon.spawn: "never"`).
-- **Each config is loaded through the embodiment's own `load_config`**, so a config the app would reject fails the tier at its first step.
+- **Each config is loaded through the app's `load_config`**, so a config the app would reject fails the tier at its first step, and each fixture asserts the body it got.
 
 ### Replacing the devices
 

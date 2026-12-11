@@ -2,10 +2,10 @@
 
 https://github.com/user-attachments/assets/a8a545ef-6e8d-4e8c-93e6-c19f0771d48c
 
-**An interaction application on the [WICA](https://github.com/funwithagents/wica-framework) agentic framework: a person speaks to an AI agent, and the agent speaks back, and acts back when it has a body.** The same program runs in different **embodiments**, chosen by the command you launch:
+**An interaction application on the [WICA](https://github.com/funwithagents/wica-framework) agentic framework: a person speaks to an AI agent, and the agent speaks back, and acts back when it has a body.** One command, `wica-interaction`, runs it in different **embodiments**, chosen by the config file you give it:
 
-- **`wica-interaction-computer`**: the agent on the machine it runs on. A microphone, the speakers, optionally a webcam for hand signs. A voice assistant.
-- **`wica-interaction-reachy`**: the agent in a [Reachy Mini](https://github.com/pollen-robotics/reachy_mini). It speaks out of the robot's speaker, listens through the robot's echo-cancelled microphone, sees hand signs through the robot's camera, plays emotions and manages its motors.
+- **The computer**: the agent on the machine it runs on. A microphone, the speakers, optionally a webcam for hand signs. A voice assistant.
+- **The Reachy Mini** (a config with a `reachy` section): the agent in a [Reachy Mini](https://github.com/pollen-robotics/reachy_mini). It speaks out of the robot's speaker, listens through the robot's echo-cancelled microphone, sees hand signs through the robot's camera, plays emotions and manages its motors.
 
 Speech in is a live speech recognizer, speech out real audio, and the robot really moves. Everything the agent is, the World it reasons over, its Commands, its persona, the page you watch it on, is shared; what a body adds is captured by one small protocol, the [Embodiment](specs/embodiment.md).
 
@@ -62,11 +62,11 @@ Every extra, the platforms, the system packages and the first-run downloads are 
 
 ## Quick start
 
-One config file stands up each embodiment; the committed files are templates to copy and adapt ([docs/reference/configuration.md](docs/reference/configuration.md)). They run speech in and the voice on your machine (the recognizer needs Apple silicon) and the agent on the Hugging Face Hub, so they need one key, referenced by environment variable, never stored:
+One config file stands up the app, and says which body it runs in; the committed files are templates to copy and adapt ([docs/reference/configuration.md](docs/reference/configuration.md)). They run speech in and the voice on your machine (the recognizer needs Apple silicon) and the agent on the Hugging Face Hub, so they need one key, referenced by environment variable, never stored:
 
 ```
 export WICA_HF_TOKEN=hf_...            # the agent
-uv run wica-interaction-computer --config config.computer.example.json
+uv run wica-interaction --config config.computer.example.json
 ```
 
 Open the address Gradio prints and talk. Each thing you say shows as 🗣️ on the left; the agent's reply is a **🗣️ say** item that stays running while you hear it. Without a key the page still opens, says what to set, and the text box drives the agent wherever its own key is set.
@@ -75,7 +75,7 @@ The robot, in the simulator the bridge spawns for you (the MuJoCo viewer opens; 
 
 ```
 export WICA_HF_TOKEN=hf_...            # the agent
-uv run wica-interaction-reachy --config config.reachy.example.json
+uv run wica-interaction --config config.reachy.example.json
 ```
 
 The first run downloads the speech recognizer's model and the voice. Another agent, recognizer or voice is a change of one block plus its extra; [docs/reference/configuration.md](docs/reference/configuration.md#what-the-templates-run-and-the-other-choices) says where each provider is documented. For a Reachy Mini Lite plugged in over USB, set `reachy.backend` to `"real"`; the complete walk-through, the simulator's options and the robot's, continues in [docs/getting-started.md](docs/getting-started.md).

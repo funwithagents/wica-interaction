@@ -36,10 +36,11 @@ from wica.contrib.gradio import TranscriptLog
 from wica.testing import TestRun
 
 from wica_interaction.app_ui import entry_display
-from wica_interaction.computer.config import load_config as load_computer_config
+from wica_interaction.computer.config import ComputerConfig
 from wica_interaction.computer.embodiment import ComputerEmbodiment
+from wica_interaction.config import load_config
 from wica_interaction.gesture_input import preload_mediapipe
-from wica_interaction.reachy.config import load_config as load_reachy_config
+from wica_interaction.reachy.config import ReachyConfig
 from wica_interaction.reachy.embodiment import ReachyEmbodiment
 from wica_interaction.system import AppSystem, _shutdown, _start, build_system, wire
 
@@ -219,7 +220,8 @@ def _computer(devices: Devices, out: Path, scenario: str) -> Iterator[E2E]:
         },
         out / "config.json",
     )
-    config = load_computer_config(str(config_path))
+    config = load_config(str(config_path))
+    assert isinstance(config, ComputerConfig)
     if devices.echo is None:
         system = build_system(config.app, ComputerEmbodiment(config))
         yield from _running(system, devices, camera, out, scenario, echo=False)
@@ -288,7 +290,8 @@ def _reachy(
         {"reachy.robot": robot_options(host, port)},
         out / "config.json",
     )
-    config = load_reachy_config(str(config_path))
+    config = load_config(str(config_path))
+    assert isinstance(config, ReachyConfig)
     system = build_system(config.app, ReachyEmbodiment(config))
     try:
         yield from _running(

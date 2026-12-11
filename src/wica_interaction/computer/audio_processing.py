@@ -504,7 +504,14 @@ def build_coordinator(config: ComputerConfig) -> AudioProcessingCoordinator:
     graceful-degrade path.
     """
     ap = config.audio_processing
-    audio = config.app.asr_engine.audio_source
+    asr = config.app.asr_engine
+    if asr is None:
+        # A loaded file cannot get here (`audio_processing` needs `asr`); a config built in code can.
+        raise RuntimeError(
+            "audio processing needs an 'asr' section: it cleans the microphone the "
+            "recognizer reads"
+        )
+    audio = asr.audio_source
     if audio.type != "input-device":
         raise RuntimeError(
             f"audio processing needs asr.engine.audio_source.type 'input-device' (the "
