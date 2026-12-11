@@ -496,7 +496,7 @@ def build_coordinator(config: ComputerConfig) -> AudioProcessingCoordinator:
     The one caught build point, called from ``ComputerEmbodiment.enter()`` through its
     ``coordinator_factory`` seam. Raises ``ImportError`` if an optional dependency is absent — the
     WebRTC backend, or (when echo cancellation is on) the resampler the far-end tap needs — and
-    ``RuntimeError`` if the config's ASR audio source is not an input device left at its default
+    ``RuntimeError`` if the computer's ``mic`` is not an input device left at its default
     format: the processor opens that device itself, at its own 16 kHz mono linear16.
     Either is caught by the caller and reported in ``missing`` so the embodiment degrades to
     no-processing rather than failing. Validating the resampler here, not lazily in
@@ -504,32 +504,26 @@ def build_coordinator(config: ComputerConfig) -> AudioProcessingCoordinator:
     graceful-degrade path.
     """
     ap = config.audio_processing
-    asr = config.app.asr_engine
-    if asr is None:
-        # A loaded file cannot get here (`audio_processing` needs `asr`); a config built in code can.
+    mic = config.mic
+    source_type = mic.get("type", "input-device")
+    if source_type != "input-device":
         raise RuntimeError(
-            "audio processing needs an 'asr' section: it cleans the microphone the "
-            "recognizer reads"
-        )
-    audio = asr.audio_source
-    if audio.type != "input-device":
-        raise RuntimeError(
-            f"audio processing needs asr.engine.audio_source.type 'input-device' (the "
-            f"microphone it opens and cleans), got '{audio.type}'"
+            f"audio processing needs the computer's mic.type 'input-device' (the microphone it "
+            f"opens and cleans), got '{source_type}'"
         )
     # The processor captures at its working format, whatever the module is fed (the engine
     # converts). A format asked for the device is one it cannot honour: say so, not ignore it.
-    wanted = audio.audio_format
+    wanted = mic.get("audio_format") or {}
     if (
-        wanted.sample_rate not in (None, NEAR_FORMAT.sample_rate)
-        or wanted.channels not in (None, NEAR_FORMAT.channels)
-        or wanted.encoding not in (None, NEAR_FORMAT.encoding)
+        wanted.get("sample_rate") not in (None, NEAR_FORMAT.sample_rate)
+        or wanted.get("channels") not in (None, NEAR_FORMAT.channels)
+        or wanted.get("encoding") not in (None, NEAR_FORMAT.encoding)
     ):
         raise RuntimeError(
-            "audio processing captures at 16 kHz mono linear16: remove "
-            "asr.engine.audio_source.audio_format, or turn audio processing off"
+            "audio processing captures at 16 kHz mono linear16: remove the computer's "
+            "mic.audio_format, or turn audio processing off"
         )
-    # Echo cancellation runs only with a voice to cancel: with no `tts` section it is off, whatever
+    # Echo cancellation runs only with a voice to cancel: without `speech` it is off, whatever
     # the file asks (specs/audio-processing.md, "Without a voice").
     echo_cancellation = config.echo_cancellation_on
     processor = WebRtcAudioProcessor(
@@ -545,7 +539,7 @@ def build_coordinator(config: ComputerConfig) -> AudioProcessingCoordinator:
         importlib.import_module("samplerate")
     return AudioProcessingCoordinator(
         processor,
-        asr_device=audio.device,
+        asr_device=mic.get("device"),
         tts_device=(
             config.tts_engine.player.device if config.tts_engine is not None else None
         ),

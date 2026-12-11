@@ -24,8 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from collections.abc import Sequence
 
 from asr_engine.audio import AudioFormat, AudioSource
 from reachy_mini_bridge import CameraFrame, ReachyMiniBridge
@@ -35,13 +34,12 @@ from reachy_mini_bridge.tracing import (
     SPAN_PLAY_EMOTION,
     SPAN_SAY,
 )
-from wica import Command, OutputStream
+from wica import OutputStream
 
+from wica_interaction.capability import Capability
 from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
     EmbodimentView,
-    Input,
-    Voice,
 )
 from wica_interaction.gesture_input import CameraFeed
 from wica_interaction.latency import EffectStart
@@ -205,6 +203,7 @@ class ReachyEmbodiment:
         self._mic: RobotMicSource | None = None
         self._emotions: tuple[str, ...] | None = None
         self._people: PeopleInput | None = None
+        self._capabilities: tuple[Capability, ...] = ()
         self.missing: list[str] = []
 
     async def enter(self) -> None:
@@ -228,40 +227,103 @@ class ReachyEmbodiment:
                 raise
             raise RuntimeError(f"{exc} {_OFFLINE_HINT}") from exc
         self._bridge = bridge
-        if not self._injected:
-            # The voice degrades independently of the rest of the robot: the bridge records a failed
-            # synthesizer build rather than raising. Skipped for an injected fake (it carries its
-            # own `say`, with nothing to report here).
-            if self._config.reachy.tts is None:
-                self.missing.append(
-                    "TTS: no reachy.tts block configured (say is unavailable)"
-                )
-            elif bridge.synthesizer_error is not None:
-                self.missing.append(f"TTS: {bridge.synthesizer_error}")
-        # One fetch per session, so the model knows the names before its first turn. A failed
-        # library load (on the real backend, a HuggingFace dataset read) degrades to a banner line
-        # and no names: no emotion section in the prompt, and play_emotion keeps its plain docstring.
-        try:
-            self._emotions = tuple(await bridge.list_emotions())
-        except Exception as exc:  # noqa: BLE001 - a library load failure degrades, never crashes
-            self.missing.append(f"Robot: emotions unavailable: {exc}")
+        listed = self._config.capabilities
+        # The voice degrades independently of the rest of the robot: the bridge records a failed
+        # synthesizer build rather than raising. Skipped for an injected fake (it carries its own
+        # `say`, with nothing to report here).
+        if (
+            "speech" in listed
+            and not self._injected
+            and bridge.synthesizer_error is not None
+        ):
+            self.missing.append(f"TTS: {bridge.synthesizer_error}")
+        if "robot_control" in listed:
+            # One fetch per session, so the model knows the names before its first turn. A failed
+            # library load (on the real backend, a HuggingFace dataset read) degrades to a banner
+            # line and no names: no emotion section, and play_emotion keeps its plain docstring.
+            try:
+                self._emotions = tuple(await bridge.list_emotions())
+            except Exception as exc:  # noqa: BLE001 - a library load failure degrades, never crashes
+                self.missing.append(f"Robot: emotions unavailable: {exc}")
         self._mic = RobotMicSource(bridge)
-        if self._config.reachy.face_detection.detector is not None:
+        if "people" in listed:
             await self._see_people(bridge)
+        self._capabilities = self._build_capabilities(bridge)
+
+    def _build_capabilities(self, bridge: ReachyMiniBridge) -> tuple[Capability, ...]:
+        """Each listed capability that came up (specs/reachy-embodiment.md, "The members")."""
+        listed = self._config.capabilities
+        built: list[Capability] = []
+        control = RobotControl(
+            bridge, emotions=self._emotions, tracking=self._people is not None
+        )
+        actions = control.commands()
+        if "speech" in listed:
+            built.append(
+                Capability(
+                    name="speech",
+                    description="Speak aloud out of the robot's speaker",
+                    output=self.say,
+                    effects={
+                        "say": EffectStart(
+                            SPAN_SAY,
+                            EVENT_FIRST_PUSH,
+                            label="the first audio sent to the robot",
+                            note="the delay from there to the sound is not measured",
+                        )
+                    },
+                )
+            )
+        if "robot_control" in listed:
+            built.append(
+                Capability(
+                    name="robot_control",
+                    description="Play the robot's emotions and manage its motors",
+                    commands=actions[:3],
+                    instructions=(
+                        emotions_prompt_section(self._emotions)
+                        if self._emotions
+                        else ""
+                    ),
+                    effects={
+                        "play_emotion": EffectStart(
+                            SPAN_PLAY_EMOTION,
+                            EVENT_MOTION_STARTED,
+                            label="the robot moving",
+                        )
+                    },
+                )
+            )
+        people = self._people
+        if "people" in listed and people is not None:
+            built.append(
+                Capability(
+                    name="people",
+                    description="See the people in front of the robot",
+                    entries=people.entries,
+                    instructions=people_prompt_section(),
+                    producer=people,
+                )
+            )
+            if "tracking" in listed:
+                built.append(
+                    Capability(
+                        name="tracking",
+                        description="Follow a person with the robot's head",
+                        commands=actions[3:],
+                        requires=("people",),
+                    )
+                )
+        return tuple(built)
 
     async def _see_people(self, bridge: ReachyMiniBridge) -> None:
-        """With a face detector configured: detection on for the whole session, and the people
-        input built (the lifecycle starts it once the agent runs). The people the agent is told
-        about are the bridge's people present, which exist only while detection runs — tracking
-        alone would not keep it running: the agent's ``stop_tracking`` would stop the loop and every
-        person would leave. A failure costs the people (no input, no tracking Commands), never the
-        rest of the robot."""
+        """With ``people`` listed: the people input built (the lifecycle starts it once the agent
+        runs). Detection is already on for the whole session, since ``people`` enabled it in the
+        bridge's config: the people the agent is told about exist only while it runs. A failure
+        costs the people (and so ``tracking``), never the rest of the robot."""
         try:
             if not self._config.reachy.face_detection.enabled:
-                logger.info(
-                    "face detection turned on for the session: the people input needs it "
-                    "(reachy.face_detection.enabled is false in the config)"
-                )
+                # Only an injected bridge built from another config can get here.
                 await bridge.set_face_detection(True)
             self._people = PeopleInput(bridge)
         except Exception as exc:  # noqa: BLE001 - the people degrade alone, never the robot
@@ -273,11 +335,10 @@ class ReachyEmbodiment:
         if self._bridge is not None:
             await self._bridge.stop()
 
-    @property
-    def voice(self) -> Voice | None:
-        """The robot's voice — always set once it came up; ``say`` reports the TTS error itself when
-        the bridge built no synthesizer."""
-        return self.say
+    def capabilities(self) -> Sequence[Capability]:
+        """What the robot provides, built in ``enter()``: ``speech``, ``robot_control``,
+        ``people`` and ``tracking``, each when its definition lists it and it came up."""
+        return self._capabilities
 
     async def say(self, text: OutputStream) -> str:
         """Your voice: spoken aloud to the person, out of the robot's speaker."""
@@ -308,34 +369,6 @@ class ReachyEmbodiment:
         assert self._bridge is not None
         return RobotCameraFeed(self._bridge)
 
-    def commands(self) -> Sequence[Command | Callable[..., Any]]:
-        """The robot's action Commands, over the same bridge as the voice: the emotion (its description
-        naming the names fetched at enter), the motors, and — when it sees people — tracking."""
-        assert self._bridge is not None
-        return RobotControl(
-            self._bridge, emotions=self._emotions, tracking=self._people is not None
-        ).commands()
-
-    def inputs(self) -> Sequence[Input]:
-        """The people in view, when the robot sees people (a face detector configured)."""
-        return (self._people,) if self._people is not None else ()
-
-    def effects(self) -> Mapping[str, EffectStart]:
-        """The voice's first audio handed to the robot's speaker, and an emotion's first motion
-        (specs/latency-view.md, "`EffectStart`"). The bridge does not measure the delay from a push
-        to the sound, so the voice's effect stops at the push."""
-        return {
-            "say": EffectStart(
-                SPAN_SAY,
-                EVENT_FIRST_PUSH,
-                label="the first audio sent to the robot",
-                note="the delay from there to the sound is not measured",
-            ),
-            "play_emotion": EffectStart(
-                SPAN_PLAY_EMOTION, EVENT_MOTION_STARTED, label="the robot moving"
-            ),
-        }
-
     def view(self) -> EmbodimentView:
         """The robot on the page: its camera with the detected faces and their numbers, and — when
         it sees people — whom the head follows and the people present (``reachy/view.py``). Nothing
@@ -343,13 +376,3 @@ class ReachyEmbodiment:
         if self._bridge is None:
             return EmbodimentView()
         return robot_view(self._bridge, people=self._people is not None)
-
-    @property
-    def prompt_addendum(self) -> str:
-        """The emotion names, when fetched, then the people section, when the robot sees people."""
-        sections = []
-        if self._emotions:
-            sections.append(emotions_prompt_section(self._emotions))
-        if self._people is not None:
-            sections.append(people_prompt_section())
-        return "".join(sections)

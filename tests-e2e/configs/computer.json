@@ -7,35 +7,63 @@
       "system_prompt_file": "../../prompts/computer.md"
     }
   },
-  "tts": {
-    "engine": {
-      "module": { "type": "phonon", "voice": "Micah" },
-      "player": { "device": null }
+  "embodiments": {
+    "computer": {
+      "type": "computer",
+      "mic": {
+        "type": "input-device",
+        "device": null
+      },
+      "audio_processing": {
+        "echo_cancellation": {
+          "enabled": false,
+          "stream_delay_ms": 50
+        },
+        "noise_suppression": {
+          "enabled": false,
+          "level": 2
+        }
+      },
+      "camera": {
+        "device": null
+      },
+      "capabilities": {
+        "speech": {
+          "module": {
+            "type": "phonon",
+            "voice": "Micah"
+          },
+          "player": {
+            "device": null
+          }
+        }
+      }
     }
   },
-  "asr": {
-    "engine": {
+  "capabilities": {
+    "hearing": {
       "module": {
         "type": "deepgram-v2",
         "api_key_env": "DEEPGRAM_API_KEY",
         "model": "flux-general-en"
       },
-      "audio_source": { "type": "input-device", "device": null },
       "dictation_default_segmentation_mode": "trigger_word"
+    },
+    "hand_signs": {
+      "threshold": 0.55,
+      "fps": 10,
+      "max_hands": 2,
+      "hold_s": 0.3,
+      "release_hold_s": 0.5,
+      "device": null
     }
   },
-  "audio_processing": {
-    "echo_cancellation": { "enabled": false, "stream_delay_ms": 50 },
-    "noise_suppression": { "enabled": false, "level": 2 }
-  },
-  "vision": {
-    "enabled": true,
-    "threshold": 0.55,
-    "fps": 10,
-    "max_hands": 2,
-    "hold_s": 0.3,
-    "release_hold_s": 0.5,
-    "device": null
-  },
-  "camera": { "device": null }
+  "activated": {
+    "embodiment": "computer",
+    "capabilities": [
+      "hearing",
+      "speech",
+      "hand_signs"
+    ]
+  }
 }

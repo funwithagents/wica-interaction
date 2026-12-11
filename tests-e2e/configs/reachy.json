@@ -7,39 +7,68 @@
       "system_prompt_file": "../../prompts/reachy.md"
     }
   },
-  "asr": {
-    "engine": {
+  "embodiments": {
+    "reachy": {
+      "type": "reachy",
+      "reachy": {
+        "backend": "sim",
+        "robot": {},
+        "audio": {
+          "xvf3800": null
+        },
+        "motion": {
+          "presence": true,
+          "idle": "breathing",
+          "wobbling": true
+        }
+      },
+      "capabilities": {
+        "speech": {
+          "module": {
+            "type": "phonon",
+            "voice": "Micah"
+          }
+        },
+        "robot_control": {},
+        "people": {
+          "detector": "yunet",
+          "width": 640,
+          "score_threshold": 0.6,
+          "target_fps": null
+        },
+        "tracking": {
+          "enabled": false
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "hearing": {
       "module": {
         "type": "deepgram-v2",
         "api_key_env": "DEEPGRAM_API_KEY",
         "model": "flux-general-en"
       },
-      "audio_source": { "type": "custom" },
       "dictation_default_segmentation_mode": "trigger_word"
-    }
-  },
-  "reachy": {
-    "backend": "sim",
-    "robot": {},
-    "tts": {
-      "module": { "type": "phonon", "voice": "Micah" }
     },
-    "audio": { "xvf3800": null },
-    "face_detection": { "detector": "yunet", "enabled": true, "width": 640, "score_threshold": 0.6, "target_fps": null },
-    "motion": {
-      "presence": true,
-      "idle": "breathing",
-      "wobbling": true,
-      "tracking": { "enabled": false }
+    "hand_signs": {
+      "threshold": 0.55,
+      "fps": 10,
+      "max_hands": 2,
+      "hold_s": 0.3,
+      "release_hold_s": 0.5,
+      "device": null
     }
   },
-  "vision": {
-    "enabled": true,
-    "threshold": 0.55,
-    "fps": 10,
-    "max_hands": 2,
-    "hold_s": 0.3,
-    "release_hold_s": 0.5,
-    "device": null
+  "activated": {
+    "embodiment": "reachy",
+    "capabilities": [
+      "hearing",
+      "speech",
+      "robot_control",
+      "people",
+      "tracking",
+      "hand_signs"
+    ]
   }
 }

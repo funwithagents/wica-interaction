@@ -13,12 +13,11 @@ The path resolves relative to the config file ([../reference/configuration.md](.
 
 ## What the files say
 
-Both files share five sections:
+Both files share four sections:
 
 - **How you speak.** Everything the person hears goes through `say`, written as a `<say>…</say>` tag in the response; text outside the tag is private thinking, never heard. The persona names the tag; WICA's primer teaches how it works. Replies are short and natural to hear aloud: a sentence or two, no bullet points, headings, code blocks or emoji, numbers spelled out the way one says them. The agent may choose not to react.
 - **What you can do, and what you know.** The agent can act only through its commands: a request none of them does (look left, open an app) is declined out loud and offered an alternative, never pretended. It knows what it is doing only from the commands it called, their results and the World: it does not claim to follow someone, play an emotion or take dictation unless one of those says so, and a command has not happened until its result says it did.
 - **Turns.** One turn at a time: each thing the person says arrives as one complete utterance; reply, then wait. No greeting or sign-off every turn.
-- **Dictation.** When the person wants to dictate something longer, call `start_dictation`; its reply says what ends the passage, which is for the model to know, not to announce. An empty passage means nothing came through: say so briefly and offer to try again.
 - The computer's file opens as *a friendly, helpful voice assistant*; the robot's as *the voice and mind of a Reachy Mini*, in a spoken, physical interaction.
 
 The robot's file adds three sections of its own:
@@ -29,7 +28,7 @@ The robot's file adds three sections of its own:
 
 ## What is appended at startup
 
-The file is not the whole prompt. The robot's emotion names, the "Hand signs" section and WICA's runtime primer are appended when the agent is built, in a fixed order, from the config and the code: [../reference/agent.md](../reference/agent.md#the-persona-what-is-appended-at-startup).
+The file is not the whole prompt. Each activated capability's section ("Dictation", the robot's emotion names, its people, "Hand signs", the page's "Typed text") and WICA's runtime primer are appended when the agent is built, in the order the config activates them: [../reference/agent.md](../reference/agent.md#the-persona-what-is-appended-at-startup).
 
 ## The action rules
 
@@ -47,13 +46,14 @@ Some facts are seeded into the prompt from the config or the code, so the file m
 
 - **How a dictated passage ends.** It depends on the config's `dictation_default_segmentation_mode` ([dictation.md](dictation.md)), and the engine's `trigger_word` mode runs no timer at all, so a sentence like "delivered when they pause" is wrong against a trigger-word config. `start_dictation`'s reply tells the model the mode in force.
 - **The emotion names.** They come from the robot's library at session start and are appended as "Your emotions"; the file only says to use the names listed further down.
-- **The hand vocabulary.** The "Hand signs" section is appended only when vision is on, from the same table the classifier's labels map through. A file that described hands would describe them to an agent with no camera.
+- **The hand vocabulary.** The "Hand signs" section is appended only when `hand_signs` is activated, from the same table the classifier's labels map through. A file that described hands would describe them to an agent with no camera.
 - **Narrating movements**, or anything about presence, breathing or wobbling: the bridge does those on its own, and a persona that mentions them had the model treating idle aliveness as its job.
-- **The people.** The "The people around you" section is appended when the robot has a face detector: what the four people entries say, that a person's number is not a name, and how to follow someone with `start_tracking`. A file that described people would describe them to a robot that sees none.
+- **Dictation.** The "Dictation" section is `hearing`'s, appended only when it is activated: a file that offered dictation would offer it to an agent that hears nothing.
+- **The people.** The "The people around you" section is appended when the robot's `people` is activated: what the four people entries say, that a person's number is not a name, and how to follow someone with `start_tracking`. A file that described people would describe them to a robot that sees none.
 - **A chatty style.** The replies are heard, not read: markdown, lists and emoji come out of a speaker as noise.
 
 ## Editing and language
 
 Edit the file and restart the app; the prompt is composed once, before the agent starts, and lands in the model's cached prefix. For a different persona, copy the file, edit it, and point `system_prompt_file` in your config copy at it.
 
-The committed files are in English. They do not fix the language of the conversation: the model answers in the language the person speaks on its own. What decides which languages are *transcribed* is the speech recognizer's module and model ([../reference/configuration.md](../reference/configuration.md#asr-speech-in)): the templates' `flux-general-en` is an English model, so a conversation in another language starts with a multilingual recognizer model, such as Deepgram's `nova-3` through the `deepgram-v1` module, and a voice that speaks that language. A persona written in another language works the same way.
+The committed files are in English. They do not fix the language of the conversation: the model answers in the language the person speaks on its own. What decides which languages are *transcribed* is the speech recognizer's module and model ([../reference/configuration.md](../reference/configuration.md#hearing-speech-in)): the templates' `flux-general-en` is an English model, so a conversation in another language starts with a multilingual recognizer model, such as Deepgram's `nova-3` through the `deepgram-v1` module, and a voice that speaks that language. A persona written in another language works the same way.

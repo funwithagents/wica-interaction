@@ -1,21 +1,21 @@
 # The computer embodiment
 
-The agent on the machine the app runs on: it listens through a local microphone, speaks through the speakers with a [tts-engine](https://github.com/funwithagents/tts-engine) voice, and, with a webcam, sees the person's hand signs. It has no actions beyond speaking. The design is [specs/computer-embodiment.md](../../specs/computer-embodiment.md), with the microphone processing in [specs/audio-processing.md](../../specs/audio-processing.md).
+The agent on the machine the app runs on: it listens through a local microphone, speaks through the speakers with a [tts-engine](https://github.com/funwithagents/tts-engine) voice (its one capability, `speech`), and, with a webcam, sees the person's hand signs. It has no actions beyond speaking. The design is [specs/computer-embodiment.md](../../specs/computer-embodiment.md), with the microphone processing in [specs/audio-processing.md](../../specs/audio-processing.md).
 
 ## What it is
 
-A plain voice assistant. Speech in goes through the speech recognizer, the agent reasons over what was said, and its reply is played through the voice. The persona is [prompts/computer.md](../../prompts/computer.md): a friendly assistant in a spoken conversation that speaks only through `say`, may choose not to react, and takes dictation when asked ([personas.md](personas.md)). Everything is stood up from the computer template, [config.computer.example.json](../../config.computer.example.json), whose sections are in the [configuration reference](../reference/configuration.md#one-file-one-body).
+A plain voice assistant. Speech in goes through the speech recognizer, the agent reasons over what was said, and its reply is played through the voice. The persona is [prompts/computer.md](../../prompts/computer.md): a friendly assistant in a spoken conversation that speaks only through `say`, may choose not to react, and takes dictation when asked ([personas.md](personas.md)). Everything is stood up from the computer template, [config.computer.example.json](../../config.computer.example.json), whose parts are in the [configuration reference](../reference/configuration.md#one-file-one-body).
 
 Compared with the robot, the computer has to solve one problem the robot's hardware solves for it: with a live microphone open while the speakers play, the agent would hear its own voice. That is what [echo cancellation](#echo-cancellation) is for.
 
 ## Devices
 
-Three devices, each named in its own section of the config file:
+Three devices, each named in the computer's definition, under `embodiments`:
 
 | Device | Field | Value |
 |---|---|---|
-| the microphone | `asr.engine.audio_source.device` ([reference](../reference/configuration.md#asr-speech-in)) | a device name, an index, or `null` for the system default |
-| the speaker | `tts.engine.player.device` ([reference](../reference/configuration.md#tts-the-computers-voice)) | a device name, an index, or `null` for the system default |
+| the microphone | `mic.device` ([reference](../reference/configuration.md#mic-the-computers-microphone)) | a device name, an index, or `null` for the system default |
+| the speaker | `capabilities.speech.player.device` ([reference](../reference/configuration.md#speech-the-voice)) | a device name, an index, or `null` for the system default |
 | the webcam | `camera.device` ([reference](../reference/configuration.md#camera-the-computers-webcam)) | an OpenCV index (`0` by default), or a path or URL |
 
 To list the audio devices and their indices:
@@ -24,11 +24,11 @@ To list the audio devices and their indices:
 uv run python -c "import sounddevice; print(sounddevice.query_devices())"
 ```
 
-On macOS, the first run asks for microphone access, and camera access when vision is on, for the application the command runs in: your terminal, or your editor. Deny it and the recognizer hears nothing and the webcam fails to open; the latter shows on the Vision line ([the webcam](#the-webcam)). On Linux the microphone and speakers need PortAudio from the system ([install.md](../reference/install.md#system-packages)).
+On macOS, the first run asks for microphone access, and camera access when `hand_signs` is activated, for the application the command runs in: your terminal, or your editor. Deny it and the recognizer hears nothing and the webcam fails to open; the latter shows on the Vision line ([the webcam](#the-webcam)). On Linux the microphone and speakers need PortAudio from the system ([install.md](../reference/install.md#system-packages)).
 
 ## Without a voice
 
-The voice is optional. Remove the `tts` section from the config file and the app runs the same interaction with nothing spoken: you still talk to the agent and show it hand signs, and its replies appear in the conversation on the page. No voice provider, key or `tts-<name>` extra is needed, and the page shows no warning, since this is a choice and not a failure.
+The voice is optional. Remove `speech` from the computer's `capabilities` and from `activated`, and the app runs the same interaction with nothing spoken: you still talk to the agent and show it hand signs, and its replies appear in the conversation on the page. No voice provider, key or `tts-<name>` extra is needed, and the page shows no warning, since this is a choice and not a failure.
 
 Two things follow. The agent is told that its replies are read, so it writes them for the screen. And [echo cancellation](#echo-cancellation) is off even if the file enables it, as there is no voice for the microphone to pick up; noise suppression still works.
 
@@ -48,11 +48,11 @@ Echo cancellation removes the self-hearing loop. It does not add barge-in: talki
 
 The same processor can attenuate steady ambient noise, a fan, a hum, a hiss. It needs no reference signal and works with or without echo cancellation: `noise_suppression.enabled` and `noise_suppression.level`, WebRTC's aggressiveness from `0` (mild) to `3` (max), `2` by default ([reference](../reference/configuration.md#audio_processing-the-computers-mic-processing)). The template leaves it off: suppression can hurt recognition as often as it helps, so enable it per environment and listen to the result in the transcript.
 
-With every feature off, the section can be dropped: the microphone and the speakers run exactly as the engines open them, with nothing in between.
+With every feature off, the block can be dropped: the microphone and the speakers run exactly as the engines open them, with nothing in between.
 
 ## The webcam
 
-With `vision.enabled` on ([hand-signs.md](hand-signs.md)), the app opens the camera named by `camera.device` through OpenCV and reads it at `vision.fps`: a webcam delivering thirty frames a second into a ten-frame-a-second hand stage would be wasted captures, so the source paces itself and nothing downstream runs faster than the configured rate.
+With `hand_signs` activated ([hand-signs.md](hand-signs.md)), the app opens the camera named by `camera.device` through OpenCV and reads it at the `hand_signs` `fps`: a webcam delivering thirty frames a second into a ten-frame-a-second hand stage would be wasted captures, so the source paces itself and nothing downstream runs faster than the configured rate.
 
 A camera that cannot be opened is visible, not fatal. The app opens and the Vision line shows `⚠️ camera: camera open failed: …`; the source keeps retrying at its poll rate, so a camera plugged in later heals the line without a restart. A camera that goes away mid-run is reported and retried the same way ([troubleshooting.md](troubleshooting.md#no-camera-frame-or-no-sign)).
 
@@ -64,6 +64,6 @@ The frame is classified as captured, not mirrored. The classifier does not care 
 uv run wica-interaction --config config.computer.example.json
 ```
 
-The template needs one variable in the shell that runs the command, `WICA_HF_TOKEN` for the agent ([keys](../reference/configuration.md#keys-stay-in-the-environment)): the speech recognizer (`mlx-audio`, Apple silicon) and the voice (`phonon`) run on your machine. On another machine, or for another provider, [configuration.md](../reference/configuration.md#what-the-templates-run-and-the-other-choices) says what to change and where each provider is documented. Echo cancellation and hand signs are on as committed; set `vision.enabled` to `false` to run without a camera.
+The template needs one variable in the shell that runs the command, `WICA_HF_TOKEN` for the agent ([keys](../reference/configuration.md#keys-stay-in-the-environment)): the speech recognizer (`mlx-audio`, Apple silicon) and the voice (`phonon`) run on your machine. On another machine, or for another provider, [configuration.md](../reference/configuration.md#what-the-templates-run-and-the-other-choices) says what to change and where each provider is documented. Echo cancellation and hand signs are on as committed; remove `hand_signs` from `capabilities` and `activated` to run without a camera.
 
 The page opens at the address Gradio prints, titled `WICA Interaction — computer`. On the left, the Conversation: what you said, and each of the agent's reactions with its `🗣️ say` and its private `💭` thinking. On the right, the ASR panel: the live transcript of what you are saying, the recognizer's status and mode, the Stop dictation button, the Mute microphone button (while muted, nothing you say reaches the agent; typing still works), the text box to type a turn instead of speaking it, and the Vision line. A `Show debug panels` checkbox reveals the live World state and every reaction's prompt and timing. If a key is unset or an extra missing, a banner at the top says which part did not start and the rest still runs ([troubleshooting.md](troubleshooting.md#the-banner)).

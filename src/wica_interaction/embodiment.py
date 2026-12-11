@@ -2,8 +2,8 @@
 
 The app is one program that can be embodied in different things — the computer it runs on, a Reachy
 Mini, later a Nao. Everything WICA-side is the same whatever the body; what varies is only **where
-audio comes in and goes out, what the agent can act with, what it sees through, and what the body
-itself perceives** (``inputs()``, the mirror of ``commands()``). This module
+audio comes in and goes out, what it sees through, and the capabilities it provides** (its voice,
+what the agent can act with, what the body itself perceives — specs/capability.md). This module
 names that variation, and nothing else: it imports no robot SDK and no audio engine.
 
 A ``typing.Protocol``, not a base class, so each real embodiment is checked structurally by pyright
@@ -15,18 +15,32 @@ imports neither. See specs/embodiment.md for who calls each member and when.
 from __future__ import annotations
 
 import math
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 import numpy.typing as npt
 from asr_engine.audio import AudioSource
-from wica import Command, Content, OutputStream
+from wica import OutputStream
 
+# Re-exported for the bodies: a body's capability declares its entries and delivers through these.
+from wica_interaction.capability import Deliver, InputEntry
 from wica_interaction.gesture_input import CameraFeed
-from wica_interaction.latency import EffectStart
+
+if TYPE_CHECKING:
+    from wica_interaction.capability import Capability
+
+__all__ = [
+    "EMPTY_UTTERANCE",
+    "VIEW_MAX_WIDTH",
+    "Deliver",
+    "Embodiment",
+    "EmbodimentView",
+    "InputEntry",
+    "Voice",
+    "display_frame",
+]
 
 # The `say` output Command: the model speaks by writing `<say>…</say>` in its text, and WICA calls
 # this at the tag's first words with an `OutputStream` of its body, so the voice starts speaking
@@ -65,42 +79,6 @@ def display_frame(
     return np.ascontiguousarray(image_bgr[::step, ::step, ::-1])
 
 
-# How an input's producer writes one of its own World entries: `deliver(key, value)`. The lifecycle
-# builds it (system.py): it accepts the input's declared keys only and drops a write while the agent
-# is not running, as every input of the app does.
-Deliver = Callable[[str, Any], None]
-
-
-@dataclass(frozen=True)
-class InputEntry:
-    """One World entry an embodiment's input writes: what ``world.register`` takes, and how the
-    transcript names it. The wording is the perceiving body's, so it is declared here, with it.
-
-    ``display_fn`` turns a value into the transcript's label (``None``: the contrib's default)."""
-
-    key: str
-    type: type
-    serialize_fn: Callable[[Any, Any], Content]
-    triggers_llm_call: bool = False
-    trigger_condition_fn: Callable[[Any, Any], bool] | None = None
-    ttl: timedelta | None = None
-    display_fn: Callable[[Any], str] | None = None
-
-
-class Input(Protocol):
-    """A body's own perception — the mirror of a Command: the body *describes* what it delivers
-    (``entries``), the lifecycle registers the entries and runs the producer (specs/embodiment.md,
-    "``inputs()`` is the mirror of ``commands()``"). Both coroutines run on the app loop: ``start``
-    once the agent runs (so it may deliver at once), ``stop`` before the body exits."""
-
-    @property
-    def entries(self) -> Sequence[InputEntry]: ...
-
-    async def start(self, deliver: Deliver) -> None: ...
-
-    async def stop(self) -> None: ...
-
-
 class Embodiment(Protocol):
     """The body the agent has in a deployment.
 
@@ -119,13 +97,7 @@ class Embodiment(Protocol):
         ...
 
     async def exit(self) -> None:
-        """Release, on the app loop, after ASR and vision have stopped."""
-        ...
-
-    @property
-    def voice(self) -> Voice | None:
-        """The output Command; ``None`` ⇒ none is set (no tag is taught: the model's text is all
-        private, and the agent can reason and act but not speak)."""
+        """Release, on the app loop, after every capability's producer has stopped."""
         ...
 
     @property
@@ -145,26 +117,11 @@ class Embodiment(Protocol):
         themselves."""
         ...
 
-    def commands(self) -> Sequence[Command | Callable[..., Any]]:
-        """The action Commands to register with the agent (empty when there is nothing to act with)."""
-        ...
-
-    def inputs(self) -> Sequence[Input]:
-        """The body's own perceptions, each with the World entries it writes (empty when it
-        perceives nothing of its own) — registered and run by the lifecycle, never written by the
-        body itself."""
-        ...
-
-    @property
-    def prompt_addendum(self) -> str:
-        """Persona text appended to the resolved prompt at startup (``""`` for none)."""
-        ...
-
-    def effects(self) -> Mapping[str, EffectStart]:
-        """When each Command's effect can first be perceived, by Command name, for those whose
-        effect starts later than the Command itself: the first sound for the voice, the robot
-        beginning to move for an emotion (specs/latency-view.md, "`EffectStart`"). Read once, at
-        wiring; a Command left out starts its effect when it starts."""
+    def capabilities(self) -> Sequence[Capability]:
+        """What the body provides to the agent, built in ``enter()``: its voice (``speech``), its
+        Commands, its perceptions, their instructions and effects — each only when its definition
+        lists it and it came up. Called once, after ``enter()``; the order is not significant (the
+        lifecycle follows ``activated.capabilities``)."""
         ...
 
     def view(self) -> EmbodimentView:

@@ -6,7 +6,7 @@ The agent's second perception, after speech: the body's camera runs through the 
 
 One entry per hand, `hand_gesture_1` up to `hand_gesture_<max_hands>`, holding the sign that hand just showed. Showing a sign wakes the agent; a hand relaxing or leaving does not. The sign is a one-shot observation: it is cleared a second after it lands and gone from every later prompt, so it reads as what the person just did, not as something they are still holding ([agent.md](../reference/agent.md)).
 
-The persona section describing this is appended at startup, only when vision is on, and it describes the perception, not the reactions: the agent is told a camera detects hand gestures (not whose hand made them), which signs exist, and that hand numbers follow the order the hands appeared in, not left and right. It is not told what `like`, `ok` or a count means, nor whether to respond; it decides from the conversation. The one exception is `stop`: when it is detected on any hand, the agent cancels everything it is doing, then confirms out loud in the next turn.
+The persona section describing this is appended at startup, only when `hand_signs` is activated, and it describes the perception, not the reactions: the agent is told a camera detects hand gestures (not whose hand made them), which signs exist, and that hand numbers follow the order the hands appeared in, not left and right. It is not told what `like`, `ok` or a count means, nor whether to respond; it decides from the conversation. The one exception is `stop`: when it is detected on any hand, the agent cancels everything it is doing, then confirms out loud in the next turn.
 
 ## The vocabulary
 
@@ -28,7 +28,7 @@ Anything else, `call` and `mute` among them, a label below the confidence thresh
 
 ## Enabling it
 
-Set `vision.enabled` to `true` ([reference](../reference/configuration.md#vision-hand-signs)) with the `vision` extra installed ([extras](../reference/install.md#extras)); both templates ship it on. An absent section or `enabled: false` opens no camera, loads no model and tells the agent nothing about hands.
+List `hand_signs` under `capabilities` and in `activated` ([reference](../reference/configuration.md#hand_signs-hand-signs)) with the `vision` extra installed ([extras](../reference/install.md#extras)); both templates ship it activated. Without it, no camera is opened, no model loaded, and the agent is told nothing about hands.
 
 The first run downloads the models, a MediaPipe hand bundle and a gesture classifier of about 340 MB, into the Hugging Face cache ([first-run downloads](../reference/install.md#first-run-downloads)); until they are loaded the Vision line shows no label. The models load on the first frame, so a download that fails, with no network, is reported on the Vision line rather than crashing the app.
 
@@ -53,7 +53,7 @@ With the stages, the hold and the agent's coalescing window of about 200 ms, a `
 
 ## The Vision line
 
-At the top of the Vision section, beside the ASR one, refreshed with it. Off, it reads `Vision off (vision.enabled is false, or no camera).` On, the rates first, then a few lines under a **Hand signs** subheading:
+At the top of the Vision section, beside the ASR one, refreshed with it. Off, it reads `Vision off (hand_signs is not activated, or no camera).` On, the rates first, then a few lines under a **Hand signs** subheading:
 
 ```
 - camera: 9.8 fps
@@ -81,7 +81,7 @@ Two lines appear on trouble, each on its own, after the table: `⚠️ camera:` 
 
 ## Snapshots
 
-When vision is on, the Vision section carries a `Snapshot folder` box, prefilled with a `snapshots` folder under the directory the app was started from, and two buttons, for checking what the pipeline actually sees:
+When `hand_signs` is activated, the Vision section carries a `Snapshot folder` box, prefilled with a `snapshots` folder under the directory the app was started from, and two buttons, for checking what the pipeline actually sees:
 
 | Button | Writes |
 |---|---|

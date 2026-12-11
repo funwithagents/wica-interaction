@@ -1,11 +1,12 @@
-"""The computer embodiment's config: the shared sections plus its voice, mic processing and webcam.
+"""The computer embodiment's config: its definition under ``embodiments``.
 
-``from_data`` is what ``wica_interaction.config.load_config`` calls for a file naming no robot: it
-parses this body's own sections — ``tts`` (optional, delegated verbatim to tts-engine's loader;
-absent, the agent's replies are shown on the page and nothing is spoken), ``audio_processing``
-(optional, app-owned — it is a bridge between two engines, not an engine) and ``camera`` (optional,
-the webcam the gesture input reads). See specs/computer-embodiment.md and
-specs/audio-processing.md.
+``from_definition`` is what ``wica_interaction.config.load_config`` calls for a ``computer``
+definition: ``mic`` (optional, asr-engine's ``audio_source`` document, verbatim: the microphone the
+``hearing`` capability reads), ``audio_processing`` (optional, app-owned — it is a bridge between
+two engines, not an engine), ``camera`` (optional, the webcam the ``hand_signs`` capability reads)
+and, under ``capabilities``, the one this body provides: ``speech``, a tts-engine ``engine`` block
+handed verbatim to tts-engine's loader (absent, the agent's replies are shown on the page and
+nothing is spoken). See specs/computer-embodiment.md and specs/audio-processing.md.
 """
 
 from __future__ import annotations
@@ -16,8 +17,9 @@ from typing import Any, ClassVar, Literal
 
 from tts_engine.config import TTSEngineConfig
 
-from wica_interaction.config import AppConfig, engine_block
+from wica_interaction.config import definition_keys
 
+_DEFINITION_KEYS = frozenset({"mic", "audio_processing", "camera"})
 _CAMERA_KEYS = frozenset({"device"})
 _AUDIO_PROCESSING_KEYS = frozenset({"echo_cancellation", "noise_suppression"})
 _ECHO_CANCELLATION_KEYS = frozenset({"enabled", "stream_delay_ms"})
@@ -66,12 +68,10 @@ class AudioProcessingConfig:
 
 @dataclass(frozen=True)
 class CameraConfig:
-    """The optional `camera` section: the webcam `GestureInput` reads when `vision.enabled`.
+    """The optional `camera` block: the webcam the `hand_signs` capability reads.
 
     `device` is whatever `cv2.VideoCapture` takes — an index (default `0`) or a path/URL. Absent ⇒
-    device `0`. The microphone needs no section here: it is the ASR config's own
-    `asr.engine.audio_source.device`, opened by the engine itself, or by the audio processing when
-    it is on.
+    device `0`.
     """
 
     device: int | str = 0
@@ -80,12 +80,12 @@ class CameraConfig:
     def from_dict(cls, data: Any, *, path: str) -> CameraConfig:
         if not isinstance(data, dict):
             # ValueError (not TypeError) keeps one uniform error surface for a malformed file.
-            message = f"config file {path!r}: section 'camera' must be an object"
+            message = f"config file {path!r}: 'camera' must be an object"
             raise ValueError(message)  # noqa: TRY004
         unknown = sorted(set(data) - _CAMERA_KEYS)
         if unknown:
             raise ValueError(
-                f"config file {path!r}: section 'camera' has unknown key(s): "
+                f"config file {path!r}: 'camera' has unknown key(s): "
                 f"{', '.join(repr(k) for k in unknown)}"
             )
         device = data.get("device", cls.device)
@@ -100,20 +100,29 @@ class CameraConfig:
 
 @dataclass
 class ComputerConfig:
-    """This embodiment's whole config: the shared sections plus its voice, processing and webcam."""
+    """This embodiment's whole config: its microphone, voice, processing and webcam."""
 
     body: ClassVar[Literal["computer"]] = "computer"
 
-    app: AppConfig
-    # `None`: no `tts` section, so no voice — the replies are text on the page.
+    name: str
+    # asr-engine's `audio_source` document: the microphone the `hearing` capability reads.
+    mic: Mapping[str, Any]
+    # `None`: `speech` not listed, so no voice — the replies are text on the page.
     tts_engine: TTSEngineConfig | None
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
 
     @property
+    def audio_source(self) -> Mapping[str, Any]:
+        """What ``hearing`` gives its recognizer as ``audio_source``: the ``mic`` document. When
+        the audio processing supplies the cleaned mic instead, the recognizer is told ``custom``
+        at build (``hearing.asr_config_for``)."""
+        return self.mic
+
+    @property
     def echo_cancellation_on(self) -> bool:
-        """Whether echo cancellation runs: asked for, and there is a voice to cancel. With no
-        ``tts`` section nothing is played, so the feature is off whatever the file says."""
+        """Whether echo cancellation runs: asked for, and there is a voice to cancel. Without
+        ``speech`` nothing is played, so the feature is off whatever the file says."""
         return (
             self.audio_processing.echo_cancellation.enabled
             and self.tts_engine is not None
@@ -127,27 +136,43 @@ class ComputerConfig:
         )
 
 
-def from_data(data: Mapping[str, Any], app: AppConfig, *, path: str) -> ComputerConfig:
-    """This body's config from the parsed file *data* and its shared part *app*.
+def from_definition(
+    name: str, definition: Mapping[str, Any], *, path: str
+) -> ComputerConfig:
+    """This body's config from its *definition* (specs/computer-embodiment.md, "Configuration").
 
-    ``tts`` is optional: absent or ``null``, the config has no voice (``tts_engine`` is ``None``);
-    present, it must be a tts-engine document. Field-level errors propagate from the owners'
-    loaders unchanged (tts-engine's ``ConfigError`` is a ``ValueError`` subclass, so the one error
-    type holds for ``tts`` too).
+    ``speech`` under ``capabilities`` is optional: not listed, the config has no voice
+    (``tts_engine`` is ``None``). Field-level errors propagate from the owners' loaders unchanged
+    (tts-engine's ``ConfigError`` is a ``ValueError`` subclass, so the one error type holds).
     """
+    definition_keys(definition, _DEFINITION_KEYS, name=name, path=path)
+    mic = definition.get("mic")
+    if mic is None:
+        mic = {"type": "input-device", "device": None}
+    if not isinstance(mic, Mapping):
+        raise ValueError(  # noqa: TRY004
+            f"config file {path!r}: 'mic' of embodiment {name!r} must be an object "
+            "(asr-engine's audio_source document)"
+        )
+    capabilities = definition.get("capabilities") or {}
+    speech = capabilities.get("speech")
+    if "speech" in capabilities and not isinstance(speech, Mapping):
+        raise ValueError(
+            f"config file {path!r}: 'speech' of embodiment {name!r} must be an object "
+            "(tts-engine's engine block)"
+        )
     return ComputerConfig(
-        app=app,
+        name=name,
+        mic=dict(mic),
         tts_engine=(
-            TTSEngineConfig.from_dict(engine_block(data["tts"], name="tts", path=path))
-            if data.get("tts") is not None
-            else None
+            TTSEngineConfig.from_dict(dict(speech)) if speech is not None else None
         ),
         audio_processing=_audio_processing_config(
-            data.get("audio_processing"), path=path
+            definition.get("audio_processing"), path=path
         ),
         camera=(
-            CameraConfig.from_dict(data["camera"], path=path)
-            if data.get("camera") is not None
+            CameraConfig.from_dict(definition["camera"], path=path)
+            if definition.get("camera") is not None
             else CameraConfig()
         ),
     )

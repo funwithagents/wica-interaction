@@ -54,6 +54,7 @@ The production providers (the example configs' providers) are not this tier's co
 - **One committed config per embodiment**: `tests-e2e/configs/computer.json` and `tests-e2e/configs/reachy.json`. Each holds the providers above, with keys read from the environment, and the template's persona (`prompts/computer.md`, `prompts/reachy.md`). The computer's echo cancellation follows the room (below): on when the room puts the app's voice back on the cable, off when it does not — no echo is a headset's case, where the guide says to turn it off.
 - **The fixture fills in what the run controls**: the device names (below), the computer's echo cancellation, the computer's camera file, and the robot's connection block (`robot_options(host, port)` from the bridge's harness, with `daemon.spawn: "never"`).
 - **Each config is loaded through the app's `load_config`**, so a config the app would reject fails the tier at its first step, and each fixture asserts the body it got.
+- **Each is in the config's one shape** ([configuration.md](configuration.md)): one body, its capabilities and `hearing` and `hand_signs` all listed and activated (on the robot `speech`, `robot_control`, `people` and `tracking`). The fixture writes the run's values into the body's definition.
 
 ### Replacing the devices
 
@@ -95,10 +96,10 @@ So the computer's echo is on whenever the run gives it a virtual speaker: always
 
 | Device | Replacement | Set through |
 |---|---|---|
-| Mic | the cable | `asr.engine.audio_source.device` = `WICA_E2E_MIC_DEVICE` |
-| Speakers | `WICA_E2E_SPEAKER_DEVICE` | `tts.engine.player.device` |
-| The speaker-to-mic echo | the room, when there is an echo device | `audio_processing.echo_cancellation.enabled` = whether there is |
-| Webcam | one image file, rewritten to change what the camera sees | `camera.device` = the file's path |
+| Mic | the cable | the body's `mic.device` = `WICA_E2E_MIC_DEVICE` |
+| Speakers | `WICA_E2E_SPEAKER_DEVICE` | the body's `capabilities.speech.player.device` |
+| The speaker-to-mic echo | the room, when there is an echo device | the body's `audio_processing.echo_cancellation.enabled` = whether there is |
+| Webcam | one image file, rewritten to change what the camera sees | the body's `camera.device` = the file's path |
 
 **A file as the webcam.** OpenCV opens a file path as a camera: it yields the image once, and the next read returns no frame without raising. `WebcamSource` treats a device that delivered frames and then yields none as a stream that ended, and reopens it in the same poll ([computer-embodiment.md](computer-embodiment.md), "`WebcamSource`"), so the file is read again at every poll, with no gap and no capture error. Building this tier found that rule missing: the webcam source used to go silent after the file's one frame, with a clean status, as a real webcam unplugged mid-stream would have. To change what the camera sees, the person replaces the file's contents atomically (writes a temporary file, then renames it over the path). "Nothing shown" is the `no_hand` photo.
 

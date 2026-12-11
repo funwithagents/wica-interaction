@@ -12,7 +12,7 @@ The ASR panel's status line shows the current mode: `ASR: running · mode: conve
 
 ## How a passage ends
 
-What closes a dictated passage is the speech recognizer's `dictation_default_segmentation_mode` ([reference](../reference/configuration.md#asr-speech-in)):
+What closes a dictated passage is the speech recognizer's `dictation_default_segmentation_mode` ([reference](../reference/configuration.md#hearing-speech-in)):
 
 | Mode | The passage is delivered when | Fields |
 |---|---|---|

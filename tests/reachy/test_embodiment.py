@@ -23,7 +23,7 @@ from wica.text_output import output_signature
 from tests.fakes import utterance
 from tests.reachy.fakes import FakeReachyMiniBridge, ScriptedFaces, seeing_config
 from tests.test_gesture_input import ScriptedClassifier, ScriptedDetector, _scores
-from wica_interaction.config import AppConfig
+from wica_interaction.capability import Capability
 from wica_interaction.gesture_input import GestureInput, GestureModels
 from wica_interaction.reachy.config import ReachyConfig
 from wica_interaction.reachy.embodiment import (
@@ -38,21 +38,42 @@ def run[T](coro: Coroutine[Any, Any, T]) -> T:
     return asyncio.run(coro)
 
 
-def _config(**reachy: Any) -> ReachyConfig:
-    """A ReachyConfig whose shared sections are irrelevant here (the embodiment reads only
-    `.reachy`), so they are `None` behind a cast."""
+_ALL = ("speech", "robot_control", "people", "tracking")
+
+
+def _config(
+    capabilities: tuple[str, ...] = ("speech", "robot_control"), **reachy: Any
+) -> ReachyConfig:
+    """A ReachyConfig on the fake backend listing *capabilities*."""
     return ReachyConfig(
-        app=cast(AppConfig, None), reachy=ReachyMiniConfig(backend="fake", **reachy)
+        name="reachy",
+        reachy=ReachyMiniConfig(backend="fake", **reachy),
+        capabilities=frozenset(capabilities),
     )
 
 
-def _entered(bridge: FakeReachyMiniBridge, **reachy: Any) -> ReachyEmbodiment:
+def _entered(
+    bridge: FakeReachyMiniBridge,
+    capabilities: tuple[str, ...] = ("speech", "robot_control"),
+    **reachy: Any,
+) -> ReachyEmbodiment:
     """Construct the embodiment over *bridge* and enter it on a throwaway loop, as build_system does."""
     embodiment = ReachyEmbodiment(
-        _config(**reachy), bridge=cast(ReachyMiniBridge, bridge)
+        _config(capabilities, **reachy), bridge=cast(ReachyMiniBridge, bridge)
     )
     run(embodiment.enter())
     return embodiment
+
+
+def _capability(embodiment: ReachyEmbodiment, name: str) -> Capability:
+    """The body's capability *name*, which must be there."""
+    found = [c for c in embodiment.capabilities() if c.name == name]
+    assert found, f"no {name!r} capability"
+    return found[0]
+
+
+def _names(commands: Any) -> list[str]:
+    return [c.tool.name if isinstance(c, Command) else c.__name__ for c in commands]
 
 
 # --- enter() and the protocol members ------------------------------------------------------------
@@ -64,13 +85,23 @@ def test_enter_brings_the_robot_up_and_wires_every_member() -> None:
 
     assert bridge.started and bridge.running
     assert bridge.emotion_fetches == 1  # one snapshot per session
-    assert embodiment.voice is not None
+    assert _capability(embodiment, "speech").output == embodiment.say
     assert isinstance(embodiment.mic, RobotMicSource)
     assert embodiment.mic_error is None
     assert isinstance(embodiment.camera(fps=5.0), RobotCameraFeed)
     assert embodiment.missing == []
-    # No face detector configured: the robot sees no people, so no input and no tracking.
-    assert embodiment.inputs() == ()
+    # `people` not listed: the robot sees no people, so no people and no tracking.
+    assert [c.name for c in embodiment.capabilities()] == ["speech", "robot_control"]
+
+
+def test_a_capability_not_listed_is_not_built() -> None:
+    """Without `robot_control` no emotion library is fetched and no action is given; without
+    `speech` there is no voice, by choice: no `TTS:` line."""
+    bridge = FakeReachyMiniBridge()
+    embodiment = _entered(bridge, ())
+    assert embodiment.capabilities() == ()
+    assert bridge.emotion_fetches == 0
+    assert embodiment.missing == []
 
 
 def test_construction_does_no_io() -> None:
@@ -86,8 +117,9 @@ def test_commands_are_the_three_actions_described_by_the_fetched_names() -> None
     bridge = FakeReachyMiniBridge()
     embodiment = _entered(bridge)
 
-    commands = embodiment.commands()
-    names = [c.tool.name if isinstance(c, Command) else c.__name__ for c in commands]
+    control = _capability(embodiment, "robot_control")
+    commands = control.commands
+    names = _names(commands)
     assert names == ["play_emotion", "get_motors_state", "set_motors_state"]
     assert (
         "list_emotions" not in names
@@ -101,26 +133,27 @@ def test_commands_are_the_three_actions_described_by_the_fetched_names() -> None
         assert name in play.tool.description
 
 
-def test_prompt_addendum_names_every_emotion_and_the_command() -> None:
+def test_robot_controls_instructions_name_every_emotion_and_the_command() -> None:
     bridge = FakeReachyMiniBridge()
     embodiment = _entered(bridge)
 
-    addendum = embodiment.prompt_addendum
+    addendum = _capability(embodiment, "robot_control").instructions
     assert "play_emotion" in addendum
     for name in bridge.emotions:
         assert name in addendum
 
 
 def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
-    """With a face detector configured, `enter()` runs detection for the session even when the
-    config left it off (the people the agent is told about exist only while it runs), and the body
-    brings the people input, the tracking pair among its Commands, and the people section in its
-    addendum after the emotions."""
+    """With `people` and `tracking` listed, `enter()` runs detection for the session even when
+    the bridge's config left it off (the people the agent is told about exist only while it runs),
+    and the body provides `people` — the people input, its section — and `tracking`, the tracking
+    pair, requiring `people`."""
 
     async def scenario() -> None:
         config = ReachyConfig(
-            app=cast(AppConfig, None),
+            name="reachy",
             reachy=seeing_config(ScriptedFaces(), enabled=False),
+            capabilities=frozenset(_ALL),
         )
         embodiment = ReachyEmbodiment(config)
         await embodiment.enter()
@@ -134,23 +167,18 @@ def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
                 await asyncio.sleep(0.02)
             assert bridge.people.value.active
 
-            (people,) = embodiment.inputs()
-            assert isinstance(people, PeopleInput)
-            names = [
-                c.tool.name if isinstance(c, Command) else c.__name__
-                for c in embodiment.commands()
-            ]
-            assert names == [
+            people = _capability(embodiment, "people")
+            assert isinstance(people.producer, PeopleInput)
+            assert people.entries == people.producer.entries
+            assert people.instructions.lstrip().startswith("## The people around you")
+            tracking = _capability(embodiment, "tracking")
+            assert _names(tracking.commands) == ["start_tracking", "stop_tracking"]
+            assert tracking.requires == ("people",)
+            assert _names(_capability(embodiment, "robot_control").commands) == [
                 "play_emotion",
                 "get_motors_state",
                 "set_motors_state",
-                "start_tracking",
-                "stop_tracking",
             ]
-            addendum = embodiment.prompt_addendum
-            assert addendum.index("## Your emotions") < addendum.index(
-                "## The people around you"
-            )
         finally:
             await embodiment.exit()
 
@@ -172,7 +200,9 @@ def test_a_failed_connection_carries_the_offline_hint() -> None:
     how to develop without it — only this body knows its backends, so the hint rides its error."""
     bridge = FakeReachyMiniBridge(raise_on_start="no daemon reachable")
     config = ReachyConfig(
-        app=cast(AppConfig, None), reachy=ReachyMiniConfig(backend="sim")
+        name="reachy",
+        reachy=ReachyMiniConfig(backend="sim"),
+        capabilities=frozenset({"speech"}),
     )
     embodiment = ReachyEmbodiment(config, bridge=cast(ReachyMiniBridge, bridge))
 
@@ -195,7 +225,7 @@ def test_the_fake_backend_gets_no_offline_hint() -> None:
 
 def test_failed_emotion_fetch_degrades_only_the_emotions() -> None:
     """An unreadable emotion library is one `missing` line: the robot is up, `play_emotion` is still
-    registered (with its plain docstring) and the addendum is empty."""
+    registered (with its plain docstring) and there is no emotion section."""
     bridge = FakeReachyMiniBridge(raise_on_list_emotions="dataset download failed")
     embodiment = _entered(bridge)
 
@@ -203,28 +233,27 @@ def test_failed_emotion_fetch_degrades_only_the_emotions() -> None:
         m.startswith("Robot:") and "dataset download failed" in m
         for m in embodiment.missing
     )
-    assert embodiment.prompt_addendum == ""
-    assert embodiment.voice is not None  # the rest of the body is unaffected
-    play = embodiment.commands()[0]
+    control = _capability(embodiment, "robot_control")
+    assert control.instructions == ""
+    assert (
+        _capability(embodiment, "speech").output is not None
+    )  # the rest is unaffected
+    play = control.commands[0]
     assert not isinstance(
         play, Command
     )  # the plain bound method, its docstring unchanged
 
 
-def test_absent_tts_block_is_reported_on_the_tts_axis() -> None:
-    """With no `reachy.tts` block the robot still comes up; the missing voice is a `TTS:` line and
-    `voice` stays wired (it reports the error when called)."""
+def test_without_speech_the_real_bridge_has_no_voice_and_nothing_is_missing() -> None:
+    """`speech` not listed: the bridge gets no `tts` block and builds no voice, by choice — no
+    `TTS:` line and no `speech` capability (the page provides the output)."""
     embodiment = ReachyEmbodiment(
-        _config()
+        _config(("robot_control",))
     )  # no injected bridge: the real fake-backend one is built
     run(embodiment.enter())
     try:
-        assert (
-            "TTS: no reachy.tts block configured (say is unavailable)"
-            in embodiment.missing
-        )
-        assert not any(m.startswith("Robot: emotions") for m in embodiment.missing)
-        assert embodiment.voice is not None
+        assert not any(m.startswith("TTS:") for m in embodiment.missing)
+        assert [c.name for c in embodiment.capabilities()] == ["robot_control"]
     finally:
         run(embodiment.exit())
 
@@ -234,14 +263,16 @@ def test_failed_synthesizer_build_is_reported_on_the_tts_axis() -> None:
     than raising: one `TTS:` line, the robot up, the voice still wired."""
     # An unknown module type fails inside the bridge with no key and no model download, whichever
     # provider extras happen to be installed — the degrade contract is about *any* failed build.
-    embodiment = ReachyEmbodiment(_config(tts={"module": {"type": "no_such_tts"}}))
+    embodiment = ReachyEmbodiment(
+        _config(("speech",), tts={"module": {"type": "no_such_tts"}})
+    )
     run(embodiment.enter())
     try:
         assert any(
             m.startswith("TTS:") and "no_such_tts" in m for m in embodiment.missing
         )
         assert not any(m.startswith("Robot:") for m in embodiment.missing)
-        assert embodiment.voice is not None
+        assert _capability(embodiment, "speech").output == embodiment.say
         # And it degrades to a readable string rather than raising.
         assert run(embodiment.say(utterance("hi"))).startswith("TTS error:")
     finally:
@@ -272,8 +303,9 @@ def test_the_voice_is_a_streaming_output_command() -> None:
     """WICA reads the voice's signature to decide how to hand it the text: an `OutputStream`
     annotation is what makes it call the voice at the tag's first words instead of at its end."""
     embodiment = _entered(FakeReachyMiniBridge())
-    assert embodiment.voice is not None
-    assert output_signature(embodiment.voice).streams
+    voice = _capability(embodiment, "speech").output
+    assert voice is not None
+    assert output_signature(voice).streams
 
 
 def test_say_starts_speaking_before_the_tag_closes() -> None:
@@ -603,7 +635,11 @@ def test_a_sign_on_the_robots_feed_reaches_the_gesture_input() -> None:
 
 
 def test_the_voice_ends_at_the_first_push_and_an_emotion_at_its_first_motion() -> None:
-    effects = _entered(FakeReachyMiniBridge()).effects()
+    embodiment = _entered(FakeReachyMiniBridge())
+    effects = {
+        **_capability(embodiment, "speech").effects,
+        **_capability(embodiment, "robot_control").effects,
+    }
     assert (effects["say"].span, effects["say"].event) == (
         tracing.SPAN_SAY,
         tracing.EVENT_FIRST_PUSH,
@@ -615,6 +651,6 @@ def test_the_voice_ends_at_the_first_push_and_an_emotion_at_its_first_motion() -
     # The Command names the declarations are keyed by are the ones the agent registers.
     names = {
         getattr(c, "name", getattr(c, "__name__", ""))
-        for c in _entered(FakeReachyMiniBridge()).commands()
+        for c in _capability(embodiment, "robot_control").commands
     }
     assert "play_emotion" in names

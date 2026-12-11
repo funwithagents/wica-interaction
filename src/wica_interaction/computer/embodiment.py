@@ -13,9 +13,10 @@ failure in ``missing`` rather than raising, so a body with a degraded voice or n
 still a body. The voice keeps the one contract every embodiment's ``say`` has: it stays wired, and
 with no engine it answers ``"TTS error: …"`` instead of disappearing.
 
-A config with no ``tts`` section is a body with no voice by choice, not a degraded one: its output
-Command is ``TextVoice.say``, which speaks nothing — the page shows the text — and nothing of
-tts-engine is built.
+It provides one capability, ``speech`` (specs/capability.md): the voice as the output Command, and
+the moment its first sound is heard. A definition that does not list ``speech`` is a body with no
+voice by choice, not a degraded one: it provides nothing, the page's text-only ``say`` is the output,
+and nothing of tts-engine is built.
 """
 
 from __future__ import annotations
@@ -23,8 +24,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from collections.abc import Callable, Sequence
 
 import numpy as np
 from asr_engine.audio import AudioSource
@@ -38,8 +38,9 @@ from tts_engine.utterance import (
 )
 from tts_engine.utterance import SPAN_NAME as UTTERANCE_SPAN
 from vision_modules import FrameSource, OpenCVSource
-from wica import Command, OutputStream
+from wica import OutputStream
 
+from wica_interaction.capability import Capability
 from wica_interaction.computer.audio_processing import (
     AudioProcessingCoordinator,
     build_coordinator,
@@ -48,8 +49,6 @@ from wica_interaction.computer.config import ComputerConfig
 from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
     EmbodimentView,
-    Input,
-    Voice,
     display_frame,
 )
 from wica_interaction.gesture_input import CameraFeed, StreamFeed
@@ -57,32 +56,6 @@ from wica_interaction.latency import EffectStart
 from wica_interaction.sayable import speakable
 
 logger = logging.getLogger(__name__)
-
-# What the text-only `say` answers for a tag with nothing in it.
-EMPTY_TEXT = "Error: text must not be empty"
-
-# Appended to the persona when the config has no `tts` section: the persona file describes a spoken
-# conversation, and the model must know its replies are read.
-TEXT_ONLY_ADDENDUM = """## Your replies are shown as text
-
-You have no voice on this computer. The person still talks to you out loud, but what you write \
-inside a `<say>…</say>` tag is shown to them as text on their screen, not spoken. Write it to be \
-read: keep it short and plain, with no headings, bullet points or code blocks, and write numbers \
-and times the usual written way ("3:20 PM")."""
-
-
-class TextVoice:
-    """The computer's output Command when the config has no ``tts`` section: a ``say`` that speaks
-    nothing. The page already shows what the agent set out to say, from the Command's own text, so
-    there is nothing to play and nothing to build. Its own class because the Command's name is the
-    tag the model writes (``say``) and its docstring is what the model is taught about it — which
-    must differ from the spoken voice's."""
-
-    async def say(self, text: OutputStream) -> str:
-        """Your replies to the user: shown as text on their screen. Nothing is spoken aloud."""
-        if not (await text.read()).strip():
-            return EMPTY_TEXT
-        return "OK"
 
 
 class WebcamSource:
@@ -267,20 +240,19 @@ class ComputerEmbodiment:
         )
         # Why there is no engine, once `enter()` failed to build one: what `say` answers with.
         self._voice_error: str | None = None
-        # No `tts` section (and no engine injected): the replies are text on the page.
+        # No `speech` (and no engine injected): no voice, the page shows the replies.
         self._text_only = config.tts_engine is None and tts_engine is None
-        self._text_voice = TextVoice()
         self.missing: list[str] = []
 
     async def enter(self) -> None:
         """Build the audio-processing coordinator (when a feature is on) and the voice, on the app
         loop. Neither failure is fatal: each is one ``missing`` line and the member it backs
         degrades — no coordinator means the mic goes straight to ASR, no engine means a ``say`` that
-        reports the TTS error. With no ``tts`` section there is no voice to build, and echo
+        reports the TTS error. Without ``speech`` there is no voice to build, and echo
         cancellation, having nothing to cancel, is off."""
         ap = self._config.audio_processing
         if ap.echo_cancellation.enabled and not self._config.echo_cancellation_on:
-            logger.info("no tts section: echo cancellation has no voice to cancel, off")
+            logger.info("no speech: echo cancellation has no voice to cancel, off")
         if self._config.processing_on:
             try:
                 self._coordinator = self._factory(self._config)
@@ -326,13 +298,21 @@ class ComputerEmbodiment:
         if self._coordinator is not None:
             self._coordinator.close()
 
-    @property
-    def voice(self) -> Voice | None:
-        """The ``say`` below, always — the same contract as the robot's: with no engine it stays
-        wired and reports the TTS error itself, so the persona's `<say>` tag still reaches a real
-        output Command and the model can see why nothing was heard. With no ``tts`` section it is
-        the text-only ``say``: the same tag, shown on the page instead of spoken."""
-        return self._text_voice.say if self._text_only else self.say
+    def capabilities(self) -> Sequence[Capability]:
+        """``speech``, when the definition lists it: the ``say`` below as the output, always — the
+        same contract as the robot's: with no engine it stays wired and reports the TTS error
+        itself, so the persona's `<say>` tag still reaches a real output Command and the model can
+        see why nothing was heard. Without ``speech``, nothing: the page provides the output."""
+        if self._text_only:
+            return ()
+        return (
+            Capability(
+                name="speech",
+                description="Speak aloud through the machine's speakers",
+                output=self.say,
+                effects=self._effects(),
+            ),
+        )
 
     async def say(self, text: OutputStream) -> str:
         """Your voice: spoken aloud to the user through the machine's speakers."""
@@ -354,7 +334,7 @@ class ComputerEmbodiment:
     @property
     def mic(self) -> AudioSource | None:
         """The processed mic when a coordinator was built, else ``None``: the ASR engine then opens
-        its own capture on the ASR config's ``audio_source.device``."""
+        its own capture on the device the ``mic`` document names."""
         return self._coordinator.source if self._coordinator is not None else None
 
     @property
@@ -377,14 +357,11 @@ class ComputerEmbodiment:
         )
         return self._feed
 
-    def effects(self) -> Mapping[str, EffectStart]:
+    def _effects(self) -> dict[str, EffectStart]:
         """The voice's first sound (specs/latency-view.md, "`EffectStart`"). Through the engine's
         own player, the moment it started the device plus the latency the device reports. With echo
         cancellation the voice plays through the app's always-open stream instead, which the engine
-        does not stamp: the first audio it queued there, plus that stream's reported latency. With
-        no ``tts`` section nothing is declared: the text is on the page when ``say`` starts."""
-        if self._text_only:
-            return {}
+        does not stamp: the first audio it queued there, plus that stream's reported latency."""
         coordinator = self._coordinator
         if coordinator is not None and self._config.echo_cancellation_on:
             return {
@@ -409,30 +386,16 @@ class ComputerEmbodiment:
     def view(self) -> EmbodimentView:
         """The webcam on the page: the newest frame of the feed `camera()` built — the one the
         gesture input samples, so the page opens no device of its own — mirrored like a selfie, no
-        status. Nothing before vision built the feed or its first frame."""
+        status. Nothing before `hand_signs` built the feed or its first frame."""
         frame = self._feed.latest() if self._feed is not None else None
         if frame is None:
             return EmbodimentView()
         return EmbodimentView(frame=display_frame(frame.image)[:, ::-1].copy())
 
-    def commands(self) -> Sequence[Command | Callable[..., Any]]:
-        """Empty: the computer has nothing to act with beyond speaking."""
-        return ()
-
-    def inputs(self) -> Sequence[Input]:
-        """Empty: the computer perceives nothing of its own (its webcam feeds the hand signs)."""
-        return ()
-
-    @property
-    def prompt_addendum(self) -> str:
-        """Empty with a voice. With no ``tts`` section, the section telling the model its replies
-        are read, not heard (the persona file describes a spoken conversation)."""
-        return TEXT_ONLY_ADDENDUM if self._text_only else ""
-
 
 def _required(config: TTSEngineConfig | None) -> TTSEngineConfig:
-    """The voice's config where one is needed: `enter()` builds an engine only with a ``tts``
-    section, so `None` here is a wiring bug, reported like any other voice build failure."""
+    """The voice's config where one is needed: `enter()` builds an engine only with ``speech``
+    listed, so `None` here is a wiring bug, reported like any other voice build failure."""
     if config is None:
-        raise RuntimeError("no tts section in the config")
+        raise RuntimeError("no speech in the config")
     return config

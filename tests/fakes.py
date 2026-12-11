@@ -9,18 +9,24 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 from asr_engine.audio import AudioFormat, AudioSource
+from asr_engine.config import ASREngineConfig
 from asr_engine.vad.gate import VadState
 from vision_modules import Frame
 from wica import Command, Content, OutputStream, TextPart
 from wica.config import WicaConfig
 
-from wica_interaction.embodiment import Deliver, EmbodimentView, Input, InputEntry
+from wica_interaction.capability import Capability, CapabilityType
+from wica_interaction.config import AppConfig, CapabilityDefinition
+from wica_interaction.embodiment import Deliver, EmbodimentView, InputEntry
 from wica_interaction.gesture_input import CameraFeed
+from wica_interaction.hand_signs import HAND_SIGNS, HandSignsConfig
+from wica_interaction.hearing import HEARING
 from wica_interaction.latency import EffectStart
 
 
@@ -242,7 +248,8 @@ def _rendered(value: Any, previous: Any) -> Content:
 
 
 class ScriptedInput:
-    """An embodiment's `Input` a test drives by hand (specs/embodiment.md, "Testing").
+    """A capability's entries and producer, which a test drives by hand (specs/embodiment.md,
+    "Testing"); `FakeEmbodiment` provides each as a capability of its own.
 
     It declares *entries* (by default `seen`, a triggering one-shot string labelled `👀 <value>` in
     the transcript, and `around`, a standing one that never triggers), records `start` / `stop` in
@@ -301,7 +308,10 @@ class FakeEmbodiment:
 
     Stands in for any body in `tests/test_system.py` (specs/embodiment.md, "Testing"): it imports no
     robot SDK and no audio engine, so the lifecycle is tested once, over a body that only records.
-    `inputs` are the body's own perceptions (a `ScriptedInput`, played by the test);
+    It provides capabilities built from its arguments (``capability_names`` lists them, in the
+    order `app_config` activates them): `speech` (``voice``: its `say`, recording what it `said`,
+    with *effects*), `actions` (its *commands* — by default `wave` — and *prompt_addendum* as
+    instructions) and one `senses_<n>` per *inputs* item (a `ScriptedInput`, played by the test).
     `raise_on_enter` makes `enter()` raise (the "no embodiment" degrade); `missing` are the
     per-component degrade lines a real `enter()` would have gathered; `log` (shared with
     `FakeASREngine`) records teardown steps in order.
@@ -317,13 +327,14 @@ class FakeEmbodiment:
         mic_error: str | None = None,
         frames: np.ndarray | None = None,
         commands: Sequence[Command | Callable[..., Any]] | None = None,
-        inputs: Sequence[Input] = (),
+        inputs: Sequence[ScriptedInput] = (),
         prompt_addendum: str = "",
         missing: Sequence[str] = (),
         raise_on_enter: str | None = None,
         log: list[str] | None = None,
         view: EmbodimentView | None = None,
         effects: dict[str, EffectStart] | None = None,
+        provides: Sequence[str] | None = None,
     ) -> None:
         self.said: list[str] = []
         self._effects = dict(effects or {})
@@ -343,13 +354,26 @@ class FakeEmbodiment:
             commands if commands is not None else (self.wave,)
         )
         self._inputs = tuple(inputs)
-        self.inputs_asked = 0
+        self.capabilities_asked = 0
         self._prompt_addendum = prompt_addendum
         self._missing = tuple(missing)
         self._raise_on_enter = raise_on_enter
         self._log = log
+        # Which of its capabilities it returns once entered (None: all) — a degraded body leaves
+        # one out.
+        self._provides = provides
         # What the page is shown of this body; settable mid-test (the camera publishing a frame).
         self.shown = view if view is not None else EmbodimentView()
+
+    @property
+    def capability_names(self) -> tuple[str, ...]:
+        names: list[str] = []
+        if self._voice:
+            names.append("speech")
+        if self._commands or self._prompt_addendum:
+            names.append("actions")
+        names.extend(f"senses_{i}" for i in range(1, len(self._inputs) + 1))
+        return tuple(names)
 
     async def enter(self) -> None:
         if self._raise_on_enter is not None:
@@ -363,9 +387,34 @@ class FakeEmbodiment:
             self._log.append("embodiment.exit")
         self.exited = True
 
-    @property
-    def voice(self) -> Callable[[OutputStream], Any] | None:
-        return self.say if self._voice else None
+    def capabilities(self) -> Sequence[Capability]:
+        self.capabilities_asked += 1
+        built: list[Capability] = []
+        if self._voice:
+            built.append(
+                Capability("speech", "Speak", output=self.say, effects=self._effects)
+            )
+        if self._commands or self._prompt_addendum:
+            built.append(
+                Capability(
+                    "actions",
+                    "Act",
+                    commands=self._commands,
+                    instructions=self._prompt_addendum,
+                )
+            )
+        for i, body_input in enumerate(self._inputs, start=1):
+            built.append(
+                Capability(
+                    f"senses_{i}",
+                    "Perceive",
+                    entries=body_input.entries,
+                    producer=body_input,
+                )
+            )
+        if self._provides is not None:
+            built = [c for c in built if c.name in self._provides]
+        return built
 
     async def say(self, text: OutputStream) -> str:
         """Speak aloud to the person."""
@@ -390,22 +439,49 @@ class FakeEmbodiment:
         self.cameras.append(feed)
         return feed
 
-    def commands(self) -> Sequence[Command | Callable[..., Any]]:
-        return self._commands
-
-    def inputs(self) -> Sequence[Input]:
-        self.inputs_asked += 1
-        return self._inputs
-
-    @property
-    def prompt_addendum(self) -> str:
-        return self._prompt_addendum
-
-    def effects(self) -> dict[str, EffectStart]:
-        return self._effects
-
     def view(self) -> EmbodimentView:
         return self.shown
+
+
+@dataclass(frozen=True)
+class FakeBodyConfig:
+    """The body config `AppConfig.body` holds in the lifecycle tests: a name and a microphone."""
+
+    name: str = "fake"
+    audio_source: Mapping[str, Any] = field(default_factory=lambda: {"type": "custom"})
+
+
+def app_config(
+    wica: WicaConfig,
+    *,
+    body: FakeEmbodiment | None = None,
+    hearing: ASREngineConfig | None = None,
+    hand_signs: HandSignsConfig | None = None,
+    extra: Sequence[tuple[str, CapabilityType, Any]] = (),
+) -> AppConfig:
+    """The `AppConfig` a lifecycle test builds the system from: *wica*, then activated in order
+    `hearing` (when given), *body*'s capabilities, `hand_signs` (when given), and any *extra*
+    top-level capability as (name, type, settings)."""
+    definitions: list[CapabilityDefinition] = []
+    activated: list[str] = []
+    if hearing is not None:
+        definitions.append(CapabilityDefinition("hearing", HEARING, hearing))
+        activated.append("hearing")
+    if body is not None:
+        activated.extend(body.capability_names)
+    if hand_signs is not None:
+        definitions.append(CapabilityDefinition("hand_signs", HAND_SIGNS, hand_signs))
+        activated.append("hand_signs")
+    for name, kind, settings in extra:
+        definitions.append(CapabilityDefinition(name, kind, settings))
+        activated.append(name)
+    return AppConfig(
+        wica=wica,
+        body=FakeBodyConfig(),  # type: ignore[arg-type]  # a stand-in for a body's config
+        capabilities=tuple(definitions),
+        activated=tuple(activated),
+        base_dir=".",
+    )
 
 
 def utterance(*pieces: str, close: bool = True) -> OutputStream:

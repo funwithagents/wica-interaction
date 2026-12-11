@@ -16,7 +16,6 @@ from typing import Any, cast
 import numpy as np
 import pytest
 import tts_engine.utterance as tts_utterance
-from asr_engine.config import ASREngineConfig
 from tts_engine.config import ConfigError as TTSConfigError
 from tts_engine.config import TTSEngineConfig
 from tts_engine.engine import TTSEngine
@@ -27,6 +26,7 @@ import wica_interaction.computer.embodiment as embodiment_module
 from tests.computer.fakes import FakeCoordinator, FakeOpenCVSource, FakeTTSEngine
 from tests.fakes import utterance
 from wica_interaction import latency
+from wica_interaction.capability import Capability
 from wica_interaction.computer.audio_processing import AudioProcessingCoordinator
 from wica_interaction.computer.config import (
     AudioProcessingConfig,
@@ -36,7 +36,6 @@ from wica_interaction.computer.config import (
     NoiseSuppressionConfig,
 )
 from wica_interaction.computer.embodiment import ComputerEmbodiment, WebcamSource
-from wica_interaction.config import AppConfig
 
 _FRAME = np.full((4, 4, 3), 200, dtype=np.uint8)
 
@@ -48,18 +47,11 @@ def run[T](coro: Coroutine[Any, Any, T]) -> T:
 def _config(
     *, aec: bool = False, ns: bool = False, camera: int | str = 0, tts: bool = True
 ) -> ComputerConfig:
-    """A ComputerConfig whose ASR section reads an input device, the one the processor opens.
-    `tts=False` is a file with no `tts` section."""
+    """A ComputerConfig whose mic is an input device, the one the processor opens. `tts=False` is a
+    definition that does not list `speech`."""
     return ComputerConfig(
-        app=AppConfig(
-            wica=cast(Any, None),
-            asr_engine=ASREngineConfig.from_dict(
-                {
-                    "module": {"type": "deepgram-v2"},
-                    "audio_source": {"type": "input-device", "device": None},
-                }
-            ),
-        ),
+        name="computer",
+        mic={"type": "input-device", "device": None},
         tts_engine=(
             TTSEngineConfig.from_dict({"module": {"type": "elevenlabs"}})
             if tts
@@ -71,6 +63,20 @@ def _config(
         ),
         camera=CameraConfig(device=camera),
     )
+
+
+def _speech(embodiment: ComputerEmbodiment) -> Capability:
+    """The body's `speech` capability (the one it provides)."""
+    (speech,) = embodiment.capabilities()
+    assert speech.name == "speech"
+    return speech
+
+
+def _voice(embodiment: ComputerEmbodiment) -> Any:
+    """The output Command the body's `speech` carries."""
+    voice = _speech(embodiment).output
+    assert voice is not None
+    return voice
 
 
 def _entered(
@@ -103,11 +109,11 @@ def test_with_processing_off_the_voice_is_wired_and_the_mic_is_the_engines_own()
     engine = FakeTTSEngine()
     embodiment = _entered(_config(), engine=engine)
 
-    assert embodiment.voice is not None
+    speech = _speech(embodiment)
+    assert speech.output == embodiment.say
+    assert speech.commands == () and speech.instructions == ""  # nothing to act with
     assert embodiment.mic is None
     assert embodiment.mic_error is None
-    assert embodiment.commands() == ()  # nothing to act with
-    assert embodiment.prompt_addendum == ""
     assert embodiment.missing == []
 
 
@@ -186,7 +192,7 @@ def test_a_failing_coordinator_degrades_to_direct_wiring() -> None:
         for m in embodiment.missing
     )
     assert embodiment.mic is None  # degraded to the engine's own capture
-    assert embodiment.voice is not None  # the voice is unaffected
+    assert _speech(embodiment).output is not None  # the voice is unaffected
     assert run(embodiment.say(utterance("hello"))) == "OK"
 
 
@@ -225,15 +231,7 @@ def test_a_device_format_the_processor_cannot_capture_degrades_the_processing() 
     is one the real `build_coordinator` refuses rather than ignores; that `RuntimeError` is a
     `missing` line, not a failed body, and the engine then opens the device as configured."""
     config = _config(aec=True)
-    config.app.asr_engine = ASREngineConfig.from_dict(
-        {
-            "module": {"type": "deepgram-v2"},
-            "audio_source": {
-                "type": "input-device",
-                "audio_format": {"sample_rate": 48000},
-            },
-        }
-    )
+    config.mic = {"type": "input-device", "audio_format": {"sample_rate": 48000}}
     embodiment = _entered(config)  # the default factory: the real build_coordinator
 
     assert any(
@@ -241,19 +239,14 @@ def test_a_device_format_the_processor_cannot_capture_degrades_the_processing() 
         for m in embodiment.missing
     )
     assert embodiment.mic is None
-    assert embodiment.voice is not None
+    assert _speech(embodiment).output is not None
 
 
 def test_a_source_that_is_not_a_device_degrades_the_processing() -> None:
-    """Audio processing cleans a microphone it opens. With a file as the ASR's source there is
+    """Audio processing cleans a microphone it opens. With a file as the body's `mic` there is
     none: the processing is reported missing and the engine plays the file, not silently a mic."""
     config = _config(aec=True)
-    config.app.asr_engine = ASREngineConfig.from_dict(
-        {
-            "module": {"type": "deepgram-v2"},
-            "audio_source": {"type": "file", "audio_file": "speech.wav"},
-        }
-    )
+    config.mic = {"type": "file", "audio_file": "speech.wav"}
     embodiment = _entered(config)
 
     assert any(
@@ -289,7 +282,7 @@ def test_a_failed_voice_build_leaves_the_body_up_with_a_say_that_reports_it(
     run(embodiment.enter())
 
     assert any(m.startswith("TTS:") and str(failure) in m for m in embodiment.missing)
-    assert embodiment.voice == embodiment.say  # still wired as the output Command
+    assert _voice(embodiment) == embodiment.say  # still wired as the output Command
     assert run(embodiment.say(utterance("hello"))) == f"TTS error: {failure}"
     assert embodiment.camera(fps=5.0) is not None  # the camera does not need the voice
 
@@ -324,8 +317,7 @@ def test_the_voice_is_a_streaming_output_command() -> None:
     """WICA reads the voice's signature to decide how to hand it the text: an `OutputStream`
     annotation is what makes it call the voice at the tag's first words instead of at its end."""
     embodiment = _entered(_config(), engine=FakeTTSEngine())
-    assert embodiment.voice is not None
-    assert output_signature(embodiment.voice).streams
+    assert output_signature(_voice(embodiment)).streams
 
 
 def test_say_starts_speaking_before_the_tag_closes() -> None:
@@ -637,46 +629,21 @@ def test_a_non_positive_fps_is_rejected() -> None:
 # --- No `tts` section: the replies are text on the page ----------------------------------------
 
 
-def test_without_tts_the_voice_is_a_text_only_say_and_nothing_is_missing(
+def test_without_speech_the_body_provides_nothing_and_nothing_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A file with no `tts` section is a choice, not a failure: no engine is built, no banner
-    line is added, and the output Command is still the `say` tag, streaming, answering `OK`."""
+    """A definition without `speech` is a choice, not a failure: no engine is built, no banner
+    line is added, and the body provides no capability — the page's text-only `say` is the output
+    (tested with the page)."""
 
     def no_engine(*_args: Any, **_kwargs: Any) -> TTSEngine:
-        raise AssertionError("no TTS engine is built without a tts section")
+        raise AssertionError("no TTS engine is built without speech")
 
     monkeypatch.setattr(embodiment_module, "TTSEngine", no_engine)
     embodiment = _entered(_config(tts=False))
 
     assert embodiment.missing == []
-    voice = embodiment.voice
-    assert voice is not None
-    assert voice.__name__ == "say"  # the tag the persona teaches
-    assert output_signature(voice).streams
-    assert "text" in (voice.__doc__ or "") and "spoken aloud to the user" not in (
-        voice.__doc__ or ""
-    )  # what the model is taught: read, not heard
-    assert run(asyncio.wait_for(voice(utterance("hello", " there")), 2.0)) == "OK"
-
-
-@pytest.mark.parametrize("pieces", [(), ("",), ("  \n",)])
-def test_without_tts_an_empty_tag_is_an_error_that_names_no_tts(
-    pieces: tuple[str, ...],
-) -> None:
-    voice = _entered(_config(tts=False)).voice
-    assert voice is not None
-    result = run(asyncio.wait_for(voice(utterance(*pieces)), 2.0))
-    assert result == "Error: text must not be empty"
-
-
-def test_without_tts_the_persona_is_told_its_replies_are_read() -> None:
-    assert "shown to them as text" in _entered(_config(tts=False)).prompt_addendum
-    assert _entered(_config()).prompt_addendum == ""
-
-
-def test_without_tts_the_text_is_the_effect_so_nothing_is_declared() -> None:
-    assert _entered(_config(tts=False)).effects() == {}
+    assert embodiment.capabilities() == ()
 
 
 def test_without_tts_echo_cancellation_is_off_and_builds_no_coordinator() -> None:
@@ -713,7 +680,7 @@ def test_without_tts_noise_suppression_still_processes_the_mic() -> None:
 
 
 def test_the_voices_effect_is_the_first_sound_of_the_engines_player() -> None:
-    effect = _entered(_config()).effects()["say"]
+    effect = _speech(_entered(_config())).effects["say"]
     assert (effect.span, effect.event) == (
         tts_utterance.SPAN_NAME,
         tts_utterance.EVENT_PLAYBACK_STARTED,
@@ -729,7 +696,7 @@ def test_with_echo_cancellation_the_effect_is_the_first_audio_on_the_apps_stream
         _config(aec=True),
         factory=lambda _c: cast(AudioProcessingCoordinator, coordinator),
     )
-    effect = embodiment.effects()["say"]
+    effect = _speech(embodiment).effects["say"]
     assert (effect.span, effect.event) == (
         tts_utterance.SPAN_NAME,
         tts_utterance.EVENT_FIRST_AUDIO,

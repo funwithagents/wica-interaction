@@ -4,12 +4,12 @@
 
 ## What this is
 
-One **interaction application** on the **WICA** agentic framework, in which a person **speaks** to an AI agent and the agent **speaks — and, given a body, acts — back**. One command, `wica-interaction`, runs it in different **embodiments**, chosen by the config it is given ([configuration.md](configuration.md), "One file, one body"):
+One **interaction application** on the **WICA** agentic framework, in which a person **speaks** to an AI agent and the agent **speaks — and, given a body, acts — back**. One command, `wica-interaction`, runs it in different **embodiments**, chosen by the config it is given ([configuration.md](configuration.md), "`embodiments`"):
 
-- **The computer** (a config naming no robot) — the agent on the machine it runs on: a local microphone, the speakers (a [`tts-engine`](https://github.com/funwithagents/tts-engine) voice), optionally a webcam. A plain voice assistant; formerly the sibling `vocal-interaction-wica` repo.
-- **The Reachy Mini** (a config with a `reachy` section) — the agent in a [Reachy Mini](https://github.com/pollen-robotics/reachy_mini): it speaks out of the robot's speaker, listens through the robot's echo-cancelled mic, sees through the robot's camera, plays emotions and manages its motors, all through [`reachy-mini-bridge`](https://github.com/funwithagents/reachy-mini-bridge)'s `ReachyMiniBridge`.
+- **The computer** (a `computer` definition) — the agent on the machine it runs on: a local microphone, the speakers (a [`tts-engine`](https://github.com/funwithagents/tts-engine) voice), optionally a webcam. A plain voice assistant; formerly the sibling `vocal-interaction-wica` repo.
+- **The Reachy Mini** (a `reachy` definition) — the agent in a [Reachy Mini](https://github.com/pollen-robotics/reachy_mini): it speaks out of the robot's speaker, listens through the robot's echo-cancelled mic, sees through the robot's camera, plays emotions and manages its motors, all through [`reachy-mini-bridge`](https://github.com/funwithagents/reachy-mini-bridge)'s `ReachyMiniBridge`.
 
-Everything WICA-side is shared — the World and its `speech_input` entry, the dictation commands, the hand-sign entries, the transcript and observability panels, the lifecycle. What varies is captured by one small protocol, the **[Embodiment](embodiment.md)**: where audio comes in and goes out, what the agent can act with, what it sees through. A future body (a Nao) is one more subpackage implementing it.
+Everything WICA-side is shared — the capabilities that are not a body's (`hearing` with its dictation Commands, `hand_signs`, the page's typed text), the transcript and observability panels, the lifecycle. What varies is captured by one small protocol, the **[Embodiment](embodiment.md)**: where audio comes in and goes out, what it sees through, and the **[capabilities](capability.md)** it provides (its voice, what the agent can act with, what it perceives). A future body (a Nao) is one more subpackage implementing it.
 
 The building blocks are **first-party sibling packages**, each a git dependency on its GitHub repo ([project.md](project.md), "Sibling sources"), consumed **in-process** as libraries (no MCP servers), selected by extras ([project.md](project.md)): [**WICA**](https://github.com/funwithagents/wica-framework) (the agent), the [**ASR engine**](https://github.com/funwithagents/asr-engine) (speech in), the [**TTS engine**](https://github.com/funwithagents/tts-engine) (the computer's voice, and the voice the bridge builds for the robot), [**`vision-modules`**](https://github.com/funwithagents/vision-modules) (the hand pipeline), and [**`reachy-mini-bridge`**](https://github.com/funwithagents/reachy-mini-bridge) (the robot). Compared with WICA's conversation demo (`wica-framework/specs/conversation-demo.md`; a text box faking speech), speech in is a live mic, speech out real audio, the robot really moves — while the same observability panels (WICA's `wica.contrib.gradio`) let you watch the framework work.
 
@@ -49,22 +49,26 @@ Shared concepts are top-level modules of `src/wica_interaction/`; each embodimen
 
 | Module | Role | Spec |
 |---|---|---|
-| `config.py` | The one config file: its sections, the body they describe, the rules across them, the shared part (`wica`/`asr`/`vision` → `AppConfig`, each delegated to its owner's loader) and the one loader | [configuration.md](configuration.md) |
-| `embodiment.py` | The `Embodiment` protocol | [embodiment.md](embodiment.md) |
-| `asr_bridge.py` | Speech-in: the `ASREngine` over the embodiment's mic, segments → `speech_input` (final only) + the live view, the dictation command | [asr-bridge.md](asr-bridge.md) |
+| `config.py` | The one config file: its shape (`wica`, `embodiments`, `capabilities`, `activated`), the rules across it, and the one loader, which hands the body's definition to its package and each capability's settings to its type | [configuration.md](configuration.md) |
+| `capability.py` | The capability: the named bundle of entries, Commands, output, instructions and producer; capability types, found by entry point | [capability.md](capability.md) |
+| `embodiment.py` | The `Embodiment` protocol: the body as hardware (mic, camera, view) and as a provider of capabilities | [embodiment.md](embodiment.md) |
+| `asr_bridge.py` | Speech-in: the `ASREngine`'s segments → finals (one `speech_input` each) + the live view, the dictation Commands | [asr-bridge.md](asr-bridge.md) |
+| `hearing.py` | The `hearing` capability type: the recognizer over the body's mic, `speech_input`, the dictation Commands and section | [asr-bridge.md](asr-bridge.md) |
 | `mic.py` | The mic the person can mute: the source the engine reads, silence while muted | [asr-bridge.md](asr-bridge.md) |
-| `gesture_input.py` | Vision-in: the embodiment's camera through the hand + gesture pipeline → one `hand_gesture_<n>` sign per hand, delivered on change; the "Hand signs" persona section | [gesture-input.md](gesture-input.md) |
-| `system.py` | The lifecycle: `build_system(config, embodiment)`, `wire`, start/teardown, `run_app` | [app.md](app.md) |
+| `gesture_input.py` | Vision-in: the body's camera through the hand + gesture pipeline → one sign per hand, delivered on change; the "Hand signs" persona section | [gesture-input.md](gesture-input.md) |
+| `hand_signs.py` | The `hand_signs` capability type: its settings, the gesture input over the body's camera, one `hand_gesture_<n>` entry per hand | [gesture-input.md](gesture-input.md) |
+| `page.py` | The `page` capability: typed text as `typed_input`, and the text-only `say` when no other capability has a voice | [capability.md](capability.md) |
+| `system.py` | The lifecycle: `build_system(config, embodiment)` over the capabilities, `wire`, start/teardown, `run_app` | [app.md](app.md) |
 | `app.py` | The `wica-interaction` entry point, one for every body: load the config, construct the embodiment it describes, `run_app` | [app.md](app.md) |
 | `app_ui.py` | The Gradio presentation layer: the `display_entry` hook, the page (WICA's contrib panels next to the app's ASR panel + Vision line) | [app.md](app.md) |
-| `computer/` | `ComputerEmbodiment` (TTS voice, processed or raw mic, webcam), its config, `audio_processing.py` | [computer-embodiment.md](computer-embodiment.md), [audio-processing.md](audio-processing.md) |
-| `reachy/` | `ReachyEmbodiment` (one `ReachyMiniBridge` behind `say`, the mic and the camera), `robot_control.py`, its config | [reachy-embodiment.md](reachy-embodiment.md) |
+| `computer/` | `ComputerEmbodiment` (its `speech`, processed or raw mic, webcam), its definition, `audio_processing.py` | [computer-embodiment.md](computer-embodiment.md), [audio-processing.md](audio-processing.md) |
+| `reachy/` | `ReachyEmbodiment` (one `ReachyMiniBridge` behind its four capabilities, the mic and the camera), `robot_control.py`, its definition | [reachy-embodiment.md](reachy-embodiment.md) |
 
 Plus two cross-cutting specs: [project.md](project.md) (tooling/layout/extras) and [testing.md](testing.md) (the two-tier test strategy).
 
 ## Configuration in one file
 
-The app is stood up from a single JSON file, which also says which body it runs in: the shared sections `wica`, `asr`, `vision` plus the embodiment's own — `tts`, `audio_processing`, `camera` for the computer; `reachy` (a verbatim bridge config, voice included) for the robot. Each engine section holds *exactly* the document that engine's own loader expects. Switching provider, voice, ASR backend, robot backend, camera or persona is a file edit, not a code change. Keys are referenced by env-var name, never stored; a missing key surfaces as that engine's own error, and the app still opens and says what to set. One template per embodiment is committed (`config.computer.example.json`, `config.reachy.example.json`). Full detail: [configuration.md](configuration.md).
+The app is stood up from a single JSON file: the agent (`wica`), the body as one named definition (`embodiments`, its own capabilities' settings inside it), the other capabilities (`capabilities`: `hearing`, `hand_signs`, or a type another package provides), and which are activated (`activated`). Each library's block holds *exactly* the document that library's own loader expects. Switching provider, voice, ASR backend, robot backend, camera, persona or body is a file edit, not a code change. Keys are referenced by env-var name, never stored; a missing key surfaces as that library's own error, and the app still opens and says what to set. One template per embodiment is committed (`config.computer.example.json`, `config.reachy.example.json`). Full detail: [configuration.md](configuration.md), [capability.md](capability.md).
 
 ## What it is (and isn't) — v1
 

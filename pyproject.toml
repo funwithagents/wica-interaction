@@ -96,6 +96,12 @@ all = [
 [project.scripts]
 wica-interaction = "wica_interaction.app:main"
 
+# Capability types, found by name when a config lists them (specs/capability.md). Another package
+# adds a type by declaring one in this group.
+[project.entry-points."wica_interaction.capabilities"]
+hearing = "wica_interaction.hearing:HEARING"
+hand_signs = "wica_interaction.hand_signs:HAND_SIGNS"
+
 [build-system]
 requires = ["uv_build>=0.11.29,<0.12.0"]
 build-backend = "uv_build"

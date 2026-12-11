@@ -36,14 +36,7 @@ from wica_interaction.computer.config import (
     EchoCancellationConfig,
     NoiseSuppressionConfig,
 )
-from wica_interaction.config import load_config as load_any_config
-
-
-def load_config(path: str) -> ComputerConfig:
-    """The file at *path* through the app's one loader, which must describe this body."""
-    config = load_any_config(path)
-    assert isinstance(config, ComputerConfig)
-    return config
+from wica_interaction.config import load_config
 
 
 def run[T](coro: Coroutine[Any, Any, T]) -> T:
@@ -527,7 +520,13 @@ def test_webrtc_noise_suppression_only_attenuates_stationary_noise() -> None:
 
 
 def _load_with(tmp_path: Path, section: object | None) -> ComputerConfig:
-    """Load a valid computer config carrying *section* as its `audio_processing`."""
+    """Load a valid computer file whose body carries *section* as its `audio_processing`."""
+    body: dict[str, Any] = {
+        "type": "computer",
+        "capabilities": {"speech": {"module": {"type": "elevenlabs"}}},
+    }
+    if section is not None:
+        body["audio_processing"] = section
     config: dict[str, Any] = {
         "wica": {
             "agent": {
@@ -536,14 +535,15 @@ def _load_with(tmp_path: Path, section: object | None) -> ComputerConfig:
                 "system_prompt": "a voice assistant",
             }
         },
-        "asr": {"engine": {"module": {"type": "deepgram-v2"}}},
-        "tts": {"engine": {"module": {"type": "elevenlabs"}}},
+        "embodiments": {"computer": body},
+        "capabilities": {"hearing": {"module": {"type": "deepgram-v2"}}},
+        "activated": {"embodiment": "computer", "capabilities": ["hearing", "speech"]},
     }
-    if section is not None:
-        config["audio_processing"] = section
     path = tmp_path / "app.json"
     path.write_text(json.dumps(config), encoding="utf-8")
-    return load_config(str(path))
+    loaded = load_config(str(path)).body
+    assert isinstance(loaded, ComputerConfig)
+    return loaded
 
 
 def test_audio_processing_absent_defaults_to_disabled(tmp_path: Path) -> None:

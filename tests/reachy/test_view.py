@@ -11,7 +11,7 @@ import asyncio
 import re
 import time
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 from reachy_mini_bridge import (
@@ -24,7 +24,6 @@ from reachy_mini_bridge import (
 from reachy_mini_bridge.config import ReachyMiniConfig
 
 from tests.reachy.fakes import ScriptedFaces, seeing_config
-from wica_interaction.config import AppConfig
 from wica_interaction.embodiment import EmbodimentView
 from wica_interaction.reachy.config import ReachyConfig
 from wica_interaction.reachy.embodiment import ReachyEmbodiment
@@ -209,7 +208,9 @@ def test_the_robot_shows_its_camera_and_its_people_once_it_came_up() -> None:
     async def scenario() -> None:
         seeing = ReachyEmbodiment(
             ReachyConfig(
-                app=cast(AppConfig, None), reachy=seeing_config(ScriptedFaces())
+                name="reachy",
+                reachy=seeing_config(ScriptedFaces()),
+                capabilities=frozenset({"people"}),
             )
         )
         assert seeing.view() == EmbodimentView()
@@ -224,7 +225,9 @@ def test_the_robot_shows_its_camera_and_its_people_once_it_came_up() -> None:
 
         blind = ReachyEmbodiment(
             ReachyConfig(
-                app=cast(AppConfig, None), reachy=ReachyMiniConfig(backend="fake")
+                name="reachy",
+                reachy=ReachyMiniConfig(backend="fake"),
+                capabilities=frozenset(),
             )
         )
         await blind.enter()

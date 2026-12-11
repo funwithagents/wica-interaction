@@ -1,13 +1,12 @@
 """The one config file the app is stood up from (specs/configuration.md).
 
-A JSON object with one key per section. Each section holds exactly the document its owner's loader
-expects and is handed to that loader's ``from_dict``, so field-level validation and defaults are
-the owner's; ``vision`` is the one shared schema the app owns itself (`vision-modules` has no
-config document). This module owns what spans sections: which may appear, which **body** they
-describe (``body_of``: a robot's section selects that robot, a file with none is the computer),
-the rules across them (``config_problems``), and the shared part every body is built around, the
-``AppConfig`` the lifecycle (system.py) takes. ``load_config`` then hands the body's own sections
-to that body's package, imported only then: a config for one body needs only that body's extra.
+A JSON object with four keys: the agent (``wica``), the body as one named definition
+(``embodiments``), the other capabilities as named definitions (``capabilities``), and what is
+activated at start (``activated``). Each library's document is nested verbatim where it belongs and
+handed to that library's own ``from_dict``, so field-level validation and defaults are the
+library's. This module owns the shape and the rules across its parts (``config_problems``), and
+``load_config``, which hands the body's definition to that body's package — imported only then, so
+a config for one body needs only that body's extra — and each capability's settings to its type.
 """
 
 from __future__ import annotations
@@ -15,166 +14,107 @@ from __future__ import annotations
 import importlib
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from asr_engine.config import ASREngineConfig
 from wica.config import WicaConfig
+
+from wica_interaction.capability import CapabilityType, ParseContext, load_types
 
 if TYPE_CHECKING:
     from wica_interaction.computer.config import ComputerConfig
     from wica_interaction.reachy.config import ReachyConfig
 
-# The top-level keys a config may carry whatever its body.
-SHARED_SECTIONS = frozenset({"wica", "asr", "vision"})
+# The top-level keys a config may carry.
+SECTIONS = frozenset({"wica", "embodiments", "capabilities", "activated"})
 
-_REQUIRED_SECTIONS = ("wica",)
+# The keys of the flat shape this one replaced, and where each part went: refused with that message.
+_OLD_SECTIONS = {
+    "asr": "the 'hearing' capability under 'capabilities' (its microphone in the body's 'mic')",
+    "vision": "the 'hand_signs' capability under 'capabilities' (on when activated)",
+    "tts": "the computer's 'speech' capability, under its definition's 'capabilities'",
+    "audio_processing": "the computer's definition under 'embodiments'",
+    "camera": "the computer's definition under 'embodiments'",
+    "reachy": "a 'reachy' definition under 'embodiments' (its voice, face detection and "
+    "tracking as its 'speech', 'people' and 'tracking' capabilities)",
+}
+
+# The capability the app builds always, which a file cannot list.
+PAGE = "page"
 
 
 @dataclass(frozen=True)
 class Body:
-    """One body the app can run in: what a config says to select it and what it takes to build.
+    """One body the app can run in: what a definition's ``type`` names, and what it takes.
 
-    ``section`` is the top-level key whose presence selects the body (``None``: the body of a file
-    naming no robot); ``sections`` are the keys only this body reads; ``extra`` is the extra of this
-    project that installs its package; ``config_module`` exposes ``from_data(data, app, *, path)``,
-    which turns the body's own sections into its config object."""
+    ``config_module`` exposes ``from_definition(name, definition, *, path)``; ``embodiment_module``
+    the embodiment class ``embodiment_class``. ``provides`` are the capabilities the body can
+    provide, and ``requires`` which of them need another."""
 
-    name: str
-    section: str | None
-    sections: frozenset[str]
+    type_name: str
     extra: str
     config_module: str
-    reason: str  # why another body's sections do not apply here, for the error
+    embodiment_module: str
+    embodiment_class: str
+    provides: tuple[str, ...]
+    requires: Mapping[str, tuple[str, ...]]
 
 
 COMPUTER = Body(
-    name="computer",
-    section=None,
-    sections=frozenset({"tts", "audio_processing", "camera"}),
+    type_name="computer",
     extra="computer",
     config_module="wica_interaction.computer.config",
-    reason="",
+    embodiment_module="wica_interaction.computer.embodiment",
+    embodiment_class="ComputerEmbodiment",
+    provides=("speech",),
+    requires={},
 )
-# The robots, each selected by its own section. A file holds at most one.
-ROBOTS: tuple[Body, ...] = (
-    Body(
-        name="reachy",
-        section="reachy",
-        sections=frozenset({"reachy"}),
-        extra="reachy",
-        config_module="wica_interaction.reachy.config",
-        reason="the robot has its own voice, microphone and camera, set in its section",
-    ),
+REACHY = Body(
+    type_name="reachy",
+    extra="reachy",
+    config_module="wica_interaction.reachy.config",
+    embodiment_module="wica_interaction.reachy.embodiment",
+    embodiment_class="ReachyEmbodiment",
+    provides=("speech", "robot_control", "people", "tracking"),
+    requires={"tracking": ("people",)},
 )
-BODIES: tuple[Body, ...] = (COMPUTER, *ROBOTS)
+BODIES: tuple[Body, ...] = (COMPUTER, REACHY)
 
-# Every top-level key a config file may carry. Absent and ``null`` both mean off.
-SECTIONS = SHARED_SECTIONS.union(*(body.sections for body in BODIES))
-
-_VISION_KEYS = frozenset(
-    {"enabled", "threshold", "fps", "max_hands", "hold_s", "release_hold_s", "device"}
-)
+# The body of a file with `wica` alone: the computer, at its defaults, providing nothing.
+_DEFAULT_BODY = "computer"
 
 
 @dataclass(frozen=True)
-class VisionConfig:
-    """The optional `vision` section: the hand-sign input over the embodiment's camera (see
-    specs/gesture-input.md). `vision-modules` has no config loader of its own, so this is the app's
-    own small schema — its defaults are the library's (threshold 0.55, two hands) and the app's
-    (10 fps for the camera poll, hand stage, and classifier alike; a 0.3 s hold before a sign
-    counts and a 0.5 s one before it counts as gone; `device` None lets the classifier pick mps → cuda → cpu). `enabled` is the switch, off by default: the section can stay in the file
-    (tuned) with vision off, and flipping it on is a one-key edit."""
+class CapabilityDefinition:
+    """A top-level capability of the file: its name, its type, and what the type's ``parse``
+    returned."""
 
-    enabled: bool = False
-    threshold: float = 0.55
-    fps: float = 10.0
-    max_hands: int = 2
-    hold_s: float = 0.3
-    release_hold_s: float = 0.5
-    device: str | None = None
-
-    @classmethod
-    def from_dict(cls, data: Any, *, path: str) -> VisionConfig:
-        if not isinstance(data, dict):
-            # ValueError (not TypeError) keeps one uniform error surface for a malformed file.
-            message = f"config file {path!r}: section 'vision' must be an object"
-            raise ValueError(message)  # noqa: TRY004
-        unknown = sorted(set(data) - _VISION_KEYS)
-        if unknown:
-            raise ValueError(
-                f"config file {path!r}: section 'vision' has unknown key(s): "
-                f"{', '.join(repr(k) for k in unknown)}"
-            )
-        enabled = data.get("enabled", cls.enabled)
-        threshold = data.get("threshold", cls.threshold)
-        fps = data.get("fps", cls.fps)
-        max_hands = data.get("max_hands", cls.max_hands)
-        hold_s = data.get("hold_s", cls.hold_s)
-        release_hold_s = data.get("release_hold_s", cls.release_hold_s)
-        device = data.get("device", cls.device)
-        if not isinstance(enabled, bool):
-            message = f"config file {path!r}: vision.enabled must be a boolean"
-            raise ValueError(message)  # noqa: TRY004
-        if not _is_number(threshold) or not 0.0 <= threshold <= 1.0:
-            raise ValueError(
-                f"config file {path!r}: vision.threshold must be a number in [0, 1]"
-            )
-        if not _is_number(fps) or fps <= 0:
-            raise ValueError(f"config file {path!r}: vision.fps must be a number > 0")
-        if not _is_number(max_hands) or isinstance(max_hands, float) or max_hands < 1:
-            raise ValueError(
-                f"config file {path!r}: vision.max_hands must be an integer >= 1"
-            )
-        if not _is_number(hold_s) or hold_s < 0:
-            raise ValueError(
-                f"config file {path!r}: vision.hold_s must be a number >= 0"
-            )
-        if not _is_number(release_hold_s) or release_hold_s < 0:
-            raise ValueError(
-                f"config file {path!r}: vision.release_hold_s must be a number >= 0"
-            )
-        if device is not None and not isinstance(device, str):
-            raise ValueError(
-                f"config file {path!r}: vision.device must be a string or null"
-            )
-        return cls(
-            enabled=enabled,
-            threshold=float(threshold),
-            fps=float(fps),
-            max_hands=max_hands,
-            hold_s=float(hold_s),
-            release_hold_s=float(release_hold_s),
-            device=device,
-        )
-
-
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    name: str
+    type: CapabilityType
+    settings: Any
 
 
 @dataclass
 class AppConfig:
-    """The shared sections — what the lifecycle (system.py) is built from, whatever the embodiment.
+    """What the lifecycle (system.py) is built from.
 
-    One live engine config per section. ``asr_engine`` is ``None`` without an `asr` section: no
-    speech recognition, the person types. ``vision`` is ``None`` (or `enabled` false) without the
-    hand-sign input. Each body's own config object holds this as its ``app`` field and adds its own
-    sections next to it (specs/configuration.md).
-    """
+    ``body`` is the activated body's config, its capabilities' settings included; ``capabilities``
+    the top-level definitions, in the order of ``activated``; ``activated`` the names of
+    ``activated.capabilities``, the body's and the top-level ones alike, in order."""
 
     wica: WicaConfig
-    asr_engine: ASREngineConfig | None = None
-    vision: VisionConfig | None = None
+    body: ComputerConfig | ReachyConfig
+    capabilities: Sequence[CapabilityDefinition]
+    activated: Sequence[str]
+    base_dir: str
 
 
 def read_config_file(path: str) -> dict[str, Any]:
     """Read and JSON-parse the config file at *path* into the raw object its loader validates.
 
-    The first step of ``load_config``, public for a host that composes its own file from the same
-    sections. Raises ``ValueError`` if it is missing, unreadable, not valid
-    JSON, or not a JSON object — the one error type ``run_app`` catches to open in degraded mode.
+    Raises ``ValueError`` if it is missing, unreadable, not valid JSON, or not a JSON object — the
+    one error type ``run_app`` catches to open in degraded mode.
     """
     try:
         with open(path, encoding="utf-8") as f:
@@ -194,97 +134,195 @@ def read_config_file(path: str) -> dict[str, Any]:
     return data
 
 
-def body_of(data: Mapping[str, Any]) -> Body:
-    """The body the sections of *data* describe: the robot whose section is set, else the computer.
+def type_of(name: str, definition: Mapping[str, Any]) -> str:
+    """A definition's type: its ``type`` key, or its name when it has none."""
+    kind = definition.get("type", name)
+    return kind if isinstance(kind, str) else repr(kind)
 
-    With two robots' sections set, the first in ``ROBOTS``: ``config_problems`` refuses that file."""
-    for robot in ROBOTS:
-        if data.get(robot.section or "") is not None:
-            return robot
-    return COMPUTER
+
+def body_named(type_name: str) -> Body | None:
+    return next((body for body in BODIES if body.type_name == type_name), None)
 
 
 def config_problems(data: Mapping[str, Any]) -> list[str]:
-    """What is wrong across the sections of *data*, in plain words; empty when nothing is.
+    """What is wrong with the shape of *data*, in plain words; empty when nothing is.
 
-    An absent and a ``null`` section are alike (off). Unknown sections are not this function's:
-    ``load_config`` refuses them first."""
-    on = {key for key in SECTIONS if data.get(key) is not None}
+    Everything that needs no library: the keys, the one body, what ``activated`` names, the rules
+    across the body and the capabilities (specs/configuration.md, "Rules"). An absent key and one
+    set to ``null`` are alike."""
     problems: list[str] = []
-    robots = [robot for robot in ROBOTS if robot.section in on]
-    if len(robots) > 1:
-        names = " and ".join(repr(robot.section) for robot in robots)
-        problems.append(f"{names} cannot both be set: one config is one body")
-    body = body_of(data)
-    for other in BODIES:
-        if other is body or other in robots:
-            continue
-        for key in sorted(other.sections & on):
-            problems.append(
-                f"{body.section!r} and {key!r} cannot both be set: {body.reason}"
-            )
-    if "audio_processing" in on and "asr" not in on:
+    old = [key for key in data if key in _OLD_SECTIONS]
+    if old:
+        where = "; ".join(f"{key!r} is now {_OLD_SECTIONS[key]}" for key in old)
         problems.append(
-            "'audio_processing' needs 'asr': it cleans the microphone the recognizer reads"
+            "the file is in the old shape: the config now lists 'embodiments', "
+            f"'capabilities' and what is 'activated' ({where})"
         )
+    unknown = sorted(set(data) - SECTIONS - set(_OLD_SECTIONS))
+    if unknown:
+        problems.append(f"unknown key(s): {', '.join(repr(k) for k in unknown)}")
+    if data.get("wica") is None:
+        problems.append("'wica' is required")
+    if problems:
+        return problems
+
+    embodiments = data.get("embodiments")
+    capabilities = data.get("capabilities")
+    activated = data.get("activated")
+    if embodiments is None:
+        if capabilities is not None or activated is not None:
+            problems.append("'capabilities' and 'activated' need 'embodiments'")
+        return problems
+    if not isinstance(embodiments, Mapping) or len(embodiments) != 1:
+        problems.append(
+            "'embodiments' must hold exactly one definition: switching body is not built yet"
+        )
+        return problems
+    ((body_name, definition),) = embodiments.items()
+    if not isinstance(definition, Mapping):
+        problems.append(f"embodiment {body_name!r} must be an object")
+        return problems
+    body = body_named(type_of(body_name, definition))
+    if body is None:
+        known = ", ".join(repr(b.type_name) for b in BODIES)
+        problems.append(
+            f"embodiment {body_name!r} has an unknown type "
+            f"{type_of(body_name, definition)!r} (known: {known})"
+        )
+        return problems
+    body_caps = definition.get("capabilities") or {}
+    if not isinstance(body_caps, Mapping):
+        problems.append(f"'capabilities' of embodiment {body_name!r} must be an object")
+        return problems
+    for name in body_caps:
+        if name not in body.provides:
+            problems.append(
+                f"embodiment {body_name!r} provides no {name!r} capability "
+                f"(a {body.type_name} provides {', '.join(repr(p) for p in body.provides)})"
+            )
+    top_caps = capabilities or {}
+    if not isinstance(top_caps, Mapping):
+        problems.append("'capabilities' must be an object")
+        return problems
+    for name, settings in top_caps.items():
+        if not isinstance(settings, Mapping):
+            problems.append(f"capability {name!r} must be an object")
+    for name in sorted(set(body_caps) & set(top_caps)):
+        problems.append(
+            f"{name!r} is both a capability of embodiment {body_name!r} and a top-level one: "
+            "'activated' names each without saying whose it is"
+        )
+    if PAGE in body_caps or PAGE in top_caps:
+        problems.append("'page' cannot be listed: the app builds it always")
+
+    if not isinstance(activated, Mapping):
+        problems.append("'activated' is required with 'embodiments', as an object")
+        return problems
+    unknown_activated = sorted(set(activated) - {"embodiment", "capabilities"})
+    if unknown_activated:
+        problems.append(
+            f"'activated' has unknown key(s): {', '.join(repr(k) for k in unknown_activated)}"
+        )
+    if activated.get("embodiment") != body_name:
+        problems.append(
+            f"'activated.embodiment' must name the embodiment, {body_name!r}"
+        )
+    names = activated.get("capabilities", [])
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        problems.append("'activated.capabilities' must be a list of names")
+        return problems
+    listed = set(body_caps) | set(top_caps)
+    for name in sorted({n for n in names if names.count(n) > 1}):
+        problems.append(f"'activated.capabilities' names {name!r} twice")
+    for name in names:
+        if name not in listed:
+            problems.append(
+                f"'activated.capabilities' names {name!r}, which is not listed"
+            )
+    for name in sorted(listed - set(names)):
+        problems.append(
+            f"{name!r} is listed but not activated: activation while the agent runs is not "
+            "built yet, so every listed capability must be in 'activated.capabilities'"
+        )
+    for name, required in body.requires.items():
+        for needed in required:
+            if name in names and needed not in names:
+                problems.append(f"{name!r} needs {needed!r} activated")
+    if body is COMPUTER and definition.get("audio_processing") is not None:
+        hearing = [
+            n
+            for n in names
+            if n in top_caps
+            and isinstance(top_caps[n], Mapping)
+            and type_of(n, top_caps[n]) == "hearing"
+        ]
+        if not hearing:
+            problems.append(
+                f"'audio_processing' of embodiment {body_name!r} needs 'hearing' activated: "
+                "it cleans the microphone the recognizer reads"
+            )
     return problems
 
 
-def load_app_config(data: Mapping[str, Any], *, path: str) -> AppConfig:
-    """The shared sections of an already-parsed config object, as an ``AppConfig``.
+def load_config(
+    path: str, *, types: Mapping[str, CapabilityType] | None = None
+) -> AppConfig:
+    """Load the config file at *path*.
 
-    Each is delegated to its owner's ``from_dict`` (no temp files): WICA's is located against the
-    config file's own directory so a relative ``system_prompt_file`` resolves there, exactly as
-    ``WicaConfig.from_json`` would. No env var or prompt file is read here — that stays deferred to
-    engine build — so this loads even with credentials unset. `asr` and `vision` are optional:
-    absent or ``null``, the field is ``None``.
-
-    Raises ``ValueError`` for a missing required section; field-level errors propagate from the
-    owners' loaders unchanged.
-    """
-    missing = [key for key in _REQUIRED_SECTIONS if data.get(key) is None]
-    if missing:
-        raise ValueError(
-            f"config file {path!r} is missing required section(s): "
-            f"{', '.join(repr(k) for k in missing)}"
-        )
-
-    return AppConfig(
-        wica=WicaConfig.from_dict(data["wica"], base_dir=os.path.dirname(path)),
-        asr_engine=(
-            ASREngineConfig.from_dict(engine_block(data["asr"], name="asr", path=path))
-            if data.get("asr") is not None
-            else None
-        ),
-        vision=(
-            VisionConfig.from_dict(data["vision"], path=path)
-            if data.get("vision") is not None
-            else None
-        ),
-    )
-
-
-def load_config(path: str) -> ComputerConfig | ReachyConfig:
-    """Load the config file at *path* into the config object of the body it describes.
-
-    In order: read and parse the file, refuse an unknown section, a missing required one and a
-    broken rule across sections, build the shared ``AppConfig``, then hand the body's own sections
-    to its package. Raises ``ValueError`` for anything wrong with the file — and for a body whose
-    extra is not installed, so the entry point has one thing to catch.
+    In order: read and parse the file, refuse a broken shape or rule, build WICA's config, hand the
+    body's definition to its package, then each top-level capability's settings to its type's
+    ``parse`` (*types*, or the installed entry points when ``None``). Raises ``ValueError`` for
+    anything wrong with the file — and for a body whose extra is not installed — so the entry
+    point has one thing to catch.
     """
     data = read_config_file(path)
-    unknown = sorted(set(data) - SECTIONS)
-    if unknown:
-        raise ValueError(
-            f"config file {path!r}: unknown section(s): "
-            f"{', '.join(repr(k) for k in unknown)}"
-        )
     problems = config_problems(data)
     if problems:
         raise ValueError(f"config file {path!r}: {problems[0]}")
-    app = load_app_config(data, path=path)
-    body = body_of(data)
-    return import_body(body, body.config_module).from_data(data, app, path=path)
+    base_dir = os.path.dirname(path)
+    wica = WicaConfig.from_dict(data["wica"], base_dir=base_dir)
+
+    embodiments = data.get("embodiments") or {_DEFAULT_BODY: {"type": "computer"}}
+    ((body_name, definition),) = embodiments.items()
+    body = body_named(type_of(body_name, definition))
+    assert body is not None  # config_problems refused an unknown type
+    module = import_body(body, body.config_module)
+    body_config = module.from_definition(body_name, definition, path=path)
+
+    activated = (data.get("activated") or {}).get("capabilities", [])
+    top = data.get("capabilities") or {}
+    definitions: list[CapabilityDefinition] = []
+    if any(name in top for name in activated):
+        installed = types if types is not None else load_types()
+        context = ParseContext(path=path, body=body_config)
+        for name in activated:
+            if name not in top:
+                continue
+            kind = type_of(name, top[name])
+            capability_type = installed.get(kind)
+            if capability_type is None:
+                known = ", ".join(repr(k) for k in sorted(installed)) or "none"
+                raise ValueError(
+                    f"config file {path!r}: capability {name!r} has an unknown type {kind!r} "
+                    f"(installed: {known})"
+                )
+            settings = {k: v for k, v in top[name].items() if k != "type"}
+            try:
+                parsed = capability_type.parse(settings, context)
+            except ValueError:
+                raise
+            except Exception as exc:
+                raise ValueError(
+                    f"config file {path!r}: capability {name!r}: {exc}"
+                ) from exc
+            definitions.append(CapabilityDefinition(name, capability_type, parsed))
+    return AppConfig(
+        wica=wica,
+        body=body_config,
+        capabilities=tuple(definitions),
+        activated=tuple(activated),
+        base_dir=base_dir,
+    )
 
 
 def import_body(body: Body, module: str) -> Any:
@@ -295,18 +333,19 @@ def import_body(body: Body, module: str) -> Any:
         return importlib.import_module(module)
     except ImportError as exc:
         raise ValueError(
-            f"the {body.name} body needs the '{body.extra}' extra "
+            f"the {body.type_name} body needs the '{body.extra}' extra "
             f"(install wica-interaction[{body.extra}]): {exc}"
         ) from exc
 
 
-def engine_block(section: Any, *, name: str, path: str) -> dict[str, Any]:
-    """Return the `engine` block of an engine section, or raise a clear error about its shape.
-
-    Public because a body's package calls it for its own engine sections (the computer's ``tts``),
-    the same way this module calls it for ``asr``."""
-    if not isinstance(section, dict) or "engine" not in section:
+def definition_keys(
+    definition: Mapping[str, Any], known: frozenset[str], *, name: str, path: str
+) -> None:
+    """Refuse a key of a body's *definition* outside *known* (``type`` and ``capabilities`` always
+    allowed), so a misspelt key never loads as "off"."""
+    unknown = sorted(set(definition) - known - {"type", "capabilities"})
+    if unknown:
         raise ValueError(
-            f"config file {path!r}: section {name!r} must be an object with an 'engine' block"
+            f"config file {path!r}: embodiment {name!r} has unknown key(s): "
+            f"{', '.join(repr(k) for k in unknown)}"
         )
-    return section["engine"]
