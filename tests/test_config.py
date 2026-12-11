@@ -1,30 +1,34 @@
-"""Functional tests for the shared part of the composed app config (specs/configuration.md).
+"""Functional tests for the one config file (specs/configuration.md).
 
-Drives the two loading layers every embodiment reuses — ``read_config_file`` (the file rules) and
-``load_app_config`` (the shared sections, and the unknown-section rule scoped by the caller's
-section set). The sections an embodiment adds are tested with that embodiment
-(``tests/reachy/test_config.py``, ``tests/computer/test_config.py``).
+Drives the loader the way the entry point does — ``load_config`` — plus the pieces it is made of:
+``read_config_file`` (the file rules), ``load_app_config`` (the shared sections), ``body_of`` and
+``config_problems`` (which body the sections describe, and the rules across them). The sections a
+body adds are tested with that body (``tests/reachy/test_config.py``,
+``tests/computer/test_config.py``).
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 from asr_engine.config import ASREngineConfig
 from wica.config import WicaConfig
 
+from wica_interaction.computer.config import ComputerConfig
 from wica_interaction.config import (
-    SHARED_SECTIONS,
+    COMPUTER,
     AppConfig,
     VisionConfig,
+    body_of,
+    config_problems,
     load_app_config,
+    load_config,
     read_config_file,
 )
-
-# What a reachy-flavoured caller passes: the shared names plus its own section.
-_SECTIONS = SHARED_SECTIONS | {"reachy"}
+from wica_interaction.reachy.config import ReachyConfig
 
 
 def _composed(system_prompt_file: str = "prompts/reachy.md") -> dict:
@@ -59,12 +63,9 @@ def _write(tmp_path: Path, config: dict, name: str = "app.json") -> str:
     return str(path)
 
 
-def _load(
-    tmp_path: Path, config: dict, *, sections: frozenset[str] = _SECTIONS
-) -> AppConfig:
-    """Read + validate, the way an embodiment's own ``load_config`` does."""
-    path = _write(tmp_path, config)
-    return load_app_config(read_config_file(path), path=path, sections=sections)
+def _load(tmp_path: Path, config: dict) -> AppConfig:
+    """The shared part of *config*, loaded from a file the way the entry point loads it."""
+    return load_config(_write(tmp_path, config)).app
 
 
 def test_happy_path_builds_both_engine_configs(tmp_path: Path) -> None:
@@ -114,11 +115,38 @@ def test_non_object_top_level_raises_value_error(tmp_path: Path) -> None:
         read_config_file(str(path))
 
 
-def test_missing_section_names_the_missing_key(tmp_path: Path) -> None:
+@pytest.mark.parametrize("wica", ["absent", None])
+def test_missing_section_names_the_missing_key(tmp_path: Path, wica: object) -> None:
     config = _composed()
-    del config["asr"]
-    with pytest.raises(ValueError, match="missing required section.*'asr'"):
+    if wica == "absent":
+        del config["wica"]
+    else:
+        config["wica"] = None  # `null` is absent: off, and this one is required
+    with pytest.raises(ValueError, match="missing required section.*'wica'"):
         _load(tmp_path, config)
+
+
+@pytest.mark.parametrize("asr", ["absent", None])
+def test_without_an_asr_section_there_is_no_recognizer(
+    tmp_path: Path, asr: object
+) -> None:
+    # Speech recognition is optional: the file loads, and the person types.
+    config = _composed()
+    if asr == "absent":
+        del config["asr"]
+    else:
+        config["asr"] = None
+    cfg = _load(tmp_path, config)
+    assert cfg.asr_engine is None
+    assert cfg.wica.agent.provider == "anthropic"
+
+
+def test_load_app_config_alone_takes_a_parsed_object(tmp_path: Path) -> None:
+    # The step a host composing its own file reuses: the shared sections of an object it parsed.
+    path = _write(tmp_path, _composed())
+    cfg = load_app_config(read_config_file(path), path=path)
+    assert isinstance(cfg.asr_engine, ASREngineConfig)
+    assert cfg.vision is None
 
 
 def test_section_without_engine_block_raises(tmp_path: Path) -> None:
@@ -131,17 +159,81 @@ def test_section_without_engine_block_raises(tmp_path: Path) -> None:
 
 
 def test_unknown_top_level_section_names_it(tmp_path: Path) -> None:
-    # The whole point of the `sections` argument: a section the calling embodiment does not declare
-    # is an error, not a silent no-op — a reachy file handed to the computer command fails here.
+    # A misspelt section is an error, not a module silently off.
+    config = {**_composed(), "visoin": {"enabled": True}}
+    with pytest.raises(ValueError, match="unknown section.*'visoin'"):
+        _load(tmp_path, config)
+
+
+# --- One file, one body (specs/configuration.md, "One file, one body") -------------------------
+
+
+def test_a_file_naming_no_robot_is_the_computer(tmp_path: Path) -> None:
+    config = {**_composed(), "tts": {"engine": {"module": {"type": "elevenlabs"}}}}
+    assert body_of(config) is COMPUTER
+    loaded = load_config(_write(tmp_path, config))
+    assert isinstance(loaded, ComputerConfig)
+    assert loaded.tts_engine is not None
+    assert loaded.tts_engine.module["type"] == "elevenlabs"
+
+
+def test_a_reachy_section_makes_the_file_the_robots(tmp_path: Path) -> None:
     config = {**_composed(), "reachy": {"backend": "fake"}}
-    with pytest.raises(ValueError, match="unknown section.*'reachy'"):
-        _load(tmp_path, config, sections=SHARED_SECTIONS)
+    assert body_of(config).name == "reachy"
+    loaded = load_config(_write(tmp_path, config))
+    assert isinstance(loaded, ReachyConfig)
+    assert loaded.reachy.backend == "fake"
+    # The shared part is the same object shape whatever the body.
+    assert loaded.app.wica.agent.provider == "anthropic"
 
 
-def test_section_inside_the_callers_set_is_accepted(tmp_path: Path) -> None:
-    # The same file, with 'reachy' in the section set, loads — the embodiment parses it itself.
-    cfg = _load(tmp_path, {**_composed(), "reachy": {"backend": "fake"}})
-    assert cfg.wica.agent.provider == "anthropic"
+def test_a_null_robot_section_is_off_so_the_file_is_the_computers(
+    tmp_path: Path,
+) -> None:
+    config = {**_composed(), "reachy": None, "camera": {"device": 1}}
+    assert config_problems(config) == []
+    loaded = load_config(_write(tmp_path, config))
+    assert isinstance(loaded, ComputerConfig)
+    assert loaded.camera.device == 1
+
+
+def test_audio_processing_needs_a_recognizer(tmp_path: Path) -> None:
+    config = _composed()
+    del config["asr"]
+    config["audio_processing"] = {"noise_suppression": {"enabled": True}}
+    assert config_problems(config) == [
+        "'audio_processing' needs 'asr': it cleans the microphone the recognizer reads"
+    ]
+    with pytest.raises(ValueError, match="'audio_processing' needs 'asr'"):
+        load_config(_write(tmp_path, config))
+
+
+def test_a_valid_file_has_no_problem_across_its_sections() -> None:
+    computer = {**_composed(), "tts": {"engine": {}}, "audio_processing": {}}
+    assert config_problems(computer) == []
+    assert config_problems({**_composed(), "reachy": {}}) == []
+
+
+def test_every_computer_section_next_to_a_robot_is_named() -> None:
+    config = {**_composed(), "reachy": {}, "tts": {"engine": {}}, "camera": {}}
+    problems = config_problems(config)
+    assert [p.split(":")[0] for p in problems] == [
+        "'reachy' and 'camera' cannot both be set",
+        "'reachy' and 'tts' cannot both be set",
+    ]
+
+
+def test_a_body_whose_extra_is_missing_is_a_value_error_naming_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The robot's package is imported only for a robot's file. Without its extra that import fails:
+    # the loader says which extra to install, as the one error type the entry point catches.
+    monkeypatch.setitem(sys.modules, "wica_interaction.reachy.config", None)
+    path = _write(tmp_path, {**_composed(), "reachy": {"backend": "fake"}})
+    with pytest.raises(ValueError, match=r"install wica-interaction\[reachy\]"):
+        load_config(path)
+    # A computer file never touches it.
+    assert isinstance(load_config(_write(tmp_path, _composed())), ComputerConfig)
 
 
 def test_loads_with_credentials_unset(

@@ -4,7 +4,7 @@ The agent on the machine the app runs on: it listens through a local microphone,
 
 ## What it is
 
-A plain voice assistant. Speech in goes through the speech recognizer, the agent reasons over what was said, and its reply is played through the voice. The persona is [prompts/computer.md](../../prompts/computer.md): a friendly assistant in a spoken conversation that speaks only through `say`, may choose not to react, and takes dictation when asked ([personas.md](personas.md)). Everything is stood up from the computer template, [config.computer.example.json](../../config.computer.example.json), whose sections are in the [configuration reference](../reference/configuration.md#one-file-per-embodiment).
+A plain voice assistant. Speech in goes through the speech recognizer, the agent reasons over what was said, and its reply is played through the voice. The persona is [prompts/computer.md](../../prompts/computer.md): a friendly assistant in a spoken conversation that speaks only through `say`, may choose not to react, and takes dictation when asked ([personas.md](personas.md)). Everything is stood up from the computer template, [config.computer.example.json](../../config.computer.example.json), whose sections are in the [configuration reference](../reference/configuration.md#one-file-one-body).
 
 Compared with the robot, the computer has to solve one problem the robot's hardware solves for it: with a live microphone open while the speakers play, the agent would hear its own voice. That is what [echo cancellation](#echo-cancellation) is for.
 
@@ -61,7 +61,7 @@ The frame is classified as captured, not mirrored. The classifier does not care 
 ## Running it
 
 ```
-uv run wica-interaction-computer --config config.computer.example.json
+uv run wica-interaction --config config.computer.example.json
 ```
 
 The template needs one variable in the shell that runs the command, `WICA_HF_TOKEN` for the agent ([keys](../reference/configuration.md#keys-stay-in-the-environment)): the speech recognizer (`mlx-audio`, Apple silicon) and the voice (`phonon`) run on your machine. On another machine, or for another provider, [configuration.md](../reference/configuration.md#what-the-templates-run-and-the-other-choices) says what to change and where each provider is documented. Echo cancellation and hand signs are on as committed; set `vision.enabled` to `false` to run without a camera.

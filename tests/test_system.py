@@ -172,6 +172,28 @@ def test_typed_text_drives_agent_and_speaks_through_the_body() -> None:
         _shutdown(system)
 
 
+def test_without_an_asr_section_the_person_types_and_nothing_is_reported() -> None:
+    """No `asr` section is a choice, not a failure: no recognizer is built, the banner says nothing
+    about ASR, and a typed turn still gets its spoken reply."""
+    embodiment = FakeEmbodiment()
+    built: list[Any] = []
+    system = build_system(
+        AppConfig(wica=scripted_wica_config(_say_once("hello there"))),
+        embodiment,
+        asr_engine_factory=asr_factory(FakeASREngine(), built),
+    )
+    try:
+        assert built == []  # the recognizer's factory was never called
+        assert system.bridge is None and system.mic is None
+        assert not any(m.startswith("ASR:") for m in system.missing)
+        _wire(system)
+        _start(system)
+        system.submit_speech("hi")
+        assert _wait_until(lambda: embodiment.said == ["hello there"])
+    finally:
+        _shutdown(system)
+
+
 def test_a_body_without_a_voice_sets_no_output_command() -> None:
     """`voice is None` means the model's free text is its voice: nothing is set as the output
     Command, and the agent still reasons."""

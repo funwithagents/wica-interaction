@@ -25,7 +25,7 @@ application callables; the sink and the output Command are set afterwards):
 - ``wire(system)`` — Gradio-free: sets the embodiment's ``voice`` as the output Command on the
   agent (the model speaks it as a ``<say>`` tag in its text), registers the dictation Commands and
   each of ``embodiment.commands()``.
-- ``run_app(description, load)`` — each embodiment's ``main()`` is this call: parse ``--config``,
+- ``run_app(description, load)`` — the entry point's ``main()`` is this call: parse ``--config``,
   ``load`` it into ``(AppConfig, Embodiment)``, build, then ``_serve`` — UI, wire, start and launch,
   all inside the one ``try`` whose ``finally`` runs ``_shutdown`` (isolated, time-bounded steps; the
   bridge and the vision are stopped before the embodiment exits), since the body is already
@@ -383,24 +383,26 @@ def build_system(
     # on_final_segment callback (_deliver_speech) resolves forward with no placeholder. The engine
     # reads the embodiment's mic through the one the person can mute (which opens the configured
     # device itself when the body supplies none), so speech-in needs a body: with none, the bridge
-    # stays None and typed text still drives the agent. ------------------------------------------
+    # stays None and typed text still drives the agent. The same without an `asr` section: no
+    # recognizer was asked for, so there is no bridge and no banner line. -----------------------
     bridge: AsrBridge | None = None
     mic: MutableMic | None = None
-    if body is not None:
+    asr_config = config.asr_engine
+    if body is not None and asr_config is not None:
         embodied = body  # bound for the closure below: `body` is not reassigned after this point
         try:
             wrapper = MutableMic(body.mic)
-            asr = asr_engine_factory(config.asr_engine, wrapper)
+            asr = asr_engine_factory(asr_config, wrapper)
             bridge = AsrBridge(
                 asr,
                 on_final_segment=_deliver_speech,
                 mic_error=lambda: embodied.mic_error,
                 # The engine keeps its trigger words private; `start_dictation`'s reply names them.
-                trigger_words=config.asr_engine.segmentation.trigger_words,
+                trigger_words=asr_config.segmentation.trigger_words,
                 # The person speaking, for the latency timeline's You row.
                 on_speech=latency.speech if wica is not None else None,
             )
-            if listens_through(config.asr_engine, wrapper):
+            if listens_through(asr_config, wrapper):
                 mic = wrapper
         except (ValueError, ImportError) as exc:
             missing.append(f"ASR: {exc}")
@@ -675,10 +677,10 @@ def _serve(system: AppSystem) -> None:
 def run_app(
     *, description: str, load: Callable[[str], tuple[AppConfig, Embodiment]]
 ) -> None:
-    """The whole app, from the command line: each embodiment's ``main()`` is one call to this.
+    """The whole app, from the command line: the entry point's ``main()`` is one call to this.
 
-    *description* is the argparse description (what this command talks to); *load* reads a config
-    path into the shared ``AppConfig`` plus the embodiment built from that embodiment's own sections
+    *description* is the argparse description; *load* reads a config path into the shared
+    ``AppConfig`` plus the embodiment the file describes, built from that body's own sections
     (no I/O in its constructor — ``build_system`` enters it). A ``ValueError`` from *load* — a
     missing, malformed, or wrongly-sectioned file — opens the UI with the message in the banner
     rather than a traceback.

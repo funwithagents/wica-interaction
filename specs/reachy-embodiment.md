@@ -5,7 +5,6 @@ code:
   - src/wica_interaction/reachy/people.py
   - src/wica_interaction/reachy/view.py
   - src/wica_interaction/reachy/config.py
-  - src/wica_interaction/reachy/app.py
   - prompts/reachy.md
 tests:
   - tests/reachy/test_embodiment.py
@@ -21,7 +20,7 @@ tests:
 
 ## Purpose
 
-The agent embodied in a **[Reachy Mini](https://github.com/pollen-robotics/reachy_mini)**: it speaks out of the robot's speaker, listens through the robot's echo-cancelled microphone, sees through the robot's camera, and acts — plays emotions, manages its motors, follows a person with its head — through `reachy-mini-bridge`'s `ReachyMiniBridge`. With a face detector configured it also **perceives the people in front of it** — who arrives, who leaves, who is present, who is inside its personal space, whom it follows — and tells the agent through an input of its own ("People: `PeopleInput`"). One implementation of the [Embodiment](embodiment.md) protocol, gathering what used to be spread over `tts_output.py`, `robot_control.py`, the `RobotMicSource` in `asr_bridge.py` and the `RobotCameraSource` in `gesture_input.py`. Its persona is the robot, [prompts/reachy.md](../prompts/reachy.md). It runs as `wica-interaction-reachy --config <file>`.
+The agent embodied in a **[Reachy Mini](https://github.com/pollen-robotics/reachy_mini)**: it speaks out of the robot's speaker, listens through the robot's echo-cancelled microphone, sees through the robot's camera, and acts — plays emotions, manages its motors, follows a person with its head — through `reachy-mini-bridge`'s `ReachyMiniBridge`. With a face detector configured it also **perceives the people in front of it** — who arrives, who leaves, who is present, who is inside its personal space, whom it follows — and tells the agent through an input of its own ("People: `PeopleInput`"). One implementation of the [Embodiment](embodiment.md) protocol, gathering what used to be spread over `tts_output.py`, `robot_control.py`, the `RobotMicSource` in `asr_bridge.py` and the `RobotCameraSource` in `gesture_input.py`. Its persona is the robot, [prompts/reachy.md](../prompts/reachy.md). It is the body of a config with a `reachy` section ([configuration.md](configuration.md), "One file, one body"): `wica-interaction --config <file>`.
 
 ## Why the robot owns audio
 
@@ -29,7 +28,7 @@ Audio on Reachy Mini is not a pair of laptop `sounddevice` streams: it is a daem
 
 ## Configuration
 
-The file carries the shared sections (`wica`, `asr`, optional `vision` — [configuration.md](configuration.md)) plus one of this embodiment's own, parsed by `reachy/config.py`'s `load_config(path) -> ReachyConfig`:
+The file carries the shared sections (`wica`, `asr`, optional `vision` — [configuration.md](configuration.md)) plus one of this embodiment's own, parsed by `reachy/config.py`'s `from_data(data, app, *, path) -> ReachyConfig`, which the one loader calls for a file with a `reachy` section:
 
 ```json
 {
@@ -65,7 +64,7 @@ class ReachyConfig:
 - `face_detection` — the bridge's **opt-in face detection** (`reachy-mini-bridge/specs/vision/perception.md`): `detector` names what finds the faces in the camera feed's frames — `null` (the default: nothing is detected, no model is loaded), `"yunet"` (the bridge's shipped detector, upstream's own model; nothing to install, its weights a Hugging Face download on first use) or `"custom"` (a detector registered from code; not used here) — `enabled` (default `false`) whether the detection loop runs from session entry for the caller's sake (`bridge.faces`, the observable face report), `score_threshold` (default `null` = upstream's own, 0.6 today; the confidence the shipped detector keeps a face from, strictly between 0 and 1 — the committed template states `0.6` so the knob is in front of whoever tunes it: raised against posters and reflections, lowered to catch faces farther away), `max_distance_m` (default `null` = no limit; how far from the robot's camera a face may be to count, in metres — **the distance gate on the people**: the bridge drops a face beyond it before its tracks, so it is in no report, is never one of the people present, is not boxed on the page and is never followed, and a person already present is kept through a margin of an eighth of the limit beyond it, then leaves as `"left"`; the committed template states `2.0`, so that people passing at the back of a room neither wake the agent nor draw the head), and the detector's cost knobs: `width` (default `640`, the width the shipped detector subsamples each frame to; `null` = the full frame) and `target_fps` (default `null` = once per new camera frame; a ceiling on detections per second — the wireless robot's lever). Detection needs no motors. **With a detector configured, this embodiment runs detection for the whole session whatever `enabled` says** (`enter()` step 5): the people the agent is told about are the bridge's people present (`bridge.people`), which exist only while detection runs, and tracking alone would not keep it running — `stop_head_tracking()` with detection off stops the loop and every person leaves.
 - `motion` — presence, the idle mode (`"breathing"` by default, else `"hold"` / `"custom"`), wobbling — the bridge's own aliveness, none of it agent-facing — and tracking, whose switch and target are the agent's (below). `presence` and `wobbling` default `true`; **`tracking` is an object, off by default (`enabled: false`), and needs a detector** — its other fields are the bridge's tracking posture (mirroring, approach, personal space, frame delay), left at the bridge's defaults — the bridge's own head tracker is a client of the detection loop, so `tracking.enabled: true` with `face_detection.detector` `null` is a bridge `ConfigError`, as is a `tracking` written as a boolean (surfacing as `ValueError` from `load_config`, the file named). **Tracking is the agent's, so the committed template starts it off** (`tracking.enabled: false`) with `yunet` configured: the agent starts and stops it through `start_tracking` / `stop_tracking` (below), choosing whom to follow. `tracking`'s other fields — the posture — stay the config's: the agent says *whether* and *whom*, the config *how*. A config with `tracking.enabled: true` still loads and starts the session tracking the bridge's automatic choice, until the agent says otherwise. A deployment with no `face_detection.detector` has neither the people input nor the tracking Commands.
 
-Absent `reachy` section ⇒ `ReachyMiniConfig()` (the `real` backend, upstream defaults, no voice). Its validation errors are the bridge's `ConfigError`, a `ValueError` subclass, so `load_config`'s one error type holds. The section is the one place that imports `reachy_mini` at load (lazily, to validate `robot` keys against upstream's signature). The ASR config's `audio_source` is `{"type": "custom"}` here (no local device is opened; the mic is the embodiment's); the ASR module needs no matching rate, since the mic source declares `bridge.mic_sample_rate` and the engine converts. Any top-level key outside `wica`/`asr`/`vision`/`reachy` — a `tts`, `audio_processing` or `camera` section — is rejected.
+The `reachy` section is what selects this body, so it is always there; `{}` ⇒ `ReachyMiniConfig()` (the `real` backend, upstream defaults, no voice). Its validation errors are the bridge's `ConfigError`, a `ValueError` subclass, so `load_config`'s one error type holds. The section is the one place that imports `reachy_mini` at load (lazily, to validate `robot` keys against upstream's signature). The ASR config's `audio_source` is `{"type": "custom"}` here (no local device is opened; the mic is the embodiment's); the ASR module needs no matching rate, since the mic source declares `bridge.mic_sample_rate` and the engine converts. A `tts`, `audio_processing` or `camera` section next to `reachy` is refused: the robot has its own voice, microphone and camera ([configuration.md](configuration.md), "Rules across sections").
 
 ## `ReachyEmbodiment`
 
@@ -336,17 +335,7 @@ class RobotControl:
 
 ## Entry point
 
-`wica_interaction.reachy.app:main` — `wica-interaction-reachy` in `[project.scripts]`:
-
-```python
-def _load(path: str) -> tuple[AppConfig, Embodiment]:
-    config = load_config(path)
-    return config.app, ReachyEmbodiment(config)
-
-
-def main() -> None:
-    run_app(description="Talk to a WICA-driven Reachy Mini.", load=_load)
-```
+The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecycle"): its `embodiment_for` constructs a `ReachyEmbodiment` from a `ReachyConfig`. This package, and the bridge with it, is imported only for a file with a `reachy` section; without the `reachy` extra such a file opens the page with a banner line naming it ([configuration.md](configuration.md), "Loading").
 
 `run_app` ([app.md](app.md)) requires `--config`: the committed `config.reachy.example.json` is a template (the Hugging Face Hub agent, the local `mlx-audio` recognizer and `phonon` voice, a simulator daemon the bridge spawns itself with the webcam as its camera, the shipped `yunet` face detector with detection on, every motion switch shown at its default — head tracking off, the agent's to start —, vision on; the `reachy` section keeps to the fields that matter here and leaves the rest at the bridge's defaults) to copy and point at what you drive — `"real"` for the physical robot, `"sim"` for the MuJoCo simulator, `"fake"` (with no `daemon` block) for offline development.
 
@@ -364,7 +353,7 @@ Like the computer persona, it says nothing about hands: the "Hand signs" section
 
 `tests/reachy/` — the bridge's `fake` backend or a fake `ReachyMiniBridge` (no daemon, no hardware, no cloud):
 
-- **Config:** `load_config` yields `AppConfig` + a `ReachyMiniConfig`; the `reachy` section absent ⇒ the bridge's defaults; a bridge validation error (`daemon.spawn` on `fake`, an unknown key, `motion.tracking.enabled: true` with no `face_detection.detector`, a boolean `motion.tracking`) surfaces as `ValueError`; a `face_detection` block reaches `config.reachy.face_detection` (detector, switch, score threshold, range and cost knobs); a `max_distance_m` that is not a positive number surfaces as `ValueError`; a `score_threshold` outside (0, 1) surfaces as `ValueError`; a `tts` or `camera` top-level section is rejected; **the committed reachy template loads**.
+- **Config:** `load_config` yields `AppConfig` + a `ReachyMiniConfig`; an empty `reachy` section ⇒ the bridge's defaults; a bridge validation error (`daemon.spawn` on `fake`, an unknown key, `motion.tracking.enabled: true` with no `face_detection.detector`, a boolean `motion.tracking`) surfaces as `ValueError`; a `face_detection` block reaches `config.reachy.face_detection` (detector, switch, score threshold, range and cost knobs); a `max_distance_m` that is not a positive number surfaces as `ValueError`; a `score_threshold` outside (0, 1) surfaces as `ValueError`; a `tts`, `audio_processing` or `camera` section next to it is refused; **the committed reachy template loads**.
 - **Enter / members:** with a fake bridge, `enter()` starts it once (`running` reads `True`), `voice` is the `say`, `mic` is a `RobotMicSource` over it, `commands()` are the three actions with `play_emotion` described by the fetched names, `prompt_addendum` names every emotion and the `play_emotion` command; a `start()` that raises propagates out of `enter()`, carrying the offline hint on a non-`fake` backend and untouched on `fake`; a failing `list_emotions` degrades to `Robot: emotions unavailable` with the plain docstring and an empty addendum; `synthesizer_error` (or no `tts` block) yields the `TTS:` line while the voice stays wired; `exit()` stops the bridge (`running` reads `False`).
 - **`say`:** WICA reads the voice as a streaming output Command; a tag's pieces reach `bridge.say_stream` and `say` returns `"OK"`; the first words reach the bridge before the tag closes and `say` returns only after it; an empty, `""`, whitespace-only or punctuation-only tag returns the empty-text error without calling it; an exception maps to `"TTS error: …"`.
 - **`RobotMicSource`:** `start()` returns a queue receiving the bridge's chunks in order; `stop()` cancels the pump; a raising or ending stream sets `capture_error`, a restart clears it; undrained, only the newest `maxsize` chunks are kept; a second `start()` without `stop()` leaves one stream open.

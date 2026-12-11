@@ -46,7 +46,7 @@ The framework's built-in checks cover the primer: every input answered, no `noop
 
 ## Running it
 
-As designed, a third entry point, `wica-interaction-bench`, wraps the framework's CLI: `--config` picks the body file (the reachy one by default), and the rest are the framework's flags:
+As designed, a second entry point, `wica-interaction-bench`, wraps the framework's CLI: `--config` picks the body file (the reachy one by default), and the rest are the framework's flags:
 
 ```
 wica-interaction-bench [--config benchmarks/config.reachy.json]

@@ -1,21 +1,21 @@
 # Configuration reference
 
-The whole app is stood up from **one JSON file**: the sections every embodiment shares (`wica`, `asr`, `vision`) plus the sections of the body the file is for (`tts`, `audio_processing`, `camera` for the computer; `reachy` for the robot). Switching the model, the voice, the speech recognizer, the robot backend, the camera or the persona is a file edit. This page is the file section by section; the design is [specs/configuration.md](../../specs/configuration.md).
+The whole app is stood up from **one JSON file**: the sections every embodiment shares (`wica`, `asr`, `vision`) plus the sections of the body the file is for (`tts`, `audio_processing`, `camera` for the computer; `reachy` for the robot). The file is also what says which body runs. Switching the model, the voice, the speech recognizer, the robot backend, the camera or the persona is a file edit. This page is the file section by section; the design is [specs/configuration.md](../../specs/configuration.md).
 
 Each engine section is **that engine's own document, nested verbatim**: the `wica` section is a WICA config, `asr.engine` an asr-engine engine block, `tts.engine` a tts-engine engine block, `reachy` a reachy-mini-bridge config. The app hands each to its owner's loader, so every field, default and validation rule is the engine's, and this page summarizes the fields you will touch and links to the engine's own reference for the rest. The two sections the app owns, `vision` and the computer's `audio_processing` / `camera`, are complete here.
 
-## One file per embodiment
+## One file, one body
 
-| Command | Template | Sections |
+| Body | Template | Sections |
 |---|---|---|
-| `wica-interaction-computer` | [config.computer.example.json](../../config.computer.example.json) | `wica`, `asr`, `vision`, `tts`, `audio_processing`, `camera` |
-| `wica-interaction-reachy` | [config.reachy.example.json](../../config.reachy.example.json) | `wica`, `asr`, `vision`, `reachy` |
+| the computer | [config.computer.example.json](../../config.computer.example.json) | `wica`, `asr`, `vision`, `tts`, `audio_processing`, `camera` |
+| the Reachy Mini | [config.reachy.example.json](../../config.reachy.example.json) | `wica`, `asr`, `vision`, `reachy` |
 
-`--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`system_prompt_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
+One command runs every body: `uv run wica-interaction --config <file>`. `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`system_prompt_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
 
 The templates spell out the app's own `vision` and `audio_processing` sections in full. The robot's `reachy` section, long otherwise, keeps to the fields that matter here and shows each motion switch, on or off; every field left out takes its owner's default, documented on the pages linked below.
 
-Which body runs is decided by the command, not by the file: each command accepts its own sections only, so a reachy file handed to the computer command is rejected on its `reachy` key rather than silently ignored ([What a loader rejects](#what-a-loader-rejects)).
+**Which body runs is decided by the file.** A `reachy` section makes it the robot's; a file without one is the computer's. A section that is absent and one set to `null` are the same: off. Only `wica` is required: without `asr` nothing listens and you type, without `tts` the computer answers in text, without `vision` no hand is watched. The robot has its own voice, microphone and camera, set in its section, so a file holding `reachy` together with `tts`, `audio_processing` or `camera` is refused rather than half applied; `audio_processing` needs `asr`, whose microphone it cleans ([What a loader rejects](#what-a-loader-rejects)). The command needs the extra of the body its file describes, and only that one ([install.md](install.md#extras)).
 
 ## What the templates run, and the other choices
 
@@ -260,8 +260,10 @@ A variable that is unset does not fail the load: it fails that engine's build, a
 Everything a loader can raise for a bad file is one `ValueError`, so the app opens in degraded mode with the message in the banner rather than crashing:
 
 - a file that is missing, unreadable, not JSON, or not a JSON object;
-- a missing `wica` or `asr` section, or an `asr` section without an `engine` block;
-- a top-level key the command does not accept: `reachy` in a computer file; `tts`, `audio_processing` or `camera` in a reachy file; anything misspelt;
+- a missing `wica` section, or an `asr` section without an `engine` block;
+- a top-level key that is no section of the app: anything misspelt;
+- sections that do not go together: `reachy` with `tts`, `audio_processing` or `camera`; `audio_processing` without `asr`;
+- a body whose extra is not installed: a `reachy` section without the `reachy` extra, the message naming it;
 - an engine section its owner rejects, with the owner's own message: an unknown `agent` key, both `system_prompt` and `system_prompt_file`, a `daemon.spawn` on the `fake` backend, `motion.tracking.enabled` with no `face_detection.detector`, a `motion.tracking` written as a boolean;
 - in the app-owned sections, an unknown key, a wrong type, or an out-of-range value, naming the file and the field: `vision.threshold` outside `[0, 1]`, `max_hands` below 1 or not an integer, a negative `hold_s` or `release_hold_s`, a `camera.device` that is neither an int nor a string, a `noise_suppression.level` outside `0` to `3`.
 

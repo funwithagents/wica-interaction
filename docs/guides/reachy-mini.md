@@ -67,7 +67,7 @@ Presence, breathing and wobbling are the bridge's own aliveness between actions,
 ## Running it
 
 ```
-uv run wica-interaction-reachy --config config.reachy.example.json
+uv run wica-interaction --config config.reachy.example.json
 ```
 
 The template needs `WICA_HF_TOKEN` for the agent; the speech recognizer (`mlx-audio`, Apple silicon) and the `phonon` voice run on this machine and need no key ([keys](../reference/configuration.md#keys-stay-in-the-environment)). The `reachy` section keeps to the fields that matter here, every motion switch shown, and leaves the rest at the bridge's defaults; another provider, or another machine, is in [configuration.md](../reference/configuration.md#what-the-templates-run-and-the-other-choices). The page is titled `WICA Interaction — Reachy Mini` and laid out as the computer's ([computer.md](computer.md#running-it)); the speech recognizer listens through the robot's microphone, which the app hands the engine itself.

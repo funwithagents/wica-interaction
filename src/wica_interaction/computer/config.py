@@ -1,31 +1,22 @@
 """The computer embodiment's config: the shared sections plus its voice, mic processing and webcam.
 
-``load_config`` reads the file once, validates the shared part through
-``wica_interaction.config.load_app_config`` (which also rejects any section outside this
-embodiment's set — a ``reachy`` section in a computer file is an error, not a silent no-op), and
-parses this embodiment's own: ``tts`` (optional, delegated verbatim to tts-engine's loader; absent,
-the agent's replies are shown on the page and nothing is spoken), ``audio_processing`` (optional, app-owned — it is a bridge between two engines, not an engine) and
-``camera`` (optional, the webcam the gesture input reads). See specs/computer-embodiment.md and
+``from_data`` is what ``wica_interaction.config.load_config`` calls for a file naming no robot: it
+parses this body's own sections — ``tts`` (optional, delegated verbatim to tts-engine's loader;
+absent, the agent's replies are shown on the page and nothing is spoken), ``audio_processing``
+(optional, app-owned — it is a bridge between two engines, not an engine) and ``camera`` (optional,
+the webcam the gesture input reads). See specs/computer-embodiment.md and
 specs/audio-processing.md.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar, Literal
 
 from tts_engine.config import TTSEngineConfig
 
-from wica_interaction.config import (
-    SHARED_SECTIONS,
-    AppConfig,
-    engine_block,
-    load_app_config,
-    read_config_file,
-)
-
-# Every top-level key a computer config file may carry.
-SECTIONS = SHARED_SECTIONS | {"tts", "audio_processing", "camera"}
+from wica_interaction.config import AppConfig, engine_block
 
 _CAMERA_KEYS = frozenset({"device"})
 _AUDIO_PROCESSING_KEYS = frozenset({"echo_cancellation", "noise_suppression"})
@@ -111,6 +102,8 @@ class CameraConfig:
 class ComputerConfig:
     """This embodiment's whole config: the shared sections plus its voice, processing and webcam."""
 
+    body: ClassVar[Literal["computer"]] = "computer"
+
     app: AppConfig
     # `None`: no `tts` section, so no voice — the replies are text on the page.
     tts_engine: TTSEngineConfig | None
@@ -134,18 +127,14 @@ class ComputerConfig:
         )
 
 
-def load_config(path: str) -> ComputerConfig:
-    """Load the composed config at *path* for the computer embodiment.
+def from_data(data: Mapping[str, Any], app: AppConfig, *, path: str) -> ComputerConfig:
+    """This body's config from the parsed file *data* and its shared part *app*.
 
-    Raises ``ValueError`` if the file is missing, is not a JSON object, lacks a required section
-    (``wica``, ``asr``), or carries a section this embodiment does not know. ``tts`` is optional:
-    absent or ``null``, the config has no voice (``tts_engine`` is ``None``); present, it must be a
-    tts-engine document. Field-level errors propagate from the owners' loaders unchanged
-    (tts-engine's ``ConfigError`` is a ``ValueError`` subclass, so the one error type holds for
-    ``tts`` too).
+    ``tts`` is optional: absent or ``null``, the config has no voice (``tts_engine`` is ``None``);
+    present, it must be a tts-engine document. Field-level errors propagate from the owners'
+    loaders unchanged (tts-engine's ``ConfigError`` is a ``ValueError`` subclass, so the one error
+    type holds for ``tts`` too).
     """
-    data = read_config_file(path)
-    app = load_app_config(data, path=path, sections=SECTIONS)
     return ComputerConfig(
         app=app,
         tts_engine=(
