@@ -12,7 +12,7 @@ import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from asr_engine.audio import AudioCapture, AudioFormat, AudioSource
 from asr_engine.config import ASREngineConfig, AudioSourceConfig
@@ -28,6 +28,9 @@ from wica_interaction.capability import (
     ParseContext,
 )
 from wica_interaction.mic import MutableMic
+
+if TYPE_CHECKING:
+    from wica_interaction.latency import LatencyCollector
 
 SPEECH_INPUT = "speech_input"
 
@@ -182,46 +185,68 @@ class HearingType:
     def build(
         self, name: str, settings: ASREngineConfig, context: BuildContext
     ) -> Capability:
-        """The engine over the body's mic, wrapped in the mutable mic; the bridge over the engine.
-        An engine that cannot be built (a key unset, a module's extra missing) raises: that costs
-        ``hearing`` only."""
+        """``build_hearing`` over the body's mic. An engine that cannot be built (a key unset, a
+        module's extra missing) raises: that costs ``hearing`` only."""
         body = context.embodiment
-        factory: AsrEngineFactory = context.asr_engine_factory or build_asr_engine
-        producer = _Hearing()
-        wrapper = MutableMic(body.mic)
-        engine = factory(settings, wrapper)
-        latency = context.latency
-        bridge = AsrBridge(
-            engine,
-            on_final_segment=producer.final,
+        return build_hearing(
+            settings,
+            mic=body.mic,
             mic_error=lambda: body.mic_error,
-            # The engine keeps its trigger words private; `start_dictation`'s reply names them.
-            trigger_words=settings.segmentation.trigger_words,
-            # The person speaking, for the latency timeline's You row.
-            on_speech=latency.speech if latency is not None else None,
-        )
-        producer.bridge = bridge
-        return Capability(
+            latency=context.latency,
+            engine_factory=context.asr_engine_factory or build_asr_engine,
             name=name,
-            description="Hear what people say, and take a longer dictated passage on request",
-            entries=(
-                InputEntry(
-                    key=SPEECH_INPUT,
-                    type=str,
-                    serialize_fn=_speech_input,
-                    triggers_llm_call=True,
-                    ttl=SPEECH_INPUT_TTL,
-                    display_fn=lambda value: f'🗣️ "{value}"',
-                ),
-            ),
-            commands=(bridge.start_dictation, bridge.stop_dictation),
-            instructions=DICTATION_SECTION,
-            producer=producer,
-            state=HearingState(
-                bridge=bridge,
-                mic=wrapper if listens_through(settings, wrapper) else None,
-            ),
         )
+
+
+def build_hearing(
+    engine_config: ASREngineConfig,
+    *,
+    mic: AudioSource | None,
+    mic_error: Callable[[], str | None] | None = None,
+    latency: LatencyCollector | None = None,
+    engine_factory: AsrEngineFactory = build_asr_engine,
+    name: str = "hearing",
+) -> Capability:
+    """The ``hearing`` capability from code (specs/session.md, "Capabilities from code").
+
+    The engine reads *mic* (a body's mic) through the mutable mic the person can mute; with *mic*
+    ``None``, the mutable mic opens the input device *engine_config* names. *mic_error* says why
+    capture died (a body's ``mic_error``), *latency* receives the person's speech for the latency
+    view. The state is a ``HearingState``. An engine that cannot be built raises."""
+    producer = _Hearing()
+    wrapper = MutableMic(mic)
+    engine = engine_factory(engine_config, wrapper)
+    bridge = AsrBridge(
+        engine,
+        on_final_segment=producer.final,
+        mic_error=mic_error,
+        # The engine keeps its trigger words private; `start_dictation`'s reply names them.
+        trigger_words=engine_config.segmentation.trigger_words,
+        # The person speaking, for the latency timeline's You row.
+        on_speech=latency.speech if latency is not None else None,
+    )
+    producer.bridge = bridge
+    return Capability(
+        name=name,
+        description="Hear what people say, and take a longer dictated passage on request",
+        entries=(
+            InputEntry(
+                key=SPEECH_INPUT,
+                type=str,
+                serialize_fn=_speech_input,
+                triggers_llm_call=True,
+                ttl=SPEECH_INPUT_TTL,
+                display_fn=lambda value: f'🗣️ "{value}"',
+            ),
+        ),
+        commands=(bridge.start_dictation, bridge.stop_dictation),
+        instructions=DICTATION_SECTION,
+        producer=producer,
+        state=HearingState(
+            bridge=bridge,
+            mic=wrapper if listens_through(engine_config, wrapper) else None,
+        ),
+    )
 
 
 HEARING = HearingType()

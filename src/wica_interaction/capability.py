@@ -43,11 +43,15 @@ class InputEntry:
     """One World entry a capability owns: what ``world.register`` takes, and how the transcript
     names it. The wording is the capability's, so it is declared here, with it.
 
-    ``display_fn`` turns a value into the transcript's label (``None``: the page's default)."""
+    ``display_fn`` turns a value into the transcript's label (``None``: the page's default).
+    ``include_in_prompt=False`` keeps the entry out of every prompt: a capability's own state that
+    its other parts read and the model does not need (specs/session.md, "Entries out of the
+    prompt")."""
 
     key: str
     type: type
     serialize_fn: Callable[[Any, Any], Content]
+    include_in_prompt: bool = True
     triggers_llm_call: bool = False
     trigger_condition_fn: Callable[[Any, Any], bool] | None = None
     ttl: timedelta | None = None

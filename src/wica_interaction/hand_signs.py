@@ -25,7 +25,9 @@ from wica_interaction.capability import (
     ParseContext,
 )
 from wica_interaction.gesture_input import (
+    CameraFeed,
     GestureInput,
+    GestureModels,
     hand_signs_prompt_section,
     sign_shown,
 )
@@ -152,45 +154,65 @@ class HandSignsType:
     def build(
         self, name: str, settings: HandSignsConfig, context: BuildContext
     ) -> Capability:
-        """A ``GestureInput`` over the body's camera. Construction loads no model and opens no
-        camera (both happen on start), so a raise here is a programming or config error: it costs
-        ``hand_signs`` only."""
-        producer = _HandSigns()
-        gesture = GestureInput(
+        """``build_hand_signs`` over the body's camera. A raise here is a programming or config
+        error: it costs ``hand_signs`` only."""
+        return build_hand_signs(
             context.embodiment.camera(fps=settings.fps),
-            on_gesture=producer.on_gesture,
-            threshold=settings.threshold,
-            fps=settings.fps,
-            max_hands=settings.max_hands,
-            hold_s=settings.hold_s,
-            release_hold_s=settings.release_hold_s,
-            device=settings.device,
+            settings,
             models=context.gesture_models,
-        )
-        producer.gesture = gesture
-        # One entry per hand the pipeline can publish, so two hands are two states the agent reads
-        # side by side. Coalescing is not bypassed: two hands changing on the same frame make one
-        # reasoning step.
-        entries = tuple(
-            InputEntry(
-                key=f"hand_gesture_{hand}",
-                type=str,
-                serialize_fn=_hand_gesture(hand),
-                triggers_llm_call=True,
-                trigger_condition_fn=sign_shown,
-                ttl=HAND_GESTURE_TTL,
-                display_fn=lambda value, hand=hand: f"✋ hand {hand}: {value}",
-            )
-            for hand in range(1, settings.max_hands + 1)
-        )
-        return Capability(
             name=name,
-            description="See the hand signs a camera detects (stop, like, ok, counts…)",
-            entries=entries,
-            instructions=hand_signs_prompt_section(),
-            producer=producer,
-            state=gesture,
         )
+
+
+def build_hand_signs(
+    camera: CameraFeed,
+    settings: HandSignsConfig | None = None,
+    *,
+    models: GestureModels | None = None,
+    name: str = "hand_signs",
+) -> Capability:
+    """The ``hand_signs`` capability from code (specs/session.md, "Capabilities from code"): a
+    ``GestureInput`` over *camera* (a body's ``camera(fps=…)``), with *settings* (the defaults when
+    ``None``). Construction loads no model and opens no camera, both happen on start; calling
+    ``preload_mediapipe`` and ``preload_transformers`` first is the caller's (specs/gesture-input.md,
+    "App integration"). The state is the ``GestureInput``."""
+    settings = settings if settings is not None else HandSignsConfig()
+    producer = _HandSigns()
+    gesture = GestureInput(
+        camera,
+        on_gesture=producer.on_gesture,
+        threshold=settings.threshold,
+        fps=settings.fps,
+        max_hands=settings.max_hands,
+        hold_s=settings.hold_s,
+        release_hold_s=settings.release_hold_s,
+        device=settings.device,
+        models=models,
+    )
+    producer.gesture = gesture
+    # One entry per hand the pipeline can publish, so two hands are two states the agent reads side
+    # by side. Coalescing is not bypassed: two hands changing on the same frame make one reasoning
+    # step.
+    entries = tuple(
+        InputEntry(
+            key=f"hand_gesture_{hand}",
+            type=str,
+            serialize_fn=_hand_gesture(hand),
+            triggers_llm_call=True,
+            trigger_condition_fn=sign_shown,
+            ttl=HAND_GESTURE_TTL,
+            display_fn=lambda value, hand=hand: f"✋ hand {hand}: {value}",
+        )
+        for hand in range(1, settings.max_hands + 1)
+    )
+    return Capability(
+        name=name,
+        description="See the hand signs a camera detects (stop, like, ok, counts…)",
+        entries=entries,
+        instructions=hand_signs_prompt_section(),
+        producer=producer,
+        state=gesture,
+    )
 
 
 HAND_SIGNS = HandSignsType()

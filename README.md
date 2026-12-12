@@ -40,6 +40,7 @@ Speech in is a live speech recognizer, speech out real audio, and the robot real
 | **Watch it work** | A Gradio page: the conversation with every Command's execution state live, the live speech recognition and the Vision line, a typed-text box, and WICA's World and reaction panels behind a debug toggle |
 | **See how long it takes to react** | Every reaction measured from the end of the person's input to its first effect, the first sound or the robot moving, each step on the way named: a glance line and a live timeline above the conversation, the statistics, a table and a waterfall per reaction on a Latency tab ([docs/guides/latency.md](docs/guides/latency.md)) |
 | **Opens even when degraded** | A missing key, an absent extra, a robot that cannot be reached: each lands as one banner line, and what still works keeps working, typed text driving the agent at the least ([docs/guides/troubleshooting.md](docs/guides/troubleshooting.md#the-banner)) |
+| **A library too** | The bodies and the capabilities can be reused by another program with its own page: a `Session` holds a body, the capabilities added to it and the agent ([docs/guides/library.md](docs/guides/library.md)) |
 
 ## Install
 
@@ -90,7 +91,7 @@ Start at [docs/index.md](docs/index.md), the documentation by task. The pages us
 | [docs/reference/configuration.md](docs/reference/configuration.md) | The one JSON file section by section, the templates, what a loader rejects |
 | [docs/reference/install.md](docs/reference/install.md) | Every extra, the platforms, the system packages, the first-run downloads |
 | [docs/reference/agent.md](docs/reference/agent.md) | What the model sees and can do: the World entries, the Commands, the persona sections, the transcript |
-| [docs/guides/](docs/index.md#by-task) | The computer, the Reachy Mini, hand signs, dictation, personas, latency, benchmarking (planned, not built yet), limits, troubleshooting |
+| [docs/guides/](docs/index.md#by-task) | The computer, the Reachy Mini, hand signs, dictation, personas, latency, benchmarking (planned, not built yet), limits, troubleshooting, the library |
 
 ## How it is developed
 

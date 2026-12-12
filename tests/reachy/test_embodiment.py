@@ -170,6 +170,9 @@ def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
             people = _capability(embodiment, "people")
             assert isinstance(people.producer, PeopleInput)
             assert people.entries == people.producer.entries
+            assert (
+                people.state is people.producer
+            )  # what an app's UI reads of the people
             assert people.instructions.lstrip().startswith("## The people around you")
             tracking = _capability(embodiment, "tracking")
             assert _names(tracking.commands) == ["start_tracking", "stop_tracking"]

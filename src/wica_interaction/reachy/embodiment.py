@@ -305,6 +305,7 @@ class ReachyEmbodiment:
                     entries=people.entries,
                     instructions=people_prompt_section(),
                     producer=people,
+                    state=people,
                 )
             )
             if "tracking" in listed:

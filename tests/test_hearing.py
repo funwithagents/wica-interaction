@@ -25,6 +25,7 @@ from wica_interaction.hearing import (
     HEARING,
     SPEECH_INPUT,
     HearingState,
+    build_hearing,
 )
 from wica_interaction.mic import MutableMic
 
@@ -128,3 +129,36 @@ def test_an_engine_that_cannot_be_built_raises_from_build() -> None:
     )
     with pytest.raises(ValueError, match="DEEPGRAM_API_KEY"):
         HEARING.build("hearing", _parse({"module": {"type": "deepgram-v2"}}), context)
+
+
+def test_build_hearing_from_code_reads_the_mic_it_is_given() -> None:
+    """The factory an app calls without a config: the engine reads the given mic through the mute,
+    the capability takes the given name, and a final is delivered as for the type."""
+    mic = FakeAudioSource()
+    engine = FakeASREngine()
+    capability = build_hearing(
+        _parse({"module": {"type": "deepgram-v2"}}),
+        mic=mic,
+        engine_factory=asr_factory(engine),
+        name="ears",
+    )
+    assert capability.name == "ears"
+    assert isinstance(engine.audio_source, MutableMic)
+    assert engine.audio_source.wraps_a_source
+    state = capability.state
+    assert isinstance(state, HearingState) and state.mic is engine.audio_source
+    delivered: list[tuple[str, Any]] = []
+    producer = capability.producer
+    assert producer is not None
+
+    async def scenario() -> None:
+        await producer.start(lambda k, v: delivered.append((k, v)))
+        await engine.on_speech_segment(
+            SpeechSegment(
+                transcript="hi", is_final=True, end_reason="utterance", utterances=[]
+            )
+        )
+        await producer.stop()
+
+    asyncio.run(scenario())
+    assert delivered == [(SPEECH_INPUT, "hi")]
