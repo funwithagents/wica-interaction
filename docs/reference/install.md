@@ -21,7 +21,7 @@ uv sync --no-dev --extra reachy --extra reachy-sim --extra wica-huggingface-hub 
 # the same on a real Reachy Mini: no simulator
 uv sync --no-dev --extra reachy --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra vision
 
-# not on Apple silicon: swap the local recognizer for a hosted one (and set hearing.module to it)
+# not on Apple silicon: swap the local recognizer for a hosted one (and set the hearing definition's module to it)
 uv sync --no-dev --extra computer --extra wica-huggingface-hub --extra asr-deepgram --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
 
 # everything, one command

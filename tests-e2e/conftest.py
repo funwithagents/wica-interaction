@@ -213,12 +213,12 @@ def _computer(devices: Devices, out: Path, scenario: str) -> Iterator[E2E]:
     config_path = _fill(
         "computer.json",
         {
-            "embodiments.computer.mic.device": devices.mic,
-            "embodiments.computer.capabilities.speech.player.device": devices.speaker,
-            "embodiments.computer.audio_processing.echo_cancellation.enabled": (
+            "embodiments.computer.config.mic.device": devices.mic,
+            "embodiments.computer.config.tts.player.device": devices.speaker,
+            "embodiments.computer.config.audio_processing.echo_cancellation.enabled": (
                 devices.echo is not None
             ),
-            "embodiments.computer.camera.device": str(camera.path),
+            "embodiments.computer.config.camera.device": str(camera.path),
         },
         out / "config.json",
     )
@@ -289,7 +289,7 @@ def _reachy(
     host, port = live_daemon
     config_path = _fill(
         "reachy.json",
-        {"embodiments.reachy.reachy.robot": robot_options(host, port)},
+        {"embodiments.reachy.config.robot": robot_options(host, port)},
         out / "config.json",
     )
     config = load_config(str(config_path))

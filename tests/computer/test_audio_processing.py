@@ -521,12 +521,9 @@ def test_webrtc_noise_suppression_only_attenuates_stationary_noise() -> None:
 
 def _load_with(tmp_path: Path, section: object | None) -> ComputerConfig:
     """Load a valid computer file whose body carries *section* as its `audio_processing`."""
-    body: dict[str, Any] = {
-        "type": "computer",
-        "capabilities": {"speech": {"module": {"type": "elevenlabs"}}},
-    }
+    body_config: dict[str, Any] = {"tts": {"module": {"type": "elevenlabs"}}}
     if section is not None:
-        body["audio_processing"] = section
+        body_config["audio_processing"] = section
     config: dict[str, Any] = {
         "wica": {
             "agent": {
@@ -535,9 +532,17 @@ def _load_with(tmp_path: Path, section: object | None) -> ComputerConfig:
                 "system_prompt": "a voice assistant",
             }
         },
-        "embodiments": {"computer": body},
-        "capabilities": {"hearing": {"module": {"type": "deepgram-v2"}}},
-        "activated": {"embodiment": "computer", "capabilities": ["hearing", "speech"]},
+        "embodiments": {"computer": {"type": "computer", "config": body_config}},
+        "capabilities": {
+            "hearing": {
+                "type": "hearing",
+                "config": {"module": {"type": "deepgram-v2"}},
+            }
+        },
+        "activated": {
+            "embodiment": {"name": "computer", "capabilities": ["speech"]},
+            "capabilities": ["hearing"],
+        },
     }
     path = tmp_path / "app.json"
     path.write_text(json.dumps(config), encoding="utf-8")

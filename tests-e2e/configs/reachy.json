@@ -10,64 +10,72 @@
   "embodiments": {
     "reachy": {
       "type": "reachy",
-      "reachy": {
+      "config": {
         "backend": "sim",
         "robot": {},
-        "audio": {
-          "xvf3800": null
-        },
-        "motion": {
-          "presence": true,
-          "idle": "breathing",
-          "wobbling": true
-        }
-      },
-      "capabilities": {
-        "speech": {
+        "tts": {
           "module": {
             "type": "phonon",
             "voice": "Micah"
           }
         },
-        "robot_control": {},
-        "people": {
+        "audio": {
+          "xvf3800": null
+        },
+        "face_detection": {
           "detector": "yunet",
+          "enabled": true,
           "width": 640,
           "score_threshold": 0.6,
           "target_fps": null
         },
-        "tracking": {
-          "enabled": false
+        "motion": {
+          "presence": true,
+          "idle": "breathing",
+          "wobbling": true,
+          "tracking": {
+            "enabled": false
+          }
         }
       }
     }
   },
   "capabilities": {
     "hearing": {
-      "module": {
-        "type": "deepgram-v2",
-        "api_key_env": "DEEPGRAM_API_KEY",
-        "model": "flux-general-en"
-      },
-      "dictation_default_segmentation_mode": "trigger_word"
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "deepgram-v2",
+          "api_key_env": "DEEPGRAM_API_KEY",
+          "model": "flux-general-en"
+        },
+        "dictation_default_segmentation_mode": "trigger_word"
+      }
     },
     "hand_signs": {
-      "threshold": 0.55,
-      "fps": 10,
-      "max_hands": 2,
-      "hold_s": 0.3,
-      "release_hold_s": 0.5,
-      "device": null
+      "type": "hand_signs",
+      "config": {
+        "threshold": 0.55,
+        "fps": 10,
+        "max_hands": 2,
+        "hold_s": 0.3,
+        "release_hold_s": 0.5,
+        "device": null
+      }
     }
   },
   "activated": {
-    "embodiment": "reachy",
+    "embodiment": {
+      "name": "reachy",
+      "capabilities": [
+        "speech",
+        "robot_control",
+        "people",
+        "tracking"
+      ]
+    },
     "capabilities": [
       "hearing",
-      "speech",
-      "robot_control",
-      "people",
-      "tracking",
       "hand_signs"
     ]
   }

@@ -29,8 +29,13 @@ def _file(body: dict, name: str = "body") -> dict:
     return {
         "wica": _AGENT,
         "embodiments": {name: body},
-        "capabilities": {"hearing": {"module": {"type": "deepgram-v2"}}},
-        "activated": {"embodiment": name, "capabilities": ["hearing"]},
+        "capabilities": {
+            "hearing": {
+                "type": "hearing",
+                "config": {"module": {"type": "deepgram-v2"}},
+            }
+        },
+        "activated": {"embodiment": {"name": name}, "capabilities": ["hearing"]},
     }
 
 
@@ -54,10 +59,10 @@ def test_wica_alone_runs_in_the_computer(tmp_path: Path) -> None:
 
 def test_a_reachy_definition_runs_in_the_robot(tmp_path: Path) -> None:
     config, embodiment = app.load(
-        _write(tmp_path, _file({"type": "reachy", "reachy": {"backend": "fake"}}))
+        _write(tmp_path, _file({"type": "reachy", "config": {"backend": "fake"}}))
     )
     assert isinstance(embodiment, ReachyEmbodiment)
-    assert config.activated == ("hearing",)
+    assert [d.name for d in config.capabilities] == ["hearing"]
     assert embodiment.display_name == "Reachy Mini"
 
 

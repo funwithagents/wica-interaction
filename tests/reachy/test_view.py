@@ -210,7 +210,7 @@ def test_the_robot_shows_its_camera_and_its_people_once_it_came_up() -> None:
             ReachyConfig(
                 name="reachy",
                 reachy=seeing_config(ScriptedFaces()),
-                capabilities=frozenset({"people"}),
+                capabilities=("people",),
             )
         )
         assert seeing.view() == EmbodimentView()
@@ -227,7 +227,7 @@ def test_the_robot_shows_its_camera_and_its_people_once_it_came_up() -> None:
             ReachyConfig(
                 name="reachy",
                 reachy=ReachyMiniConfig(backend="fake"),
-                capabilities=frozenset(),
+                capabilities=(),
             )
         )
         await blind.enter()

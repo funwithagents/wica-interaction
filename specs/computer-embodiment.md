@@ -14,34 +14,21 @@ tests:
 
 ## Purpose
 
-The agent embodied in **the machine the app runs on**: speech in from a local microphone, speech out through the local speakers via a `tts-engine` `TTSEngine`, optionally the mic cleaned by [audio processing](audio-processing.md) (WebRTC echo cancellation and noise suppression) and the person's hand signs read through a **webcam**. It provides one capability, `speech` ([capability.md](capability.md)), and has no actions beyond speaking. The voice is optional: a definition that does not list `speech` runs the same interaction with the agent's replies shown on the page and nothing spoken ("Without a voice", below). This is the former `vocal-interaction-wica` app, ported here as one implementation of the [Embodiment](embodiment.md) protocol; its persona is a plain voice assistant, [prompts/computer.md](../prompts/computer.md). It is the body of a definition whose `type` is `computer`, and of a file with `wica` alone ([configuration.md](configuration.md), "The shape"): `wica-interaction --config <file>`.
+The agent embodied in **the machine the app runs on**: speech in from a local microphone, speech out through the local speakers via a `tts-engine` `TTSEngine`, optionally the mic cleaned by [audio processing](audio-processing.md) (WebRTC echo cancellation and noise suppression) and the person's hand signs read through a **webcam**. It provides one capability, `speech` ([capability.md](capability.md)), and has no actions beyond speaking. The voice is optional: a file that does not activate `speech` runs the same interaction with the agent's replies shown on the page and nothing spoken ("Without a voice", below). This is the former `vocal-interaction-wica` app, ported here as one implementation of the [Embodiment](embodiment.md) protocol; its persona is a plain voice assistant, [prompts/computer.md](../prompts/computer.md). It is the body of a definition whose `type` is `computer`, and of a file with `wica` alone ([configuration.md](configuration.md), "The shape"): `wica-interaction --config <file>`.
 
 ## Configuration
 
-The body's definition, under `embodiments`, parsed by `computer/config.py`'s `from_definition(name, definition, *, path) -> ComputerConfig`, which the one loader calls for a definition whose `type` is `computer`:
+The `config` of the body's definition, under `embodiments`, parsed by `computer/config.py`'s `from_definition(name, config, *, capabilities, path) -> ComputerConfig`, which the one loader calls for a definition whose `type` is `computer`, with `capabilities` the activated ones of its catalogue (`speech`, or none):
 
 ```json
 "laptop": {
   "type": "computer",
-  "mic": {
-    "type": "input-device",
-    "device": null
-  },
-  "audio_processing": {
-    "echo_cancellation": {
-      "enabled": true,
-      "stream_delay_ms": 50
+  "config": {
+    "mic": {
+      "type": "input-device",
+      "device": null
     },
-    "noise_suppression": {
-      "enabled": false,
-      "level": 2
-    }
-  },
-  "camera": {
-    "device": 0
-  },
-  "capabilities": {
-    "speech": {
+    "tts": {
       "module": {
         "type": "phonon",
         "voice": "Miles"
@@ -49,6 +36,19 @@ The body's definition, under `embodiments`, parsed by `computer/config.py`'s `fr
       "player": {
         "device": null
       }
+    },
+    "audio_processing": {
+      "echo_cancellation": {
+        "enabled": true,
+        "stream_delay_ms": 50
+      },
+      "noise_suppression": {
+        "enabled": false,
+        "level": 2
+      }
+    },
+    "camera": {
+      "device": 0
     }
   }
 }
@@ -63,8 +63,11 @@ class CameraConfig:
 @dataclass
 class ComputerConfig:
     name: str  # the definition's name
+    capabilities: tuple[
+        str, ...
+    ]  # the activated ones of its catalogue: `speech`, or none
     mic: Mapping[str, Any]  # asr-engine's `audio_source` document
-    tts_engine: TTSEngineConfig | None  # None: `speech` not listed, no voice
+    tts_engine: TTSEngineConfig | None  # None: `speech` not activated, no voice
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
 
@@ -87,8 +90,9 @@ class ComputerConfig:
 - **`mic` (optional)**: where the microphone is, as asr-engine's `audio_source` document, verbatim (`{"type": "input-device", "device": …}`, or a file for a test). Absent: the default input device. It is here, not in the recognizer's settings, because it changes with the body. It is the body's `audio_source`, which `hearing` gives its recognizer; when the audio processing supplies the cleaned mic, the recognizer is told `custom` at build ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
 - **`audio_processing` (optional)**: absent ⇒ every feature off; the schema and semantics are in [audio-processing.md](audio-processing.md). It needs `hearing` activated ([configuration.md](configuration.md), "Rules").
 - **`camera` (optional)**: the webcam the `hand_signs` capability reads; `device` is what `cv2.VideoCapture` takes (an index, default `0`, or a path or URL). A non-object block, an unknown key, or a `device` that is neither an int nor a string raises `ValueError`, naming the file and the field.
-- **`capabilities` (optional)**: the one capability this body provides, `speech`. Its settings are a tts-engine `engine` block, verbatim, handed to `TTSEngineConfig.from_dict`: the provider (`module.type`: `elevenlabs`, `gradium`, `pocket`, …), its key reference and voice, and `player.device` (the speaker) are the engine's own schema. The provider named must have its extra installed (`tts-<name>`, [project.md](project.md), "Extras"). Not listed: `tts_engine` is `None` and the body has no voice ("Without a voice"). Any other name under `capabilities` is refused, naming `speech` as the one this body provides.
-- Any other key of the definition is refused.
+- **`tts` (optional; required when `speech` is activated)**: the voice, a tts-engine `engine` block, verbatim, handed to `TTSEngineConfig.from_dict`: the provider (`module.type`: `elevenlabs`, `gradium`, `pocket`, …), its key reference and voice, and `player.device` (the speaker) are the engine's own schema. The provider named must have its extra installed (`tts-<name>`, [project.md](project.md), "Extras"). `speech` activated with no `tts` is refused, naming the field. A `tts` present while `speech` is not activated is checked and left unused: `tts_engine` is `None` and the body has no voice ("Without a voice").
+- **The catalogue is `speech` alone**, which takes no settings: its voice is `tts`.
+- Any other key of the config is refused.
 
 ## `ComputerEmbodiment`
 
@@ -108,11 +112,11 @@ class ComputerEmbodiment:
 Construction does no I/O and opens no device; everything happens in `enter()`, on the app loop:
 
 1. **Audio processing.** When `config.processing_on` — noise suppression enabled, or echo cancellation enabled in a config that has a voice ([audio-processing.md](audio-processing.md), "Without a voice") — build the `AudioProcessingCoordinator` through `coordinator_factory` (the module's `build_coordinator`, [audio-processing.md](audio-processing.md), "Building the coordinator"). **Whatever** the factory raises is caught into `missing` as `Audio processing: …` — `ImportError` (the WebRTC binding or the resampler absent), `RuntimeError` (the ASR audio source is not an input device at the processor's 16 kHz mono linear16), or anything else a native audio dependency raises, per the protocol's rule ([embodiment.md](embodiment.md), "Degradation is per component") — and the embodiment carries on with no coordinator — the mic goes straight to ASR, the speakers straight to the player.
-2. **The voice**, only with `speech` listed. `TTSEngine(config.tts_engine, sink=coordinator.sink)` when echo cancellation is on (the far-end tap), plain `TTSEngine(config.tts_engine)` otherwise; then, with a sink, `coordinator.bind_far_rate(engine.sample_rate)` — the two-step the coordinator needs (the player and the resampler are built once the module's rate is known). The engine is kept for `say`. **Any** exception from that build — tts-engine's `ConfigError` (a key unset, a misconfigured module), `ImportError` (the provider's extra not installed — the SDK import is lazy inside the module), or whatever else a provider's constructor raises (a local model that fails to load) — is caught into `missing` as `TTS: …` and kept as the reason `say` reports; the body stays up, mic and camera included ([embodiment.md](embodiment.md), "Degradation is per component").
+2. **The voice**, only with `speech` activated. `TTSEngine(config.tts_engine, sink=coordinator.sink)` when echo cancellation is on (the far-end tap), plain `TTSEngine(config.tts_engine)` otherwise; then, with a sink, `coordinator.bind_far_rate(engine.sample_rate)` — the two-step the coordinator needs (the player and the resampler are built once the module's rate is known). The engine is kept for `say`. **Any** exception from that build — tts-engine's `ConfigError` (a key unset, a misconfigured module), `ImportError` (the provider's extra not installed — the SDK import is lazy inside the module), or whatever else a provider's constructor raises (a local model that fails to load) — is caught into `missing` as `TTS: …` and kept as the reason `say` reports; the body stays up, mic and camera included ([embodiment.md](embodiment.md), "Degradation is per component").
 
 The members:
 
-- **`capabilities()`**: with `speech` listed, one capability, `speech`, its `output` the bound `say` below, **always**: with no engine it stays wired and answers with the TTS error, the same contract as the robot's ([embodiment.md](embodiment.md), "A voice that failed to build stays wired"); its `effects` the voice's first sound ("Effects", below); no instructions (the persona file describes the spoken conversation). Without `speech`, `()`: the page provides the output ("Without a voice").
+- **`capabilities()`**: with `speech` activated, one capability, `speech`, its `output` the bound `say` below, **always**: with no engine it stays wired and answers with the TTS error, the same contract as the robot's ([embodiment.md](embodiment.md), "A voice that failed to build stays wired"); its `effects` the voice's first sound ("Effects", below); its instructions "How you speak" (`speaking_prompt_section`, [embodiment.md](embodiment.md), "Member by member"), saying the voice plays through the computer's speakers. Without `speech`, `()`: the page provides the output ("Without a voice").
 - **`mic`**: `coordinator.source` when a coordinator was built (the processed mic, whatever features are on), else `None`: the ASR engine opens its own capture from the `mic` document.
 - **`mic_error`**: the coordinator's `capture_error` when one was built: why the processed mic went silent (its pump failed — [audio-processing.md](audio-processing.md), "Near-end path"), `None` while healthy. Without a coordinator, always `None`: the direct capture of the device, when it dies, raises inside the engine, which reports it its own way.
 - **`camera(fps=…)`**: a `StreamFeed(WebcamSource(config.camera.device, fps=fps))`: the paced webcam source below, behind the gesture module's own `StreamProvider` adapter ([gesture-input.md](gesture-input.md), "`StreamFeed`"), so the hand stage samples a latest-value slot here as it does on the robot. `open()` starts the provider (which opens the webcam), `close()` stops it; `capture_error` is the source's.
@@ -130,10 +134,10 @@ async def say(self, text: OutputStream) -> str:
 
 ### Without a voice
 
-A definition that does not list `speech` is a body with no voice **by choice**: the person still talks to the agent (the mic, ASR and hand signs are unchanged) and reads its replies on the page. It is not a degraded start: nothing is added to `missing`, no banner line shows, and nothing of tts-engine is built.
+A file that does not activate `speech` is a body with no voice **by choice**: the person still talks to the agent (the mic, ASR and hand signs are unchanged) and reads its replies on the page. It is not a degraded start: nothing is added to `missing`, no banner line shows, and nothing of tts-engine is built.
 
 - **The output is the page's.** With no capability carrying an output, the page provides a text-only `say` and the "Your replies are shown as text" section ([capability.md](capability.md), "`page`"). Nothing of it is this body's.
-- **Echo cancellation is off**, whatever the file asks: nothing is played, so there is no echo. It is logged, not reported in `missing`, so leaving `speech` out of the template is enough. Noise suppression still runs ([audio-processing.md](audio-processing.md), "Without a voice").
+- **Echo cancellation is off**, whatever the file asks: nothing is played, so there is no echo. It is logged, not reported in `missing`, so leaving `speech` out of `activated` is enough. Noise suppression still runs ([audio-processing.md](audio-processing.md), "Without a voice").
 
 The `tts_engine` test seam counts as a voice: with an engine injected, the body provides `speech` whatever the config says.
 
@@ -172,15 +176,15 @@ The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecyc
 
 ## Persona
 
-[prompts/computer.md](../prompts/computer.md): a friendly voice assistant in a spoken conversation; it speaks only through `say`, may choose not to react, knows it can do only what its commands do and its own state only from their results and the World (the shared self-knowledge rules: asked to open an app or set a timer, it says it cannot), It says nothing about dictation or hands: the "Dictation" section is the `hearing` capability's and the "Hand signs" section the `hand_signs` capability's, each appended at startup when activated ([capability.md](capability.md), "The app's capabilities"), so the same file serves with and without them.
+[prompts/computer.md](../prompts/computer.md): a friendly voice assistant in a spoken conversation; it knows it can do only what its commands do and its own state only from their results and the World (the shared self-knowledge rules: asked to open an app or set a timer, it says it cannot). It says nothing about its voice, dictation or hands: "How you speak" is the `speech` capability's, "Dictation" the `hearing` capability's and "Hand signs" the `hand_signs` capability's, each appended at startup when activated ([capability.md](capability.md), "The app's capabilities"), so the same file serves with and without them.
 
 ## Testing
 
 `tests/computer/` — deterministic, no audio device, no camera, no provider ([testing.md](testing.md)):
 
-- **Config:** `load_config` on a file with a `computer` definition yields its `ComputerConfig`: `mic`, `tts_engine`, `audio_processing`, `camera`; `speech` not listed loads with `tts_engine` `None`, and echo cancellation asked for in such a file is not on while noise suppression still is; `mic` absent is the default input device, and `audio_source` is the `mic` document; a `camera` that is not an object or has an unknown key, a capability other than `speech` under `capabilities`, an unknown key in the definition: each raises `ValueError` naming the file; `camera` absent ⇒ device `0`; the `audio_processing` cases are in [audio-processing.md](audio-processing.md).
+- **Config:** `from_definition` and `load_config` on a file with a `computer` definition yield its `ComputerConfig`: `mic`, `tts_engine`, `audio_processing`, `camera`, the activated `capabilities`; `speech` not activated loads with `tts_engine` `None` (a `tts` present is still checked), and echo cancellation asked for in such a file is not on while noise suppression still is; `speech` activated with no `tts` is refused; `mic` absent is the default input device, and `audio_source` is the `mic` document; a `tts` or `camera` that is not an object, a `camera` with an unknown key, an unknown key in the config: each raises `ValueError` naming the file; `camera` absent ⇒ device `0`; the `audio_processing` cases are in [audio-processing.md](audio-processing.md).
 - **Voice:** with an injected fake `TTSEngine`, WICA reads the voice as a streaming output Command; a tag's pieces reach `say_stream` and `say` returns `"OK"`; the first words reach the engine before the tag closes and `say` returns only after it; an empty, `""`, whitespace-only or punctuation-only tag returns the empty-text error without calling the engine; what reaches the engine is the cleaned text; a `TTSError` maps to `"TTS error: …"`.
-- **Enter:** with a fake engine, `voice` is set, `mic` is `None` with processing off; a `coordinator_factory` returning a fake coordinator makes `mic` its `source`, and with echo cancellation on the engine is built with its `sink` and `bind_far_rate` is called with the engine's rate; a factory raising `ImportError`, or an exception nobody foresaw, degrades to `Audio processing: …` in `missing` with a still-working voice; `mic_error` is the coordinator's `capture_error`, and `None` without one; a `TTSEngine` build raising `ConfigError`, `ImportError` or any other exception degrades to `TTS: …` with `speech` still returned, its `say` returning the TTS error naming the cause; `speech` has no Commands and no instructions.
+- **Enter:** with a fake engine, `voice` is set, `mic` is `None` with processing off; a `coordinator_factory` returning a fake coordinator makes `mic` its `source`, and with echo cancellation on the engine is built with its `sink` and `bind_far_rate` is called with the engine's rate; a factory raising `ImportError`, or an exception nobody foresaw, degrades to `Audio processing: …` in `missing` with a still-working voice; `mic_error` is the coordinator's `capture_error`, and `None` without one; a `TTSEngine` build raising `ConfigError`, `ImportError` or any other exception degrades to `TTS: …` with `speech` still returned, its `say` returning the TTS error naming the cause; `speech` has no Commands, and its instructions are "How you speak", naming the computer's speakers.
 - **Webcam:** `WebcamSource` over an injected fake `OpenCVSource`-like object: `read()` paces to `fps`, the first read returning at once and a later one returning what the device holds when its interval ends (not a frame held back from its start); an `open()` that raises sets `capture_error` and a later success clears it; `close()` makes `read()` return `None` promptly; an open that completes after `close()` is released; a device whose stream ends after each frame (as an image file's does) is reopened in the same poll, delivering every poll with no `capture_error`, while a device that has delivered nothing yet is not reopened; a stream that ends and whose reopen fails sets `capture_error` (`camera open failed`), and the source heals once the device opens again. `camera(fps=…)` returns a `StreamFeed` whose `capture_error` is that webcam's (an unopenable device shows through it) and whose `open()` / `close()` open and close the device.
 
 - **Without a voice:** a definition without `speech` builds no engine, adds no `missing` line and returns no capability; echo cancellation alone builds no coordinator (`mic` is `None`), and with noise suppression the mic is the coordinator's source with no far rate bound. The page's text-only `say` is tested with the page ([capability.md](capability.md), "Testing").

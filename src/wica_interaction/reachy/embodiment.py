@@ -40,12 +40,17 @@ from wica_interaction.capability import Capability
 from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
     EmbodimentView,
+    speaking_prompt_section,
 )
 from wica_interaction.gesture_input import CameraFeed
 from wica_interaction.latency import EffectStart
 from wica_interaction.reachy.config import ReachyConfig
-from wica_interaction.reachy.people import PeopleInput, people_prompt_section
-from wica_interaction.reachy.robot_control import RobotControl, emotions_prompt_section
+from wica_interaction.reachy.people import (
+    PeopleInput,
+    people_prompt_section,
+    tracking_prompt_section,
+)
+from wica_interaction.reachy.robot_control import RobotControl, moving_prompt_section
 from wica_interaction.reachy.view import robot_view
 from wica_interaction.sayable import speakable
 
@@ -251,7 +256,7 @@ class ReachyEmbodiment:
         self._capabilities = self._build_capabilities(bridge)
 
     def _build_capabilities(self, bridge: ReachyMiniBridge) -> tuple[Capability, ...]:
-        """Each listed capability that came up (specs/reachy-embodiment.md, "The members")."""
+        """Each activated capability that came up (specs/reachy-embodiment.md, "The members")."""
         listed = self._config.capabilities
         built: list[Capability] = []
         control = RobotControl(
@@ -264,6 +269,7 @@ class ReachyEmbodiment:
                     name="speech",
                     description="Speak aloud out of the robot's speaker",
                     output=self.say,
+                    instructions=speaking_prompt_section("out of the robot's speaker"),
                     effects={
                         "say": EffectStart(
                             SPAN_SAY,
@@ -280,11 +286,7 @@ class ReachyEmbodiment:
                     name="robot_control",
                     description="Play the robot's emotions and manage its motors",
                     commands=actions[:3],
-                    instructions=(
-                        emotions_prompt_section(self._emotions)
-                        if self._emotions
-                        else ""
-                    ),
+                    instructions=moving_prompt_section(self._emotions),
                     effects={
                         "play_emotion": EffectStart(
                             SPAN_PLAY_EMOTION,
@@ -311,13 +313,14 @@ class ReachyEmbodiment:
                         name="tracking",
                         description="Follow a person with the robot's head",
                         commands=actions[3:],
+                        instructions=tracking_prompt_section(),
                         requires=("people",),
                     )
                 )
         return tuple(built)
 
     async def _see_people(self, bridge: ReachyMiniBridge) -> None:
-        """With ``people`` listed: the people input built (the lifecycle starts it once the agent
+        """With ``people`` activated: the people input built (the lifecycle starts it once the agent
         runs). Detection is already on for the whole session, since ``people`` enabled it in the
         bridge's config: the people the agent is told about exist only while it runs. A failure
         costs the people (and so ``tracking``), never the rest of the robot."""
@@ -337,7 +340,7 @@ class ReachyEmbodiment:
 
     def capabilities(self) -> Sequence[Capability]:
         """What the robot provides, built in ``enter()``: ``speech``, ``robot_control``,
-        ``people`` and ``tracking``, each when its definition lists it and it came up."""
+        ``people`` and ``tracking``, each when the config activates it and it came up."""
         return self._capabilities
 
     async def say(self, text: OutputStream) -> str:

@@ -53,22 +53,24 @@ The body's voice, `say`, is WICA's **output Command**, and the model does not ca
 | `start_tracking(person=None)` | follow a person with the head, to show whom the robot pays attention to; a number from `people_in_view` follows that person only, none follows whoever is in front | `"OK — your head now follows person <n>."` or `"… whoever is in front of you."`; `"Can't follow person <n>: they are not in view."` when they left meanwhile |
 | `stop_tracking()` | stop following; the head goes back to its idle movement | `"OK — your head no longer follows anyone."` |
 
-The computer registers no action Command: it has nothing to act with beyond speaking. There is no `list_emotions`: the names are given to the model up front, in the persona and in the tool description. Presence, breathing and wobbling are the bridge's, not the agent's; no Command touches them. Following a person is the agent's choice of *whom*; where the head aims while it follows is the bridge's. The tracking pair collides with nothing: it may go in one turn with speech or an emotion.
+The computer registers no action Command: it has nothing to act with beyond speaking. There is no `list_emotions`: the names are given to the model up front, in `robot_control`'s section and in the tool description. Presence, breathing and wobbling are the bridge's, not the agent's; no Command touches them. Following a person is the agent's choice of *whom*; where the head aims while it follows is the bridge's. The tracking pair collides with nothing: it may go in one turn with speech or an emotion.
 
 ## The persona: what is appended at startup
 
 The system prompt the model reads is composed once, before the agent starts, in this order:
 
 1. **The persona file** named by `wica.agent.system_prompt_file` ([configuration.md](configuration.md#wica-the-agent)), verbatim: `prompts/computer.md` or `prompts/reachy.md`.
-2. **Each activated capability's section**, in the order of `activated.capabilities` ([configuration.md](configuration.md#activated-what-runs)); the templates give:
+2. **Each activated capability's section**, the body's first, in the order of `activated` ([configuration.md](configuration.md#activated-what-runs)); the templates give:
+   - **"How you speak"** (`speech`): everything the person hears goes through `say`, written as a `<say>` tag, played through the computer's speakers or out of the robot's speaker; text outside the tag is never heard; short replies made to be heard; the choice not to react.
+   - **"How you move"** (the robot's `robot_control`): emotions kept for a real moment, the motors assumed on, no narrating; then **"Your emotions"**, every emotion the robot's library holds, read once from the bridge when the session opened. When the library could not be read, "Your emotions" is absent and the banner says `Robot: emotions unavailable`.
+   - **"The people around you"** (`people`): what the four people entries say, that a number is never said aloud, that arrivals and departures may be met or let pass.
+   - **"Following a person"** (`tracking`): how to follow someone with `start_tracking` and `stop_tracking`, whom, and when to stop.
    - **"Dictation"** (`hearing`): when to call `start_dictation`, that its reply says how the passage ends, and what an empty passage means.
-   - **"Your emotions"** (`robot_control`): every emotion the robot's library holds, read once from the bridge when the session opened. When the library could not be read, the section is absent and the banner says `Robot: emotions unavailable`.
-   - **"The people around you"** (`people`): what the four people entries say, that a number is never said aloud, that arrivals and departures may be met or let pass, that the robot likes its personal space and answers someone coming into it (a little surprised or uneasy) and stepping back out (relieved) out loud, and how to follow someone with `start_tracking`.
    - **"Hand signs"** (`hand_signs`): a camera detects hand gestures, the nine signs, that a sign state says a gesture was *just detected*, not by whom, and disappears a moment later, that hand numbers are not left and right, and the one instruction the vocabulary carries: on `stop`, cancel every running Command and start nothing new, then confirm out loud in the next turn. What `like`, `ok` or a count means is left to the agent on purpose.
 3. **The page's sections**, last: **"Typed text"** (a person may type instead of speaking), and, with no `speech` activated, **"Your replies are shown as text"**.
 4. **WICA's runtime primer**, appended by the framework: how to read the observations, that Commands run asynchronously and all the calls of one response run at once, that the person is addressed by writing a `<say>` tag (with the voice's description) and that text outside it is private, that `<noop/>` declines to react, and that a `<next>` note asks for another turn once the speech has been heard.
 
-Two and three come with the capabilities rather than the file, so a persona never describes hands it cannot see, people it cannot see, emotions it cannot play or a dictation it cannot take, and the same file serves with and without them. The dictation reply plays the same role for how a passage ends: the mode is the config's, so `start_dictation`'s reply tells the model, not the section ([../guides/personas.md](../guides/personas.md#what-not-to-write)).
+Two and three come with the capabilities rather than the file, so a persona never describes a voice it does not have, hands it cannot see, people it cannot see, emotions it cannot play or a dictation it cannot take, and the same file serves with and without them. The dictation reply plays the same role for how a passage ends: the mode is the config's, so `start_dictation`'s reply tells the model, not the section ([../guides/personas.md](../guides/personas.md#what-not-to-write)).
 
 ## What the transcript shows
 

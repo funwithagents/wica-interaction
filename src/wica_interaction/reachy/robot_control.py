@@ -15,7 +15,7 @@ there is one robot connection and one media session. ``commands()`` yields what 
 sees — except ``play_emotion``, which, when the emotion names are known, is wrapped as a ``Command``
 whose description **lists the valid names**. The names are a startup snapshot the app fetches once
 from ``bridge.list_emotions()`` (the bridge loads its library once per connection, so nothing changes
-mid-session) and also folds into the system prompt through ``emotions_prompt_section`` — so the model
+mid-session) and also folds into the system prompt through ``moving_prompt_section`` — so the model
 knows the names before its first turn, and there is no ``list_emotions`` command to spend a turn on
 (specs/reachy-embodiment.md, "`RobotControl` — the action commands").
 
@@ -59,16 +59,44 @@ _PLAY_EMOTION_DESCRIPTION = (
 
 
 def emotions_prompt_section(names: Sequence[str]) -> str:
-    """The persona addendum naming the emotions the robot can play — appended by the app to the
-    resolved system prompt at startup (specs/app.md, build step 3). The persona file itself only
-    says the list is "further down"; this is that list. Starts with a blank line so it reads as a
-    new section after the persona's last line."""
+    """The section naming the emotions the robot can play, part of ``robot_control``'s
+    instructions (``moving_prompt_section``) when the names could be read."""
     return (
-        "\n\n## Your emotions\n\n"
+        "## Your emotions\n\n"
         "The emotions you can play with `play_emotion`, by exact name: "
         + ", ".join(names)
         + ". These are the only ones; do not invent others."
     )
+
+
+def moving_prompt_section(emotions: Sequence[str] | None) -> str:
+    """``robot_control``'s instructions (specs/reachy-embodiment.md, "Persona"): how the robot
+    moves — its emotions and its motors — then, when the library could be read, the emotion names
+    (``emotions_prompt_section``)."""
+    listed = (
+        ' The names you can play are listed under "Your emotions" below; use only those.'
+        if emotions
+        else ""
+    )
+    section = (
+        "## How you move\n\n"
+        "You have a body. Use it sparingly and in support of the conversation, not at random:\n\n"
+        "- **Emotions.** `play_emotion` plays a short physical emotion (a recorded motion). Keep "
+        "it for a real moment — something delightful, surprising or touching — a few times in a "
+        "conversation at most: most replies have no emotion at all." + listed + "\n"
+        "- **Motors.** Your motors are on: just move, and never check their state first. Only if "
+        'a move comes back saying the motors are off, call `set_motors_state("enabled")` and '
+        "then play the move again. When you are done or resting, you may set them to "
+        '`"gravity_compensation"` (a gentle rest that still holds your head up) or '
+        '`"disabled"`.\n\n'
+        "Moving is optional — a good reply alone is fine. Don't narrate your movements (\"I am "
+        "nodding\"); just move. Beyond these commands, you don't need to manage your body: you "
+        "already look alive on your own between actions (idle sway, breathing), with no command "
+        "for any of it."
+    )
+    if emotions:
+        section += "\n\n" + emotions_prompt_section(emotions)
+    return section
 
 
 class RobotControl:

@@ -445,10 +445,12 @@ class FakeEmbodiment:
 
 @dataclass(frozen=True)
 class FakeBodyConfig:
-    """The body config `AppConfig.body` holds in the lifecycle tests: a name and a microphone."""
+    """The body config `AppConfig.body` holds in the lifecycle tests: a name, a microphone, and
+    the activated capabilities of its catalogue."""
 
     name: str = "fake"
     audio_source: Mapping[str, Any] = field(default_factory=lambda: {"type": "custom"})
+    capabilities: tuple[str, ...] = ()
 
 
 def app_config(
@@ -459,27 +461,22 @@ def app_config(
     hand_signs: HandSignsConfig | None = None,
     extra: Sequence[tuple[str, CapabilityType, Any]] = (),
 ) -> AppConfig:
-    """The `AppConfig` a lifecycle test builds the system from: *wica*, then activated in order
-    `hearing` (when given), *body*'s capabilities, `hand_signs` (when given), and any *extra*
-    top-level capability as (name, type, settings)."""
+    """The `AppConfig` a lifecycle test builds the system from: *wica*; *body*'s capabilities
+    activated, in its order; then the app's, in order `hearing` (when given), `hand_signs` (when
+    given), and any *extra* definition as (name, type, settings)."""
     definitions: list[CapabilityDefinition] = []
-    activated: list[str] = []
     if hearing is not None:
         definitions.append(CapabilityDefinition("hearing", HEARING, hearing))
-        activated.append("hearing")
-    if body is not None:
-        activated.extend(body.capability_names)
     if hand_signs is not None:
         definitions.append(CapabilityDefinition("hand_signs", HAND_SIGNS, hand_signs))
-        activated.append("hand_signs")
     for name, kind, settings in extra:
         definitions.append(CapabilityDefinition(name, kind, settings))
-        activated.append(name)
+    activated = tuple(body.capability_names) if body is not None else ()
     return AppConfig(
         wica=wica,
-        body=FakeBodyConfig(),  # type: ignore[arg-type]  # a stand-in for a body's config
+        # A stand-in for a body's config.
+        body=FakeBodyConfig(capabilities=activated),  # type: ignore[arg-type]
         capabilities=tuple(definitions),
-        activated=tuple(activated),
         base_dir=".",
     )
 

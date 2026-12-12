@@ -28,7 +28,7 @@ Anything else, `call` and `mute` among them, a label below the confidence thresh
 
 ## Enabling it
 
-List `hand_signs` under `capabilities` and in `activated` ([reference](../reference/configuration.md#hand_signs-hand-signs)) with the `vision` extra installed ([extras](../reference/install.md#extras)); both templates ship it activated. Without it, no camera is opened, no model loaded, and the agent is told nothing about hands.
+Define `hand_signs` under `capabilities` and name it in `activated.capabilities` ([reference](../reference/configuration.md#hand_signs-hand-signs)) with the `vision` extra installed ([extras](../reference/install.md#extras)); both templates ship it activated. Without it, no camera is opened, no model loaded, and the agent is told nothing about hands.
 
 The first run downloads the models, a MediaPipe hand bundle and a gesture classifier of about 340 MB, into the Hugging Face cache ([first-run downloads](../reference/install.md#first-run-downloads)); until they are loaded the Vision line shows no label. The models load on the first frame, so a download that fails, with no network, is reported on the Vision line rather than crashing the app.
 

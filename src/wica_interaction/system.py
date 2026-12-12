@@ -3,7 +3,8 @@
 Stands up the WICA agent around whatever [Embodiment](embodiment.py) the entry point hands it — the
 computer it runs on, a Reachy Mini — and the [capabilities](capability.py) the config activates, on
 one app-owned event loop. Each capability is data: its World entries, Commands, output, instructions,
-guards, effects and producer are registered here, in the order of ``activated.capabilities``, without
+guards, effects and producer are registered here, in the order ``activated`` gives (the body's
+first, then the app's), without
 this module knowing what any of them is. The Gradio presentation layer (the page, the presenters it
 owns, the live views) lives in [app_ui.py](app_ui.py). See specs/app.md and specs/capability.md.
 
@@ -96,7 +97,8 @@ class AppSystem:
     embodiment: Embodiment | None
     wica: Wica | None
     missing: list[str]
-    # The built capabilities, in the order of `activated.capabilities`, the page last.
+    # The built capabilities: the body's, then the app's, each in the order `activated` gives;
+    # the page last.
     capabilities: tuple[Built, ...] = ()
     # How the transcript labels the capabilities' entries: key → the entry's `display_fn`.
     input_displays: Mapping[str, Callable[[Any], str]] = field(default_factory=dict)
@@ -139,9 +141,9 @@ def build_system(
     Owns a fresh event loop (run in a daemon thread) and injects it into ``Wica.init``. The
     embodiment is **entered on the loop** here; **any** exception degrades to *no embodiment* (the
     banner gets ``<display_name>: <exc>``, and nothing that needs a body is built). Then the
-    capabilities, in the order of ``config.activated`` (specs/capability.md, "Lifecycle"): a
-    body's from ``embodiment.capabilities()``, a top-level one through its type's ``build`` — a
-    raise is a ``<name>: …`` banner line — then the page. Their instructions are appended to the
+    capabilities, in the order ``activated`` gives (specs/capability.md, "Lifecycle"): the
+    body's from ``embodiment.capabilities()``, then each definition through its type's ``build`` —
+    a raise is a ``<name>: …`` banner line — then the page. Their instructions are appended to the
     persona, resolved here, before ``Wica.init``; their entries registered after it.
     ``asr_engine_factory`` / ``gesture_models`` are test seams for the app's own two types.
     """
@@ -151,7 +153,6 @@ def build_system(
     ).start()
 
     missing: list[str] = []
-    definitions = {d.name: d for d in config.capabilities}
 
     # MediaPipe before the body, Transformers before any worker thread (specs/gesture-input.md,
     # "The `hand_signs` capability"). Only for the shipped models — injected ones need none.
@@ -175,11 +176,10 @@ def build_system(
     latency = LatencyCollector()
     missing.extend(install_tracing(latency))
 
-    # --- The capabilities, in the order `activated` gives, then the page. --------------------
+    # --- The capabilities: the body's, then the app's, then the page. -----------------------
     capabilities = _build_capabilities(
         config,
         body,
-        definitions,
         loop=loop,
         latency=latency,
         asr_engine_factory=asr_engine_factory,
@@ -243,7 +243,6 @@ def build_system(
 def _build_capabilities(
     config: AppConfig,
     body: Embodiment | None,
-    definitions: Mapping[str, Any],
     *,
     loop: asyncio.AbstractEventLoop,
     latency: LatencyCollector,
@@ -251,19 +250,19 @@ def _build_capabilities(
     gesture_models: GestureModels | None,
     missing: list[str],
 ) -> list[Capability]:
-    """Each name of ``config.activated``, in order: the body's, or built through its type; then
-    the ``requires`` check, the one output, and the page (specs/capability.md, "Lifecycle")."""
+    """The activated capabilities, in order: the body's (``config.body.capabilities``, taken
+    from what it provides), then each activated definition built through its type; then the
+    ``requires`` check, the one output, and the page (specs/capability.md, "Lifecycle")."""
     provided = {c.name: c for c in body.capabilities()} if body is not None else {}
-    built: list[Capability] = []
-    for name in config.activated:
-        if name in provided:
-            built.append(provided[name])
-            continue
-        definition = definitions.get(name)
-        if definition is None or body is None:
-            # A body capability the body did not provide (it degraded: its line is in `missing`
-            # already), or a top-level one with no body to build it over (its line too).
-            continue
+    # A body capability the body did not provide degraded inside it: its line is in `missing`.
+    built: list[Capability] = [
+        provided[name] for name in config.body.capabilities if name in provided
+    ]
+    # Without a body, nothing is built over it (its line is in `missing` already).
+    for definition in config.capabilities:
+        if body is None:
+            break
+        name = definition.name
         capability_type: CapabilityType = definition.type
         context = BuildContext(
             embodiment=body,

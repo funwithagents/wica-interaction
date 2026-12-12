@@ -2,8 +2,8 @@
 "Configuration").
 
 The file as a whole is tested in ``tests/test_config.py``; what is pinned here is this body's own
-definition — ``mic``, ``camera`` and its one capability, ``speech`` — through ``from_definition``,
-the parser the loader calls. The ``audio_processing`` cases live with that feature, in
+``config`` — ``mic``, ``tts``, ``camera`` — and its one capability, ``speech``, through
+``from_definition``, the parser the loader calls. The ``audio_processing`` cases live with that feature, in
 ``test_audio_processing.py``.
 """
 
@@ -25,7 +25,7 @@ from wica_interaction.config import load_config
 PATH = "app.json"
 
 
-def _speech() -> dict:
+def _tts() -> dict:
     return {
         "module": {
             "type": "elevenlabs",
@@ -37,17 +37,14 @@ def _speech() -> dict:
 
 
 def _definition(**changes: Any) -> dict:
-    """A full, valid computer definition using env-reference keys."""
-    definition: dict[str, Any] = {
-        "type": "computer",
-        "capabilities": {"speech": _speech()},
-    }
-    definition.update(changes)
-    return definition
+    """A full, valid computer config using env-reference keys."""
+    config: dict[str, Any] = {"tts": _tts()}
+    config.update(changes)
+    return config
 
 
-def _parse(definition: dict) -> ComputerConfig:
-    return from_definition("laptop", definition, path=PATH)
+def _parse(config: dict, capabilities: tuple[str, ...] = ("speech",)) -> ComputerConfig:
+    return from_definition("laptop", config, capabilities=capabilities, path=PATH)
 
 
 def test_happy_path_yields_this_bodys_voice_mic_and_camera() -> None:
@@ -55,7 +52,7 @@ def test_happy_path_yields_this_bodys_voice_mic_and_camera() -> None:
 
     assert cfg.name == "laptop"
     assert isinstance(cfg.tts_engine, TTSEngineConfig)
-    # The `speech` settings go verbatim to tts-engine's own loader, module dict and all.
+    # The `tts` block goes verbatim to tts-engine's own loader, module dict and all.
     assert cfg.tts_engine.module["type"] == "elevenlabs"
     assert cfg.tts_engine.module["voice_id"] == "JBFqnCBsd6RMkjVDRZzb"
     assert not cfg.audio_processing.any_enabled  # absent ⇒ every feature off
@@ -77,22 +74,39 @@ def test_a_mic_that_is_not_an_object_raises() -> None:
 
 
 def test_without_speech_the_config_has_no_voice() -> None:
-    """`speech` is optional: not listed, the body has no voice to build."""
-    cfg = _parse(_definition(capabilities={}))
+    """`speech` is optional: not activated, the body has no voice to build, even with a `tts`
+    configured (checked, and left unused)."""
+    cfg = _parse(_definition(), capabilities=())
+    assert cfg.tts_engine is None and cfg.capabilities == ()
+    cfg = _parse(_definition(tts=None), capabilities=())
     assert cfg.tts_engine is None
+
+
+def test_speech_activated_needs_a_tts() -> None:
+    with pytest.raises(
+        ValueError, match="'speech' is activated but embodiment 'laptop' has no 'tts'"
+    ):
+        _parse(_definition(tts=None))
+
+
+def test_a_tts_left_unused_is_still_checked() -> None:
+    tts = _tts()
+    tts["module"] = "elevenlabs"
+    with pytest.raises(ValueError, match="'engine.module' must be an object"):
+        _parse(_definition(tts=tts), capabilities=())
 
 
 def test_echo_cancellation_runs_only_with_a_voice_to_cancel() -> None:
     """Asked for without `speech`, echo cancellation is off rather than an error; noise
     suppression, which needs no voice, still turns the processing on."""
     processing: dict[str, Any] = {"echo_cancellation": {"enabled": True}}
-    cfg = _parse(_definition(capabilities={}, audio_processing=processing))
+    cfg = _parse(_definition(audio_processing=processing), capabilities=())
     assert cfg.audio_processing.echo_cancellation.enabled  # the file, as written
     assert not cfg.echo_cancellation_on
     assert not cfg.processing_on
 
     processing["noise_suppression"] = {"enabled": True}
-    cfg = _parse(_definition(capabilities={}, audio_processing=processing))
+    cfg = _parse(_definition(audio_processing=processing), capabilities=())
     assert not cfg.echo_cancellation_on
     assert cfg.processing_on
 
@@ -100,25 +114,25 @@ def test_echo_cancellation_runs_only_with_a_voice_to_cancel() -> None:
     assert cfg.echo_cancellation_on and cfg.processing_on
 
 
-def test_speech_that_is_not_an_object_raises() -> None:
+def test_a_tts_that_is_not_an_object_raises() -> None:
     with pytest.raises(
-        ValueError, match="'speech' of embodiment 'laptop' must be an object"
+        ValueError, match="'tts' of embodiment 'laptop' must be an object"
     ):
-        _parse(_definition(capabilities={"speech": "phonon"}))
+        _parse(_definition(tts="phonon"))
 
 
-def test_speech_field_error_propagates_from_the_engines_loader() -> None:
+def test_tts_field_error_propagates_from_the_engines_loader() -> None:
     # A field-level error is tts-engine's own, raised as-is — its ConfigError is a ValueError
     # subclass, so `run_app` still has one error type to catch.
-    speech = _speech()
-    speech["module"] = "elevenlabs"  # a string where the block belongs
+    tts = _tts()
+    tts["module"] = "elevenlabs"  # a string where the block belongs
     with pytest.raises(ValueError, match="'engine.module' must be an object"):
-        _parse(_definition(capabilities={"speech": speech}))
+        _parse(_definition(tts=tts))
 
 
-def test_an_unknown_key_of_the_definition_is_named() -> None:
-    with pytest.raises(ValueError, match="unknown key.*'tts'"):
-        _parse(_definition(tts={"engine": {}}))
+def test_an_unknown_key_of_the_config_is_named() -> None:
+    with pytest.raises(ValueError, match="'config' of embodiment 'laptop'.*'speech'"):
+        _parse(_definition(speech={"engine": {}}))
 
 
 def test_loads_with_credentials_unset(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -178,5 +192,6 @@ def test_the_committed_template_loads() -> None:
     assert cfg.body.tts_engine is not None
     assert cfg.body.tts_engine.module["type"] == "phonon"
     assert cfg.body.audio_processing.echo_cancellation.enabled is True
-    assert cfg.activated == ("hearing", "speech", "hand_signs")
+    assert cfg.body.capabilities == ("speech",)
+    assert [d.name for d in cfg.capabilities] == ["hearing", "hand_signs"]
     assert cfg.body.camera == CameraConfig()

@@ -50,6 +50,7 @@ from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
     EmbodimentView,
     display_frame,
+    speaking_prompt_section,
 )
 from wica_interaction.gesture_input import CameraFeed, StreamFeed
 from wica_interaction.latency import EffectStart
@@ -299,7 +300,7 @@ class ComputerEmbodiment:
             self._coordinator.close()
 
     def capabilities(self) -> Sequence[Capability]:
-        """``speech``, when the definition lists it: the ``say`` below as the output, always — the
+        """``speech``, when the config activates it: the ``say`` below as the output, always — the
         same contract as the robot's: with no engine it stays wired and reports the TTS error
         itself, so the persona's `<say>` tag still reaches a real output Command and the model can
         see why nothing was heard. Without ``speech``, nothing: the page provides the output."""
@@ -310,6 +311,7 @@ class ComputerEmbodiment:
                 name="speech",
                 description="Speak aloud through the machine's speakers",
                 output=self.say,
+                instructions=speaking_prompt_section("through the computer's speakers"),
                 effects=self._effects(),
             ),
         )

@@ -1,12 +1,14 @@
 """The one config file the app is stood up from (specs/configuration.md).
 
 A JSON object with four keys: the agent (``wica``), the body as one named definition
-(``embodiments``), the other capabilities as named definitions (``capabilities``), and what is
-activated at start (``activated``). Each library's document is nested verbatim where it belongs and
-handed to that library's own ``from_dict``, so field-level validation and defaults are the
-library's. This module owns the shape and the rules across its parts (``config_problems``), and
-``load_config``, which hands the body's definition to that body's package — imported only then, so
-a config for one body needs only that body's extra — and each capability's settings to its type.
+(``embodiments``), the app's capabilities as named definitions (``capabilities``), and what is
+activated at start (``activated``: the embodiment with the capabilities of its catalogue that are
+on, and the capability definitions that are). A definition is a ``type`` and its ``config``. Each
+library's document is nested verbatim where it belongs and handed to that library's own
+``from_dict``, so field-level validation and defaults are the library's. This module owns the
+shape and the rules across its parts (``config_problems``), and ``load_config``, which hands the
+body's ``config`` to that body's package — imported only then, so a config for one body needs only
+that body's extra — and each activated capability's ``config`` to its type.
 """
 
 from __future__ import annotations
@@ -31,26 +33,33 @@ SECTIONS = frozenset({"wica", "embodiments", "capabilities", "activated"})
 
 # The keys of the flat shape this one replaced, and where each part went: refused with that message.
 _OLD_SECTIONS = {
-    "asr": "the 'hearing' capability under 'capabilities' (its microphone in the body's 'mic')",
-    "vision": "the 'hand_signs' capability under 'capabilities' (on when activated)",
-    "tts": "the computer's 'speech' capability, under its definition's 'capabilities'",
-    "audio_processing": "the computer's definition under 'embodiments'",
-    "camera": "the computer's definition under 'embodiments'",
-    "reachy": "a 'reachy' definition under 'embodiments' (its voice, face detection and "
-    "tracking as its 'speech', 'people' and 'tracking' capabilities)",
+    "asr": "a 'hearing' definition under 'capabilities' (its microphone in the computer's "
+    "'config.mic')",
+    "vision": "a 'hand_signs' definition under 'capabilities' (on when activated)",
+    "tts": "the computer's 'config.tts' (its voice, the 'speech' capability when activated)",
+    "audio_processing": "the computer's 'config' under 'embodiments'",
+    "camera": "the computer's 'config' under 'embodiments'",
+    "reachy": "a 'reachy' definition under 'embodiments', the bridge's config as its 'config'",
 }
 
-# The capability the app builds always, which a file cannot list.
+# The keys of a definition, an embodiment's or a capability's.
+DEFINITION_KEYS = frozenset({"type", "config"})
+# The keys of `activated`, and of its `embodiment`.
+_ACTIVATED_KEYS = frozenset({"embodiment", "capabilities"})
+_ACTIVATED_BODY_KEYS = frozenset({"name", "capabilities"})
+
+# The capability the app builds always, which a file cannot define.
 PAGE = "page"
 
 
 @dataclass(frozen=True)
 class Body:
-    """One body the app can run in: what a definition's ``type`` names, and what it takes.
+    """One embodiment type the app can run in: what a definition's ``type`` names, and what it
+    takes.
 
-    ``config_module`` exposes ``from_definition(name, definition, *, path)``; ``embodiment_module``
-    the embodiment class ``embodiment_class``. ``provides`` are the capabilities the body can
-    provide, and ``requires`` which of them need another."""
+    ``config_module`` exposes ``from_definition(name, config, *, capabilities, path)``;
+    ``embodiment_module`` the embodiment class ``embodiment_class``. ``provides`` is the type's
+    catalogue, the capabilities it can provide, and ``requires`` which of them need another."""
 
     type_name: str
     extra: str
@@ -81,14 +90,14 @@ REACHY = Body(
 )
 BODIES: tuple[Body, ...] = (COMPUTER, REACHY)
 
-# The body of a file with `wica` alone: the computer, at its defaults, providing nothing.
+# The body of a file with `wica` alone: the computer, at its defaults, with nothing activated.
 _DEFAULT_BODY = "computer"
 
 
 @dataclass(frozen=True)
 class CapabilityDefinition:
-    """A top-level capability of the file: its name, its type, and what the type's ``parse``
-    returned."""
+    """An activated capability definition of the file: its name, its type, and what the type's
+    ``parse`` returned of its ``config``."""
 
     name: str
     type: CapabilityType
@@ -99,22 +108,32 @@ class CapabilityDefinition:
 class AppConfig:
     """What the lifecycle (system.py) is built from.
 
-    ``body`` is the activated body's config, its capabilities' settings included; ``capabilities``
-    the top-level definitions, in the order of ``activated``; ``activated`` the names of
-    ``activated.capabilities``, the body's and the top-level ones alike, in order."""
+    ``body`` is the activated embodiment's config, which carries the names of its activated
+    capabilities (``body.capabilities``, in order); ``capabilities`` the activated capability
+    definitions, in the order of ``activated.capabilities``."""
 
     wica: WicaConfig
     body: ComputerConfig | ReachyConfig
     capabilities: Sequence[CapabilityDefinition]
-    activated: Sequence[str]
     base_dir: str
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """A JSON object, refusing a key it holds twice (``json`` would keep the last silently)."""
+    data: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in data:
+            raise ValueError(f"the key {key!r} appears twice in one object")
+        data[key] = value
+    return data
 
 
 def read_config_file(path: str) -> dict[str, Any]:
     """Read and JSON-parse the config file at *path* into the raw object its loader validates.
 
-    Raises ``ValueError`` if it is missing, unreadable, not valid JSON, or not a JSON object — the
-    one error type ``run_app`` catches to open in degraded mode.
+    Raises ``ValueError`` if it is missing, unreadable, not valid JSON (an object holding a key
+    twice included), or not a JSON object — the one error type ``run_app`` catches to open in
+    degraded mode.
     """
     try:
         with open(path, encoding="utf-8") as f:
@@ -123,8 +142,8 @@ def read_config_file(path: str) -> dict[str, Any]:
         raise ValueError(f"could not read config file {path!r}: {exc}") from exc
 
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as exc:
+        data = json.loads(raw, object_pairs_hook=_unique_keys)
+    except ValueError as exc:
         raise ValueError(f"invalid JSON in config file {path!r}: {exc}") from exc
 
     if not isinstance(data, dict):
@@ -134,22 +153,50 @@ def read_config_file(path: str) -> dict[str, Any]:
     return data
 
 
-def type_of(name: str, definition: Mapping[str, Any]) -> str:
-    """A definition's type: its ``type`` key, or its name when it has none."""
-    kind = definition.get("type", name)
-    return kind if isinstance(kind, str) else repr(kind)
-
-
 def body_named(type_name: str) -> Body | None:
     return next((body for body in BODIES if body.type_name == type_name), None)
+
+
+def _definition_problems(kind: str, name: str, definition: Any) -> list[str]:
+    """What is wrong with one definition: an object with a ``type`` (a string) and an optional
+    ``config`` (an object), nothing else."""
+    if not isinstance(definition, Mapping):
+        return [f"{kind} {name!r} must be an object, with a 'type' and a 'config'"]
+    problems: list[str] = []
+    unknown = sorted(set(definition) - DEFINITION_KEYS)
+    if unknown:
+        problems.append(
+            f"{kind} {name!r} has unknown key(s): {', '.join(repr(k) for k in unknown)} "
+            "(a definition holds its 'type' and its 'config')"
+        )
+    if not isinstance(definition.get("type"), str):
+        problems.append(f"{kind} {name!r} needs a 'type', a string")
+    config = definition.get("config")
+    if config is not None and not isinstance(config, Mapping):
+        problems.append(f"'config' of {kind} {name!r} must be an object")
+    return problems
+
+
+def _names(value: Any, where: str, problems: list[str]) -> list[str]:
+    """*value* as a list of names, an absent one empty; a problem when it is not one, or names one
+    twice."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(n, str) for n in value):
+        problems.append(f"{where!r} must be a list of names")
+        return []
+    for name in sorted({n for n in value if value.count(n) > 1}):
+        problems.append(f"{where!r} names {name!r} twice")
+    return value
 
 
 def config_problems(data: Mapping[str, Any]) -> list[str]:
     """What is wrong with the shape of *data*, in plain words; empty when nothing is.
 
-    Everything that needs no library: the keys, the one body, what ``activated`` names, the rules
-    across the body and the capabilities (specs/configuration.md, "Rules"). An absent key and one
-    set to ``null`` are alike."""
+    Everything that needs no library: the keys, the definitions, the one embodiment, what
+    ``activated`` names, the rules across the body and the capabilities (specs/configuration.md,
+    "Rules"). The rules that read the body's own config are its package's (``from_definition``).
+    An absent key and one set to ``null`` are alike."""
     problems: list[str] = []
     old = [key for key in data if key in _OLD_SECTIONS]
     if old:
@@ -179,88 +226,91 @@ def config_problems(data: Mapping[str, Any]) -> list[str]:
         )
         return problems
     ((body_name, definition),) = embodiments.items()
-    if not isinstance(definition, Mapping):
-        problems.append(f"embodiment {body_name!r} must be an object")
+    problems.extend(_definition_problems("embodiment", body_name, definition))
+    defined = capabilities or {}
+    if not isinstance(defined, Mapping):
+        problems.append("'capabilities' must be an object, one definition per name")
         return problems
-    body = body_named(type_of(body_name, definition))
+    for name, capability in defined.items():
+        problems.extend(_definition_problems("capability", name, capability))
+    if PAGE in defined:
+        problems.append("'page' cannot be defined: the app builds it always")
+    if problems:
+        return problems
+    body = body_named(definition["type"])
     if body is None:
         known = ", ".join(repr(b.type_name) for b in BODIES)
         problems.append(
-            f"embodiment {body_name!r} has an unknown type "
-            f"{type_of(body_name, definition)!r} (known: {known})"
+            f"embodiment {body_name!r} has an unknown type {definition['type']!r} "
+            f"(known: {known})"
         )
         return problems
-    body_caps = definition.get("capabilities") or {}
-    if not isinstance(body_caps, Mapping):
-        problems.append(f"'capabilities' of embodiment {body_name!r} must be an object")
+
+    if not isinstance(activated, Mapping):
+        problems.append("'activated' is required with 'embodiments', as an object")
         return problems
-    for name in body_caps:
+    unknown_activated = sorted(set(activated) - _ACTIVATED_KEYS)
+    if unknown_activated:
+        problems.append(
+            f"'activated' has unknown key(s): {', '.join(repr(k) for k in unknown_activated)}"
+        )
+    chosen = activated.get("embodiment")
+    if not isinstance(chosen, Mapping):
+        problems.append(
+            "'activated.embodiment' must be an object: the embodiment's 'name' and the "
+            "'capabilities' of it that are activated"
+        )
+        return problems
+    unknown_chosen = sorted(set(chosen) - _ACTIVATED_BODY_KEYS)
+    if unknown_chosen:
+        problems.append(
+            "'activated.embodiment' has unknown key(s): "
+            f"{', '.join(repr(k) for k in unknown_chosen)}"
+        )
+    if chosen.get("name") != body_name:
+        problems.append(
+            f"'activated.embodiment.name' must name the embodiment, {body_name!r}"
+        )
+    of_body = _names(
+        chosen.get("capabilities"), "activated.embodiment.capabilities", problems
+    )
+    for name in of_body:
         if name not in body.provides:
             problems.append(
                 f"embodiment {body_name!r} provides no {name!r} capability "
                 f"(a {body.type_name} provides {', '.join(repr(p) for p in body.provides)})"
             )
-    top_caps = capabilities or {}
-    if not isinstance(top_caps, Mapping):
-        problems.append("'capabilities' must be an object")
-        return problems
-    for name, settings in top_caps.items():
-        if not isinstance(settings, Mapping):
-            problems.append(f"capability {name!r} must be an object")
-    for name in sorted(set(body_caps) & set(top_caps)):
-        problems.append(
-            f"{name!r} is both a capability of embodiment {body_name!r} and a top-level one: "
-            "'activated' names each without saying whose it is"
-        )
-    if PAGE in body_caps or PAGE in top_caps:
-        problems.append("'page' cannot be listed: the app builds it always")
-
-    if not isinstance(activated, Mapping):
-        problems.append("'activated' is required with 'embodiments', as an object")
-        return problems
-    unknown_activated = sorted(set(activated) - {"embodiment", "capabilities"})
-    if unknown_activated:
-        problems.append(
-            f"'activated' has unknown key(s): {', '.join(repr(k) for k in unknown_activated)}"
-        )
-    if activated.get("embodiment") != body_name:
-        problems.append(
-            f"'activated.embodiment' must name the embodiment, {body_name!r}"
-        )
-    names = activated.get("capabilities", [])
-    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-        problems.append("'activated.capabilities' must be a list of names")
-        return problems
-    listed = set(body_caps) | set(top_caps)
-    for name in sorted({n for n in names if names.count(n) > 1}):
-        problems.append(f"'activated.capabilities' names {name!r} twice")
-    for name in names:
-        if name not in listed:
-            problems.append(
-                f"'activated.capabilities' names {name!r}, which is not listed"
-            )
-    for name in sorted(listed - set(names)):
-        problems.append(
-            f"{name!r} is listed but not activated: activation while the agent runs is not "
-            "built yet, so every listed capability must be in 'activated.capabilities'"
-        )
     for name, required in body.requires.items():
         for needed in required:
-            if name in names and needed not in names:
+            if name in of_body and needed not in of_body:
                 problems.append(f"{name!r} needs {needed!r} activated")
-    if body is COMPUTER and definition.get("audio_processing") is not None:
-        hearing = [
-            n
-            for n in names
-            if n in top_caps
-            and isinstance(top_caps[n], Mapping)
-            and type_of(n, top_caps[n]) == "hearing"
-        ]
-        if not hearing:
+
+    names = _names(activated.get("capabilities"), "activated.capabilities", problems)
+    for name in names:
+        if name not in defined:
             problems.append(
-                f"'audio_processing' of embodiment {body_name!r} needs 'hearing' activated: "
-                "it cleans the microphone the recognizer reads"
+                f"'activated.capabilities' names {name!r}, which 'capabilities' does not define"
             )
+    by_type: dict[str, list[str]] = {}
+    for name in dict.fromkeys(names):
+        if name in defined:
+            by_type.setdefault(defined[name]["type"], []).append(name)
+    for kind, same in by_type.items():
+        if len(same) > 1:
+            problems.append(
+                f"{' and '.join(repr(n) for n in same)} are both of type {kind!r}: one "
+                "definition of a type is activated at a time"
+            )
+    body_config = definition.get("config") or {}
+    if (
+        body is COMPUTER
+        and body_config.get("audio_processing") is not None
+        and "hearing" not in by_type
+    ):
+        problems.append(
+            f"'audio_processing' of embodiment {body_name!r} needs a 'hearing' capability "
+            "activated: it cleans the microphone the recognizer reads"
+        )
     return problems
 
 
@@ -270,8 +320,9 @@ def load_config(
     """Load the config file at *path*.
 
     In order: read and parse the file, refuse a broken shape or rule, build WICA's config, hand the
-    body's definition to its package, then each top-level capability's settings to its type's
-    ``parse`` (*types*, or the installed entry points when ``None``). Raises ``ValueError`` for
+    body's ``config`` and its activated capabilities to its package, then each activated
+    definition's ``config`` to its type's ``parse`` (*types*, or the installed entry points when
+    ``None``). Raises ``ValueError`` for
     anything wrong with the file — and for a body whose extra is not installed — so the entry
     point has one thing to catch.
     """
@@ -284,21 +335,27 @@ def load_config(
 
     embodiments = data.get("embodiments") or {_DEFAULT_BODY: {"type": "computer"}}
     ((body_name, definition),) = embodiments.items()
-    body = body_named(type_of(body_name, definition))
+    body = body_named(definition["type"])
     assert body is not None  # config_problems refused an unknown type
+    activated = data.get("activated") or {}
     module = import_body(body, body.config_module)
-    body_config = module.from_definition(body_name, definition, path=path)
+    body_config = module.from_definition(
+        body_name,
+        definition.get("config") or {},
+        capabilities=tuple(
+            (activated.get("embodiment") or {}).get("capabilities") or ()
+        ),
+        path=path,
+    )
 
-    activated = (data.get("activated") or {}).get("capabilities", [])
-    top = data.get("capabilities") or {}
+    defined = data.get("capabilities") or {}
+    names = activated.get("capabilities") or []
     definitions: list[CapabilityDefinition] = []
-    if any(name in top for name in activated):
+    if names:
         installed = types if types is not None else load_types()
         context = ParseContext(path=path, body=body_config)
-        for name in activated:
-            if name not in top:
-                continue
-            kind = type_of(name, top[name])
+        for name in names:
+            kind = defined[name]["type"]
             capability_type = installed.get(kind)
             if capability_type is None:
                 known = ", ".join(repr(k) for k in sorted(installed)) or "none"
@@ -306,9 +363,10 @@ def load_config(
                     f"config file {path!r}: capability {name!r} has an unknown type {kind!r} "
                     f"(installed: {known})"
                 )
-            settings = {k: v for k, v in top[name].items() if k != "type"}
             try:
-                parsed = capability_type.parse(settings, context)
+                parsed = capability_type.parse(
+                    dict(defined[name].get("config") or {}), context
+                )
             except ValueError:
                 raise
             except Exception as exc:
@@ -320,7 +378,6 @@ def load_config(
         wica=wica,
         body=body_config,
         capabilities=tuple(definitions),
-        activated=tuple(activated),
         base_dir=base_dir,
     )
 
@@ -338,14 +395,14 @@ def import_body(body: Body, module: str) -> Any:
         ) from exc
 
 
-def definition_keys(
-    definition: Mapping[str, Any], known: frozenset[str], *, name: str, path: str
+def config_keys(
+    config: Mapping[str, Any], known: frozenset[str], *, name: str, path: str
 ) -> None:
-    """Refuse a key of a body's *definition* outside *known* (``type`` and ``capabilities`` always
-    allowed), so a misspelt key never loads as "off"."""
-    unknown = sorted(set(definition) - known - {"type", "capabilities"})
+    """Refuse a key of an embodiment's *config* outside *known*, so a misspelt key never loads as
+    "off"."""
+    unknown = sorted(set(config) - known)
     if unknown:
         raise ValueError(
-            f"config file {path!r}: embodiment {name!r} has unknown key(s): "
+            f"config file {path!r}: 'config' of embodiment {name!r} has unknown key(s): "
             f"{', '.join(repr(k) for k in unknown)}"
         )

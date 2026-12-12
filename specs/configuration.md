@@ -26,7 +26,7 @@ Each library the app is built on defines and validates its own config, and the a
 - **TTS**: `TTSEngineConfig.from_dict(engine_block)` (`tts-engine/specs/configuration.md`), the same shape.
 - **The robot**: `ReachyMiniConfig.from_dict(...)` (`reachy-mini-bridge/specs/core/config.md`), the bridge's own declarative config.
 
-Each library's document is nested **verbatim** where it belongs, so a library adding or renaming a field needs no change here, and a reader can follow each block straight to that library's spec. Two blocks are composed by the app from two places, both because a field moved to the body it depends on: the recognizer's `audio_source` (from the body's mic) and the robot's config (its voice, face detection and tracking come from its capabilities). Both are said below where they happen.
+Each library's document is nested **verbatim** where it belongs, so a library adding or renaming a field needs no change here, and a reader can follow each block straight to that library's spec. One block is composed by the app from two places, because a field moved to the body it depends on: the recognizer's `audio_source`, from the body's mic ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's"). The robot's config is the bridge's own, handed over untouched.
 
 ## The shape
 
@@ -43,51 +43,66 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
   "embodiments": {
     "laptop": {
       "type": "computer",
-      "mic": {
-        "type": "input-device",
-        "device": null
-      },
-      "audio_processing": {
-        "echo_cancellation": {
-          "enabled": true,
-          "stream_delay_ms": 50
-        }
-      },
-      "camera": {
-        "device": 0
-      },
-      "capabilities": {
-        "speech": {
+      "config": {
+        "mic": {
+          "type": "input-device",
+          "device": null
+        },
+        "tts": {
           "module": {
             "type": "phonon",
             "voice": "Miles"
           }
+        },
+        "audio_processing": {
+          "echo_cancellation": {
+            "enabled": true,
+            "stream_delay_ms": 50
+          }
+        },
+        "camera": {
+          "device": 0
         }
       }
     }
   },
   "capabilities": {
-    "hearing": {
-      "module": {
-        "type": "deepgram-v2",
-        "api_key_env": "DEEPGRAM_API_KEY",
-        "model": "flux-general-en"
-      },
-      "vad": {
-        "type": "silero",
-        "min_silence_duration_ms": 1500
+    "hearing_cloud": {
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "deepgram-v2",
+          "api_key_env": "DEEPGRAM_API_KEY",
+          "model": "flux-general-en"
+        }
+      }
+    },
+    "hearing_local": {
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "mlx-audio",
+          "model": "mlx-community/parakeet-tdt-0.6b-v3"
+        }
       }
     },
     "hand_signs": {
-      "threshold": 0.55,
-      "fps": 10
+      "type": "hand_signs",
+      "config": {
+        "threshold": 0.55,
+        "fps": 10
+      }
     }
   },
   "activated": {
-    "embodiment": "laptop",
+    "embodiment": {
+      "name": "laptop",
+      "capabilities": [
+        "speech"
+      ]
+    },
     "capabilities": [
-      "hearing",
-      "speech",
+      "hearing_cloud",
       "hand_signs"
     ]
   }
@@ -98,10 +113,11 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
 |---|---|---|---|
 | `wica` | yes | the agent: WICA's `{"agent": …}` document, the persona file included | WICA |
 | `embodiments` | no | the body, as one named definition | the body's package |
-| `capabilities` | no | the capabilities that are not a body's, each a named definition | each capability type |
+| `capabilities` | no | the app's capabilities, each a named definition | each capability type |
 | `activated` | with `embodiments` | the body and the capabilities activated at start | this app |
 
-- **A definition is a name and an object**: its `type` and that type's settings. `type` may be left out when the name is the type (`hearing` above is the `hearing` type).
+- **A definition is a name and an object holding a `type` and a `config`**, for an embodiment and a capability alike: `{"type": …, "config": {…}}`. The app reads `type`; the `config` is the type's own document, which the app never reads into. `type` is required; `config` may be left out, which is `{}`. Any other key is refused.
+- **`embodiments` and `capabilities` are maps keyed by name**, not lists: a name is unique by construction, `activated` refers to definitions by it, and a dotted path (`embodiments.laptop.config.mic.device`) reaches any field. A key written twice in one object is refused when the file is read, since `json` would keep the last silently.
 - **`wica` alone is a valid file**: the computer with its defaults and no capability, an agent you type to that answers in text (the page's own capability, [capability.md](capability.md), "`page`").
 - **`wica.agent.system_prompt_file`** names the persona, one per body (`prompts/computer.md`, `prompts/reachy.md`), resolved relative to the config file's directory. Each activated capability's instructions are appended to it at startup ([capability.md](capability.md), "Lifecycle").
 - **An absent key and one set to `null` are the same**: absent.
@@ -109,45 +125,54 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
 
 ### `embodiments`
 
-One definition, the body. Its `type` names an **embodiment type**: `computer` or `reachy`. Each is declared once in `config.py` as a `Body(type_name, extra, config_module, display_name)`, so one more robot is one more entry and its package.
+One definition, the body. Its `type` names an **embodiment type**: `computer` or `reachy`. Each is declared once in `config.py` as a `Body(type_name, extra, config_module, embodiment_module, embodiment_class, provides, requires)`, so one more robot is one more entry and its package.
 
-- **The definition is a wrapper the app owns.** It holds `type`, the body's hardware settings, and under `capabilities` the settings of the capabilities the body provides. A library's own document sits inside it untouched (the robot's `reachy` block).
-- **One field question places a field: does it change when the agent changes body?** If yes, it is in the body's definition: the mic, the camera, the voice, the echo canceller.
-- **A body's package is imported only for a file that lists that body.** `computer/config.py` imports `tts_engine`, `reachy/config.py` imports `reachy_mini_bridge`; neither is imported by `config.py`. When that import fails, the loader raises a `ValueError` saying which extra to install (`the reachy body needs the 'reachy' extra (install wica-interaction[reachy])`, then the import error).
-- **The body's package parses its definition**: `from_definition(name, definition, *, path) -> ComputerConfig | ReachyConfig`, including the settings of each capability it provides.
+- **An embodiment type is a fixed object with a catalogue of capabilities** (`provides`): what the body can give the agent. The file never defines them; it says which are on, in `activated`. A future tool lists the catalogue as soon as a type is picked; today the templates activate it whole, and an error naming a capability the body does not provide lists the ones it does.
+- **The `config` is the body's own config**: its hardware and, for the robot, its driver's document, whole. Everything a capability of the catalogue needs is in it (the computer's voice in `tts`, the robot's in the bridge's `tts`), so the body's capabilities take no settings of their own.
+- **One field question places a field: does it change when the agent changes body?** If yes, it is in the body's config: the mic, the camera, the voice, the echo canceller.
+- **A body's package is imported only for a file that defines that body.** `computer/config.py` imports `tts_engine`, `reachy/config.py` imports `reachy_mini_bridge`; neither is imported by `config.py`. When that import fails, the loader raises a `ValueError` saying which extra to install (`the reachy body needs the 'reachy' extra (install wica-interaction[reachy])`, then the import error).
+- **The body's package parses its config**: `from_definition(name, config, *, capabilities, path) -> ComputerConfig | ReachyConfig`, with `capabilities` the activated ones of its catalogue, in order. It refuses an activated capability its config cannot serve (`speech` with no `tts`), and the body config carries the activated names (`body.capabilities`).
 
-| Body type | Its settings | Capabilities it provides | Spec |
+| Body type | Its `config` | Its catalogue | Spec |
 |---|---|---|---|
-| `computer` | `mic`, `audio_processing`, `camera` | `speech` | [computer-embodiment.md](computer-embodiment.md) |
-| `reachy` | `reachy` (the bridge's document, less the parts below) | `speech`, `robot_control`, `people`, `tracking` | [reachy-embodiment.md](reachy-embodiment.md) |
+| `computer` | `mic`, `tts`, `audio_processing`, `camera` | `speech` | [computer-embodiment.md](computer-embodiment.md) |
+| `reachy` | the bridge's config, untouched | `speech`, `robot_control`, `people`, `tracking` | [reachy-embodiment.md](reachy-embodiment.md) |
 
 ### `capabilities`
 
-Each definition's `type` names a **capability type** found by entry point ([capability.md](capability.md), "Capability types"). The type checks the settings when the file loads (`parse`) and builds the capability once the body is entered.
+The app's own capabilities, the ones no body provides. Each definition's `type` names a **capability type** found by entry point ([capability.md](capability.md), "Capability types"). The type checks the `config` when the file loads (`parse`) and builds the capability once the body is entered.
 
-| Type | Its settings | Spec |
+- **Several definitions may share a type**, under different names and with different configs: a local and a hosted recognizer, a French and an English one. Only the activated ones are loaded, so switching from one to the other is an edit of `activated` alone; a definition that is not activated is kept in the file and not read beyond its shape.
+- **A definition may share a name with a capability of the body's catalogue**: `activated` says whose each name is.
+
+| Type | Its `config` | Spec |
 |---|---|---|
 | `hearing` | asr-engine's `engine` block, verbatim, without `audio_source` | [asr-bridge.md](asr-bridge.md) |
 | `hand_signs` | `threshold`, `fps`, `max_hands`, `hold_s`, `release_hold_s`, `device` | [gesture-input.md](gesture-input.md) |
 
-**`parse` sees the body.** It is called as `parse(settings, context)` with a `ParseContext(path, body)`: the file's path and the body's parsed config. `hearing` uses it to add the recognizer's `audio_source` from the body ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
+**`parse` sees the body.** It is called as `parse(config, context)` with a `ParseContext(path, body)`: the file's path and the body's parsed config. `hearing` uses it to add the recognizer's `audio_source` from the body ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
 
 ### `activated`
 
 ```json
 "activated": {
-  "embodiment": "laptop",
+  "embodiment": {
+    "name": "laptop",
+    "capabilities": [
+      "speech"
+    ]
+  },
   "capabilities": [
-    "hearing",
-    "speech",
+    "hearing_cloud",
     "hand_signs"
   ]
 }
 ```
 
-- `embodiment` names the body's definition.
-- `capabilities` names capabilities, top-level ones and the body's alike (`speech` is the activated body's). **Its order is the order of the persona sections and of the producers' start** ([capability.md](capability.md), "Lifecycle").
-- **Activated replaces every on/off flag** the flat shape had: `vision.enabled`, the robot's `face_detection.enabled` and `motion.tracking` as a switch for the agent's Commands. A capability is on when it is listed and activated.
+- `embodiment` is an object: `name`, the body's definition, and `capabilities`, the names of its catalogue that are on.
+- `capabilities` names capability definitions.
+- **The order is the order of the persona sections and of the producers' start**: the body's capabilities first, in their order, then the definitions, in theirs ([capability.md](capability.md), "Lifecycle"). The body always comes first.
+- **Activated replaces every on/off flag of the agent's side**: a capability is on when it is activated. The bridge's own switches stay in its config (`face_detection.enabled`, `motion.tracking.enabled`: whether the robot detects faces, whether the head follows someone from the start); the rules below refuse an activated capability whose switch is off.
 
 ### Rules
 
@@ -155,17 +180,20 @@ A file breaking one is refused by the loader, with a message naming what is wron
 
 | Rule | Why |
 |---|---|
+| a definition is an object with a `type` (a string) and an optional `config` (an object), nothing else | The app reads `type`; the rest is the type's |
+| no key appears twice in one object | `json` would keep the last silently |
 | `embodiments` holds exactly one definition | One body; switching body is not built yet |
-| `activated` is present with `embodiments`, and names that body | What runs is said in one place |
-| every name in `activated.capabilities` is listed, once | Nothing is activated that the file does not describe |
-| every listed capability, the body's included, is in `activated.capabilities` | Activation while the agent runs is not built yet ([capability.md](capability.md), "Later") |
-| a body capability and a top-level one do not share a name | `activated` names each without saying whose it is |
-| `page` is not listed | The app builds it always |
-| the computer's `audio_processing` needs `hearing` activated | It cleans the microphone the recognizer reads |
+| `activated` is present with `embodiments`; its `embodiment` is an object naming that body | What runs is said in one place |
+| every name in `activated.embodiment.capabilities` is in the body's catalogue, once | The body provides only what its type declares |
+| every name in `activated.capabilities` is defined, once | Nothing is activated that the file does not describe |
+| at most one activated definition per type | Two would write the same World entries and host the same Commands |
+| `page` is not defined | The app builds it always |
+| the computer's `audio_processing` needs a `hearing` capability activated | It cleans the microphone the recognizer reads |
 | the robot's `tracking` needs `people` activated | The head follows the people the detector sees |
+| a body's activated capability its config cannot serve (`speech` with no `tts`; the robot's `people` with face detection off or no detector) | Refused by the body's package, naming the field to set |
 | a `type` that no installed type or body provides | refused, naming the installed ones |
 
-`config_problems(data) -> list[str]` returns every broken rule of the file's shape in plain words (empty when none), for a caller that wants to show them all; the loader raises on the first.
+`config_problems(data) -> list[str]` returns every broken rule of the file's shape in plain words (empty when none), for a caller that wants to show them all; the loader raises on the first. The rules that read a body's own config are its package's, raised when it parses it.
 
 ## Loading
 
@@ -177,11 +205,10 @@ class AppConfig:
     wica: WicaConfig
     body: (
         ComputerConfig | ReachyConfig
-    )  # the activated body, its capabilities' settings included
+    )  # the activated body; `body.capabilities` the activated ones of its catalogue
     capabilities: Sequence[
         CapabilityDefinition
-    ]  # the top-level ones, in `activated` order
-    activated: Sequence[str]  # activated.capabilities, in order
+    ]  # the activated definitions, in `activated` order
     base_dir: str
 
 
@@ -201,11 +228,11 @@ def load_config(
 
 `load_config(path)` is the one loader, called by the entry point ([app.md](app.md), "Wiring and lifecycle"). In order:
 
-1. **`read_config_file(path)`** reads and JSON-parses the file; raises `ValueError` if it is missing, unreadable, not valid JSON, or not a JSON object.
+1. **`read_config_file(path)`** reads and JSON-parses the file; raises `ValueError` if it is missing, unreadable, not valid JSON (a key twice in one object included), or not a JSON object.
 2. **The shape** (`config_problems`): an unknown or old-shape key, and every rule above that needs no library, raise a `ValueError` carrying the first.
 3. **`wica`** → `WicaConfig.from_dict(data["wica"], base_dir=os.path.dirname(path))`.
-4. **The body**: its type's package imported **then**, and its `from_definition` returns the body's config.
-5. **Each top-level capability**: its type looked up in `types` (the entry points when `None`), then `parse(settings, ParseContext(path, body))`.
+4. **The body**: its type's package imported **then**, and its `from_definition(name, config, capabilities=…, path=…)` returns the body's config.
+5. **Each activated definition**: its type looked up in `types` (the entry points when `None`), then `parse(config, ParseContext(path, body))`.
 
 **One error type.** Everything the loader raises for a bad file is a `ValueError`, so `run_app` has a single thing to catch to open in degraded mode ([app.md](app.md), "Degraded start"). WICA's, tts-engine's and the bridge's `ConfigError` all subclass `ValueError`, the ASR loader raises `ValueError` directly, and the app's own parsers raise it too. A capability type's `parse` must raise `ValueError` as well; anything else it raises is wrapped into one naming the definition. Field-level errors keep their owner's message.
 
@@ -223,12 +250,12 @@ This composition rests on each library exposing a `from_dict` constructor that r
 
 ## Testing
 
-`tests/test_config.py` (the file as a whole) and each body's `tests/<body>/test_config.py` (its definition), all through `load_config`:
+`tests/test_config.py` (the file as a whole) and each body's `tests/<body>/test_config.py` (its config), all through `load_config` or the body's `from_definition`:
 
-- `read_config_file`: a missing file, invalid JSON, a non-object document each raise `ValueError` naming the path.
-- The shape: a missing or `null` `wica`, an unknown key, an old-shape key (the message names the new place), `embodiments` without `activated`, two embodiments, `activated.embodiment` naming another, a name in `activated.capabilities` that is not listed or is listed twice, a listed capability not activated, a top-level capability shadowing a body's, `page` listed, an unknown type: each refused with its reason; `config_problems` names every broken rule.
+- `read_config_file`: a missing file, invalid JSON, a key written twice, a non-object document each raise `ValueError` naming the path.
+- The shape: a missing or `null` `wica`, an unknown key, an old-shape key (the message names the new place), `embodiments` without `activated`, two embodiments, a definition without `type`, with a key beside `type` and `config`, or with a `config` that is not an object, an `activated.embodiment` that is not an object or names another, a body capability outside the catalogue or named twice, a name in `activated.capabilities` that is not defined or is named twice, two activated definitions of one type, `page` defined, an unknown type: each refused with its reason; `config_problems` names every broken rule.
 - `wica` alone loads as the computer with no capability; a relative `system_prompt_file` resolves against the file's directory; keys unset do not fail the load.
-- The order of `activated.capabilities` is kept in `AppConfig.activated`.
+- The activated definitions load in the order of `activated.capabilities`, and only they: an unactivated definition with a broken `config` does not fail the load; a definition may share a name with a body capability.
 - A body whose package cannot be imported raises a `ValueError` naming the extra, while a computer file still loads.
 - A capability type's `parse` raising something other than `ValueError` surfaces as a `ValueError` naming the definition.
 - Each committed template loads, and so does each end-to-end config.

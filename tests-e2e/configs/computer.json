@@ -10,25 +10,12 @@
   "embodiments": {
     "computer": {
       "type": "computer",
-      "mic": {
-        "type": "input-device",
-        "device": null
-      },
-      "audio_processing": {
-        "echo_cancellation": {
-          "enabled": false,
-          "stream_delay_ms": 50
+      "config": {
+        "mic": {
+          "type": "input-device",
+          "device": null
         },
-        "noise_suppression": {
-          "enabled": false,
-          "level": 2
-        }
-      },
-      "camera": {
-        "device": null
-      },
-      "capabilities": {
-        "speech": {
+        "tts": {
           "module": {
             "type": "phonon",
             "voice": "Micah"
@@ -36,33 +23,56 @@
           "player": {
             "device": null
           }
+        },
+        "audio_processing": {
+          "echo_cancellation": {
+            "enabled": false,
+            "stream_delay_ms": 50
+          },
+          "noise_suppression": {
+            "enabled": false,
+            "level": 2
+          }
+        },
+        "camera": {
+          "device": null
         }
       }
     }
   },
   "capabilities": {
     "hearing": {
-      "module": {
-        "type": "deepgram-v2",
-        "api_key_env": "DEEPGRAM_API_KEY",
-        "model": "flux-general-en"
-      },
-      "dictation_default_segmentation_mode": "trigger_word"
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "deepgram-v2",
+          "api_key_env": "DEEPGRAM_API_KEY",
+          "model": "flux-general-en"
+        },
+        "dictation_default_segmentation_mode": "trigger_word"
+      }
     },
     "hand_signs": {
-      "threshold": 0.55,
-      "fps": 10,
-      "max_hands": 2,
-      "hold_s": 0.3,
-      "release_hold_s": 0.5,
-      "device": null
+      "type": "hand_signs",
+      "config": {
+        "threshold": 0.55,
+        "fps": 10,
+        "max_hands": 2,
+        "hold_s": 0.3,
+        "release_hold_s": 0.5,
+        "device": null
+      }
     }
   },
   "activated": {
-    "embodiment": "computer",
+    "embodiment": {
+      "name": "computer",
+      "capabilities": [
+        "speech"
+      ]
+    },
     "capabilities": [
       "hearing",
-      "speech",
       "hand_signs"
     ]
   }

@@ -307,7 +307,7 @@ def test_a_body_with_no_actions_registers_none() -> None:
 
 def test_instructions_are_seeded_into_the_persona_in_activated_order() -> None:
     """Each capability's instructions are appended to the resolved persona, ahead of WICA's own
-    primer, in the order `activated.capabilities` gives (here `hearing`, then the body's, then
+    primer, in the order `activated` gives: the body's first, then the app's (here `hearing`, then
     `hand_signs`), the page's last."""
     embodiment = FakeEmbodiment(
         prompt_addendum="## Test section\n\nhello from the body"
@@ -323,12 +323,12 @@ def test_instructions_are_seeded_into_the_persona_in_activated_order() -> None:
     try:
         assert system.wica is not None
         prompt = system.wica.agent.system_prompt
-        assert prompt.startswith("You are a test double.\n\n## Dictation")
+        assert prompt.startswith("You are a test double.\n\n## Test section")
         order = [
             prompt.index(heading)
             for heading in (
-                "## Dictation",
                 "## Test section",
+                "## Dictation",
                 "## Hand signs",
                 "## Typed text",
             )
@@ -1400,24 +1400,22 @@ def test_a_delivery_outside_the_running_agent_is_dropped() -> None:
 
 
 def test_an_entry_the_world_refuses_drops_that_input_with_a_banner_line() -> None:
-    """A capability declaring a key the World already holds (here `hearing`'s `speech_input`) is
+    """A capability declaring a key the World already holds (here the first one's `seen`) is
     dropped whole — its other entry unregistered — with a line naming it; another is unaffected and
     the agent runs."""
+    fine = ScriptedInput()
     clashing = ScriptedInput(
         entries=(
             InputEntry("fine_so_far", str, serialize_fn=lambda v, p: []),
-            InputEntry("speech_input", str, serialize_fn=lambda v, p: []),
+            InputEntry("seen", str, serialize_fn=lambda v, p: []),
         )
     )
-    fine = ScriptedInput()
     system = _build(
-        FakeEmbodiment(inputs=(clashing, fine)), script=_say_once("still here")
+        FakeEmbodiment(inputs=(fine, clashing)), script=_say_once("still here")
     )
     try:
         assert system.wica is not None
-        assert any(
-            m.startswith("senses_1:") and "speech_input" in m for m in system.missing
-        )
+        assert any(m.startswith("senses_2:") and "seen" in m for m in system.missing)
         assert not system.wica.world.is_registered("fine_so_far")
         assert _producers(system) == [fine]
         _wire(system)
@@ -1485,8 +1483,8 @@ def test_no_inputs_without_a_body_or_without_an_agent(tmp_path: Path) -> None:
 
 def test_shutdown_stops_the_inputs_right_after_the_agent() -> None:
     """Teardown stops the producers in the reverse of their start, before the body exits: the
-    agent first, then the body's input, then `hearing`'s bridge, then the body — the order
-    specs/app.md lists."""
+    agent first, then `hearing`'s bridge, then the body's input (started first), then the body —
+    the order specs/app.md lists."""
     log: list[str] = []
     body_input = ScriptedInput(log=log)
     embodiment = FakeEmbodiment(log=log, inputs=(body_input,))
@@ -1497,7 +1495,7 @@ def test_shutdown_stops_the_inputs_right_after_the_agent() -> None:
     _shutdown(system)
 
     assert body_input.stopped == 1
-    assert log == ["input.stop", "asr.stop", "embodiment.exit"]
+    assert log == ["asr.stop", "input.stop", "embodiment.exit"]
 
 
 # --- The latency view's collection (specs/latency-view.md) --------------------------------------
@@ -1617,7 +1615,9 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
             d.settings for d in loaded.capabilities if d.name == "hand_signs"
         ),
     )
-    assert config.activated == loaded.activated
+    assert [d.name for d in config.capabilities] == [
+        d.name for d in loaded.capabilities
+    ]
     system = build_system(
         config,
         embodiment,

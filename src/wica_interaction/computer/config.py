@@ -1,12 +1,13 @@
-"""The computer embodiment's config: its definition under ``embodiments``.
+"""The computer embodiment's config: the ``config`` of its definition under ``embodiments``.
 
 ``from_definition`` is what ``wica_interaction.config.load_config`` calls for a ``computer``
 definition: ``mic`` (optional, asr-engine's ``audio_source`` document, verbatim: the microphone the
-``hearing`` capability reads), ``audio_processing`` (optional, app-owned — it is a bridge between
-two engines, not an engine), ``camera`` (optional, the webcam the ``hand_signs`` capability reads)
-and, under ``capabilities``, the one this body provides: ``speech``, a tts-engine ``engine`` block
-handed verbatim to tts-engine's loader (absent, the agent's replies are shown on the page and
-nothing is spoken). See specs/computer-embodiment.md and specs/audio-processing.md.
+``hearing`` capability reads), ``tts`` (optional, a tts-engine ``engine`` block handed verbatim to
+tts-engine's loader: the voice its ``speech`` capability speaks with), ``audio_processing``
+(optional, app-owned — it is a bridge between two engines, not an engine) and ``camera`` (optional,
+the webcam the ``hand_signs`` capability reads). The body's catalogue is ``speech`` alone: not
+activated, the agent's replies are shown on the page and nothing is spoken. See
+specs/computer-embodiment.md and specs/audio-processing.md.
 """
 
 from __future__ import annotations
@@ -17,9 +18,9 @@ from typing import Any, ClassVar, Literal
 
 from tts_engine.config import TTSEngineConfig
 
-from wica_interaction.config import definition_keys
+from wica_interaction.config import config_keys
 
-_DEFINITION_KEYS = frozenset({"mic", "audio_processing", "camera"})
+_CONFIG_KEYS = frozenset({"mic", "tts", "audio_processing", "camera"})
 _CAMERA_KEYS = frozenset({"device"})
 _AUDIO_PROCESSING_KEYS = frozenset({"echo_cancellation", "noise_suppression"})
 _ECHO_CANCELLATION_KEYS = frozenset({"enabled", "stream_delay_ms"})
@@ -100,14 +101,17 @@ class CameraConfig:
 
 @dataclass
 class ComputerConfig:
-    """This embodiment's whole config: its microphone, voice, processing and webcam."""
+    """This embodiment's whole config: its microphone, voice, processing and webcam, and which of
+    its capabilities are activated."""
 
     body: ClassVar[Literal["computer"]] = "computer"
 
     name: str
+    # The activated capabilities of its catalogue, in order: `speech`, or none.
+    capabilities: tuple[str, ...]
     # asr-engine's `audio_source` document: the microphone the `hearing` capability reads.
     mic: Mapping[str, Any]
-    # `None`: `speech` not listed, so no voice — the replies are text on the page.
+    # `None`: `speech` not activated, so no voice — the replies are text on the page.
     tts_engine: TTSEngineConfig | None
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
@@ -137,16 +141,22 @@ class ComputerConfig:
 
 
 def from_definition(
-    name: str, definition: Mapping[str, Any], *, path: str
+    name: str,
+    config: Mapping[str, Any],
+    *,
+    capabilities: tuple[str, ...],
+    path: str,
 ) -> ComputerConfig:
-    """This body's config from its *definition* (specs/computer-embodiment.md, "Configuration").
+    """This body's config from its definition's *config*, with *capabilities* the activated ones
+    of its catalogue (specs/computer-embodiment.md, "Configuration").
 
-    ``speech`` under ``capabilities`` is optional: not listed, the config has no voice
-    (``tts_engine`` is ``None``). Field-level errors propagate from the owners' loaders unchanged
-    (tts-engine's ``ConfigError`` is a ``ValueError`` subclass, so the one error type holds).
+    ``tts`` is optional, and required when ``speech`` is activated; configured while ``speech`` is
+    not, it is checked and left unused (``tts_engine`` is ``None``). Field-level errors propagate
+    from the owners' loaders unchanged (tts-engine's ``ConfigError`` is a ``ValueError`` subclass,
+    so the one error type holds).
     """
-    definition_keys(definition, _DEFINITION_KEYS, name=name, path=path)
-    mic = definition.get("mic")
+    config_keys(config, _CONFIG_KEYS, name=name, path=path)
+    mic = config.get("mic")
     if mic is None:
         mic = {"type": "input-device", "device": None}
     if not isinstance(mic, Mapping):
@@ -154,25 +164,29 @@ def from_definition(
             f"config file {path!r}: 'mic' of embodiment {name!r} must be an object "
             "(asr-engine's audio_source document)"
         )
-    capabilities = definition.get("capabilities") or {}
-    speech = capabilities.get("speech")
-    if "speech" in capabilities and not isinstance(speech, Mapping):
+    tts = config.get("tts")
+    if tts is not None and not isinstance(tts, Mapping):
         raise ValueError(
-            f"config file {path!r}: 'speech' of embodiment {name!r} must be an object "
+            f"config file {path!r}: 'tts' of embodiment {name!r} must be an object "
             "(tts-engine's engine block)"
         )
+    if "speech" in capabilities and tts is None:
+        raise ValueError(
+            f"config file {path!r}: 'speech' is activated but embodiment {name!r} has no "
+            "'tts' in its config: the voice it speaks with"
+        )
+    voice = TTSEngineConfig.from_dict(dict(tts)) if tts is not None else None
     return ComputerConfig(
         name=name,
+        capabilities=tuple(capabilities),
         mic=dict(mic),
-        tts_engine=(
-            TTSEngineConfig.from_dict(dict(speech)) if speech is not None else None
-        ),
+        tts_engine=voice if "speech" in capabilities else None,
         audio_processing=_audio_processing_config(
-            definition.get("audio_processing"), path=path
+            config.get("audio_processing"), path=path
         ),
         camera=(
-            CameraConfig.from_dict(definition["camera"], path=path)
-            if definition.get("camera") is not None
+            CameraConfig.from_dict(config["camera"], path=path)
+            if config.get("camera") is not None
             else CameraConfig()
         ),
     )

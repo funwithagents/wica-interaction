@@ -53,6 +53,22 @@ Voice = Callable[[OutputStream], Awaitable[str]]
 EMPTY_UTTERANCE = "TTS error: text must not be empty"
 
 
+def speaking_prompt_section(played: str) -> str:
+    """A body's ``speech`` instructions: how the agent speaks, *played* saying where its voice
+    comes out (``"out of the robot's speaker"``). Both bodies' voices share it
+    (specs/embodiment.md, "Member by member")."""
+    return (
+        "## How you speak\n\n"
+        f"Everything the person hears from you goes through your voice, `say`, played {played}: "
+        "**write what you want said inside a `<say>…</say>` tag in your response.** Any text "
+        "outside the tag is only private thinking; it is never heard. If you have nothing to add, "
+        "do not force a reply — you may choose not to react.\n\n"
+        "Keep replies short and natural to hear aloud: a sentence or two, plain spoken language, "
+        "no bullet points, headings, code blocks, or emoji. Spell things out the way you would "
+        'say them (say "twenty past three", not "3:20 PM").'
+    )
+
+
 # The widest frame the page is sent: a camera's full frame is subsampled down to this, so a tick
 # encodes a few hundred kilobytes, not a sensor's worth.
 VIEW_MAX_WIDTH = 640

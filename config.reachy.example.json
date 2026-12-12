@@ -13,7 +13,7 @@
   "embodiments": {
     "reachy": {
       "type": "reachy",
-      "reachy": {
+      "config": {
         "backend": "sim",
         "daemon": {
           "spawn": "auto",
@@ -29,42 +29,40 @@
             "face_markers": true
           }
         },
-        "motion": {
-          "presence": true,
-          "wobbling": true,
-          "base_following": {
-            "enabled": true
-          }
-        }
-      },
-      "capabilities": {
-        "speech": {
+        "tts": {
           "module": {
             "type": "phonon",
             "voice": "Micah"
           }
         },
-        "robot_control": {},
-        "people": {
+        "face_detection": {
           "detector": "yunet",
+          "enabled": true,
           "width": 1280,
           "score_threshold": 0.6,
           "target_fps": null,
           "max_distance_m": 2.0
         },
-        "tracking": {
-          "enabled": false,
-          "mirroring": {
-            "enabled": true
+        "motion": {
+          "presence": true,
+          "wobbling": true,
+          "tracking": {
+            "enabled": false,
+            "mirroring": {
+              "enabled": true
+            },
+            "approach": {
+              "enabled": true
+            },
+            "personal_space": {
+              "enabled": true,
+              "distance_m": 0.3,
+              "span_m": 0.1,
+              "exit_margin_m": 0.1
+            }
           },
-          "approach": {
+          "base_following": {
             "enabled": true
-          },
-          "personal_space": {
-            "enabled": true,
-            "distance_m": 0.3,
-            "span_m": 0.1,
-            "exit_margin_m": 0.1
           }
         }
       }
@@ -72,33 +70,43 @@
   },
   "capabilities": {
     "hearing": {
-      "module": {
-        "type": "mlx-audio",
-        "model": "mlx-community/parakeet-tdt-0.6b-v3",
-        "interim_interval_s": 0.5
-      },
-      "vad": {
-        "type": "silero",
-        "min_silence_duration_ms": 300
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "mlx-audio",
+          "model": "mlx-community/parakeet-tdt-0.6b-v3",
+          "interim_interval_s": 0.5
+        },
+        "vad": {
+          "type": "silero",
+          "min_silence_duration_ms": 300
+        }
       }
     },
     "hand_signs": {
-      "threshold": 0.65,
-      "fps": 10,
-      "max_hands": 2,
-      "hold_s": 0.3,
-      "release_hold_s": 0.5,
-      "device": null
+      "type": "hand_signs",
+      "config": {
+        "threshold": 0.65,
+        "fps": 10,
+        "max_hands": 2,
+        "hold_s": 0.3,
+        "release_hold_s": 0.5,
+        "device": null
+      }
     }
   },
   "activated": {
-    "embodiment": "reachy",
+    "embodiment": {
+      "name": "reachy",
+      "capabilities": [
+        "speech",
+        "robot_control",
+        "people",
+        "tracking"
+      ]
+    },
     "capabilities": [
       "hearing",
-      "speech",
-      "robot_control",
-      "people",
-      "tracking",
       "hand_signs"
     ]
   }

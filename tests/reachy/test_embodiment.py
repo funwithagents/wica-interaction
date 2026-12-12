@@ -44,11 +44,11 @@ _ALL = ("speech", "robot_control", "people", "tracking")
 def _config(
     capabilities: tuple[str, ...] = ("speech", "robot_control"), **reachy: Any
 ) -> ReachyConfig:
-    """A ReachyConfig on the fake backend listing *capabilities*."""
+    """A ReachyConfig on the fake backend activating *capabilities*."""
     return ReachyConfig(
         name="reachy",
         reachy=ReachyMiniConfig(backend="fake", **reachy),
-        capabilities=frozenset(capabilities),
+        capabilities=tuple(capabilities),
     )
 
 
@@ -144,7 +144,7 @@ def test_robot_controls_instructions_name_every_emotion_and_the_command() -> Non
 
 
 def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
-    """With `people` and `tracking` listed, `enter()` runs detection for the session even when
+    """With `people` and `tracking` activated, `enter()` runs detection for the session even when
     the bridge's config left it off (the people the agent is told about exist only while it runs),
     and the body provides `people` — the people input, its section — and `tracking`, the tracking
     pair, requiring `people`."""
@@ -153,7 +153,7 @@ def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
         config = ReachyConfig(
             name="reachy",
             reachy=seeing_config(ScriptedFaces(), enabled=False),
-            capabilities=frozenset(_ALL),
+            capabilities=tuple(_ALL),
         )
         embodiment = ReachyEmbodiment(config)
         await embodiment.enter()
@@ -174,6 +174,9 @@ def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
             tracking = _capability(embodiment, "tracking")
             assert _names(tracking.commands) == ["start_tracking", "stop_tracking"]
             assert tracking.requires == ("people",)
+            # Following is taught by `tracking`, not by `people`: off, the agent is not told of it.
+            assert tracking.instructions.startswith("## Following a person")
+            assert "start_tracking" not in people.instructions
             assert _names(_capability(embodiment, "robot_control").commands) == [
                 "play_emotion",
                 "get_motors_state",
@@ -202,7 +205,7 @@ def test_a_failed_connection_carries_the_offline_hint() -> None:
     config = ReachyConfig(
         name="reachy",
         reachy=ReachyMiniConfig(backend="sim"),
-        capabilities=frozenset({"speech"}),
+        capabilities=("speech",),
     )
     embodiment = ReachyEmbodiment(config, bridge=cast(ReachyMiniBridge, bridge))
 
@@ -225,7 +228,7 @@ def test_the_fake_backend_gets_no_offline_hint() -> None:
 
 def test_failed_emotion_fetch_degrades_only_the_emotions() -> None:
     """An unreadable emotion library is one `missing` line: the robot is up, `play_emotion` is still
-    registered (with its plain docstring) and there is no emotion section."""
+    registered (with its plain docstring) and no emotion names are given: "How you move" alone."""
     bridge = FakeReachyMiniBridge(raise_on_list_emotions="dataset download failed")
     embodiment = _entered(bridge)
 
@@ -234,7 +237,8 @@ def test_failed_emotion_fetch_degrades_only_the_emotions() -> None:
         for m in embodiment.missing
     )
     control = _capability(embodiment, "robot_control")
-    assert control.instructions == ""
+    assert control.instructions.startswith("## How you move")
+    assert "Your emotions" not in control.instructions
     assert (
         _capability(embodiment, "speech").output is not None
     )  # the rest is unaffected

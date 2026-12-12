@@ -4,18 +4,18 @@ The agent on the machine the app runs on: it listens through a local microphone,
 
 ## What it is
 
-A plain voice assistant. Speech in goes through the speech recognizer, the agent reasons over what was said, and its reply is played through the voice. The persona is [prompts/computer.md](../../prompts/computer.md): a friendly assistant in a spoken conversation that speaks only through `say`, may choose not to react, and takes dictation when asked ([personas.md](personas.md)). Everything is stood up from the computer template, [config.computer.example.json](../../config.computer.example.json), whose parts are in the [configuration reference](../reference/configuration.md#one-file-one-body).
+A plain voice assistant. Speech in goes through the speech recognizer, the agent reasons over what was said, and its reply is played through the voice. The persona is [prompts/computer.md](../../prompts/computer.md): a friendly assistant in a spoken conversation, taught to speak through `say` by its `speech` capability and to take dictation by `hearing` ([personas.md](personas.md)). Everything is stood up from the computer template, [config.computer.example.json](../../config.computer.example.json), whose parts are in the [configuration reference](../reference/configuration.md#one-file-one-body).
 
 Compared with the robot, the computer has to solve one problem the robot's hardware solves for it: with a live microphone open while the speakers play, the agent would hear its own voice. That is what [echo cancellation](#echo-cancellation) is for.
 
 ## Devices
 
-Three devices, each named in the computer's definition, under `embodiments`:
+Three devices, each named in the computer's `config`, under `embodiments`:
 
 | Device | Field | Value |
 |---|---|---|
 | the microphone | `mic.device` ([reference](../reference/configuration.md#mic-the-computers-microphone)) | a device name, an index, or `null` for the system default |
-| the speaker | `capabilities.speech.player.device` ([reference](../reference/configuration.md#speech-the-voice)) | a device name, an index, or `null` for the system default |
+| the speaker | `tts.player.device` ([reference](../reference/configuration.md#speech-the-voice)) | a device name, an index, or `null` for the system default |
 | the webcam | `camera.device` ([reference](../reference/configuration.md#camera-the-computers-webcam)) | an OpenCV index (`0` by default), or a path or URL |
 
 To list the audio devices and their indices:
@@ -28,7 +28,7 @@ On macOS, the first run asks for microphone access, and camera access when `hand
 
 ## Without a voice
 
-The voice is optional. Remove `speech` from the computer's `capabilities` and from `activated`, and the app runs the same interaction with nothing spoken: you still talk to the agent and show it hand signs, and its replies appear in the conversation on the page. No voice provider, key or `tts-<name>` extra is needed, and the page shows no warning, since this is a choice and not a failure.
+The voice is optional. Remove `speech` from `activated.embodiment.capabilities`, and the app runs the same interaction with nothing spoken: you still talk to the agent and show it hand signs, and its replies appear in the conversation on the page. The `tts` block may stay in the file, unused, or go; no voice provider, key or `tts-<name>` extra is needed, and the page shows no warning, since this is a choice and not a failure.
 
 Two things follow. The agent is told that its replies are read, so it writes them for the screen. And [echo cancellation](#echo-cancellation) is off even if the file enables it, as there is no voice for the microphone to pick up; noise suppression still works.
 

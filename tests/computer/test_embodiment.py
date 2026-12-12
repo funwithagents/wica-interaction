@@ -48,9 +48,10 @@ def _config(
     *, aec: bool = False, ns: bool = False, camera: int | str = 0, tts: bool = True
 ) -> ComputerConfig:
     """A ComputerConfig whose mic is an input device, the one the processor opens. `tts=False` is a
-    definition that does not list `speech`."""
+    config that does not activate `speech`."""
     return ComputerConfig(
         name="computer",
+        capabilities=("speech",) if tts else (),
         mic={"type": "input-device", "device": None},
         tts_engine=(
             TTSEngineConfig.from_dict({"module": {"type": "elevenlabs"}})
@@ -111,7 +112,11 @@ def test_with_processing_off_the_voice_is_wired_and_the_mic_is_the_engines_own()
 
     speech = _speech(embodiment)
     assert speech.output == embodiment.say
-    assert speech.commands == () and speech.instructions == ""  # nothing to act with
+    assert speech.commands == ()  # nothing to act with
+    # The voice teaches how it is used: the tag, short replies to hear aloud.
+    assert speech.instructions.startswith("## How you speak")
+    assert "<say>…</say>" in speech.instructions
+    assert "computer's speakers" in speech.instructions
     assert embodiment.mic is None
     assert embodiment.mic_error is None
     assert embodiment.missing == []

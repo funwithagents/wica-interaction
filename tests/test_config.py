@@ -60,14 +60,19 @@ def _computer_file() -> dict:
         "embodiments": {
             "laptop": {
                 "type": "computer",
-                "mic": {"type": "input-device", "device": None},
-                "capabilities": {"speech": {"module": {"type": "elevenlabs"}}},
+                "config": {
+                    "mic": {"type": "input-device", "device": None},
+                    "tts": {"module": {"type": "elevenlabs"}},
+                },
             }
         },
-        "capabilities": {"hearing": _hearing(), "hand_signs": {"fps": 20}},
+        "capabilities": {
+            "hearing": {"type": "hearing", "config": _hearing()},
+            "hand_signs": {"type": "hand_signs", "config": {"fps": 20}},
+        },
         "activated": {
-            "embodiment": "laptop",
-            "capabilities": ["hearing", "speech", "hand_signs"],
+            "embodiment": {"name": "laptop", "capabilities": ["speech"]},
+            "capabilities": ["hearing", "hand_signs"],
         },
     }
 
@@ -77,12 +82,15 @@ def _robot_file() -> dict:
         "wica": _agent("prompts/reachy.md"),
         "embodiments": {
             "reachy": {
-                "reachy": {"backend": "fake"},
-                "capabilities": {"speech": {"module": {"type": "phonon"}}},
+                "type": "reachy",
+                "config": {"backend": "fake", "tts": {"module": {"type": "phonon"}}},
             }
         },
-        "capabilities": {"hearing": _hearing()},
-        "activated": {"embodiment": "reachy", "capabilities": ["speech", "hearing"]},
+        "capabilities": {"hearing": {"type": "hearing", "config": _hearing()}},
+        "activated": {
+            "embodiment": {"name": "reachy", "capabilities": ["speech"]},
+            "capabilities": ["hearing"],
+        },
     }
 
 
@@ -111,6 +119,16 @@ def test_invalid_json_raises_value_error(tmp_path: Path) -> None:
         read_config_file(str(path))
 
 
+def test_a_key_written_twice_raises_value_error(tmp_path: Path) -> None:
+    """`json` would keep the last of two `hearing` definitions silently: the file is refused."""
+    path = tmp_path / "app.json"
+    path.write_text(
+        '{"wica": {}, "capabilities": {"hearing": {}, "hearing": {}}}', encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="'hearing' appears twice"):
+        read_config_file(str(path))
+
+
 def test_non_object_top_level_raises_value_error(tmp_path: Path) -> None:
     path = tmp_path / "app.json"
     path.write_text(json.dumps([1, 2, 3]), encoding="utf-8")
@@ -129,8 +147,8 @@ def test_a_computer_file_loads_its_body_and_capabilities_in_activated_order(
     assert cfg.wica.agent.provider == "anthropic"
     assert isinstance(cfg.body, ComputerConfig) and cfg.body.name == "laptop"
     assert cfg.body.tts_engine is not None
-    assert cfg.activated == ("hearing", "speech", "hand_signs")
-    # Only the top-level ones are definitions; `speech` is the body's.
+    # `speech` is the body's, from its catalogue; the definitions are the app's.
+    assert cfg.body.capabilities == ("speech",)
     assert [(d.name, d.type.type_name) for d in cfg.capabilities] == [
         ("hearing", "hearing"),
         ("hand_signs", "hand_signs"),
@@ -155,7 +173,7 @@ def test_wica_alone_is_the_computer_with_nothing_activated(tmp_path: Path) -> No
     cfg = _load(tmp_path, {"wica": _agent()})
     assert isinstance(cfg.body, ComputerConfig)
     assert cfg.body.tts_engine is None  # no voice: the page shows the replies
-    assert cfg.activated == () and cfg.capabilities == ()
+    assert cfg.body.capabilities == () and cfg.capabilities == ()
 
 
 def test_system_prompt_file_is_located_against_config_dir(tmp_path: Path) -> None:
@@ -180,16 +198,16 @@ def test_loads_with_credentials_unset(
 
 def test_a_librarys_field_error_propagates_unchanged(tmp_path: Path) -> None:
     config = _computer_file()
-    config["capabilities"]["hearing"]["dictation_default_segmentation_mode"] = (
-        "nonsense"
-    )
+    config["capabilities"]["hearing"]["config"][
+        "dictation_default_segmentation_mode"
+    ] = "nonsense"
     with pytest.raises(ValueError, match="dictation_default_segmentation_mode"):
         _load(tmp_path, config)
 
 
 def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
     config = _computer_file()
-    config["capabilities"]["hearing"]["audio_source"] = {"type": "custom"}
+    config["capabilities"]["hearing"]["config"]["audio_source"] = {"type": "custom"}
     with pytest.raises(ValueError, match="microphone is the body's.*'laptop'"):
         _load(tmp_path, config)
 
@@ -199,7 +217,25 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
 )
 def test_each_committed_template_loads(template: str) -> None:
     cfg = load_config(str(REPO / template))
-    assert cfg.activated  # each template activates what it lists
+    # Each template activates every capability of its body, and the app's two.
+    assert cfg.body.capabilities and len(cfg.capabilities) == 2
+
+
+def test_several_definitions_of_one_type_may_wait_unactivated(tmp_path: Path) -> None:
+    """A definition not activated is kept in the file and not loaded: switching from one recognizer
+    to another is editing `activated` alone."""
+    config = _computer_file()
+    config["capabilities"]["hearing_cloud"] = {
+        "type": "hearing",
+        "config": {"module": "not even valid"},
+    }
+    cfg = _load(tmp_path, config)
+    assert [d.name for d in cfg.capabilities] == ["hearing", "hand_signs"]
+
+    config["capabilities"]["hearing_cloud"]["config"] = _hearing()
+    config["activated"]["capabilities"] = ["hearing_cloud"]
+    (cloud,) = _load(tmp_path, config).capabilities
+    assert cloud.name == "hearing_cloud" and cloud.type.type_name == "hearing"
 
 
 # --- The shape and the rules (specs/configuration.md, "Rules") ------------------------------------
@@ -225,8 +261,8 @@ def test_a_file_in_the_old_shape_says_where_each_part_went(tmp_path: Path) -> No
     old = {"wica": _agent(), "asr": {"engine": {}}, "vision": {"enabled": True}}
     (problem,) = config_problems(old)
     assert "old shape" in problem
-    assert "'asr' is now the 'hearing' capability" in problem
-    assert "'vision' is now the 'hand_signs' capability" in problem
+    assert "'asr' is now a 'hearing' definition" in problem
+    assert "'vision' is now a 'hand_signs' definition" in problem
     with pytest.raises(ValueError, match="old shape"):
         _load(tmp_path, old)
 
@@ -235,6 +271,10 @@ def _broken(change: Any) -> list[str]:
     config = _computer_file()
     change(config)
     return config_problems(config)
+
+
+def _body(config: dict) -> dict:
+    return config["activated"]["embodiment"]
 
 
 @pytest.mark.parametrize(
@@ -246,36 +286,60 @@ def _broken(change: Any) -> list[str]:
         ),
         (lambda c: c.pop("activated"), "'activated' is required"),
         (
-            lambda c: c["activated"].update(embodiment="robot"),
+            lambda c: c["activated"].update(embodiment="laptop"),
+            "'activated.embodiment' must be an object",
+        ),
+        (
+            lambda c: _body(c).update(name="robot"),
             "must name the embodiment, 'laptop'",
         ),
         (
+            lambda c: _body(c).update(speech=True),
+            "'activated.embodiment' has unknown key(s): 'speech'",
+        ),
+        (
             lambda c: c["activated"]["capabilities"].append("dictation"),
-            "names 'dictation', which is not listed",
+            "names 'dictation', which 'capabilities' does not define",
+        ),
+        (
+            lambda c: c["activated"]["capabilities"].append("hearing"),
+            "names 'hearing' twice",
+        ),
+        (
+            lambda c: _body(c)["capabilities"].append("speech"),
+            "'activated.embodiment.capabilities' names 'speech' twice",
+        ),
+        (
+            lambda c: _body(c)["capabilities"].append("people"),
+            "provides no 'people' capability",
         ),
         (
             lambda c: c["activated"]["capabilities"].append("speech"),
-            "names 'speech' twice",
+            "names 'speech', which 'capabilities' does not define",
         ),
         (
-            lambda c: c["activated"]["capabilities"].remove("hand_signs"),
-            "'hand_signs' is listed but not activated",
+            lambda c: c["capabilities"].update(page={"type": "page"}),
+            "'page' cannot be defined",
         ),
         (
-            lambda c: c["capabilities"].update(speech={"type": "hearing"}),
-            "'speech' is both a capability of embodiment 'laptop' and a top-level one",
+            lambda c: c["capabilities"].update(notes={"config": {}}),
+            "capability 'notes' needs a 'type'",
         ),
         (
-            lambda c: c["capabilities"].update(page={}),
-            "'page' cannot be listed",
+            lambda c: c["capabilities"]["hand_signs"].update(fps=20),
+            "capability 'hand_signs' has unknown key(s): 'fps'",
+        ),
+        (
+            lambda c: c["capabilities"]["hand_signs"].update(config=[]),
+            "'config' of capability 'hand_signs' must be an object",
         ),
         (
             lambda c: c["embodiments"]["laptop"].update(type="toaster"),
             "unknown type 'toaster'",
         ),
         (
-            lambda c: c["embodiments"]["laptop"]["capabilities"].update(people={}),
-            "provides no 'people' capability",
+            lambda c: c["embodiments"]["laptop"].update(mic={}),
+            "embodiment 'laptop' has unknown key(s): 'mic'",
         ),
         (
             lambda c: c.pop("embodiments"),
@@ -288,21 +352,45 @@ def test_a_broken_rule_is_named(change: Any, expected: str) -> None:
     assert any(expected in p for p in problems), problems
 
 
+def test_one_definition_of_a_type_is_activated_at_a_time() -> None:
+    def change(config: dict) -> None:
+        config["capabilities"]["hearing_cloud"] = {
+            "type": "hearing",
+            "config": _hearing(),
+        }
+        config["activated"]["capabilities"].append("hearing_cloud")
+
+    assert any(
+        "'hearing' and 'hearing_cloud' are both of type 'hearing'" in p
+        for p in _broken(change)
+    )
+
+
+def test_a_body_capability_and_a_definition_may_share_a_name(tmp_path: Path) -> None:
+    """The body's `speech` and a definition named `speech` never meet: `activated` says whose
+    each is."""
+    config = _computer_file()
+    config["capabilities"]["speech"] = config["capabilities"].pop("hearing")
+    config["activated"]["capabilities"] = ["speech", "hand_signs"]
+    cfg = _load(tmp_path, config)
+    assert cfg.body.capabilities == ("speech",)
+    first = cfg.capabilities[0]
+    assert (first.name, first.type.type_name) == ("speech", "hearing")
+
+
 def test_audio_processing_needs_hearing_activated() -> None:
     def change(config: dict) -> None:
-        config["embodiments"]["laptop"]["audio_processing"] = {
+        config["embodiments"]["laptop"]["config"]["audio_processing"] = {
             "noise_suppression": {"enabled": True}
         }
-        del config["capabilities"]["hearing"]
         config["activated"]["capabilities"].remove("hearing")
 
-    assert any("needs 'hearing' activated" in p for p in _broken(change))
+    assert any("needs a 'hearing' capability activated" in p for p in _broken(change))
 
 
 def test_tracking_needs_people_activated() -> None:
     config = _robot_file()
-    config["embodiments"]["reachy"]["capabilities"]["tracking"] = {}
-    config["activated"]["capabilities"].append("tracking")
+    _body(config)["capabilities"].append("tracking")
     assert "'tracking' needs 'people' activated" in config_problems(config)
 
 
@@ -314,11 +402,15 @@ def test_a_valid_file_has_no_problem() -> None:
 
 def test_config_problems_names_every_broken_rule() -> None:
     def change(config: dict) -> None:
-        config["activated"]["capabilities"] = ["dictation"]
+        config["activated"]["capabilities"] = ["dictation", "notes"]
+        _body(config)["capabilities"] = ["people"]
 
     problems = _broken(change)
-    assert any("'dictation', which is not listed" in p for p in problems)
-    assert sum("listed but not activated" in p for p in problems) == 3
+    assert any(
+        "'dictation', which 'capabilities' does not define" in p for p in problems
+    )
+    assert any("'notes', which 'capabilities' does not define" in p for p in problems)
+    assert any("provides no 'people'" in p for p in problems)
 
 
 # --- Capability types --------------------------------------------------------------------------------
@@ -345,7 +437,10 @@ class _Recorder:
 
 def _with_recorder(name: str = "notes", definition: dict | None = None) -> dict:
     config = _computer_file()
-    config["capabilities"][name] = definition or {"type": "recorder", "level": 2}
+    config["capabilities"][name] = definition or {
+        "type": "recorder",
+        "config": {"level": 2},
+    }
     config["activated"]["capabilities"].append(name)
     return config
 
@@ -358,7 +453,7 @@ def test_a_type_parses_its_settings_and_sees_the_body(tmp_path: Path) -> None:
         tmp_path, _with_recorder(), types={**load_types(), "recorder": recorder}
     )
     ((settings, context),) = recorder.seen
-    assert settings == {"level": 2}  # `type` is the definition's, not the settings'
+    assert settings == {"level": 2}  # the definition's `config`, nothing else
     assert context.body.name == "laptop"
     assert [d.name for d in cfg.capabilities][-1] == "notes"
 

@@ -346,11 +346,10 @@ def _serializer(render: Callable[[Any], str]) -> Callable[[Any, Any], Content]:
 
 
 def people_prompt_section() -> str:
-    """The persona addendum describing the people the robot sees, appended at startup when the
-    people input is up (specs/reachy-embodiment.md, "Persona"). Starts with a blank line so it reads
-    as a new section after the persona's last line."""
+    """The ``people`` capability's instructions: the people the robot sees, and the entries that
+    say so (specs/reachy-embodiment.md, "Persona")."""
     return (
-        "\n\n## The people around you\n\n"
+        "## The people around you\n\n"
         "A camera in your head sees the faces of the people in front of you. Each "
         "person gets a number while they stay in view (person 3). A number is a label, not a name: "
         "never say it aloud, and someone who comes back later may get a new one. You cannot tell "
@@ -364,13 +363,21 @@ def people_prompt_section() -> str:
         f"- `{PEOPLE_IN_VIEW}` tells you who is in view right now, and where.\n"
         f"- `{PERSONAL_SPACE}` tells you which person, if any, is very close to you, inside your "
         "personal space. It is only known while your head follows someone.\n"
-        f"- `{TRACKED_PERSON}` tells you whom your head is following, if anyone.\n\n"
+        f"- `{TRACKED_PERSON}` tells you whom your head is following, if anyone."
+    )
+
+
+def tracking_prompt_section() -> str:
+    """The ``tracking`` capability's instructions: following a person with the head, and when
+    (specs/reachy-embodiment.md, "Persona")."""
+    return (
+        "## Following a person\n\n"
         "Following a person with your head shows them you are paying attention: "
         "`start_tracking(person)` follows that person, `start_tracking()` follows whoever is in "
         "front of you, and `stop_tracking()` stops. When someone comes into view and your head is "
         "not following anyone, start following them. When several people are in view, follow the "
         "one you are talking with. When the person you follow leaves and someone else is in view, "
-        "follow them (your head may already have turned to them: `tracked_person` says); when "
+        f"follow them (your head may already have turned to them: `{TRACKED_PERSON}` says); when "
         "nobody is left, stop. Following collides with nothing: it may go in the same turn as "
         "speaking or an emotion."
     )
