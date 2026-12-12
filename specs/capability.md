@@ -79,11 +79,11 @@ class Producer(Protocol):
     async def stop(self) -> None: ...  # on the app loop, before the body exits
 ```
 
-- **`entries` reuses `InputEntry`** ([embodiment.md](embodiment.md)): registration, the prompt wording and the transcript label travel together. An entry that is the capability's own state (a game's phase) is the same record with `triggers_llm_call=False`.
+- **`entries` reuses `InputEntry`** ([embodiment.md](embodiment.md)): registration, the prompt wording and the transcript label travel together. An entry that is the capability's own state (a game's phase) is the same record with `triggers_llm_call=False`; one the model does not need at all (a drawing's points) also has `include_in_prompt=False` ([session.md](session.md), "Entries out of the prompt").
 - **`producer` is the former `Input` without its entries.** `deliver(key, value)` writes only the capability's own keys (any other is logged and dropped) and only while the agent runs.
 - **Everything is optional but the name and the description.** A capability with only instructions is legitimate; so is one with only entries.
 - **A capability is data.** The lifecycle never asks what kind it is: it registers what the record holds.
-- **`state` is for the app's own page only.** The ASR panel reads the `hearing` capability's `AsrBridge` and mic, the Vision panel the `hand_signs` capability's `GestureInput`. A capability the page knows nothing of leaves it `None`; what such a capability shows on the page is an open question.
+- **`state` is what a UI reads of it**, a public type ([session.md](session.md), "Public states"). The app's ASR panel reads the `hearing` capability's `AsrBridge` and mic, the Vision panel the `hand_signs` capability's `GestureInput`. Each app builds its own page from the states of the capabilities it holds.
 - **The description is not yet shown to the model.** It is what the catalog of ready capabilities will list ("Later").
 
 ### Capability types
@@ -166,17 +166,14 @@ The page is the process's shell in this step: there is always one, so `page` is 
 
 ## Lifecycle
 
-`build_system` walks one list instead of naming each bundle:
+`build_system` walks one list instead of naming each bundle, on a `Session` ([session.md](session.md)), which does the registering and the wiring as each capability is added:
 
 1. **Enter** the activated embodiment. A raise is "no embodiment": no body capability, and no `hearing` or `hand_signs` (they need its mic or camera), with the banner line as before.
-2. **Build** the activated capabilities, in order: each name of `activated.embodiment.capabilities` from `capabilities()`, then each definition of `activated.capabilities` through its type's `build`. A name the body did not provide (it degraded) is skipped, its `missing` line already given. Then `page`.
-3. **`requires`**: a capability whose required capability was not built is dropped, with a banner line `<name>: needs <required>`.
-4. **More than one `output`**: the first wins and each other is a banner line, its output unused. Only a body's `speech` carries one today, so this guards against a third-party type; the loader cannot tell which types will carry one.
-5. **`Wica.init`** with the config's persona file.
-6. **Each capability's `entries` registered, then its section added.** An entry the World refuses drops that capability, its entries already registered undone, with a banner line. A kept capability's `instructions` become a WICA prompt section of its own, so the persona reads: the persona file, then each section in the order of step 2, `page` last. A body's capability's section is named `<body>.<capability>` (`reachy.speech`), a definition's after the definition, the page's `page`.
-7. **`wire`**: the `output` as the output Command, then each capability's `commands`, `guards` and `effects`.
-8. **`_start`**: the agent, then each producer, in order.
-9. **`_shutdown`**: the agent, the producers in reverse order, then the body.
+2. **Build** the activated capabilities, in order: each name of `activated.embodiment.capabilities` from `capabilities()`, then each definition of `activated.capabilities` through its type's `build`. A name the body did not provide (it degraded) is skipped, its `missing` line already given.
+3. **The agent**, with the config's persona file.
+4. **Each capability added to the session**, in the order of step 2, then `page`. Adding checks `requires` against what is already added (a miss is `<name>: needs <required>`), drops a second `output` with a banner line (only a body's `speech` carries one today, so this guards against a third-party type), registers the entries, the Commands and the guards, adds the instructions as a WICA prompt section of its own, sets the output and hands the effects to the latency view. A key, Command or section name already held drops that capability with a banner line, whatever it had registered undone. So the persona reads: the persona file, then each section in the order of step 2, `page` last. A body's capability's section is named `<body>.<capability>` (`reachy.speech`), a definition's after the definition, the page's `page`.
+5. **Start**: the agent, then each producer, in order.
+6. **Close**: the agent, the producers in reverse order, then the body.
 
 **What the model sees.** For each committed template, the Commands and the World entries are those of the flat config it replaces, the page adding `typed_input`. The persona text holds the same sections, reordered: the persona file now carries who the agent is and the rules that hold whatever is on, then come the body's capabilities' sections ("How you speak", the robot's "How you move", "The people around you", "Following a person"), then "Dictation" and "Hand signs", then the page's "Typed text".
 
@@ -206,5 +203,5 @@ Not built here; recorded so that nothing here has to be undone.
 
 ## Open questions
 
-1. **What a capability brings to the page.** Entries carry their transcript label, and the app's own panels read `state`. A panel of its own for a capability the app does not know (a game's board) needs a member the page calls when it is built; its shape depends on whether the page stays Gradio. Deferred until a capability needs one.
+1. **What a capability brings to the config-driven app's page.** An app with its own UI shows its capabilities on its own page, from their states ([session.md](session.md)). Only this app's page, built for a config, would need a member to show a capability it does not know (a game's board). Deferred to a page built from what is activated.
 2. **`requires` on a resource** (a camera, a mic) and not only on a capability name: needed when a capability may take a camera that is not the activated body's. Deferred.

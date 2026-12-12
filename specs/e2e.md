@@ -273,7 +273,7 @@ Windows on Arm (for example in Parallels on an Apple silicon Mac) is a different
 
 - **[testing.md](testing.md)**: the two tiers, and the rules this tier follows (skip without credentials, assert behaviour, shut down what you build).
 - **[ci.md](ci.md)**: where and when this tier runs.
-- **[app.md](app.md)**: `build_system`, `wire` and the lifecycle the fixture drives.
+- **[app.md](app.md)**: `build_system` and the lifecycle the fixture drives.
 - **[computer-embodiment.md](computer-embodiment.md)**, **[reachy-embodiment.md](reachy-embodiment.md)**: the bodies whose devices are replaced.
 - **[gesture-input.md](gesture-input.md)**: the sign vocabulary and the `hand_gesture_<n>` entries scenario 3 asserts.
 - **The model benchmark** (planned): a later agent tier reuses the benchmark's bench embodiment and scenario files to test the agent's behaviour on the production model, with the devices bypassed. It is built after this tier.

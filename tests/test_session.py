@@ -1,0 +1,269 @@
+"""Functional tests for the session (`session.py`), driven from code as another app would: no config,
+no Gradio. The agent runs against WICA's scripted `fake` provider, the body is a `FakeEmbodiment`,
+the ASR engine a `FakeASREngine` (specs/session.md, "Testing")."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from asr_engine.config import ASREngineConfig
+from asr_engine.segmenter import SpeechSegment
+from wica import Content, TextPart
+from wica.contrib.gradio import ReactionLog
+
+from tests.fakes import (
+    FakeASREngine,
+    FakeEmbodiment,
+    ScriptedInput,
+    asr_factory,
+    scripted_wica_config,
+)
+from wica_interaction.capability import Capability, InputEntry
+from wica_interaction.hearing import HearingState, build_hearing
+from wica_interaction.page import TypedText, build_page
+from wica_interaction.session import Session
+
+
+def _wait_until(predicate: Any, timeout: float = 2.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return predicate()
+
+
+def _asr_config() -> ASREngineConfig:
+    return ASREngineConfig.from_dict(
+        {"module": {"type": "deepgram-v2", "api_key_env": "WICA_TEST_UNSET_ASR_KEY"}}
+    )
+
+
+def _text(value: Any, previous: Any) -> Content:
+    return [] if value is None else [TextPart(f"Shown: {value}")]
+
+
+@pytest.fixture
+def session() -> Iterator[Session]:
+    built = Session()
+    yield built
+    built.close()
+
+
+def _with_body(
+    session: Session, script: list[dict], embodiment: FakeEmbodiment | None = None
+) -> FakeEmbodiment:
+    """*session* with *embodiment* entered, an agent over *script*, and the body's capabilities
+    added — what an app does first."""
+    body = embodiment if embodiment is not None else FakeEmbodiment()
+    assert session.enter(body)
+    assert session.init_agent(scripted_wica_config(script), persona="You are a test.")
+    for capability in body.capabilities():
+        assert session.add(capability, section=f"fake.{capability.name}")
+    return body
+
+
+def test_a_session_built_in_code_answers_what_it_hears(session: Session) -> None:
+    """A body, its capabilities, `hearing` from its factory and the page: a closed speech segment
+    reaches the agent, and its reply reaches the body's voice."""
+    body = _with_body(session, [{"text": "<say>I heard you</say>"}])
+    engine = FakeASREngine()
+    assert session.add(
+        build_hearing(_asr_config(), mic=body.mic, engine_factory=asr_factory(engine))
+    )
+    assert session.add(build_page(has_output=session.output is not None))
+    assert session.missing == []
+    hearing = session.state(HearingState)
+    assert hearing is not None
+    session.start()
+
+    segment = SpeechSegment(
+        transcript="hello", is_final=True, end_reason="utterance", utterances=[]
+    )
+    assert engine.on_speech_segment is not None
+    asyncio.run_coroutine_threadsafe(
+        engine.on_speech_segment(segment), session.loop
+    ).result(2.0)
+    assert _wait_until(lambda: body.said == ["I heard you"])
+
+
+def test_an_entry_out_of_the_prompt_is_in_the_world_only(session: Session) -> None:
+    _with_body(session, [{"text": "<noop/>"}])
+    producer = ScriptedInput(
+        entries=(
+            InputEntry("shown", str, serialize_fn=_text, triggers_llm_call=True),
+            InputEntry("hidden", str, serialize_fn=_text, include_in_prompt=False),
+        )
+    )
+    assert session.add(
+        Capability("game", "A game", entries=producer.entries, producer=producer)
+    )
+    assert session.wica is not None
+    reactions = ReactionLog(session.wica, None)
+    session.start()
+    assert producer.deliver is not None
+    producer.deliver("hidden", "the secret drawing")
+    producer.deliver("shown", "the round")
+    assert _wait_until(lambda: reactions.snapshot().count > 0)
+
+    assert session.wica.world.get("hidden") == "the secret drawing"
+    prompt = reactions.prompt_text(0)
+    assert prompt is not None
+    assert "Shown: the round" in prompt
+    assert "the secret drawing" not in prompt
+
+
+def test_a_command_name_taken_refuses_that_capability_and_undoes_it(
+    session: Session,
+) -> None:
+    """The second capability declares an entry, a section and a Command whose name the body
+    already holds: it is refused with one line, its entry and section undone, while the body's
+    Command still works."""
+    body = _with_body(
+        session,
+        [{"tool_calls": [{"name": "wave", "args": {}}]}, {"text": "<noop/>"}],
+    )
+
+    async def wave() -> str:
+        """Another wave."""
+        return "OK"
+
+    clashing = Capability(
+        "clashing",
+        "Clashes",
+        entries=(InputEntry("clash_state", str, serialize_fn=_text),),
+        commands=(wave,),
+        instructions="## Clashing\n\nNever seen.",
+    )
+    assert not session.add(clashing)
+    assert any(m.startswith("clashing:") for m in session.missing)
+    wica = session.wica
+    assert wica is not None
+    assert not wica.world.is_registered("clash_state")
+    assert "clashing" not in wica.prompt_sections
+    assert "Never seen" not in wica.agent.system_prompt
+    assert [a.capability.name for a in session.capabilities] == ["speech", "actions"]
+
+    page = build_page(has_output=True)
+    assert session.add(page)
+    session.start()
+    typed = session.state(TypedText)
+    assert typed is not None
+    typed.submit("wave please")
+    assert _wait_until(lambda: body.waved == 1)
+
+
+def test_a_capability_added_before_what_it_requires_is_refused(
+    session: Session,
+) -> None:
+    _with_body(session, [])
+    assert not session.add(Capability("tracking", "Follow", requires=("people",)))
+    assert session.missing == ["tracking: needs people"]
+    assert session.add(Capability("people", "See people"))
+    assert session.add(Capability("tracking", "Follow", requires=("people",)))
+
+
+def test_a_second_output_is_refused_and_the_rest_added(session: Session) -> None:
+    body = _with_body(session, [])
+
+    async def say(text: Any) -> str:
+        """A second voice."""
+        return "OK"
+
+    assert session.add(
+        Capability(
+            "loud", "Another voice", output=say, instructions="## Loud\n\nSo loud."
+        )
+    )
+    assert session.output == body.say
+    assert session.missing == [
+        "loud: a second output; 'speech' is the voice, 'loud''s output is not used"
+    ]
+    assert session.wica is not None
+    assert "loud" in session.wica.prompt_sections
+
+
+def test_without_an_agent_a_capability_is_held_and_nothing_runs() -> None:
+    session = Session()
+    try:
+        body = FakeEmbodiment()
+        assert session.enter(body)
+        producer = ScriptedInput()
+        typed_page = build_page(has_output=False)
+        assert session.add(
+            Capability(
+                "senses", "Perceive", entries=producer.entries, producer=producer
+            )
+        )
+        assert session.add(typed_page)
+        assert session.wica is None
+        assert session.state(TypedText) is typed_page.state
+        assert all(a.deliver is None for a in session.capabilities)
+        session.start()
+        assert producer.started == 0
+    finally:
+        session.close()
+    assert body.exited
+
+
+def test_a_capability_added_to_a_running_session_reaches_the_next_step(
+    session: Session,
+) -> None:
+    """Added while the agent runs, a capability's Command is bound and its section is in the prompt
+    of the next step. (The scripted model checks its script against the tools bound at its first
+    call, so the late Command is checked registered rather than called.)"""
+    _with_body(session, [{"text": "<noop/>"}, {"text": "<noop/>"}])
+    assert session.add(build_page(has_output=True))
+    wica = session.wica
+    assert wica is not None
+    prompts: list[str] = []
+    wica.on_agent_reaction_ended.subscribe(
+        lambda _reaction: prompts.append(wica.agent.system_prompt)
+    )
+    session.start()
+    typed = session.state(TypedText)
+    assert typed is not None
+    typed.submit("first")
+    assert _wait_until(lambda: len(prompts) == 1)
+    assert "Arrived." not in prompts[0]
+
+    async def ping() -> str:
+        """Ping."""
+        return "pong"
+
+    assert session.add(
+        Capability(
+            "late", "Added late", commands=(ping,), instructions="## Late\n\nArrived."
+        )
+    )
+    assert "ping" in wica.agent.commands
+    typed.submit("second")
+    assert _wait_until(lambda: len(prompts) == 2)
+    assert "Arrived." in prompts[1]
+
+
+def test_close_stops_producers_in_reverse_before_the_body_exits() -> None:
+    log: list[str] = []
+    first = ScriptedInput(
+        entries=(InputEntry("one", str, serialize_fn=_text),), log=log
+    )
+    second = ScriptedInput(
+        entries=(InputEntry("two", str, serialize_fn=_text),), log=log
+    )
+    session = Session()
+    body = FakeEmbodiment(log=log)
+    _with_body(session, [], body)
+    session.add(Capability("first", "1", entries=first.entries, producer=first))
+    session.add(Capability("second", "2", entries=second.entries, producer=second))
+    session.start()
+
+    session.close()
+    session.close()  # a second call does nothing
+
+    assert log == ["input.stop", "input.stop", "embodiment.exit"]
+    assert (second.stopped, first.stopped) == (1, 1)
+    assert _wait_until(lambda: not session.loop.is_running())

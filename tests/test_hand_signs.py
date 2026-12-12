@@ -1,14 +1,20 @@
 """Functional tests for the ``hand_signs`` capability type's settings (specs/gesture-input.md,
-"The ``hand_signs`` capability"). The gesture input it builds is tested in
+"The ``hand_signs`` capability") and its factory from code (specs/session.md). The gesture input it builds is tested in
 ``tests/test_gesture_input.py``, its place in the lifecycle in ``tests/test_system.py``."""
 
 from __future__ import annotations
 
 import pytest
 
-from tests.fakes import FakeBodyConfig
+from tests.fakes import FakeBodyConfig, ScriptedCameraFeed
 from wica_interaction.capability import ParseContext
-from wica_interaction.hand_signs import HAND_SIGNS, HandSignsConfig
+from wica_interaction.gesture_input import GestureInput
+from wica_interaction.hand_signs import (
+    HAND_GESTURE_TTL,
+    HAND_SIGNS,
+    HandSignsConfig,
+    build_hand_signs,
+)
 
 
 def _parse(settings: object) -> HandSignsConfig:
@@ -87,3 +93,29 @@ def test_an_unknown_key_is_named(key: str) -> None:
 def test_settings_that_are_not_an_object_are_refused() -> None:
     with pytest.raises(ValueError, match="'hand_signs' must be an object"):
         _parse("on")
+
+
+def test_build_hand_signs_from_code_gives_one_entry_per_hand() -> None:
+    """The factory an app calls without a config: one triggering, one-shot entry per hand over the
+    camera it is given, the gesture input as its state, the section of the vocabulary; nothing is
+    loaded or opened until it starts."""
+    camera = ScriptedCameraFeed()
+    capability = build_hand_signs(camera, HandSignsConfig(max_hands=3), name="signs")
+    assert capability.name == "signs"
+    assert [e.key for e in capability.entries] == [
+        "hand_gesture_1",
+        "hand_gesture_2",
+        "hand_gesture_3",
+    ]
+    assert all(
+        e.triggers_llm_call and e.ttl == HAND_GESTURE_TTL for e in capability.entries
+    )
+    assert isinstance(capability.state, GestureInput)
+    assert "## Hand signs" in capability.instructions
+    assert camera.opens == 0
+
+
+def test_build_hand_signs_takes_the_defaults_without_settings() -> None:
+    capability = build_hand_signs(ScriptedCameraFeed())
+    assert capability.name == "hand_signs"
+    assert len(capability.entries) == HandSignsConfig().max_hands

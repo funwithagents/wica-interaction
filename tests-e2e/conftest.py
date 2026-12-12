@@ -42,7 +42,7 @@ from wica_interaction.config import load_config
 from wica_interaction.gesture_input import preload_mediapipe
 from wica_interaction.reachy.config import ReachyConfig
 from wica_interaction.reachy.embodiment import ReachyEmbodiment
-from wica_interaction.system import AppSystem, _shutdown, _start, build_system, wire
+from wica_interaction.system import AppSystem, _shutdown, _start, build_system
 
 CONFIGS = Path(__file__).resolve().parent / "configs"
 
@@ -177,7 +177,6 @@ def _running(
         assert not system.missing, system.missing
         assert system.wica is not None
         TranscriptLog(system.wica, entry_display(system))
-        wire(system)
         run = TestRun(system.wica, scenario=scenario)
         world = system.wica.world
         inputs = InputLog(world, [k for k in INPUT_KEYS if world.is_registered(k)])

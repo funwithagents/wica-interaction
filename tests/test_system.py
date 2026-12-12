@@ -2,9 +2,10 @@
 
 Deterministic, no browser/mic/camera/network/body: the agent runs against WICA's `fake` provider (a
 scripted model), the body is a `FakeEmbodiment` that only records, the ASR engine is an injected
-fake, and only the wiring `run_app` does — minus the Gradio page — is exercised: `build_system`,
-then `wire` after a `TranscriptLog` (and a `ReactionLog`) the test builds itself, playing the UI's
-role exactly as `build_ui` would, then `_start`. Covers the two input paths (typed text, as the
+fake, and only the wiring `run_app` does — minus the Gradio page — is exercised: `build_system`
+(which adds each capability to the session, wiring it), then a `TranscriptLog` (and a
+`ReactionLog`) the test builds itself, playing the UI's role exactly as `build_ui` would, then
+`_start`. The session itself is tested from code in `tests/test_session.py`. Covers the two input paths (typed text, as the
 page's `typed_input`, and a closed ASR segment, as `hearing`'s `speech_input`) reaching the agent and
 its `say` reaching the body's `speech` (proving the output Command is set), the page's text-only
 `say` without one, the model's private text reaching the transcript (outside the `<say>` tag), a
@@ -43,6 +44,7 @@ from tests.fakes import (
     asr_factory,
     scripted_wica_config,
 )
+from wica_interaction import session as session_module
 from wica_interaction import system as system_module
 from wica_interaction.app_ui import display_entry, entry_display
 from wica_interaction.asr_bridge import DictatedPassage
@@ -68,7 +70,6 @@ from wica_interaction.system import (
     _start,
     build_system,
     run_app,
-    wire,
 )
 
 
@@ -134,11 +135,9 @@ def _build(
 
 def _wire(system: AppSystem) -> tuple[TranscriptLog, ReactionLog]:
     """Play the UI's role: build the two contrib presenters over the agent (exactly what `build_ui`
-    creates, subscribing before start), then wire the output Command + the Commands, as `run_app`
-    does before starting."""
+    creates, subscribing before start). The capabilities were wired as the session added them."""
     transcript = TranscriptLog(system.wica, display_entry)
     reactions = ReactionLog(system.wica, display_entry)
-    wire(system)
     return transcript, reactions
 
 
@@ -265,14 +264,6 @@ def test_private_text_lands_in_the_transcript_and_only_the_tag_is_spoken() -> No
         _shutdown(system)
 
 
-def test_wire_without_agent_is_a_noop() -> None:
-    """With no agent there is nothing to wire into: `wire` returns quietly (the banner already says
-    why), so `run_app` stays linear in degraded mode."""
-    system = _degraded_system("config unreadable")
-    wire(system)  # must not raise
-    assert system.wica is None
-
-
 def test_the_bodys_action_commands_are_registered_and_route_back_to_it() -> None:
     """A turn where the agent issues the body's action command reaches the body — proving `wire`
     registered each capability's Commands."""
@@ -290,6 +281,15 @@ def test_the_bodys_action_commands_are_registered_and_route_back_to_it() -> None
         assert _wait_until(lambda: embodiment.waved == 1)
     finally:
         _shutdown(system)
+
+
+def test_a_degraded_system_starts_and_stops_quietly() -> None:
+    """A config that never loaded leaves a system with no session: starting and tearing it down do
+    nothing (the banner already says why), so `run_app` stays linear in degraded mode."""
+    system = _degraded_system("config unreadable")
+    _start(system)  # must not raise
+    _shutdown(system)
+    assert system.wica is None and system.missing == ["config unreadable"]
 
 
 def test_a_body_with_no_actions_registers_none() -> None:
@@ -973,12 +973,11 @@ def test_a_page_that_fails_to_build_still_tears_down_the_body(
     assert _loop_stopped(system)
 
 
-def test_a_wiring_failure_still_tears_down_the_body(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`wire` can raise on its own — here the body offers two Commands under one name, which WICA
-    rejects — and that, too, happens with the body already entered."""
-    monkeypatch.setattr(system_module, "build_ui", _never_launched_ui)
+def test_a_command_name_taken_twice_drops_that_capability_only() -> None:
+    """The body's actions offer two Commands under one name, which WICA rejects: the session drops
+    that capability with one banner line, its section and its first Command undone, and the rest of
+    the app comes up and answers (specs/session.md). Before the session, this raised while wiring
+    and stopped the app."""
 
     async def wave() -> str:
         """A second `wave`, colliding with the first."""
@@ -986,13 +985,20 @@ def test_a_wiring_failure_still_tears_down_the_body(
 
     embodiment = FakeEmbodiment(commands=None)
     embodiment._commands = (embodiment.wave, wave)
-    system = _build(embodiment, script=[])
-
-    with pytest.raises(ValueError, match="wave"):
-        _serve(system)
-
-    assert embodiment.exited
-    assert _loop_stopped(system)
+    system = _build(embodiment, script=_say_once("still here"))
+    try:
+        assert any(m.startswith("actions:") and "wave" in m for m in system.missing), (
+            system.missing
+        )
+        assert system.wica is not None
+        assert "wave" not in system.wica.agent.commands
+        assert "fake.actions" not in system.wica.prompt_sections
+        _wire(system)
+        _start(system)
+        system.submit_text("hi")
+        assert _wait_until(lambda: embodiment.said == ["still here"])
+    finally:
+        _shutdown(system)
 
 
 def test_shutdown_isolates_a_failing_step() -> None:
@@ -1013,7 +1019,7 @@ def test_shutdown_isolates_a_failing_step() -> None:
 
 def test_shutdown_bounds_a_hung_step(monkeypatch: pytest.MonkeyPatch) -> None:
     """An ASR stop that never returns is abandoned after the per-step timeout; teardown continues."""
-    monkeypatch.setattr(system_module, "_SHUTDOWN_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(session_module, "_SHUTDOWN_TIMEOUT_S", 0.1)
     embodiment = FakeEmbodiment()
     system = _build(
         embodiment,
@@ -1345,7 +1351,6 @@ def test_a_body_input_is_registered_delivered_and_wakes_the_agent() -> None:
         display = entry_display(system)
         transcript = TranscriptLog(system.wica, display)
         reactions = ReactionLog(system.wica, display)
-        wire(system)
         _start(system)
         assert body_input.started == 1 and body_input.loop is system.loop
         assert body_input.deliver is not None
@@ -1632,7 +1637,6 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
             [persona.rstrip("\n"), *(t.strip("\n") for t in sections.values())]
         )
         assert system.wica.agent.system_prompt.startswith(expected)
-        wire(system)
         assert {"start_dictation", "stop_dictation"} <= set(system.wica.agent.commands)
         assert system.wica.agent.output_command_name == "say"
     finally:

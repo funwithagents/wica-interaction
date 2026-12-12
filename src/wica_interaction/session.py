@@ -1,0 +1,304 @@
+"""The session: a body, the capabilities added to it and a WICA agent, on one loop
+(specs/session.md).
+
+This is what an app builds on, whatever its UI: WICA Interaction's own app (system.py) is one
+consumer, another app composes the same pieces in code. It is Gradio-free.
+
+A ``Session`` owns the event loop (WICA exposes no accessor for a loop it creates, so the session
+creates one and hands it to ``Wica.init``) and runs it in a daemon thread from construction. Then:
+
+- ``enter(embodiment)`` enters the body on the loop;
+- ``init_agent(config, persona=…)`` builds the agent;
+- ``add(capability)`` wires one capability at once: its entries, Commands, guards, prompt section,
+  output and effects. One that fails to be added costs only itself, everything it had registered
+  undone;
+- ``start()`` starts the agent then the producers; ``close()`` tears everything down.
+
+Each step that can fail on a missing key, extra or device leaves one line in ``missing`` and the
+session goes on without that part.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+from collections.abc import Callable, Coroutine, Mapping
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, TypeVar
+
+from wica import Wica
+from wica.config import ConfigError, MissingSecretError
+
+if TYPE_CHECKING:
+    from wica.config import WicaConfig
+
+    from wica_interaction.capability import Capability, Deliver
+    from wica_interaction.embodiment import Embodiment, Voice
+    from wica_interaction.latency import EffectStart, LatencyCollector
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+# Per-step bound on each teardown coroutine, so a hung provider connection or media session cannot
+# wedge the close.
+_SHUTDOWN_TIMEOUT_S = 5.0
+
+
+@dataclass(frozen=True)
+class Added:
+    """One capability the session holds: the record, and the ``deliver`` its producer writes
+    through (``None`` without an agent: nothing to deliver to)."""
+
+    capability: Capability
+    deliver: Deliver | None
+
+
+class Session:
+    """A body, its capabilities and a WICA agent on one owned loop (specs/session.md, "The
+    session"). Build it, ``enter`` a body, ``init_agent``, ``add`` capabilities, ``start``, then
+    ``close``."""
+
+    def __init__(self, *, latency: LatencyCollector | None = None) -> None:
+        self.loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(
+            target=self.loop.run_forever, name="wica-interaction-loop", daemon=True
+        )
+        self._thread.start()
+        self.embodiment: Embodiment | None = None
+        self.wica: Wica | None = None
+        self.latency = latency
+        self.missing: list[str] = []
+        self._added: list[Added] = []
+        self._labels: dict[str, Callable[[Any], str]] = {}
+        self._effects: dict[str, EffectStart] = {}
+        self._closed = False
+
+    # --- Building --------------------------------------------------------------------------------
+
+    def enter(self, embodiment: Embodiment) -> bool:
+        """Enter *embodiment* on the loop. Any exception is one ``<display_name>: …`` line and no
+        body; after a successful enter, the body's own ``missing`` lines are appended."""
+        try:
+            asyncio.run_coroutine_threadsafe(embodiment.enter(), self.loop).result()
+        except Exception as exc:  # noqa: BLE001 - any enter failure degrades, it never crashes
+            self.missing.append(f"{embodiment.display_name}: {exc}")
+            return False
+        self.embodiment = embodiment
+        self.missing.extend(embodiment.missing)
+        return True
+
+    def init_agent(self, config: WicaConfig, *, persona: str = "") -> bool:
+        """Build the WICA agent on the session's loop, its persona set to *persona*, and attach the
+        latency collector. A key unset, any other WICA config error and a provider whose extra is
+        not installed are each one ``Agent: …`` line; returns whether the agent was built."""
+        try:
+            wica = Wica.init(config, loop=self.loop)
+            wica.set_persona_prompt(persona)
+        except MissingSecretError as exc:
+            self.missing.append(
+                f"Agent: environment variable {exc.variable!r} is not set"
+            )
+            return False
+        except (ConfigError, ImportError) as exc:
+            # ConfigError after its subclass MissingSecretError; ImportError: the provider's extra.
+            self.missing.append(f"Agent: {exc}")
+            return False
+        self.wica = wica
+        if self.latency is not None:
+            self.latency.attach(wica)
+        return True
+
+    def add(self, capability: Capability, *, section: str | None = None) -> bool:
+        """Add *capability*, wired at once (specs/session.md, "The session"): its entries, its
+        Commands, its guards, its prompt section (named *section*, else after the capability), its
+        output and its effects. Returns whether it was added; a refusal is one line in
+        ``missing``, and whatever it had registered is undone."""
+        name = capability.name
+        absent = [r for r in capability.requires if r not in self._names()]
+        if absent:
+            self.missing.append(f"{name}: needs {', '.join(absent)}")
+            return False
+        first = self.output_holder
+        if capability.output is not None and first is not None:
+            self.missing.append(
+                f"{name}: a second output; {first!r} is the voice, {name!r}'s output is not used"
+            )
+            capability = replace(capability, output=None)
+        wica = self.wica
+        if wica is None:
+            self._added.append(Added(capability, None))
+            return True
+
+        world = wica.world
+        keys: list[str] = []
+        commands: list[str] = []
+        guards: list[str] = []
+        try:
+            for entry in capability.entries:
+                world.register(
+                    entry.key,
+                    entry.type,
+                    serialize_fn=entry.serialize_fn,
+                    include_in_prompt=entry.include_in_prompt,
+                    triggers_llm_call=entry.triggers_llm_call,
+                    trigger_condition_fn=entry.trigger_condition_fn,
+                    ttl=entry.ttl,
+                )
+                keys.append(entry.key)
+            for command in capability.commands:
+                wica.register_command(command)
+                commands.append(_command_name(command))
+            for index, guard in enumerate(capability.guards):
+                guard_name = f"{name}:{index}"
+                wica.add_response_guard(guard, name=guard_name)
+                guards.append(guard_name)
+            # Its instructions are a prompt section of its own, added only once the rest is in: a
+            # capability refused teaches the model nothing.
+            # It is the last step that can raise, so nothing undoes it.
+            if capability.instructions.strip():
+                wica.add_prompt_section(section or name, capability.instructions)
+        except ValueError as exc:
+            for guard_name in guards:
+                wica.remove_response_guard(guard_name)
+            for command_name in commands:
+                wica.unregister_command(command_name)
+            for key in keys:
+                world.unregister(key)
+            self.missing.append(f"{name}: {exc}")
+            return False
+
+        if capability.output is not None:
+            wica.set_output_command(capability.output)
+        self._added.append(
+            Added(capability, self._deliver(wica, name, frozenset(keys)))
+        )
+        for entry in capability.entries:
+            if entry.display_fn is not None:
+                self._labels[entry.key] = entry.display_fn
+        self._effects.update(capability.effects)
+        if self.latency is not None:
+            self.latency.set_effects(
+                self._effects, output_command=wica.agent.output_command_name
+            )
+        return True
+
+    @staticmethod
+    def _deliver(wica: Wica, name: str, keys: frozenset[str]) -> Deliver:
+        """``deliver(key, value)``: ``world.update`` for the capability's own *keys* only (another
+        is logged and dropped), and only while the agent runs (``world.update`` raises while it is
+        stopped; a perception before start or after teardown is dropped)."""
+
+        def deliver(key: str, value: Any) -> None:
+            if key not in keys:
+                logger.warning(
+                    "capability %r delivered %r, which it did not declare; dropped",
+                    name,
+                    key,
+                )
+                return
+            if wica.is_running:
+                wica.world.update(key, value)
+
+        return deliver
+
+    # --- What the session holds ------------------------------------------------------------------
+
+    def _names(self) -> set[str]:
+        return {a.capability.name for a in self._added}
+
+    @property
+    def capabilities(self) -> tuple[Added, ...]:
+        """The capabilities added, in order."""
+        return tuple(self._added)
+
+    @property
+    def output(self) -> Voice | None:
+        """The output Command: the first capability's that carries one."""
+        return next(
+            (a.capability.output for a in self._added if a.capability.output), None
+        )
+
+    @property
+    def output_holder(self) -> str | None:
+        """The name of the capability whose output is the voice, ``None`` without one."""
+        return next(
+            (a.capability.name for a in self._added if a.capability.output), None
+        )
+
+    @property
+    def entry_labels(self) -> Mapping[str, Callable[[Any], str]]:
+        """How a transcript labels the capabilities' entries: key → the entry's ``display_fn``."""
+        return dict(self._labels)
+
+    def state(self, kind: type[T]) -> T | None:
+        """The ``state`` of the first capability added whose state is a *kind*, else ``None``."""
+        return next(
+            (
+                a.capability.state
+                for a in self._added
+                if isinstance(a.capability.state, kind)
+            ),
+            None,
+        )
+
+    # --- Running ---------------------------------------------------------------------------------
+
+    def start(self) -> None:
+        """Start the agent, then each capability's producer with its ``deliver``, in the order
+        added, on the loop. Without an agent nothing starts, there being nothing to consume what the
+        producers deliver. A producer that raises is logged and stays silent; the next still
+        starts."""
+        if self.wica is None or self._closed:
+            return
+        self.wica.start()
+        for added in self._added:
+            producer = added.capability.producer
+            if producer is None or added.deliver is None:
+                continue
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    producer.start(added.deliver), self.loop
+                ).result()
+            except Exception:
+                logger.exception("capability %r failed to start", added.capability.name)
+
+    def close(self) -> None:
+        """Tear down in dependency order: the agent, each producer in reverse order, the body, then
+        the loop. The producers stop before the body exits, since what they read is the body's.
+        Each step is isolated and bounded: one that raises or hangs is logged and the rest still
+        run. A second call does nothing. Never call it from the loop's own thread."""
+        if self._closed:
+            return
+        self._closed = True
+        if self.wica is not None:
+            try:
+                self.wica.close()
+            except Exception:  # one teardown step must not abort the rest
+                logger.exception("teardown step 'wica.close' failed")
+        for added in reversed(self._added):
+            producer = added.capability.producer
+            if producer is not None and added.deliver is not None:
+                self._run_bounded(producer.stop(), step=f"{added.capability.name}.stop")
+        if self.embodiment is not None:
+            self._run_bounded(self.embodiment.exit(), step="embodiment.exit")
+        self.loop.call_soon_threadsafe(self.loop.stop)
+
+    def _run_bounded(self, coro: Coroutine[Any, Any, Any], *, step: str) -> None:
+        """Run one teardown coroutine on the loop, bounded by ``_SHUTDOWN_TIMEOUT_S``; log and
+        swallow any failure (a timeout cancels it) so the next step still runs."""
+        future = asyncio.run_coroutine_threadsafe(coro, self.loop)
+        try:
+            future.result(_SHUTDOWN_TIMEOUT_S)
+        except (
+            Exception
+        ):  # one teardown step must not abort the rest (a timeout lands here too)
+            future.cancel()
+            logger.exception("teardown step %r failed", step)
+
+
+def _command_name(command: Any) -> str:
+    """The name WICA registers *command* under: a ``Command``'s own, else the callable's."""
+    name = getattr(command, "name", None)
+    return name if isinstance(name, str) else command.__name__

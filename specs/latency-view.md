@@ -317,7 +317,7 @@ Under the stage rates, the Vision panel shows, for the newest classifier result,
 - **`latency.py`**: `EffectStart`, `Step`, `ReactionRecord`, `Shares`, `LatencySnapshot`; `wall_clock_ns` and `perception`; `install_tracing`; `LatencyCollector` (a span processor's target, subscribed to WICA's events, building records on `snapshot()`); `Statistics`. It imports WICA, OpenTelemetry and the recognizer's published names, and nothing else of this app.
 - **`latency_view.py`**: the pure functions from snapshots to markup and table rows. No Gradio, no clock.
 - **`app_ui.py`**: `LatencyPanel`, the components, the timer, the row selection and the reset button; the collector's labels from the page's display hook.
-- **`system.py`**: the collector and `install_tracing` before `Wica.init`, `attach` after it; the embodiment's `effects()` handed over in `wire`; `AppSystem.latency`.
+- **`system.py`**: the collector and `install_tracing` before `Wica.init`, `attach` after it; each capability's `effects` handed over as the session adds it ([session.md](session.md)); `AppSystem.latency`.
 - **`asr_bridge.py`**: `on_speech`, the person's speech for the `You` row ([asr-bridge.md](asr-bridge.md)).
 - **`gesture_input.py`**, **`reachy/people.py`**: the perception span when they deliver.
 - **`computer/embodiment.py`**, **`reachy/embodiment.py`**: `effects()`; **`computer/audio_processing.py`**: the stream's output latency.
