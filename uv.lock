@@ -4990,7 +4990,7 @@ wheels = [
 [[package]]
 name = "wica"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/wica-framework?branch=persona-prompt-api#04fe78d30388787355b7fecb2838a223ce4d7f05" }
+source = { git = "https://github.com/funwithagents/wica-framework?rev=main#8641ab8a5516421b2950c294ca18951e817dd63d" }
 dependencies = [
     { name = "langchain" },
     { name = "langchain-core" },
@@ -5177,13 +5177,13 @@ requires-dist = [
     { name = "tts-engine", extras = ["qwen3"], marker = "extra == 'tts-qwen3'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "vision-modules", git = "https://github.com/funwithagents/vision-modules?rev=main" },
     { name = "vision-modules", extras = ["hand", "opencv"], marker = "extra == 'vision'", git = "https://github.com/funwithagents/vision-modules?rev=main" },
-    { name = "wica", extras = ["anthropic"], marker = "extra == 'wica-anthropic'", git = "https://github.com/funwithagents/wica-framework?branch=persona-prompt-api" },
-    { name = "wica", extras = ["gemini"], marker = "extra == 'wica-gemini'", git = "https://github.com/funwithagents/wica-framework?branch=persona-prompt-api" },
-    { name = "wica", extras = ["gradio"], git = "https://github.com/funwithagents/wica-framework?branch=persona-prompt-api" },
-    { name = "wica", extras = ["huggingface-hub"], marker = "extra == 'wica-huggingface-hub'", git = "https://github.com/funwithagents/wica-framework?branch=persona-prompt-api" },
-    { name = "wica", extras = ["mistral"], marker = "extra == 'wica-mistral'", git = "https://github.com/funwithagents/wica-framework?branch=persona-prompt-api" },
-    { name = "wica", extras = ["openai"], marker = "extra == 'wica-openai'", git = "https://github.com/funwithagents/wica-framework?branch=persona-prompt-api" },
-    { name = "wica", extras = ["openai-compatible"], marker = "extra == 'wica-openai-compatible'", git = "https://github.com/funwithagents/wica-framework?branch=persona-prompt-api" },
+    { name = "wica", extras = ["anthropic"], marker = "extra == 'wica-anthropic'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
+    { name = "wica", extras = ["gemini"], marker = "extra == 'wica-gemini'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
+    { name = "wica", extras = ["gradio"], git = "https://github.com/funwithagents/wica-framework?rev=main" },
+    { name = "wica", extras = ["huggingface-hub"], marker = "extra == 'wica-huggingface-hub'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
+    { name = "wica", extras = ["mistral"], marker = "extra == 'wica-mistral'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
+    { name = "wica", extras = ["openai"], marker = "extra == 'wica-openai'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
+    { name = "wica", extras = ["openai-compatible"], marker = "extra == 'wica-openai-compatible'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
     { name = "wica-interaction", extras = ["asr-deepgram", "asr-mistral", "asr-openai-compatible", "asr-mlx-audio", "asr-silero"], marker = "extra == 'all'", editable = "." },
     { name = "wica-interaction", extras = ["computer", "audio-processing", "reachy", "reachy-sim", "vision", "otlp"], marker = "extra == 'all'", editable = "." },
     { name = "wica-interaction", extras = ["tts-elevenlabs", "tts-gradium", "tts-mistral", "tts-deepgram", "tts-gemini", "tts-cartesia", "tts-openai", "tts-openai-compatible"], marker = "extra == 'all'", editable = "." },
