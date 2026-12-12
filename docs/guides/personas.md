@@ -6,8 +6,8 @@ The persona is what makes the agent a voice assistant or a small robot: a Markdo
 
 | Body | File | Selected by |
 |---|---|---|
-| the computer | [prompts/computer.md](../../prompts/computer.md) | `wica.agent.system_prompt_file` in the computer config |
-| the Reachy Mini | [prompts/reachy.md](../../prompts/reachy.md) | `wica.agent.system_prompt_file` in the reachy config |
+| the computer | [prompts/computer.md](../../prompts/computer.md) | `persona_file` in the computer config |
+| the Reachy Mini | [prompts/reachy.md](../../prompts/reachy.md) | `persona_file` in the reachy config |
 
 The path resolves relative to the config file ([../reference/configuration.md](../reference/configuration.md#wica-the-agent)). A persona that cannot be read is an `Agent:` banner line: the page opens, the agent does not.
 

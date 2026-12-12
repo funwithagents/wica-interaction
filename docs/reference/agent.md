@@ -59,7 +59,7 @@ The computer registers no action Command: it has nothing to act with beyond spea
 
 The system prompt the model reads is composed once, before the agent starts, in this order:
 
-1. **The persona file** named by `wica.agent.system_prompt_file` ([configuration.md](configuration.md#wica-the-agent)), verbatim: `prompts/computer.md` or `prompts/reachy.md`.
+1. **The persona file** named by `persona_file` ([configuration.md](configuration.md#persona_file-who-the-agent-is)), verbatim: `prompts/computer.md` or `prompts/reachy.md`.
 2. **Each activated capability's section**, the body's first, in the order of `activated` ([configuration.md](configuration.md#activated-what-runs)); the templates give:
    - **"How you speak"** (`speech`): everything the person hears goes through `say`, written as a `<say>` tag, played through the computer's speakers or out of the robot's speaker; text outside the tag is never heard; short replies made to be heard; the choice not to react.
    - **"How you move"** (the robot's `robot_control`): emotions kept for a real moment, the motors assumed on, no narrating; then **"Your emotions"**, every emotion the robot's library holds, read once from the bridge when the session opened. When the library could not be read, "Your emotions" is absent and the banner says `Robot: emotions unavailable`.

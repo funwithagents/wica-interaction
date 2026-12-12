@@ -529,7 +529,6 @@ def _load_with(tmp_path: Path, section: object | None) -> ComputerConfig:
             "agent": {
                 "provider": "anthropic",
                 "model": "claude-sonnet-5",
-                "system_prompt": "a voice assistant",
             }
         },
         "embodiments": {"computer": {"type": "computer", "config": body_config}},

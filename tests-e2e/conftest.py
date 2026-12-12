@@ -138,10 +138,7 @@ def _fill(name: str, values: dict[str, Any], out: Path) -> Path:
     made absolute, written to *out*."""
     path = CONFIGS / name
     data = json.loads(path.read_text())
-    agent = data["wica"]["agent"]
-    agent["system_prompt_file"] = str(
-        (path.parent / agent["system_prompt_file"]).resolve()
-    )
+    data["persona_file"] = str((path.parent / data["persona_file"]).resolve())
     for dotted, value in values.items():
         *parents, leaf = dotted.split(".")
         node = data

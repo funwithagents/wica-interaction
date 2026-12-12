@@ -32,7 +32,6 @@ from asr_engine.segmenter import SpeechSegment
 from opentelemetry import trace
 from vision_modules.hand import DetectedHand
 from wica import Content, OutputStream, TextPart
-from wica.config import WicaConfig
 from wica.contrib.gradio import ReactionLog, TranscriptLog
 
 from tests.fakes import (
@@ -86,7 +85,8 @@ def _config(
     The `hearing` settings are a real ASR config the fake engine never reads (loading it needs no
     key); the capability reads its trigger words for the bridge."""
     return app_config(
-        scripted_wica_config(script, persona=persona),
+        scripted_wica_config(script),
+        persona=persona,
         body=body,
         hearing=_asr_config(),
         hand_signs=vision,
@@ -306,9 +306,9 @@ def test_a_body_with_no_actions_registers_none() -> None:
 
 
 def test_instructions_are_seeded_into_the_persona_in_activated_order() -> None:
-    """Each capability's instructions are appended to the resolved persona, ahead of WICA's own
-    primer, in the order `activated` gives: the body's first, then the app's (here `hearing`, then
-    `hand_signs`), the page's last."""
+    """Each capability's instructions are a prompt section after the persona, ahead of WICA's own
+    primer, in the order `activated` gives: the body's first (named after the body), then the
+    app's (here `hearing`, then `hand_signs`), the page's last."""
     embodiment = FakeEmbodiment(
         prompt_addendum="## Test section\n\nhello from the body"
     )
@@ -335,6 +335,12 @@ def test_instructions_are_seeded_into_the_persona_in_activated_order() -> None:
         ]
         assert order == sorted(order)
         assert "\n\n## Test section\n\nhello from the body\n\n" in prompt
+        assert list(system.wica.prompt_sections) == [
+            "fake.actions",
+            "hearing",
+            "hand_signs",
+            "page",
+        ]
     finally:
         _shutdown(system)
 
@@ -834,7 +840,7 @@ def _asr_degrade_config(body: FakeEmbodiment) -> AppConfig:
         {"module": {"type": "deepgram-v2", "api_key_env": "WICA_TEST_UNSET_ASR_KEY"}}
     )
     return app_config(
-        scripted_wica_config([], persona="double"), body=body, hearing=asr
+        scripted_wica_config([]), body=body, hearing=asr, persona="double"
     )
 
 
@@ -855,21 +861,16 @@ def test_missing_asr_key_degrades_but_the_body_survives(monkeypatch: Any) -> Non
         _shutdown(system)
 
 
-def test_bad_system_prompt_file_degrades(tmp_path: Path) -> None:
-    """A `system_prompt_file` that doesn't exist lands in the banner as an `Agent:` line (the app's
+def test_bad_persona_file_degrades(tmp_path: Path) -> None:
+    """A `persona_file` that doesn't exist lands in the banner as an `Agent:` line (the app's
     own persona read raises WICA's ConfigError, before Wica.init) rather than crashing; the rest of
     the system still builds."""
-    wica = WicaConfig.from_dict(
-        {
-            "agent": {
-                "provider": "fake",
-                "model": "scripted",
-                "system_prompt_file": str(tmp_path / "no-such-prompt.md"),
-            }
-        }
-    )
+    wica = scripted_wica_config([])
+    missing_persona = str(tmp_path / "no-such-prompt.md")
     embodiment = FakeEmbodiment()
-    config = app_config(wica, body=embodiment, hearing=_asr_config())
+    config = app_config(
+        wica, body=embodiment, hearing=_asr_config(), persona_path=missing_persona
+    )
     system = build_system(
         config, embodiment, asr_engine_factory=asr_factory(FakeASREngine())
     )
@@ -1403,12 +1404,13 @@ def test_an_entry_the_world_refuses_drops_that_input_with_a_banner_line() -> Non
     """A capability declaring a key the World already holds (here the first one's `seen`) is
     dropped whole — its other entry unregistered — with a line naming it; another is unaffected and
     the agent runs."""
-    fine = ScriptedInput()
+    fine = ScriptedInput(instructions="## Fine\n\nYou see things.")
     clashing = ScriptedInput(
         entries=(
             InputEntry("fine_so_far", str, serialize_fn=lambda v, p: []),
             InputEntry("seen", str, serialize_fn=lambda v, p: []),
-        )
+        ),
+        instructions="## Clashing\n\nYou see other things.",
     )
     system = _build(
         FakeEmbodiment(inputs=(fine, clashing)), script=_say_once("still here")
@@ -1417,6 +1419,9 @@ def test_an_entry_the_world_refuses_drops_that_input_with_a_banner_line() -> Non
         assert system.wica is not None
         assert any(m.startswith("senses_2:") and "seen" in m for m in system.missing)
         assert not system.wica.world.is_registered("fine_so_far")
+        # The dropped capability teaches the model nothing: no section of its own.
+        assert "## Fine" in system.wica.agent.system_prompt
+        assert "## Clashing" not in system.wica.agent.system_prompt
         assert _producers(system) == [fine]
         _wire(system)
         _start(system)
@@ -1456,18 +1461,13 @@ def test_no_inputs_without_a_body_or_without_an_agent(tmp_path: Path) -> None:
         _shutdown(system)
 
     body_input = ScriptedInput()
-    wica = WicaConfig.from_dict(
-        {
-            "agent": {
-                "provider": "fake",
-                "model": "scripted",
-                "system_prompt_file": str(tmp_path / "no-such-prompt.md"),
-            }
-        }
-    )
+    wica = scripted_wica_config([])
+    missing_persona = str(tmp_path / "no-such-prompt.md")
     embodiment = FakeEmbodiment(inputs=(body_input,))
     system = build_system(
-        app_config(wica, body=embodiment, hearing=_asr_config()),
+        app_config(
+            wica, body=embodiment, hearing=_asr_config(), persona_path=missing_persona
+        ),
         embodiment,
         asr_engine_factory=asr_factory(FakeASREngine()),
     )
@@ -1566,18 +1566,13 @@ def test_an_exporter_that_cannot_be_had_is_a_banner_line(
 
 
 def test_with_no_agent_there_is_nothing_to_measure(tmp_path: Path) -> None:
-    wica = WicaConfig.from_dict(
-        {
-            "agent": {
-                "provider": "fake",
-                "model": "scripted",
-                "system_prompt_file": str(tmp_path / "no-such-prompt.md"),
-            }
-        }
-    )
+    wica = scripted_wica_config([])
+    missing_persona = str(tmp_path / "no-such-prompt.md")
     body = FakeEmbodiment()
     system = build_system(
-        app_config(wica, body=body, hearing=_asr_config()),
+        app_config(
+            wica, body=body, hearing=_asr_config(), persona_path=missing_persona
+        ),
         body,
         asr_engine_factory=asr_factory(FakeASREngine()),
     )
@@ -1599,16 +1594,15 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
     from wica_interaction.config import load_config
     from wica_interaction.gesture_input import hand_signs_prompt_section
     from wica_interaction.hearing import DICTATION_SECTION
-    from wica_interaction.system import compose_persona
 
     repo = Path(__file__).resolve().parents[1]
     loaded = load_config(str(repo / "config.computer.example.json"))
-    persona_file = loaded.wica.agent.system_prompt_file
-    assert persona_file is not None
-    persona = Path(persona_file).read_text(encoding="utf-8")
+    assert loaded.persona_file is not None
+    persona = Path(loaded.persona_file).read_text(encoding="utf-8")
     embodiment = FakeEmbodiment(commands=())
     config = app_config(
-        scripted_wica_config([], persona=persona),
+        scripted_wica_config([]),
+        persona_path=loaded.persona_file,
         body=embodiment,
         hearing=next(d.settings for d in loaded.capabilities if d.name == "hearing"),
         hand_signs=next(
@@ -1628,9 +1622,14 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
     )
     try:
         assert system.wica is not None
-        expected = compose_persona(
-            persona,
-            [DICTATION_SECTION, hand_signs_prompt_section(), TYPED_TEXT_SECTION],
+        sections = dict(system.wica.prompt_sections)
+        assert list(sections.items()) == [
+            ("hearing", DICTATION_SECTION),
+            ("hand_signs", hand_signs_prompt_section()),
+            ("page", TYPED_TEXT_SECTION),
+        ]
+        expected = "\n\n".join(
+            [persona.rstrip("\n"), *(t.strip("\n") for t in sections.values())]
         )
         assert system.wica.agent.system_prompt.startswith(expected)
         wire(system)
