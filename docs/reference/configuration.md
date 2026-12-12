@@ -1,21 +1,56 @@
 # Configuration reference
 
-The whole app is stood up from **one JSON file**: the sections every embodiment shares (`wica`, `asr`, `vision`) plus the sections of the body the file is for (`tts`, `audio_processing`, `camera` for the computer; `reachy` for the robot). The file is also what says which body runs. Switching the model, the voice, the speech recognizer, the robot backend, the camera or the persona is a file edit. This page is the file section by section; the design is [specs/configuration.md](../../specs/configuration.md).
+The whole app is stood up from **one JSON file** with four keys: the agent (`wica`), the body it runs in (`embodiments`), the app's capabilities (`capabilities`), and what is activated (`activated`). A **capability** is everything the agent needs for one thing: hearing, hand signs, a voice, a robot's emotions. Some come with the body, the others are defined next to it. Switching the model, the voice, the speech recognizer, the robot backend, the camera, the persona or the body is a file edit. This page is the file part by part; the design is [specs/configuration.md](../../specs/configuration.md) and [specs/capability.md](../../specs/capability.md).
 
-Each engine section is **that engine's own document, nested verbatim**: the `wica` section is a WICA config, `asr.engine` an asr-engine engine block, `tts.engine` a tts-engine engine block, `reachy` a reachy-mini-bridge config. The app hands each to its owner's loader, so every field, default and validation rule is the engine's, and this page summarizes the fields you will touch and links to the engine's own reference for the rest. The two sections the app owns, `vision` and the computer's `audio_processing` / `camera`, are complete here.
+Each library's block is **that library's own document, nested verbatim**: `wica` is a WICA config, a `hearing` definition's `config` an asr-engine engine block, the computer's `tts` a tts-engine engine block, the robot's `config` a reachy-mini-bridge config, whole. The app hands each to its owner's loader, so every field, default and validation rule is the library's, and this page summarizes the fields you will touch and links to the library's own reference for the rest. The parts the app owns (`hand_signs`, the computer's `mic`, `audio_processing` and `camera`, `activated`) are complete here.
+
+## The shape
+
+```json
+{
+  "wica": {
+    "agent": { "…": "…" }
+  },
+  "embodiments": {
+    "computer": {
+      "type": "computer",
+      "config": {
+        "mic": { "…": "…" },
+        "tts": { "…": "…" },
+        "audio_processing": { "…": "…" },
+        "camera": { "…": "…" }
+      }
+    }
+  },
+  "capabilities": {
+    "hearing": { "type": "hearing", "config": { "…": "…" } },
+    "hand_signs": { "type": "hand_signs", "config": { "…": "…" } }
+  },
+  "activated": {
+    "embodiment": { "name": "computer", "capabilities": ["speech"] },
+    "capabilities": ["hearing", "hand_signs"]
+  }
+}
+```
+
+(The templates write every field on its own line; this outline is compressed.)
+
+- **Every body and every capability is a definition**: a name you choose, holding a `type` and a `config`, the type's own settings. `type` is required; `config` may be left out when the type needs none. Nothing else goes next to them.
+- **A body comes with its capabilities.** Its type has a fixed list of them, its catalogue (the computer's `speech`, the robot's `people`…): you never define them, you say which are on, under `activated.embodiment`. They take no settings of their own: what they need is in the body's `config` (the computer's voice is its `tts`).
+- **The app's own capabilities are defined under `capabilities`**: `hearing` (speech in) and `hand_signs`, or one another package installs. You may keep several definitions of one type (a local and a hosted recognizer) and activate one of them.
+- **`wica` alone is a valid file**: the computer, nothing activated, an agent you type to that answers in text.
+- **Any other top-level key is refused**, and so is a key written twice in one object, so a misspelt or duplicated key never loads as "off". A file in the flat shape this one replaced (`asr`, `tts`, `vision`, `reachy` at the top) is refused with a message saying where each part now goes.
 
 ## One file, one body
 
-| Body | Template | Sections |
-|---|---|---|
-| the computer | [config.computer.example.json](../../config.computer.example.json) | `wica`, `asr`, `vision`, `tts`, `audio_processing`, `camera` |
-| the Reachy Mini | [config.reachy.example.json](../../config.reachy.example.json) | `wica`, `asr`, `vision`, `reachy` |
+| Body | Template | Its `config` holds | Its catalogue |
+|---|---|---|---|
+| the computer | [config.computer.example.json](../../config.computer.example.json) | `mic`, `tts`, `audio_processing`, `camera` | `speech` |
+| the Reachy Mini | [config.reachy.example.json](../../config.reachy.example.json) | the bridge's config | `speech`, `robot_control`, `people`, `tracking` |
 
 One command runs every body: `uv run wica-interaction --config <file>`. `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`system_prompt_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
 
-The templates spell out the app's own `vision` and `audio_processing` sections in full. The robot's `reachy` section, long otherwise, keeps to the fields that matter here and shows each motion switch, on or off; every field left out takes its owner's default, documented on the pages linked below.
-
-**Which body runs is decided by the file.** A `reachy` section makes it the robot's; a file without one is the computer's. A section that is absent and one set to `null` are the same: off. Only `wica` is required: without `asr` nothing listens and you type, without `tts` the computer answers in text, without `vision` no hand is watched. The robot has its own voice, microphone and camera, set in its section, so a file holding `reachy` together with `tts`, `audio_processing` or `camera` is refused rather than half applied; `audio_processing` needs `asr`, whose microphone it cleans ([What a loader rejects](#what-a-loader-rejects)). The command needs the extra of the body its file describes, and only that one ([install.md](install.md#extras)).
+**The body is the one under `embodiments`**, and `activated.embodiment.name` names it. One body per file for now. The command needs the extra of the body its file describes, and only that one ([install.md](install.md#extras)).
 
 ## What the templates run, and the other choices
 
@@ -27,13 +62,13 @@ Both templates run as much as possible **on your machine** and need **one key**,
 | speech in | Parakeet on the local mlx-audio runner (`mlx-audio`), behind the Silero voice-activity gate | `asr-mlx-audio`, `asr-silero` |
 | the voice | Phonon, a local voice (`phonon`), on the computer's speakers or the robot's | `tts-phonon` |
 
-**mlx-audio runs on Apple silicon only.** On another machine, pick another recognizer in `asr.engine.module`: a hosted one (`deepgram-v2`, with the `asr-deepgram` extra and a `DEEPGRAM_API_KEY`), or `openai-transcriptions-compatible` pointed at a speech-to-text server you run yourself.
+**mlx-audio runs on Apple silicon only.** On another machine, pick another recognizer in the `hearing` definition's `module`: a hosted one (`deepgram-v2`, with the `asr-deepgram` extra and a `DEEPGRAM_API_KEY`), or `openai-transcriptions-compatible` pointed at a speech-to-text server you run yourself.
 
 Every part is a field away from another provider. Change the block, install the matching extra ([install.md](install.md#extras)), set its key variable if it has one. What each provider needs and offers is on its owner's pages:
 
 - **The agent** (`wica.agent`): the providers and their fields in WICA's [configuration reference](https://github.com/funwithagents/wica-framework/blob/main/docs/reference/configuration.md#providers); a model served on your machine or your own server in its [local models guide](https://github.com/funwithagents/wica-framework/blob/main/docs/guides/local-models.md).
-- **Speech in** (`asr.engine.module`): asr-engine's [choosing a module](https://github.com/funwithagents/asr-engine/blob/main/docs/choosing-a-module.md), one [page per module](https://github.com/funwithagents/asr-engine/blob/main/docs/modules/index.md), and its [local speech recognition guide](https://github.com/funwithagents/asr-engine/blob/main/docs/local-speech-recognition.md).
-- **The voice** (`tts.engine.module` on the computer, `reachy.tts.module` on the robot): tts-engine's [choosing a backend and a voice](https://github.com/funwithagents/tts-engine/blob/main/docs/choosing-a-backend-and-voice.md) and one [page per module](https://github.com/funwithagents/tts-engine/blob/main/docs/modules/index.md), each with its voices, its key and its platforms.
+- **Speech in** (the `hearing` definition's `module`): asr-engine's [choosing a module](https://github.com/funwithagents/asr-engine/blob/main/docs/choosing-a-module.md), one [page per module](https://github.com/funwithagents/asr-engine/blob/main/docs/modules/index.md), and its [local speech recognition guide](https://github.com/funwithagents/asr-engine/blob/main/docs/local-speech-recognition.md).
+- **The voice** (the body's `tts.module`): tts-engine's [choosing a backend and a voice](https://github.com/funwithagents/tts-engine/blob/main/docs/choosing-a-backend-and-voice.md) and one [page per module](https://github.com/funwithagents/tts-engine/blob/main/docs/modules/index.md), each with its voices, its key and its platforms.
 
 ## `wica`: the agent
 
@@ -51,7 +86,7 @@ Every part is a field away from another provider. Change the block, install the 
 }
 ```
 
-A WICA config, `{"agent": {...}}`, handed to `WicaConfig.from_dict`. The fields you will set:
+A WICA config, `{"agent": {...}}`, handed to `WicaConfig.from_dict`. Required. The fields you will set:
 
 | Field | What it does |
 |---|---|
@@ -62,82 +97,24 @@ A WICA config, `{"agent": {...}}`, handed to `WicaConfig.from_dict`. The fields 
 | `model_kwargs` | forwarded to the provider's model constructor: `temperature`, Gemini's `thinking_level` |
 | `context_window`, `history_budget`, `history_reactions` | bound the prompt's history; the templates keep the prompt under half the model's 128k window |
 
-Every field, the providers and their notes (Gemini thinks by default, Mistral's free tier) are in WICA's [configuration reference](https://github.com/funwithagents/wica-framework/blob/main/docs/reference/configuration.md). Two things the app does with this section: it resolves the persona itself and appends the sections the body and the hand-sign input need before WICA sees it ([agent.md](agent.md#the-persona-what-is-appended-at-startup)), and the `say` output Command is the body's voice, set at wiring, not a config field.
+Every field, the providers and their notes (Gemini thinks by default, Mistral's free tier) are in WICA's [configuration reference](https://github.com/funwithagents/wica-framework/blob/main/docs/reference/configuration.md). Two things the app does with this block: it resolves the persona itself and appends each activated capability's section before WICA sees it ([agent.md](agent.md#the-persona-what-is-appended-at-startup)), and the `say` output Command is the body's voice, set at wiring, not a config field.
 
-## `asr`: speech in
+## `embodiments`: the body
 
-```json
-"asr": {
-  "engine": {
-    "module": {
-      "type": "mlx-audio",
-      "model": "mlx-community/parakeet-tdt-0.6b-v3",
-      "interim_interval_s": 0.5
-    },
-    "vad": {
-      "type": "silero",
-      "min_silence_duration_ms": 300
-    }
-  }
-}
-```
+One definition. Its `type` is `computer` or `reachy`, and its `config` is that body's own config: the computer's four blocks below, or the robot's bridge config.
 
-The `engine` block is an asr-engine engine block, handed to `ASREngineConfig.from_dict`. The fields that matter here:
-
-| Field | What it does |
-|---|---|
-| `module.type` | the speech recognizer: `deepgram-v2` (Deepgram's Flux models, turn-based) or `deepgram-v1` (Nova models), the `asr-deepgram` extra; `mistral-realtime` (`asr-mistral`); `openai-realtime-compatible` and `openai-transcriptions-compatible` (`asr-openai-compatible`); `mlx-audio`, local on Apple silicon, the templates' choice (`asr-mlx-audio`). Other fields of `module` are the module's own: `api_key_env`, `model`, `language`, mlx-audio's `interim_interval_s` (how often the live text is refreshed while you speak). The names written with an underscore (`deepgram_v2`) still load, with a deprecation warning |
-| `vad` | a voice-activity gate in front of the recognizer, on in both templates: `{"type": "silero"}`, with the `asr-silero` extra (its 2.3 MB model is downloaded on first use). Only speech reaches the recognizer, so a billed one is not sent the room's silence. `min_silence_duration_ms` is how long the gate keeps forwarding after the person stops (default `500`); with `mlx-audio` it is the pause that ends an utterance, `300` in the templates. With `deepgram-v2` (Flux), set it higher (`1500`) so the recognizer still ends the turn itself. Optional: remove the block, or set it to `null`, to send the recognizer everything. **Required** by the batch recognizers (`mlx-audio`, `openai-transcriptions-compatible`), which have no other end-of-utterance signal |
-| `audio_source` | where the audio comes from; absent in the templates. **On the computer**, `{"type": "input-device", "device": …}`, the default: the microphone, a name, an index, or `null` for the system default. **On the robot**, the mic is the robot's: leave the block out (the app hands the engine the robot's mic), or write `{"type": "custom"}`, which takes no other field. The older `audio` block is refused at load, with a message naming this one |
-| `dictation_default_segmentation_mode` | how a dictated passage ends: `timeout` (a pause) or `trigger_word` (a word from `segmentation.trigger_words`, the default) ([guides/dictation.md](../guides/dictation.md)) |
-| `segmentation.trigger_words`, `segmentation.end_of_speech_timeout_s`, `segmentation.initial_silence_timeout_s` | the words and the silences the two dictation modes use |
-
-The recognizer does not have to match the microphone: the robot's mic and the computer's echo canceller deliver 16 kHz, and asr-engine converts for a recognizer fed another rate (`openai-realtime-compatible`, 24 kHz). With `audio_processing` on, leave `audio_source.audio_format` unset: the echo canceller opens the device itself, at 16 kHz. `auto_start` and `auto_start_dictation` are not honored: the app starts the engine itself, in conversation mode. The complete schema, the modes and the default trigger words are in asr-engine's [configuration reference](https://github.com/funwithagents/asr-engine/blob/main/docs/configuration.md); the Kyutai local modules are not offered here ([install.md](install.md#extras)).
-
-## `vision`: hand signs
+### `mic`: the computer's microphone
 
 ```json
-"vision": {
-  "enabled": true,
-  "threshold": 0.65,
-  "fps": 10,
-  "max_hands": 2,
-  "hold_s": 0.3,
-  "release_hold_s": 0.5,
+"mic": {
+  "type": "input-device",
   "device": null
 }
 ```
 
-The hand-sign input over whichever camera the body has ([guides/hand-signs.md](../guides/hand-signs.md)). Optional, and **off unless `enabled` is `true`**: an absent section, `null`, `{}` or `enabled: false` opens no camera, downloads no model and registers no hand entry. The app owns this schema; the templates turn it on, raise `threshold` to `0.65` so a sign is read only when the classifier is sure, and spell out every other field at its default, so the knobs are in front of you.
+Computer only, optional: absent means the system's default input device. asr-engine's `audio_source` document, verbatim: `{"type": "input-device", "device": …}` names the microphone (a name, an index, or `null` for the default). It sits with the body, not with the recognizer, because which microphone is read changes with the body: the robot listens through its own. With `audio_processing` on, leave its `audio_format` unset: the echo canceller opens the device itself, at 16 kHz.
 
-| Field | Default | What it does |
-|---|---|---|
-| `enabled` | `false` | the switch |
-| `threshold` | `0.55` | the classifier's confidence a label needs to count, in `[0, 1]` |
-| `fps` | `10` | one rate for the camera poll (where the body paces it), the hand stage and the classifier |
-| `max_hands` | `2` | how many hands are detected and classified per frame, and so how many `hand_gesture_<n>` entries the agent has; an integer `>= 1` |
-| `hold_s` | `0.3` | how long a hand's sign must be seen, unbroken, before it reaches the agent; `0` delivers on the first frame |
-| `release_hold_s` | `0.5` | how long a hand must show no sign, unbroken, before its sign counts as gone; `0` clears it on the first frame |
-| `device` | `null` | the classifier's torch device (`mps`, `cuda`, `cpu`); `null` lets the library pick |
-
-The camera itself is the body's: the computer's `camera` section below, the robot's own camera. The `vision` extra must be installed; its first run downloads the models ([install.md](install.md#first-run-downloads)).
-
-## `tts`: the computer's voice
-
-```json
-"tts": {
-  "engine": {
-    "module": {
-      "type": "phonon",
-      "voice": "Miles"
-    }
-  }
-}
-```
-
-Computer only, optional. Leave the section out (or set it to `null`) and the agent has no voice: you still talk to it, and its replies show on the page instead of being spoken ([the computer without a voice](../guides/computer.md#without-a-voice)). When present, the `engine` block is a tts-engine engine block, handed to `TTSEngineConfig.from_dict`: `module.type` picks the voice provider and the other `module` fields are that provider's own (a key variable, a voice, a model); `player.device` is the speaker (`null` for the default); `gain_db` levels a voice against others. The provider's `tts-<type>` extra must be installed ([install.md](install.md#extras)). Every provider has a page with its install line, fields and voices under tts-engine's [modules](https://github.com/funwithagents/tts-engine/blob/main/docs/modules/index.md); the block itself is documented in its [configuration page](https://github.com/funwithagents/tts-engine/blob/main/docs/configuration.md). The template's `phonon` voice is local and needs no key; it downloads its voice on the first `say`.
-
-## `audio_processing`: the computer's mic processing
+### `audio_processing`: the computer's mic processing
 
 ```json
 "audio_processing": {
@@ -152,7 +129,7 @@ Computer only, optional. Leave the section out (or set it to `null`) and the age
 }
 ```
 
-Computer only, optional: absent means both features off; the template turns echo cancellation on and spells out noise suppression, off. One WebRTC processor cleans the microphone before the speech recognizer hears it ([guides/computer.md](../guides/computer.md#echo-cancellation)); the `audio-processing` extra. The app owns this schema.
+Computer only, optional: absent means both features off; the template turns echo cancellation on and spells out noise suppression, off. One WebRTC processor cleans the microphone before the speech recognizer hears it ([guides/computer.md](../guides/computer.md#echo-cancellation)); the `audio-processing` extra. It needs a `hearing` capability activated, since it cleans what the recognizer reads. Without `speech` activated there is nothing to cancel, so echo cancellation is off whatever it says. The app owns this schema.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -163,7 +140,7 @@ Computer only, optional: absent means both features off; the template turns echo
 
 Strict on purpose: a misspelt feature or an unknown key is rejected, because the costly typo here is silent (`echo_cancelation` would load as "off" and the assistant would answer its own voice). A feature given as `null` keeps its defaults; one given as a non-object (`false`) is rejected.
 
-## `camera`: the computer's webcam
+### `camera`: the computer's webcam
 
 ```json
 "camera": {
@@ -171,16 +148,31 @@ Strict on purpose: a misspelt feature or an unknown key is rejected, because the
 }
 ```
 
-Computer only, optional: absent means device `0`, which is why the template leaves it out. What the hand-sign input reads when `vision.enabled` is `true`.
+Computer only, optional: absent means device `0`. What `hand_signs` reads when it is activated.
 
 | Field | Default | What it does |
 |---|---|---|
 | `device` | `0` | what OpenCV opens: a device index, or a path or URL |
 
-## `reachy`: the robot
+### `speech`: the voice
 
 ```json
-"reachy": {
+"tts": {
+  "module": {
+    "type": "phonon",
+    "voice": "Miles"
+  }
+}
+```
+
+`speech` is in both bodies' catalogues, and speaks with the voice in the body's `config`: the computer's `tts`, the robot's `tts` (a field of the bridge's config). A tts-engine engine block: `module.type` picks the voice provider and the other `module` fields are that provider's own (a key variable, a voice, a model); `player.device` is the computer's speaker (`null` for the default); `gain_db` levels a voice against others (the robot's template raises it). On the robot the bridge builds the voice from this block and plays it out of the robot's speaker. The provider's `tts-<type>` extra must be installed ([install.md](install.md#extras)). Every provider has a page with its install line, fields and voices under tts-engine's [modules](https://github.com/funwithagents/tts-engine/blob/main/docs/modules/index.md); the block itself is documented in its [configuration page](https://github.com/funwithagents/tts-engine/blob/main/docs/configuration.md). The templates' `phonon` voice is local and needs no key; it downloads its voice on the first `say`.
+
+**Leave `speech` out of `activated` and the agent has no voice**, on either body: you still talk to it, and its replies show on the page instead of being spoken ([the computer without a voice](../guides/computer.md#without-a-voice)). `speech` activated needs the `tts` block; a `tts` left in the file while `speech` is off is not used by the agent.
+
+### `reachy`: the robot
+
+```json
+"config": {
   "backend": "sim",
   "daemon": {
     "spawn": "auto",
@@ -235,36 +227,147 @@ Computer only, optional: absent means device `0`, which is why the template leav
 }
 ```
 
-Robot only. The section is a reachy-mini-bridge config, handed whole to `ReachyMiniConfig.from_dict`; the bridge's [configuration reference](https://github.com/funwithagents/reachy-mini-bridge/blob/main/docs/reference/configuration.md) documents every field with its default; the template keeps to the fields that matter here and leaves the rest at them. What each block means for this app ([guides/reachy-mini.md](../guides/reachy-mini.md)):
+The robot's `config` is a reachy-mini-bridge config, **whole and untouched**: the app hands it to the bridge as written, so the bridge's [configuration reference](https://github.com/funwithagents/reachy-mini-bridge/blob/main/docs/reference/configuration.md) documents every field with its default, and a bridge config you already have works here. The template keeps to the fields that matter here and leaves the rest at their defaults. What each block means for this app ([guides/reachy-mini.md](../guides/reachy-mini.md)):
 
 | Block | What it does here |
 |---|---|
 | `backend` | `real` for the robot, `sim` for the MuJoCo simulator, `fake` for an offline stand-in (no daemon: delete the `daemon` block with it) |
 | `robot` | how to reach the robot: empty for a daemon on this machine; `host` for a wireless robot running its own daemon |
 | `daemon` | whether the bridge starts a daemon (`spawn`), with or without the viewer window (`headless`), what the simulated camera shows (`camera.source`: your `webcam`, or the rendered `sim` scene, the default), what the viewer draws over the scene (`sim_displays`: the camera picture, where the robot looks, where it places each face), how long to wait for it (`startup_timeout`, 45 s by default) |
-| `tts` | **the robot's voice**: a tts-engine engine block, the same shape as the computer's `tts.engine`, built by the bridge; its `tts-<type>` extra must be installed. Absent, the robot comes up without a voice |
+| `tts` | the robot's voice, for `speech` ([above](#speech-the-voice)) |
 | `audio` | the XVF3800 profile; absent or `null` keeps the firmware defaults. Echo cancellation is the robot's, in hardware |
-| `face_detection` | the bridge's face detector (`yunet`, shipped; weights downloaded on first use), `score_threshold` (the confidence a face is kept from, strictly between 0 and 1; the template's `0.6` is upstream's default, `null` follows it), its range `max_distance_m` (how far a face may be to count, in metres; the template's `2.0`, `null` for no limit), and its cost knobs `width` and `target_fps`. With a detector the robot sees people and tells the agent, and the app runs detection for the whole session whatever `enabled` says; without one it sees nobody ([guides/reachy-mini.md](../guides/reachy-mini.md#the-people-in-front-of-the-robot)) |
-| `motion` | the robot's aliveness between actions: `presence`, the `idle` move, `wobbling` with the voice, none of it agent-facing, all on by default; and `tracking`, following a person with the head: an object whose `enabled` says whether a session starts following (`false` by default: the agent starts it), the rest being the bridge's posture settings, each with its own switch; `base_following` turns the robot's body toward whoever the head follows. The template shows every switch at its default and moves the personal space closer (`0.3` m). Needs a detector |
+| `face_detection` | the face detector, for `people`: `detector` (`yunet`, shipped, its weights downloaded on first use), `enabled` (detection runs from the session's start), `score_threshold` (the confidence a face is kept from, strictly between 0 and 1), `max_distance_m` (how far a face may be to count, in metres; `null` for no limit), and the cost knobs `width` and `target_fps` |
+| `motion` | the robot's aliveness between actions: `presence`, the `idle` move, `wobbling` with the voice, none of it agent-facing, all on by default; `base_following` turns the robot's body toward whoever the head follows; `tracking`, how the head follows someone (`mirroring`, `approach`, `personal_space`, each with its own switch) and `enabled`, whether a session starts following (`false`: the agent starts it) |
 
-Absent, the section means the `real` backend with the bridge's defaults and no voice. On the robot the app listens through the robot's echo-cancelled microphone, whatever rate the ASR module is fed.
+Absent, the `config` means the `real` backend with the bridge's defaults. It has no `mic`, `audio_processing` or `camera`: the robot listens through its own echo-cancelled microphone, whatever rate the recognizer is fed, and sees through its own camera.
+
+### `robot_control`, `people`, `tracking`: what the robot gives the agent
+
+```json
+"activated": {
+  "embodiment": {
+    "name": "reachy",
+    "capabilities": [
+      "speech",
+      "robot_control",
+      "people",
+      "tracking"
+    ]
+  }
+}
+```
+
+The robot's catalogue. Each is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the bridge's config sets ([guides/reachy-mini.md](../guides/reachy-mini.md)):
+
+| Capability | Needs in the bridge's config | What the agent gets |
+|---|---|---|
+| `speech` | `tts` | the voice, and how to speak |
+| `robot_control` | nothing | `play_emotion` (the names listed in its section of the persona), `get_motors_state`, `set_motors_state`, and how to move |
+| `people` | `face_detection` with a `detector` and `enabled: true` | who arrives and leaves, who is present, who is very close, whom the head follows ([guides/reachy-mini.md](../guides/reachy-mini.md#the-people-in-front-of-the-robot)) |
+| `tracking` | `people` activated; the posture in `motion.tracking` | `start_tracking`, `stop_tracking`, and when to follow someone |
+
+An activated capability its config cannot serve is refused, naming the field to set. The reverse is allowed: face detection running with `people` off still boxes the faces on the page, and the agent is told nothing of them.
+
+## `capabilities`: the ones that are not the body's
+
+### `hearing`: speech in
+
+```json
+"hearing": {
+  "type": "hearing",
+  "config": {
+    "module": {
+      "type": "mlx-audio",
+      "model": "mlx-community/parakeet-tdt-0.6b-v3",
+      "interim_interval_s": 0.5
+    },
+    "vad": {
+      "type": "silero",
+      "min_silence_duration_ms": 300
+    }
+  }
+}
+```
+
+Its `config` is an asr-engine engine block, without `audio_source`: the microphone is the body's (the computer's `mic`, the robot's own), and the app adds it. The agent gets what was heard as `speech_input`, and the dictation Commands. Not activated, nothing listens and you type. Several `hearing` definitions may sit in the file under different names (`hearing_local`, `hearing_cloud`), one activated at a time: switching recognizer is then an edit of `activated` alone. The fields that matter here:
+
+| Field | What it does |
+|---|---|
+| `module.type` | the speech recognizer: `deepgram-v2` (Deepgram's Flux models, turn-based) or `deepgram-v1` (Nova models), the `asr-deepgram` extra; `mistral-realtime` (`asr-mistral`); `openai-realtime-compatible` and `openai-transcriptions-compatible` (`asr-openai-compatible`); `mlx-audio`, local on Apple silicon, the templates' choice (`asr-mlx-audio`). Other fields of `module` are the module's own: `api_key_env`, `model`, `language`, mlx-audio's `interim_interval_s` (how often the live text is refreshed while you speak). The names written with an underscore (`deepgram_v2`) still load, with a deprecation warning |
+| `vad` | a voice-activity gate in front of the recognizer, on in both templates: `{"type": "silero"}`, with the `asr-silero` extra (its 2.3 MB model is downloaded on first use). Only speech reaches the recognizer, so a billed one is not sent the room's silence. `min_silence_duration_ms` is how long the gate keeps forwarding after the person stops (default `500`); with `mlx-audio` it is the pause that ends an utterance, `300` in the templates. With `deepgram-v2` (Flux), set it higher (`1500`) so the recognizer still ends the turn itself. Optional: remove the block, or set it to `null`, to send the recognizer everything. **Required** by the batch recognizers (`mlx-audio`, `openai-transcriptions-compatible`), which have no other end-of-utterance signal |
+| `dictation_default_segmentation_mode` | how a dictated passage ends: `timeout` (a pause) or `trigger_word` (a word from `segmentation.trigger_words`, the default) ([guides/dictation.md](../guides/dictation.md)) |
+| `segmentation.trigger_words`, `segmentation.end_of_speech_timeout_s`, `segmentation.initial_silence_timeout_s` | the words and the silences the two dictation modes use |
+
+The recognizer does not have to match the microphone: the robot's mic and the computer's echo canceller deliver 16 kHz, and asr-engine converts for a recognizer fed another rate (`openai-realtime-compatible`, 24 kHz). `auto_start` and `auto_start_dictation` are not honored: the app starts the engine itself, in conversation mode. The complete schema, the modes and the default trigger words are in asr-engine's [configuration reference](https://github.com/funwithagents/asr-engine/blob/main/docs/configuration.md); the Kyutai local modules are not offered here ([install.md](install.md#extras)).
+
+### `hand_signs`: hand signs
+
+```json
+"hand_signs": {
+  "type": "hand_signs",
+  "config": {
+    "threshold": 0.65,
+    "fps": 10,
+    "max_hands": 2,
+    "hold_s": 0.3,
+    "release_hold_s": 0.5,
+    "device": null
+  }
+}
+```
+
+The hand-sign input over the body's camera ([guides/hand-signs.md](../guides/hand-signs.md)). On when it is activated; not activated, no camera is opened, no model downloaded and no hand entry registered. The app owns this schema; the templates raise `threshold` to `0.65` so a sign is read only when the classifier is sure, and spell out every other field at its default, so the knobs are in front of you.
+
+| Field | Default | What it does |
+|---|---|---|
+| `threshold` | `0.55` | the classifier's confidence a label needs to count, in `[0, 1]` |
+| `fps` | `10` | one rate for the camera poll (where the body paces it), the hand stage and the classifier |
+| `max_hands` | `2` | how many hands are detected and classified per frame, and so how many `hand_gesture_<n>` entries the agent has; an integer `>= 1` |
+| `hold_s` | `0.3` | how long a hand's sign must be seen, unbroken, before it reaches the agent; `0` delivers on the first frame |
+| `release_hold_s` | `0.5` | how long a hand must show no sign, unbroken, before its sign counts as gone; `0` clears it on the first frame |
+| `device` | `null` | the classifier's torch device (`mps`, `cuda`, `cpu`); `null` lets the library pick |
+
+The camera itself is the body's: the computer's `camera`, the robot's own camera. The `vision` extra must be installed; its first run downloads the models ([install.md](install.md#first-run-downloads)).
+
+## `activated`: what runs
+
+```json
+"activated": {
+  "embodiment": {
+    "name": "computer",
+    "capabilities": [
+      "speech"
+    ]
+  },
+  "capabilities": [
+    "hearing",
+    "hand_signs"
+  ]
+}
+```
+
+`embodiment` names the body and, under its `capabilities`, the ones of its catalogue that are on; `capabilities` names the definitions that are on. **The order is the order of the persona's sections** ([agent.md](agent.md#the-persona-what-is-appended-at-startup)): the body's first, in their order, then the definitions, in theirs.
+
+A definition left out of `activated` stays in the file and is not loaded: that is how you keep a second recognizer at hand. At most one definition of a type is activated at a time. To run without one of the body's capabilities, remove it from `activated.embodiment.capabilities`.
 
 ## Keys stay in the environment
 
-Every section references its key by **environment variable name** (`api_key_env`), never by value, so the templates are safe to commit. The templates need one, `WICA_HF_TOKEN`, a Hugging Face token for the agent; their speech recognizer and voice run locally and need none. A hosted recognizer or voice adds its own variable, named in its `api_key_env` (the e2e tier's configs, for instance, use `WICA_ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY`).
+Every block references its key by **environment variable name** (`api_key_env`), never by value, so the templates are safe to commit. The templates need one, `WICA_HF_TOKEN`, a Hugging Face token for the agent; their speech recognizer and voice run locally and need none. A hosted recognizer or voice adds its own variable, named in its `api_key_env` (the e2e tier's configs, for instance, use `WICA_ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY`).
 
-A variable that is unset does not fail the load: it fails that engine's build, and the app opens with a banner naming what to set ([guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). Export the variables in the shell that runs the command; a non-interactive shell does not read your `~/.zshrc`.
+A variable that is unset does not fail the load: it fails that capability's build, and the app opens with a banner naming what to set ([guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). Export the variables in the shell that runs the command; a non-interactive shell does not read your `~/.zshrc`.
 
 ## What a loader rejects
 
 Everything a loader can raise for a bad file is one `ValueError`, so the app opens in degraded mode with the message in the banner rather than crashing:
 
 - a file that is missing, unreadable, not JSON, or not a JSON object;
-- a missing `wica` section, or an `asr` section without an `engine` block;
-- a top-level key that is no section of the app: anything misspelt;
-- sections that do not go together: `reachy` with `tts`, `audio_processing` or `camera`; `audio_processing` without `asr`;
-- a body whose extra is not installed: a `reachy` section without the `reachy` extra, the message naming it;
-- an engine section its owner rejects, with the owner's own message: an unknown `agent` key, both `system_prompt` and `system_prompt_file`, a `daemon.spawn` on the `fake` backend, `motion.tracking.enabled` with no `face_detection.detector`, a `motion.tracking` written as a boolean;
-- in the app-owned sections, an unknown key, a wrong type, or an out-of-range value, naming the file and the field: `vision.threshold` outside `[0, 1]`, `max_hands` below 1 or not an integer, a negative `hold_s` or `release_hold_s`, a `camera.device` that is neither an int nor a string, a `noise_suppression.level` outside `0` to `3`.
+- a missing `wica`; a top-level key that is not one of the four (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
+- a shape that does not hold: not exactly one body under `embodiments`, a definition without a `type` or with a key beside `type` and `config`, an `activated` missing or naming another body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated, `page` defined (the app builds it);
+- capabilities that do not go together: `tracking` without `people`, the computer's `audio_processing` without a `hearing` capability;
+- a body capability its config cannot serve: `speech` with no `tts`, the robot's `people` with no detector or with detection off;
+- a `type` no installed body or capability type provides, the message naming the installed ones;
+- a body whose extra is not installed: a `reachy` body without the `reachy` extra, the message naming it;
+- a block its owner rejects, with the owner's own message: an unknown `agent` key, both `system_prompt` and `system_prompt_file`, a `daemon.spawn` on the `fake` backend, a `face_detection` enabled with no detector; `hearing` holding an `audio_source`;
+- in the parts the app owns, an unknown key, a wrong type, or an out-of-range value, naming the file and the field: a `hand_signs` `threshold` outside `[0, 1]`, `max_hands` below 1 or not an integer, a negative `hold_s` or `release_hold_s`, a `camera.device` that is neither an int nor a string, a `noise_suppression.level` outside `0` to `3`.
 
-A key that is unset, or a provider extra that is not installed, is **not** a load error: the file loads, and the failure lands on that engine's banner line at build time.
+A key that is unset, or a provider extra that is not installed, is **not** a load error: the file loads, and the failure lands on that capability's banner line at build time.

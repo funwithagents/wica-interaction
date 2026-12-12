@@ -4,11 +4,12 @@ Deterministic, no browser/mic/camera/network/body: the agent runs against WICA's
 scripted model), the body is a `FakeEmbodiment` that only records, the ASR engine is an injected
 fake, and only the wiring `run_app` does — minus the Gradio page — is exercised: `build_system`,
 then `wire` after a `TranscriptLog` (and a `ReactionLog`) the test builds itself, playing the UI's
-role exactly as `build_ui` would, then `_start`. Covers the two input paths (typed text and a closed
-ASR segment) reaching the agent and its `say` reaching the embodiment's voice (proving the output
-Command is set), the model's private text reaching the transcript (outside the `<say>` tag), an action
-Command routing back to the body (proving `wire` registers `embodiment.commands()`), the persona
-sections seeded at startup, the vision path, and the degrade and teardown paths.
+role exactly as `build_ui` would, then `_start`. Covers the two input paths (typed text, as the
+page's `typed_input`, and a closed ASR segment, as `hearing`'s `speech_input`) reaching the agent and
+its `say` reaching the body's `speech` (proving the output Command is set), the page's text-only
+`say` without one, the model's private text reaching the transcript (outside the `<say>` tag), a
+capability's Command routing back to the body, the capabilities' instructions seeded at startup in
+order, the vision path, and the degrade and teardown paths.
 
 The lifecycle is tested here *once*, over a fake body; each real embodiment pins its own protocol
 members in `tests/<embodiment>/test_embodiment.py` (specs/testing.md).
@@ -39,26 +40,32 @@ from tests.fakes import (
     FakeAudioSource,
     FakeEmbodiment,
     ScriptedInput,
+    app_config,
     asr_factory,
     scripted_wica_config,
 )
 from wica_interaction import system as system_module
 from wica_interaction.app_ui import display_entry, entry_display
 from wica_interaction.asr_bridge import DictatedPassage
-from wica_interaction.config import AppConfig, VisionConfig
+from wica_interaction.config import AppConfig
 from wica_interaction.embodiment import Embodiment, InputEntry
 from wica_interaction.gesture_input import GestureModels
+from wica_interaction.hand_signs import HAND_GESTURE_TTL, HandSignsConfig, _hand_gesture
+from wica_interaction.hearing import (
+    SPEECH_INPUT_TTL,
+    _speech_input,
+    asr_config_for,
+    build_asr_engine,
+    listens_through,
+)
 from wica_interaction.latency import EffectStart
 from wica_interaction.mic import MutableMic
+from wica_interaction.page import TEXT_ONLY_SECTION, TYPED_INPUT_TTL, TYPED_TEXT_SECTION
 from wica_interaction.system import (
-    HAND_GESTURE_TTL,
-    SPEECH_INPUT_TTL,
     AppSystem,
     _degraded_system,
-    _hand_gesture,
     _serve,
     _shutdown,
-    _speech_input,
     _start,
     build_system,
     run_app,
@@ -69,19 +76,20 @@ from wica_interaction.system import (
 def _config(
     *,
     script: list[dict],
-    vision: VisionConfig | None = None,
+    vision: HandSignsConfig | None = None,
     persona: str = "You are a test double.",
+    body: FakeEmbodiment | None = None,
 ) -> AppConfig:
-    """An `AppConfig` whose WICA section is the `fake` provider running *script*.
+    """An `AppConfig` whose WICA section is the `fake` provider running *script*, activating
+    `hearing`, then *body*'s capabilities, then `hand_signs` when *vision* is given.
 
-    The ASR section is a real one the fake engine never reads (loading it needs no key); the
-    lifecycle reads its trigger words for the bridge. `vision` is off unless given (the gesture
-    input is built only with a section).
-    """
-    return AppConfig(
-        wica=scripted_wica_config(script, persona=persona),
-        asr_engine=_asr_config(),
-        vision=vision,
+    The `hearing` settings are a real ASR config the fake engine never reads (loading it needs no
+    key); the capability reads its trigger words for the bridge."""
+    return app_config(
+        scripted_wica_config(script, persona=persona),
+        body=body,
+        hearing=_asr_config(),
+        hand_signs=vision,
     )
 
 
@@ -111,13 +119,13 @@ def _build(
     *,
     script: list[dict],
     asr: FakeASREngine | None = None,
-    vision: VisionConfig | None = None,
+    vision: HandSignsConfig | None = None,
     persona: str = "You are a test double.",
     models: GestureModels | None = None,
 ) -> AppSystem:
     """`build_system` over the fake body and a fake ASR engine — what every test below starts from."""
     return build_system(
-        _config(script=script, vision=vision, persona=persona),
+        _config(script=script, vision=vision, persona=persona, body=embodiment),
         embodiment,
         asr_engine_factory=asr_factory(asr if asr is not None else FakeASREngine()),
         gesture_models=models,
@@ -154,7 +162,8 @@ def _flat(content: Content) -> str:
 
 
 def test_typed_text_drives_agent_and_speaks_through_the_body() -> None:
-    """A typed turn becomes `speech_input`, the agent reasons, its `say` reaches the body's voice."""
+    """A typed turn becomes the page's `typed_input`, the agent reasons, its `say` reaches the body's
+    voice."""
     embodiment = FakeEmbodiment()
     system = _build(embodiment, script=_say_once("hello there"))
     try:
@@ -165,8 +174,8 @@ def test_typed_text_drives_agent_and_speaks_through_the_body() -> None:
             system
         )  # sets `say` as the output Command — without it the model could not speak
         _start(system)
-        # The typed-text box writes the same World update a closed ASR segment makes.
-        system.submit_speech("hi")
+        # The typed-text box writes the page's own input, a one-shot like what is heard.
+        system.submit_text("hi")
         assert _wait_until(lambda: embodiment.said == ["hello there"])
     finally:
         _shutdown(system)
@@ -178,36 +187,56 @@ def test_without_an_asr_section_the_person_types_and_nothing_is_reported() -> No
     embodiment = FakeEmbodiment()
     built: list[Any] = []
     system = build_system(
-        AppConfig(wica=scripted_wica_config(_say_once("hello there"))),
+        app_config(scripted_wica_config(_say_once("hello there")), body=embodiment),
         embodiment,
         asr_engine_factory=asr_factory(FakeASREngine(), built),
     )
     try:
         assert built == []  # the recognizer's factory was never called
         assert system.bridge is None and system.mic is None
-        assert not any(m.startswith("ASR:") for m in system.missing)
+        assert not any(m.startswith("hearing:") for m in system.missing)
+        assert system.wica is not None
+        assert not system.wica.world.is_registered("speech_input")
         _wire(system)
         _start(system)
-        system.submit_speech("hi")
+        system.submit_text("hi")
         assert _wait_until(lambda: embodiment.said == ["hello there"])
     finally:
         _shutdown(system)
 
 
-def test_a_body_without_a_voice_sets_no_output_command() -> None:
-    """`voice is None` means the model's free text is its voice: nothing is set as the output
-    Command, and the agent still reasons."""
+def test_a_body_without_speech_answers_through_the_pages_text_only_say() -> None:
+    """No `speech` capability: the page provides the output, a `say` that plays nothing, so the tag
+    is still taught, the model is told its replies are read, and the reply shows in the transcript
+    while nothing reaches the body."""
     embodiment = FakeEmbodiment(voice=False)
-    system = _build(embodiment, script=_say_once("would have spoken"))
+    system = _build(embodiment, script=_say_once("written, not spoken"))
     try:
-        assert system.embodiment is not None and system.embodiment.voice is None
-        _, reactions = _wire(system)
-        _start(system)
         assert system.wica is not None
-        assert system.wica.agent.output_command_name is None
-        system.submit_speech("hello")
-        assert _wait_until(lambda: _reaction_captured(reactions))
+        assert TEXT_ONLY_SECTION in system.wica.agent.system_prompt
+        transcript, _ = _wire(system)
+        _start(system)
+        assert system.wica.agent.output_command_name == "say"
+        system.submit_text("hello")
+
+        def reply_shown() -> bool:
+            return any(
+                "written, not spoken" in str(m["content"])
+                for m in transcript.snapshot().conversation
+            )
+
+        assert _wait_until(reply_shown)
         assert embodiment.said == []
+    finally:
+        _shutdown(system)
+
+
+def test_with_speech_the_page_adds_no_text_only_section() -> None:
+    system = _build(FakeEmbodiment(), script=[])
+    try:
+        assert system.wica is not None
+        assert TEXT_ONLY_SECTION not in system.wica.agent.system_prompt
+        assert TYPED_TEXT_SECTION in system.wica.agent.system_prompt
     finally:
         _shutdown(system)
 
@@ -221,7 +250,7 @@ def test_private_text_lands_in_the_transcript_and_only_the_tag_is_spoken() -> No
     try:
         transcript, _ = _wire(system)
         _start(system)
-        system.submit_speech("what are you thinking")
+        system.submit_text("what are you thinking")
 
         def private_item_shown() -> bool:
             return any(
@@ -246,7 +275,7 @@ def test_wire_without_agent_is_a_noop() -> None:
 
 def test_the_bodys_action_commands_are_registered_and_route_back_to_it() -> None:
     """A turn where the agent issues the body's action command reaches the body — proving `wire`
-    registered each of `embodiment.commands()`."""
+    registered each capability's Commands."""
     embodiment = FakeEmbodiment()
     script = [
         {"tool_calls": [{"name": "wave", "args": {}}]},
@@ -257,7 +286,7 @@ def test_the_bodys_action_commands_are_registered_and_route_back_to_it() -> None
         _wire(system)
         _start(system)
         assert system.wica is not None and "wave" in system.wica.agent.commands
-        system.submit_speech("say hi with your hand")
+        system.submit_text("say hi with your hand")
         assert _wait_until(lambda: embodiment.waved == 1)
     finally:
         _shutdown(system)
@@ -276,18 +305,51 @@ def test_a_body_with_no_actions_registers_none() -> None:
         _shutdown(system)
 
 
-def test_prompt_addendum_is_seeded_into_the_persona() -> None:
-    """Whatever the body wants the model to know before its first turn (the robot's emotion names)
-    is appended verbatim to the resolved persona, ahead of WICA's own primer."""
+def test_instructions_are_seeded_into_the_persona_in_activated_order() -> None:
+    """Each capability's instructions are appended to the resolved persona, ahead of WICA's own
+    primer, in the order `activated` gives: the body's first, then the app's (here `hearing`, then
+    `hand_signs`), the page's last."""
     embodiment = FakeEmbodiment(
-        prompt_addendum="\n\n## Test section\n\nhello from the body"
+        prompt_addendum="## Test section\n\nhello from the body"
     )
-    system = _build(embodiment, script=[{"text": "<noop/>"}])
+    system = _build(
+        embodiment,
+        script=[{"text": "<noop/>"}],
+        vision=HandSignsConfig(fps=100.0),
+        models=GestureModels(
+            detector=_ScriptedDetector(), classifier=_ScriptedClassifier(fist=0.1)
+        ),
+    )
     try:
         assert system.wica is not None
         prompt = system.wica.agent.system_prompt
-        assert prompt.startswith("You are a test double.")
-        assert "\n\n## Test section\n\nhello from the body" in prompt
+        assert prompt.startswith("You are a test double.\n\n## Test section")
+        order = [
+            prompt.index(heading)
+            for heading in (
+                "## Test section",
+                "## Dictation",
+                "## Hand signs",
+                "## Typed text",
+            )
+        ]
+        assert order == sorted(order)
+        assert "\n\n## Test section\n\nhello from the body\n\n" in prompt
+    finally:
+        _shutdown(system)
+
+
+def test_a_capability_the_body_did_not_provide_is_skipped_without_a_second_line() -> (
+    None
+):
+    """A body capability `activated` names but the body did not return (it degraded inside
+    `enter()`, its line already in `missing`) is skipped, adding nothing to the banner."""
+    embodiment = FakeEmbodiment(missing=["TTS: no voice"], provides=("actions",))
+    system = _build(embodiment, script=[])
+    try:
+        names = [b.capability.name for b in system.capabilities]
+        assert "speech" not in names and "actions" in names
+        assert system.missing == ["TTS: no voice"]
     finally:
         _shutdown(system)
 
@@ -416,13 +478,13 @@ def test_empty_typed_text_is_ignored() -> None:
     try:
         transcript, _ = _wire(system)
         _start(system)
-        system.submit_speech("   ")
-        system.submit_speech("")
-        system.submit_speech("a real turn")
+        system.submit_text("   ")
+        system.submit_text("")
+        system.submit_text("a real turn")
         assert _wait_until(lambda: embodiment.said == ["real reply"])
         # Any trigger (an erroneous empty one included) is recorded before its step's reply, so the
         # transcript is complete for inputs by now.
-        assert _user_items(transcript) == ['🗣️ "a real turn"']
+        assert _user_items(transcript) == ['⌨️ "a real turn"']
     finally:
         _shutdown(system)
 
@@ -554,7 +616,8 @@ def test_an_utterance_is_gone_from_the_world_and_the_prompt_after_its_ttl() -> N
     """The step an utterance triggers observes it; `SPEECH_INPUT_TTL` later the World has cleared
     it on its own — a reset that wakes no step — and the World renders no `speech_input` block."""
     embodiment = FakeEmbodiment()
-    system = _build(embodiment, script=_say_once("hello there"))
+    fake_asr = FakeASREngine()
+    system = _build(embodiment, script=_say_once("hello there"), asr=fake_asr)
     try:
         assert system.wica is not None
         world = system.wica.world
@@ -564,7 +627,7 @@ def test_an_utterance_is_gone_from_the_world_and_the_prompt_after_its_ttl() -> N
         assert "speech_input" not in _flat(
             world.render_full_prompt()
         )  # nothing said yet
-        system.submit_speech("hi")
+        _emit_segment(system, fake_asr, _final_segment("hi"))
         assert _wait_until(lambda: embodiment.said == ["hello there"])
         prompt = reactions.prompt_text(0)
         assert prompt is not None
@@ -583,6 +646,33 @@ def test_an_utterance_is_gone_from_the_world_and_the_prompt_after_its_ttl() -> N
         _shutdown(system)
 
 
+def test_a_typed_line_reads_as_typed_and_is_gone_after_its_ttl() -> None:
+    """A typed line is the page's `typed_input`, never `speech_input`: the prompt says it was typed,
+    the transcript shows it as typed, and `TYPED_INPUT_TTL` later it is cleared like speech."""
+    embodiment = FakeEmbodiment()
+    system = _build(embodiment, script=_say_once("hello there"))
+    try:
+        assert system.wica is not None
+        world = system.wica.world
+        assert world.get_config("typed_input").ttl == TYPED_INPUT_TTL
+        transcript, reactions = _wire(system)
+        _start(system)
+        system.submit_text("  hi  ")
+        assert _wait_until(lambda: embodiment.said == ["hello there"])
+        prompt = reactions.prompt_text(0)
+        assert prompt is not None
+        assert 'Someone typed: "hi"' in prompt
+        assert "You hear someone say" not in prompt
+        assert world.get("speech_input") is None
+        assert _user_items(transcript) == ['⌨️ "hi"']
+        assert _wait_until(
+            lambda: world.get("typed_input") is None,
+            timeout=TYPED_INPUT_TTL.total_seconds() + 1.0,
+        )
+    finally:
+        _shutdown(system)
+
+
 # --- Degraded start ------------------------------------------------------------------------------
 
 
@@ -592,7 +682,7 @@ def test_a_body_that_fails_to_enter_degrades_but_the_agent_still_reasons() -> No
     embodiment = FakeEmbodiment(raise_on_enter="no daemon reachable")
     built_over: list[Any] = []
     system = build_system(
-        _config(script=[{"text": "<noop/>"}]),
+        _config(script=[{"text": "<noop/>"}], body=embodiment),
         embodiment,
         asr_engine_factory=asr_factory(FakeASREngine(), built_over),
     )
@@ -612,10 +702,11 @@ def test_a_body_that_fails_to_enter_degrades_but_the_agent_still_reasons() -> No
         # captured).
         assert system.wica is not None
         _, reactions = _wire(system)
-        assert system.wica.agent.output_command_name is None  # no body ⇒ no voice …
+        # No body ⇒ no voice: the page's text-only `say` answers …
+        assert system.wica.agent.output_command_name == "say"
         assert "wave" not in system.wica.agent.commands  # … and no action commands
         _start(system)
-        system.submit_speech("are you there")
+        system.submit_text("are you there")
         assert _wait_until(lambda: _reaction_captured(reactions))
     finally:
         _shutdown(system)
@@ -626,7 +717,9 @@ def test_no_body_means_no_prompt_addendum() -> None:
     embodiment = FakeEmbodiment(
         raise_on_enter="no body", prompt_addendum="\n\n## Test section\n\nhi"
     )
-    system = build_system(_config(script=[{"text": "<noop/>"}]), embodiment)
+    system = build_system(
+        _config(script=[{"text": "<noop/>"}], body=embodiment), embodiment
+    )
     try:
         assert system.wica is not None
         assert "Test section" not in system.wica.agent.system_prompt
@@ -671,7 +764,7 @@ def test_the_engine_is_built_over_the_bodys_mic_and_converts_it(
     computer, whose echo canceller opened it), nothing, or `custom` (the robot) — and its 16 kHz is
     converted for a module fed another rate, not refused."""
     mic = MutableMic(_Mic16k())
-    engine = system_module._build_asr_engine(_converting_asr_config(audio_source), mic)
+    engine = build_asr_engine(_converting_asr_config(audio_source), mic)
 
     assert engine.audio_format.sample_rate == 16000
     assert mic.encoding == "linear16"
@@ -685,12 +778,12 @@ def test_without_a_body_mic_the_mutable_mic_opens_the_configured_device() -> Non
         {"type": "input-device", "device": "Built-in Microphone"}
     )
 
-    assert system_module.asr_config_for(config, None) is config
+    assert asr_config_for(config, None) is config
     mic = MutableMic()
-    engine = system_module._build_asr_engine(config, mic)
+    engine = build_asr_engine(config, mic)
     assert engine.audio_format.sample_rate == 24000
     assert mic.audio_format == engine.audio_format
-    assert system_module.listens_through(config, mic)
+    assert listens_through(config, mic)
 
 
 def test_a_device_format_the_config_sets_is_kept_and_converted() -> None:
@@ -705,7 +798,7 @@ def test_a_device_format_the_config_sets_is_kept_and_converted() -> None:
     )
 
     mic = MutableMic()
-    engine = system_module._build_asr_engine(config, mic)
+    engine = build_asr_engine(config, mic)
     assert mic.audio_format is not None and mic.audio_format.sample_rate == 16000
     assert engine.audio_format.sample_rate == 16000
     assert engine.module_audio_format.sample_rate == 24000
@@ -718,7 +811,7 @@ def test_a_file_with_no_body_mic_is_read_by_the_engine_with_nothing_to_mute(
     config = _converting_asr_config({"type": "file", "audio_file": str(wav)})
     mic = MutableMic()
 
-    assert not system_module.listens_through(config, mic)
+    assert not listens_through(config, mic)
 
 
 def test_a_file_source_next_to_a_body_mic_is_refused_not_overridden(
@@ -731,16 +824,18 @@ def test_a_file_source_next_to_a_body_mic_is_refused_not_overridden(
     )
 
     with pytest.raises(ValueError, match="custom"):
-        system_module._build_asr_engine(config, MutableMic(_Mic16k()))
+        build_asr_engine(config, MutableMic(_Mic16k()))
 
 
-def _asr_degrade_config() -> AppConfig:
+def _asr_degrade_config(body: FakeEmbodiment) -> AppConfig:
     """A real ASR config referencing an unset env var (so `ASREngine` construction raises), with a
-    fake WICA agent — the ASR side alone should degrade."""
+    fake WICA agent — `hearing` alone should degrade."""
     asr = ASREngineConfig.from_dict(
         {"module": {"type": "deepgram-v2", "api_key_env": "WICA_TEST_UNSET_ASR_KEY"}}
     )
-    return AppConfig(wica=scripted_wica_config([], persona="double"), asr_engine=asr)
+    return app_config(
+        scripted_wica_config([], persona="double"), body=body, hearing=asr
+    )
 
 
 def test_missing_asr_key_degrades_but_the_body_survives(monkeypatch: Any) -> None:
@@ -748,13 +843,13 @@ def test_missing_asr_key_degrades_but_the_body_survives(monkeypatch: Any) -> Non
     monkeypatch.delenv("WICA_TEST_UNSET_ASR_KEY", raising=False)
     embodiment = FakeEmbodiment()
     # No asr_engine injected: build_system builds a real ASREngine over the mic, which raises.
-    system = build_system(_asr_degrade_config(), embodiment)
+    system = build_system(_asr_degrade_config(embodiment), embodiment)
     try:
         assert embodiment.entered
         assert system.embodiment is not None  # the body is up …
-        assert system.embodiment.voice is not None  # … so the voice is wired …
-        assert system.bridge is None  # … while ASR degraded
-        assert any(m.startswith("ASR:") for m in system.missing)
+        assert system.output == embodiment.say  # … so its voice is the output …
+        assert system.bridge is None  # … while hearing degraded
+        assert any(m.startswith("hearing:") for m in system.missing)
         assert not any(m.startswith("fake body:") for m in system.missing)
     finally:
         _shutdown(system)
@@ -773,8 +868,8 @@ def test_bad_system_prompt_file_degrades(tmp_path: Path) -> None:
             }
         }
     )
-    config = AppConfig(wica=wica, asr_engine=_asr_config())
     embodiment = FakeEmbodiment()
+    config = app_config(wica, body=embodiment, hearing=_asr_config())
     system = build_system(
         config, embodiment, asr_engine_factory=asr_factory(FakeASREngine())
     )
@@ -841,14 +936,15 @@ def test_start_failure_still_tears_down_the_body(
     the loop, instead of leaking both (the UI is never launched)."""
     monkeypatch.setattr(system_module, "build_ui", _never_launched_ui)
     embodiment = FakeEmbodiment()
-    system = _build(
-        embodiment,
-        script=[{"text": "<noop/>"}],
-        asr=FakeASREngine(raise_on_start="mic unavailable"),
-    )
-    assert embodiment.entered
+    system = _build(embodiment, script=[{"text": "<noop/>"}])
+    assert embodiment.entered and system.wica is not None
 
-    with pytest.raises(RuntimeError, match="mic unavailable"):
+    def broken_start() -> None:
+        raise RuntimeError("the agent could not start")
+
+    monkeypatch.setattr(system.wica, "start", broken_start)
+
+    with pytest.raises(RuntimeError, match="could not start"):
         _serve(system)
 
     assert embodiment.exited
@@ -1034,7 +1130,7 @@ def _vision_system(
         embodiment,
         script=script,
         # No hold: these tests are about the wiring, not the filter (tested with the module).
-        vision=VisionConfig(enabled=True, fps=100.0, hold_s=0.0),
+        vision=HandSignsConfig(fps=100.0, hold_s=0.0),
         models=GestureModels(detector=_ScriptedDetector(), classifier=classifier),
     )
 
@@ -1134,28 +1230,14 @@ def test_another_sign_wakes_the_agent_again() -> None:
         _shutdown(system)
 
 
-def test_vision_is_off_without_a_config_section() -> None:
+def test_hand_signs_are_off_unless_activated() -> None:
     system = _build(FakeEmbodiment(), script=[])
     try:
         assert system.gesture is None
         assert system.wica is not None
         assert not system.wica.world.is_registered("hand_gesture_1")
         assert "## Hand signs" not in system.wica.agent.system_prompt
-        assert not any(m.startswith("Vision:") for m in system.missing)
-    finally:
-        _shutdown(system)
-
-
-def test_vision_section_present_but_disabled_builds_nothing() -> None:
-    """`enabled: false` (the default) with the body up: no gesture input, no `hand_gesture_<n>`
-    entry, no hand-signs section — the section can sit in the file, tuned, without vision running."""
-    system = _build(FakeEmbodiment(), script=[], vision=VisionConfig(fps=100.0))
-    try:
-        assert system.gesture is None
-        assert system.wica is not None
-        assert not system.wica.world.is_registered("hand_gesture_1")
-        assert "## Hand signs" not in system.wica.agent.system_prompt
-        assert not any(m.startswith("Vision:") for m in system.missing)
+        assert not any(m.startswith("hand_signs:") for m in system.missing)
     finally:
         _shutdown(system)
 
@@ -1167,9 +1249,7 @@ def test_vision_max_hands_fps_and_hold_reach_the_gesture_input() -> None:
     system = _build(
         embodiment,
         script=[],
-        vision=VisionConfig(
-            enabled=True, max_hands=1, fps=20.0, hold_s=0.25, release_hold_s=0.75
-        ),
+        vision=HandSignsConfig(max_hands=1, fps=20.0, hold_s=0.25, release_hold_s=0.75),
         models=GestureModels(
             detector=_ScriptedDetector(), classifier=_ScriptedClassifier(fist=0.9)
         ),
@@ -1189,9 +1269,10 @@ def test_vision_max_hands_fps_and_hold_reach_the_gesture_input() -> None:
 def test_vision_needs_a_body() -> None:
     """No body ⇒ no camera ⇒ no gesture input and no `hand_gesture_<n>` entry (the agent is never
     told about hands it cannot see); the banner carries only the body's line."""
+    no_body = FakeEmbodiment(raise_on_enter="no body")
     system = build_system(
-        _config(script=[], vision=VisionConfig(enabled=True)),
-        FakeEmbodiment(raise_on_enter="no body"),
+        _config(script=[], vision=HandSignsConfig(), body=no_body),
+        no_body,
         asr_engine_factory=asr_factory(FakeASREngine()),
     )
     try:
@@ -1199,7 +1280,7 @@ def test_vision_needs_a_body() -> None:
         assert system.wica is not None
         assert not system.wica.world.is_registered("hand_gesture_1")
         assert "## Hand signs" not in system.wica.agent.system_prompt
-        assert [m for m in system.missing if m.startswith("Vision:")] == []
+        assert [m for m in system.missing if m.startswith("hand_signs:")] == []
     finally:
         _shutdown(system)
 
@@ -1223,7 +1304,16 @@ def test_shutdown_stops_vision_before_the_body_exits() -> None:
     )  # the released camera publishes nothing
 
 
-# --- The body's own inputs (specs/embodiment.md, "`inputs()` is the mirror of `commands()`") -------
+# --- A capability's entries and producer (specs/capability.md, "The unit") --------------------
+
+
+def _producers(system: AppSystem) -> list[ScriptedInput]:
+    """The scripted producers the system holds (each `senses_<n>` capability of the fake body)."""
+    return [
+        b.capability.producer
+        for b in system.capabilities
+        if isinstance(b.capability.producer, ScriptedInput)
+    ]
 
 
 def _input_steps(reactions: ReactionLog) -> int:
@@ -1296,8 +1386,9 @@ def test_a_delivery_outside_the_running_agent_is_dropped() -> None:
     signs are."""
     body_input = ScriptedInput()
     system = _build(FakeEmbodiment(inputs=(body_input,)), script=_noop_script())
-    ((built_input, deliver),) = system.inputs
-    assert built_input is body_input
+    (built,) = [b for b in system.capabilities if b.capability.producer is body_input]
+    deliver = built.deliver
+    assert deliver is not None
     try:
         deliver("seen", "too early")  # the World is not running yet
         _wire(system)
@@ -1309,26 +1400,24 @@ def test_a_delivery_outside_the_running_agent_is_dropped() -> None:
 
 
 def test_an_entry_the_world_refuses_drops_that_input_with_a_banner_line() -> None:
-    """An input declaring a key the World already holds (here the app's `speech_input`) is dropped
-    whole — its other entry unregistered — with a line naming the body; another input is unaffected
-    and the agent runs."""
+    """A capability declaring a key the World already holds (here the first one's `seen`) is
+    dropped whole — its other entry unregistered — with a line naming it; another is unaffected and
+    the agent runs."""
+    fine = ScriptedInput()
     clashing = ScriptedInput(
         entries=(
             InputEntry("fine_so_far", str, serialize_fn=lambda v, p: []),
-            InputEntry("speech_input", str, serialize_fn=lambda v, p: []),
+            InputEntry("seen", str, serialize_fn=lambda v, p: []),
         )
     )
-    fine = ScriptedInput()
     system = _build(
-        FakeEmbodiment(inputs=(clashing, fine)), script=_say_once("still here")
+        FakeEmbodiment(inputs=(fine, clashing)), script=_say_once("still here")
     )
     try:
         assert system.wica is not None
-        assert any(
-            m.startswith("fake body:") and "speech_input" in m for m in system.missing
-        )
+        assert any(m.startswith("senses_2:") and "seen" in m for m in system.missing)
         assert not system.wica.world.is_registered("fine_so_far")
-        assert [i for i, _ in system.inputs] == [fine]
+        assert _producers(system) == [fine]
         _wire(system)
         _start(system)
         assert clashing.started == 0 and fine.started == 1
@@ -1350,7 +1439,7 @@ def test_an_input_that_fails_to_start_leaves_the_app_running() -> None:
         _wire(system)
         _start(system)
         assert failing.started == 1 and fine.started == 1
-        system.submit_speech("hi")
+        system.submit_text("hi")
         assert _wait_until(lambda: embodiment.said == ["hello"])
     finally:
         _shutdown(system)
@@ -1362,7 +1451,7 @@ def test_no_inputs_without_a_body_or_without_an_agent(tmp_path: Path) -> None:
     no_body = FakeEmbodiment(raise_on_enter="unplugged", inputs=(ScriptedInput(),))
     system = _build(no_body, script=_noop_script())
     try:
-        assert system.inputs == () and no_body.inputs_asked == 0
+        assert _producers(system) == [] and no_body.capabilities_asked == 0
     finally:
         _shutdown(system)
 
@@ -1378,12 +1467,13 @@ def test_no_inputs_without_a_body_or_without_an_agent(tmp_path: Path) -> None:
     )
     embodiment = FakeEmbodiment(inputs=(body_input,))
     system = build_system(
-        AppConfig(wica=wica, asr_engine=_asr_config()),
+        app_config(wica, body=embodiment, hearing=_asr_config()),
         embodiment,
         asr_engine_factory=asr_factory(FakeASREngine()),
     )
     try:
-        assert system.wica is None and system.inputs == ()
+        assert system.wica is None
+        assert all(b.deliver is None for b in system.capabilities)
         _start(system)
         assert body_input.started == 0
     finally:
@@ -1392,8 +1482,9 @@ def test_no_inputs_without_a_body_or_without_an_agent(tmp_path: Path) -> None:
 
 
 def test_shutdown_stops_the_inputs_right_after_the_agent() -> None:
-    """Teardown stops each input before anything the body owns: the agent first, then the inputs,
-    then the ASR bridge, then the body — the order specs/app.md lists."""
+    """Teardown stops the producers in the reverse of their start, before the body exits: the
+    agent first, then `hearing`'s bridge, then the body's input (started first), then the body —
+    the order specs/app.md lists."""
     log: list[str] = []
     body_input = ScriptedInput(log=log)
     embodiment = FakeEmbodiment(log=log, inputs=(body_input,))
@@ -1404,7 +1495,7 @@ def test_shutdown_stops_the_inputs_right_after_the_agent() -> None:
     _shutdown(system)
 
     assert body_input.stopped == 1
-    assert log == ["input.stop", "asr.stop", "embodiment.exit"]
+    assert log == ["asr.stop", "input.stop", "embodiment.exit"]
 
 
 # --- The latency view's collection (specs/latency-view.md) --------------------------------------
@@ -1434,7 +1525,7 @@ def test_a_typed_turn_is_measured_from_its_write_to_the_voices_declared_sound() 
         assert system.latency is not None
         _wire(system)
         _start(system)
-        system.submit_speech("hi")
+        system.submit_text("hi")
         latency = system.latency
 
         def complete() -> bool:
@@ -1484,12 +1575,66 @@ def test_with_no_agent_there_is_nothing_to_measure(tmp_path: Path) -> None:
             }
         }
     )
+    body = FakeEmbodiment()
     system = build_system(
-        AppConfig(wica=wica, asr_engine=_asr_config()),
-        FakeEmbodiment(),
+        app_config(wica, body=body, hearing=_asr_config()),
+        body,
         asr_engine_factory=asr_factory(FakeASREngine()),
     )
     try:
         assert system.wica is None and system.latency is None
+    finally:
+        _shutdown(system)
+
+
+# --- What the model sees, for a committed template (specs/capability.md, "Lifecycle") ----------
+
+
+def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_section() -> (
+    None
+):
+    """The computer template, loaded as a user runs it, gives the agent its persona file followed
+    by `hearing`'s "Dictation", `hand_signs`' "Hand signs" and the page's "Typed text", in that
+    order, and the dictation Commands; the body's `speech` is the voice."""
+    from wica_interaction.config import load_config
+    from wica_interaction.gesture_input import hand_signs_prompt_section
+    from wica_interaction.hearing import DICTATION_SECTION
+    from wica_interaction.system import compose_persona
+
+    repo = Path(__file__).resolve().parents[1]
+    loaded = load_config(str(repo / "config.computer.example.json"))
+    persona_file = loaded.wica.agent.system_prompt_file
+    assert persona_file is not None
+    persona = Path(persona_file).read_text(encoding="utf-8")
+    embodiment = FakeEmbodiment(commands=())
+    config = app_config(
+        scripted_wica_config([], persona=persona),
+        body=embodiment,
+        hearing=next(d.settings for d in loaded.capabilities if d.name == "hearing"),
+        hand_signs=next(
+            d.settings for d in loaded.capabilities if d.name == "hand_signs"
+        ),
+    )
+    assert [d.name for d in config.capabilities] == [
+        d.name for d in loaded.capabilities
+    ]
+    system = build_system(
+        config,
+        embodiment,
+        asr_engine_factory=asr_factory(FakeASREngine()),
+        gesture_models=GestureModels(
+            detector=_ScriptedDetector(), classifier=_ScriptedClassifier(fist=0.1)
+        ),
+    )
+    try:
+        assert system.wica is not None
+        expected = compose_persona(
+            persona,
+            [DICTATION_SECTION, hand_signs_prompt_section(), TYPED_TEXT_SECTION],
+        )
+        assert system.wica.agent.system_prompt.startswith(expected)
+        wire(system)
+        assert {"start_dictation", "stop_dictation"} <= set(system.wica.agent.commands)
+        assert system.wica.agent.output_command_name == "say"
     finally:
         _shutdown(system)

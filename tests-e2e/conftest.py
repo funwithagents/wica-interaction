@@ -213,22 +213,24 @@ def _computer(devices: Devices, out: Path, scenario: str) -> Iterator[E2E]:
     config_path = _fill(
         "computer.json",
         {
-            "asr.engine.audio_source.device": devices.mic,
-            "tts.engine.player.device": devices.speaker,
-            "audio_processing.echo_cancellation.enabled": devices.echo is not None,
-            "camera.device": str(camera.path),
+            "embodiments.computer.config.mic.device": devices.mic,
+            "embodiments.computer.config.tts.player.device": devices.speaker,
+            "embodiments.computer.config.audio_processing.echo_cancellation.enabled": (
+                devices.echo is not None
+            ),
+            "embodiments.computer.config.camera.device": str(camera.path),
         },
         out / "config.json",
     )
     config = load_config(str(config_path))
-    assert isinstance(config, ComputerConfig)
+    assert isinstance(config.body, ComputerConfig)
     if devices.echo is None:
-        system = build_system(config.app, ComputerEmbodiment(config))
+        system = build_system(config, ComputerEmbodiment(config.body))
         yield from _running(system, devices, camera, out, scenario, echo=False)
         return
     # Entered before the build, which opens the voice's output stream, so it is logged too.
     with EchoRecorder() as recorder:
-        system = build_system(config.app, ComputerEmbodiment(config))
+        system = build_system(config, ComputerEmbodiment(config.body))
         try:
             yield from _running(system, devices, camera, out, scenario, echo=True)
         finally:
@@ -287,12 +289,12 @@ def _reachy(
     host, port = live_daemon
     config_path = _fill(
         "reachy.json",
-        {"reachy.robot": robot_options(host, port)},
+        {"embodiments.reachy.config.robot": robot_options(host, port)},
         out / "config.json",
     )
     config = load_config(str(config_path))
-    assert isinstance(config, ReachyConfig)
-    system = build_system(config.app, ReachyEmbodiment(config))
+    assert isinstance(config.body, ReachyConfig)
+    system = build_system(config, ReachyEmbodiment(config.body))
     try:
         yield from _running(
             system, devices, SceneStage(sim_scene), out, scenario, echo=False

@@ -7,39 +7,76 @@
       "system_prompt_file": "../../prompts/reachy.md"
     }
   },
-  "asr": {
-    "engine": {
-      "module": {
-        "type": "deepgram-v2",
-        "api_key_env": "DEEPGRAM_API_KEY",
-        "model": "flux-general-en"
-      },
-      "audio_source": { "type": "custom" },
-      "dictation_default_segmentation_mode": "trigger_word"
+  "embodiments": {
+    "reachy": {
+      "type": "reachy",
+      "config": {
+        "backend": "sim",
+        "robot": {},
+        "tts": {
+          "module": {
+            "type": "phonon",
+            "voice": "Micah"
+          }
+        },
+        "audio": {
+          "xvf3800": null
+        },
+        "face_detection": {
+          "detector": "yunet",
+          "enabled": true,
+          "width": 640,
+          "score_threshold": 0.6,
+          "target_fps": null
+        },
+        "motion": {
+          "presence": true,
+          "idle": "breathing",
+          "wobbling": true,
+          "tracking": {
+            "enabled": false
+          }
+        }
+      }
     }
   },
-  "reachy": {
-    "backend": "sim",
-    "robot": {},
-    "tts": {
-      "module": { "type": "phonon", "voice": "Micah" }
+  "capabilities": {
+    "hearing": {
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "deepgram-v2",
+          "api_key_env": "DEEPGRAM_API_KEY",
+          "model": "flux-general-en"
+        },
+        "dictation_default_segmentation_mode": "trigger_word"
+      }
     },
-    "audio": { "xvf3800": null },
-    "face_detection": { "detector": "yunet", "enabled": true, "width": 640, "score_threshold": 0.6, "target_fps": null },
-    "motion": {
-      "presence": true,
-      "idle": "breathing",
-      "wobbling": true,
-      "tracking": { "enabled": false }
+    "hand_signs": {
+      "type": "hand_signs",
+      "config": {
+        "threshold": 0.55,
+        "fps": 10,
+        "max_hands": 2,
+        "hold_s": 0.3,
+        "release_hold_s": 0.5,
+        "device": null
+      }
     }
   },
-  "vision": {
-    "enabled": true,
-    "threshold": 0.55,
-    "fps": 10,
-    "max_hands": 2,
-    "hold_s": 0.3,
-    "release_hold_s": 0.5,
-    "device": null
+  "activated": {
+    "embodiment": {
+      "name": "reachy",
+      "capabilities": [
+        "speech",
+        "robot_control",
+        "people",
+        "tracking"
+      ]
+    },
+    "capabilities": [
+      "hearing",
+      "hand_signs"
+    ]
   }
 }

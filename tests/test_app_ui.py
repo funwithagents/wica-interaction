@@ -83,10 +83,7 @@ def test_entry_display_labels_the_bodys_entries_by_their_own_wording() -> None:
         display_name="fake body",
         embodiment=None,
         wica=None,
-        bridge=None,
-        gesture=None,
         missing=[],
-        submit_speech=lambda _text: None,
         input_displays={"person_event": lambda value: f"👤 {value}"},
     )
     display = entry_display(system)
@@ -142,7 +139,6 @@ def _system(
         bridge=bridge,
         gesture=gesture,
         missing=[],
-        submit_speech=lambda _text: None,
         mic=mic,
     )
 

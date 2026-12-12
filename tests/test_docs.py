@@ -16,7 +16,7 @@ from wica_interaction.computer.config import (
     EchoCancellationConfig,
     NoiseSuppressionConfig,
 )
-from wica_interaction.config import VisionConfig
+from wica_interaction.hand_signs import HandSignsConfig
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DOCS = _REPO_ROOT / "docs"
@@ -140,8 +140,8 @@ def test_the_install_page_lists_every_extra() -> None:
     ("heading", "expected"),
     [
         (
-            "`vision`: hand signs",
-            {f.name for f in dataclasses.fields(VisionConfig)},
+            "`hand_signs`: hand signs",
+            {f.name for f in dataclasses.fields(HandSignsConfig)},
         ),
         (
             "`camera`: the computer's webcam",
@@ -159,7 +159,7 @@ def test_the_install_page_lists_every_extra() -> None:
             },
         ),
     ],
-    ids=["vision", "camera", "audio_processing"],
+    ids=["hand_signs", "camera", "audio_processing"],
 )
 def test_the_configuration_page_lists_the_app_owned_fields(
     heading: str, expected: set[str]
@@ -171,11 +171,17 @@ def test_the_configuration_page_lists_the_app_owned_fields(
 @pytest.mark.parametrize(
     "template", ["config.computer.example.json", "config.reachy.example.json"]
 )
-def test_the_configuration_page_has_a_heading_per_template_section(
+def test_the_configuration_page_has_a_heading_per_template_key_and_capability(
     template: str,
 ) -> None:
-    sections = json.loads((_REPO_ROOT / template).read_text("utf-8")).keys()
+    """Each top-level key of a template, and each capability it lists (the body's and the
+    top-level ones), has a heading of its own on the configuration page."""
+    config = json.loads((_REPO_ROOT / template).read_text("utf-8"))
+    names = set(config)
+    names |= set(config.get("capabilities", {}))
+    for body in config.get("embodiments", {}).values():
+        names |= set(body.get("capabilities", {}))
     text = (_DOCS / "reference" / "configuration.md").read_text("utf-8")
     headings = _HEADING.findall(_FENCE.sub("", text))
-    for section in sections:
-        assert any(f"`{section}`" in heading for heading in headings), section
+    for name in names:
+        assert any(f"`{name}`" in heading for heading in headings), name

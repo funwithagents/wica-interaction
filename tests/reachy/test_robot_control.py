@@ -38,6 +38,7 @@ from tests.reachy.fakes import ScriptedFaces, seeing_config
 from wica_interaction.reachy.robot_control import (
     RobotControl,
     emotions_prompt_section,
+    moving_prompt_section,
 )
 
 # The fake's stubbed library (see ReachyMiniBridge._FAKE_EMOTIONS) — what the app would fetch at startup.
@@ -114,6 +115,20 @@ def test_emotions_prompt_section_names_every_emotion_and_the_command() -> None:
     for name in _FAKE_NAMES:
         assert name in section
     assert "play_emotion" in section
+
+
+def test_the_moving_section_teaches_the_commands_and_lists_the_names_it_knows() -> None:
+    """`robot_control`'s instructions: how the robot moves, then the emotion names when the
+    library could be read — and, without them, no pointer to a list that is not there."""
+    section = moving_prompt_section(_FAKE_NAMES)
+    assert section.startswith("## How you move")
+    for name in ("play_emotion", "set_motors_state", *_FAKE_NAMES):
+        assert name in section
+    assert "## Your emotions" in section and "listed under" in section
+
+    bare = moving_prompt_section(None)
+    assert "play_emotion" in bare
+    assert "Your emotions" not in bare
 
 
 def test_seeded_play_emotion_command_routes_to_the_robot() -> None:

@@ -1,8 +1,11 @@
-"""The Reachy Mini embodiment's config: the shared sections plus a verbatim bridge config.
+"""The Reachy Mini embodiment's config: the ``config`` of its definition under ``embodiments``.
 
-``from_data`` is what ``wica_interaction.config.load_config`` calls for a file with a ``reachy``
-section: the section is handed whole to the bridge's ``ReachyMiniConfig.from_dict``, so every
-field, default and validation rule — the voice included — is the bridge's own. See
+``from_definition`` is what ``wica_interaction.config.load_config`` calls for a ``reachy``
+definition. Its ``config`` is a bridge config, whole and untouched: every field, default and
+validation rule the bridge's own, handed to ``ReachyMiniConfig.from_dict``. The body's catalogue —
+``speech``, ``robot_control``, ``people``, ``tracking`` — takes no settings: what each needs is in
+the bridge's config, and the rules here refuse an activated capability the bridge's config cannot
+serve (``speech`` without its ``tts`` block, ``people`` without face detection running). See
 specs/reachy-embodiment.md, "Configuration".
 """
 
@@ -14,27 +17,54 @@ from typing import Any, ClassVar, Literal
 
 from reachy_mini_bridge.config import ReachyMiniConfig
 
-from wica_interaction.config import AppConfig
-
 
 @dataclass
 class ReachyConfig:
-    """This embodiment's whole config: the shared sections plus the robot backend (voice included)."""
+    """This embodiment's whole config: the bridge's config, and which of its capabilities are
+    activated."""
 
     body: ClassVar[Literal["reachy"]] = "reachy"
 
-    app: AppConfig
+    name: str
     reachy: ReachyMiniConfig
+    # The activated capabilities of its catalogue, in order.
+    capabilities: tuple[str, ...]
+
+    @property
+    def audio_source(self) -> Mapping[str, Any]:
+        """The robot's own microphone, which the embodiment hands the recognizer."""
+        return {"type": "custom"}
 
 
-def from_data(data: Mapping[str, Any], app: AppConfig, *, path: str) -> ReachyConfig:
-    """This body's config from the parsed file *data* and its shared part *app*.
-
-    The `reachy` section is what selected this body, so it is there; ``{}`` is the bridge's own
-    defaults (the `real` backend, upstream defaults, no voice). Field-level errors propagate from
-    the bridge's loader unchanged (its ``ConfigError`` is a ``ValueError`` subclass).
-    """
-    section = data.get("reachy")
-    if not isinstance(section, dict):
-        raise ValueError(f"config file {path!r}: section 'reachy' must be an object")  # noqa: TRY004
-    return ReachyConfig(app=app, reachy=ReachyMiniConfig.from_dict(section))
+def from_definition(
+    name: str,
+    config: Mapping[str, Any],
+    *,
+    capabilities: tuple[str, ...],
+    path: str,
+) -> ReachyConfig:
+    """This body's config from its definition's *config*, the bridge's config, with
+    *capabilities* the activated ones of its catalogue. ``{}`` is the bridge's own defaults (the
+    ``real`` backend, upstream defaults). Field-level errors propagate from the bridge's loader
+    unchanged (its ``ConfigError`` is a ``ValueError`` subclass)."""
+    if not isinstance(config, Mapping):
+        raise ValueError(  # noqa: TRY004
+            f"config file {path!r}: 'config' of embodiment {name!r} must be an object "
+            "(the bridge's config)"
+        )
+    bridge = ReachyMiniConfig.from_dict(dict(config))
+    if "speech" in capabilities and bridge.tts is None:
+        raise ValueError(
+            f"config file {path!r}: 'speech' is activated but embodiment {name!r} has no "
+            "'tts' in its config: the voice the robot speaks with"
+        )
+    detection = bridge.face_detection
+    if "people" in capabilities and (
+        detection.detector is None or not detection.enabled
+    ):
+        raise ValueError(
+            f"config file {path!r}: 'people' is activated but embodiment {name!r} runs no "
+            "face detection: set 'face_detection.detector' and 'face_detection.enabled' in "
+            "its config"
+        )
+    return ReachyConfig(name=name, reachy=bridge, capabilities=tuple(capabilities))

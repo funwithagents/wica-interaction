@@ -53,7 +53,7 @@ Before this spec only the agent's own share was measured (WICA's `ReactionTrace`
 | `hand sign` | a `wica_interaction.perception` span among the ancestors, trigger `hand sign` | the first frame of the unbroken run that showed the sign | a `hand_gesture_<n>` write with no perception span: the measure starts at the write, flagged |
 | `person event` (robot) | a perception span, trigger `person event` | for an arrival, the first sighting of the arriving person's track; otherwise the report's frame | a `person_event` or `personal_space` write with no perception span: from the write, flagged |
 | `follow-up` | the parent trigger is a Command's completion (`agent:command:<call_id>`) or the `agent:next` note | the trigger's World write | — |
-| `typed` | a `speech_input` write with no segment span above it | the World write | — |
+| `typed` | a `typed_input` write (the page's typed text) | the World write | — |
 
 Any other entry gives a trigger kind named after its key, measured from its write and flagged. What happens before the origin is not measured: the moment a sign was really shown before a frame caught it, the camera's own delay, the microphone's capture delay.
 
@@ -74,7 +74,7 @@ Adding a measure to another Command later is one event in the library that runs 
 Every step is one of three kinds, because each calls for a different action, plus what was perceived:
 
 - **`work`**: something computing. Changed by choosing another model or provider.
-- **`wait`**: a delay the config sets: the VAD hangover, the coalescing window, the sign hold, a stage's pacing at `vision.fps`, a dictation's silence timer, the bridge's confirmation of an arrival. Changed by a config edit.
+- **`wait`**: a delay the config sets: the VAD hangover, the coalescing window, the sign hold, a stage's pacing at the hand signs' `fps`, a dictation's silence timer, the bridge's confirmation of an arrival. Changed by a config edit.
 - **`not_measured`**: a share that exists and has no stamp, drawn hatched and never as nothing: the time before a final segment whose speech end is unknown, a Command that ended without its declared effect.
 - **`effect`**: from a Command's effect start to its end, the time it was heard or moving. Not part of the total.
 
@@ -160,7 +160,7 @@ def effects(self) -> Mapping[str, EffectStart]: ...
 |---|---|---|---|---|
 | Computer, the engine's own player | `say` | `tts_engine.utterance` / `playback_started` | the event's `tts_engine.output_latency_seconds` | the first sound |
 | Computer, echo cancellation on | `say` | `tts_engine.utterance` / `first_audio` | the app's stream's reported output latency (`AudioProcessingCoordinator.output_latency`), when it gives one | the first sound |
-| Computer, no `tts` section | `say` | none declared | — | the Command starting: the reply is on the page |
+| No `speech` (the page's text-only `say`) | `say` | none declared | — | the Command starting: the reply is on the page |
 | Reachy Mini | `say` | `reachy_mini_bridge.say` / `first_push` | none: the delay from the push to the sound is not measured, which its `note` says | the first audio sent to the robot |
 | Reachy Mini | `play_emotion` | `reachy_mini_bridge.play_emotion` / `motion_started` | none | the robot moving |
 

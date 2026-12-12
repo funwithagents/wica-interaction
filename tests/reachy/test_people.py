@@ -58,6 +58,7 @@ from wica_interaction.reachy.people import (
     side_of,
     tracked_line,
     tracked_person,
+    tracking_prompt_section,
 )
 
 # A face as the scripted detector draws it: (x, size). Far enough to be outside the personal space
@@ -761,17 +762,17 @@ def test_the_personal_space_changes_on_who_is_inside() -> None:
     assert not personal_space_changed(PersonalSpace(3), None)  # tracking off
 
 
-def test_the_persona_section_describes_the_entries_and_the_commands() -> None:
+def test_the_people_section_describes_the_entries() -> None:
     section = people_prompt_section()
-    assert section.startswith("\n\n## The people around you")
-    for name in (
-        PERSON_EVENT,
-        PEOPLE_IN_VIEW,
-        PERSONAL_SPACE,
-        TRACKED_PERSON,
-        "start_tracking",
-        "stop_tracking",
-    ):
+    assert section.startswith("## The people around you")
+    for name in (PERSON_EVENT, PEOPLE_IN_VIEW, PERSONAL_SPACE, TRACKED_PERSON):
+        assert name in section
+
+
+def test_the_tracking_section_describes_the_commands() -> None:
+    section = tracking_prompt_section()
+    assert section.startswith("## Following a person")
+    for name in ("start_tracking", "stop_tracking", TRACKED_PERSON):
         assert name in section
 
 

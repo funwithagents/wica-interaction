@@ -112,7 +112,7 @@ def span(
 def reaction_trace(
     rid: int,
     *,
-    key: str = "speech_input",
+    key: str = "typed_input",
     version: int = 1,
     written: float,
     calls: tuple[str, ...] = (),
@@ -210,6 +210,7 @@ def spoken_turn(
     wica.on_agent_reaction_ended.emit(
         reaction_trace(
             rid,
+            key="speech_input",
             written=s + 0.52,
             calls=(f"c{rid}",),
             first_output=s + 1.2,

@@ -10,9 +10,9 @@ the components and owns the timer keeping them live. What this module holds:
   panels: how a World entry reads to a *person* (`speech_input` → `🗣️ "…"`, a `say` execution →
   the spoken text). The person-facing counterpart of the ``speech_input`` ``serialize_fn`` in
   [system.py](system.py).
-- ``entry_display(system)`` — that hook with the embodiment's own entries in front of it: each
-  ``InputEntry`` an embodiment declares carries its ``display_fn``, so the body's wording reaches the
-  transcript without this module knowing the body.
+- ``entry_display(system)`` — that hook with the capabilities' own entries in front of it: each
+  ``InputEntry`` a capability declares carries its ``display_fn``, so its wording reaches the
+  transcript without this module knowing the capability.
 - ``build_ui(system)`` — builds the presenters (``TranscriptLog`` / ``ReactionLog``, subscribed to
   the agent's Events in their constructors, both given ``entry_display(system)``), lays out the page (the
   Conversation beside the body's camera and the typed-text hatch, then the app's ASR beside its
@@ -90,6 +90,8 @@ def display_entry(entry: WorldEntry) -> EntryDisplay | None:
     value = entry.current.value
     if entry.key == "speech_input":
         return EntryDisplay(f'🗣️ "{value}"')
+    if entry.key == "typed_input":
+        return EntryDisplay(f'⌨️ "{value}"')
     hand = _hand_number(entry.key)
     if hand is not None:
         # The hand-sign inputs: only a sign being shown ever triggers (and so shows in the
@@ -117,7 +119,7 @@ def _label(
 
 
 def entry_display(system: AppSystem) -> Callable[[WorldEntry], EntryDisplay | None]:
-    """The hook both presenters get: an embodiment's own entry labelled by its ``display_fn``
+    """The hook both presenters get: a capability's entry labelled by its ``display_fn``
     (``system.input_displays``), any other by ``display_entry``. A ``None`` value — an entry cleared
     by its TTL, still labelling a reaction whose prompt carried it — falls through to the default."""
     displays = system.input_displays
@@ -235,7 +237,7 @@ def tick_vision(system: AppSystem) -> str:
     error, each on its own line."""
     gesture = system.gesture
     if gesture is None:
-        return "_Vision off (`vision.enabled` is false, or no camera)._"
+        return "_Vision off (`hand_signs` is not activated, or no camera)._"
     status = gesture.status()
     hands = status["hands"]
     signs = status["signs"]
@@ -436,8 +438,8 @@ _PARTS = ("glance", "timeline", "summary", "table", "waterfall")
 def build_ui(system: AppSystem) -> gr.Blocks:
     """Assemble the page over an already-built (not yet wired, not yet started) system: Conversation
     + ASR as the main surface, World + Reaction behind a debug toggle, a banner for any missing
-    credentials, and the typed-text hatch into `speech_input`. Input widgets only touch
-    `system.submit_speech` / the bridge; the panels refresh on their own timers. With no agent
+    credentials, and the typed-text hatch into `typed_input`. Input widgets only touch
+    `system.submit_text` / the bridge; the panels refresh on their own timers. With no agent
     (`system.wica is None`) the presenters are built over `None` — the contrib's explore-only mode:
     they subscribe to nothing and render empty."""
     loop = system.loop
@@ -454,7 +456,7 @@ def build_ui(system: AppSystem) -> gr.Blocks:
     latency = LatencyPanel(system.latency)
 
     def on_send(user_text: str) -> str:
-        system.submit_speech(user_text)  # empty/whitespace is ignored inside
+        system.submit_text(user_text)  # empty/whitespace is ignored inside
         return ""  # clear the box; the transcript updates via its own timer
 
     def on_stop_dictation() -> None:

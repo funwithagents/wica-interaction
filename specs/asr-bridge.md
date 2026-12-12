@@ -2,9 +2,11 @@
 code:
   - src/wica_interaction/asr_bridge.py
   - src/wica_interaction/mic.py
+  - src/wica_interaction/hearing.py
 tests:
   - tests/test_asr_bridge.py
   - tests/test_mic.py
+  - tests/test_hearing.py
 ---
 
 # ASR bridge
@@ -13,7 +15,7 @@ tests:
 
 ## Purpose
 
-The **speech-in** half of the app: it owns the live `ASREngine` (`asr-engine/specs/engine.md`) — fed whatever audio source the embodiment provides (the robot's echo-cancelled stream, the computer's processed or raw mic) — turns its stream of speech *segments* into WICA World updates, and exposes the **dictation** control the agent can invoke. It is the one place that knows how ASR segmentation maps onto "a thing the user said", so the rest of the app (the WICA agent, the UI) never touches the ASR engine directly.
+The **speech-in** half of the app: it owns the live `ASREngine` (`asr-engine/specs/engine.md`) — fed whatever audio source the embodiment provides (the robot's echo-cancelled stream, the computer's processed or raw mic) — turns its stream of speech *segments* into WICA World updates, and exposes the **dictation** control the agent can invoke. It is the one place that knows how ASR segmentation maps onto "a thing the user said", so the rest of the app (the WICA agent, the UI) never touches the ASR engine directly. It is built as the **`hearing` capability** ([capability.md](capability.md)), which owns `speech_input`, the dictation Commands and the "Dictation" section of the persona ("The `hearing` capability", below).
 
 Two consumers read from it:
 
@@ -27,13 +29,13 @@ The ASR engine emits a `SpeechSegment` on **every** change: interim updates whil
 | Segment | What the bridge does |
 |---|---|
 | **Interim** (`is_final=False`) | Updates its **live display text** to `segment.transcript`. Does **not** touch the World — the agent is not triggered. |
-| **Final** (`is_final=True`) | Calls the injected **`on_final_segment(transcript)`** callback (the app wires this to `world.update("speech_input", transcript)`, which triggers one reasoning step) and then **clears the live display text** back to `""`. A final that closed a dictation is passed as a **`DictatedPassage`** (below). |
+| **Final** (`is_final=True`) | Calls the injected **`on_final_segment(transcript)`** callback (the `hearing` capability wires it to its `deliver("speech_input", transcript)`, which triggers one reasoning step) and then **clears the live display text** back to `""`. A final that closed a dictation is passed as a **`DictatedPassage`** (below). |
 
 So partial speech is *visible but inert* — it streams into the ASR panel character by character — and only a closed segment reaches the agent, exactly once, as one complete utterance. The World's `speech_input` entry changes once per closed segment, never on interims, so a burst of interim updates cannot wake the agent mid-utterance.
 
 **A passage that closed a dictation is marked.** A final whose `end_reason` is anything but `utterance` (a `trigger_word`, or one of the timeouts) was closed by dictation's segmentation, and the engine has reverted to conversation. The bridge passes it as a `DictatedPassage`: a `str` subclass holding the same text, so the World, the transcript panel and every reader of the text see it unchanged, while the prompt can say the dictation is over and the passage complete ([app.md](app.md), "Inputs are transient"). Without it the passage read like one more sentence: in the end-to-end tier the model met the note with `noop` every time, and, asked what the note said, answered that it was not finished yet ([e2e.md](e2e.md)).
 
-**Every** final fires the callback — including one whose transcript is empty or whitespace (e.g. a `timeout`-mode segment that closes on `initial_silence_timeout` with no speech). The bridge does not filter these: a closed-on-silence segment writes an empty `speech_input`, so the agent can react to the user saying *nothing* after dictation starts. What an empty utterance *means* is the consumer's decision ([app.md](app.md), "The input funnel"), and both personas tell the model.
+**Every** final fires the callback — including one whose transcript is empty or whitespace (e.g. a `timeout`-mode segment that closes on `initial_silence_timeout` with no speech). The bridge does not filter these: a closed-on-silence segment writes an empty `speech_input`, so the agent can react to the user saying *nothing* after dictation starts. What an empty utterance *means* is the consumer's decision, and the "Dictation" section tells the model.
 
 **The person's speech, for the latency timeline.** An optional `on_speech(started_at, ended_at, partial_at)` is called with the stamps the engine put on each segment's `timing`: on an interim, the start of speech and when its partial transcript was emitted (`ended_at` `None`); on the final, the start and the end (`partial_at` `None`). A segment with no speech stamp (no VAD) reports nothing, and a failing callback is logged, never propagated ([latency-view.md](latency-view.md)).
 
@@ -44,13 +46,13 @@ The `on_final_segment` callback is **injected**, not the World itself, so the br
 The `ASREngine` reads from an injected **`audio_source`** (`AudioSource`, `asr-engine/specs/audio-source.md`: a synchronous `start() -> asyncio.Queue[bytes]` / `stop()` the engine drives). Which source — and whether there is one at all — is the embodiment's choice, not this module's ([embodiment.md](embodiment.md), `mic`):
 
 - the Reachy Mini embodiment supplies a `RobotMicSource` pumping the robot's echo-cancelled 16 kHz stream ([reachy-embodiment.md](reachy-embodiment.md));
-- the computer embodiment supplies the audio-processing coordinator's `source` when a feature is on ([audio-processing.md](audio-processing.md)), or `None`, in which case the ASR config's `audio_source.device` is captured directly.
+- the computer embodiment supplies the audio-processing coordinator's `source` when a feature is on ([audio-processing.md](audio-processing.md)), or `None`, in which case the device its `mic` document names is captured directly.
 
 **A supplied source declares its format.** Both sources carry an `audio_format` attribute (16 kHz mono linear16), which the engine takes as its source format and **converts** for an ASR module fed another one (`asr-engine/specs/format-conversion.md`): a 24 kHz module (`openai-realtime-compatible`) runs on either body, and no module has to "match the mic".
 
-**The source type follows the body.** The engine checks `asr.engine.audio_source.type` against how it is built — a source handed to it needs `"custom"`, and `"custom"` with none is an error. On the robot that is static, and its template says `{"type": "custom"}`. On the computer it is not: the file names an input device (`{"type": "input-device", "device": …}`), and whether the engine opens it or the audio processing opens it and hands over the cleaned capture is decided at `enter()`, by another section and by whether its extra is installed. So `system.asr_config_for(config, mic)` gives the engine the config it must see: with a mic supplied, an `"input-device"` block becomes `"custom"`; with none, or with any other type, the config is passed as written — `"custom"` already fits, and a `"file"` next to a supplied mic is the engine's own `ValueError` (an `ASR:` banner line), never silently overridden. Since the engine reads every microphone through the mutable mic (next section), an `"input-device"` block always reaches it as `"custom"`.
+**The source is the body's, not the recognizer's.** The `hearing` settings are asr-engine's `engine` block without `audio_source`, which is refused there, since which microphone is read changes with the body. `hearing`'s `parse` adds it from the body's config (`ParseContext.body.audio_source`, [configuration.md](configuration.md), "`capabilities`"): the robot's is `{"type": "custom"}`; the computer's is its `mic` document. **The source type follows the body.** The engine checks `audio_source.type` against how it is built — a source handed to it needs `"custom"`, and `"custom"` with none is an error. On the robot that is static. On the computer it is not: its `mic` names an input device (`{"type": "input-device", "device": …}`), and whether the engine opens it or the audio processing opens it and hands over the cleaned capture is decided at `enter()`, by the body's `audio_processing` and by whether its extra is installed. So `hearing.asr_config_for(config, mic)` gives the engine the config it must see: with a mic supplied, an `"input-device"` block becomes `"custom"`; with none, or with any other type, the config is passed as written — `"custom"` already fits, and a `"file"` next to a supplied mic is the engine's own `ValueError` (an `ASR:` banner line), never silently overridden. Since the engine reads every microphone through the mutable mic (next section), an `"input-device"` block always reaches it as `"custom"`.
 
-The app builds the engine over a `MutableMic` wrapping `embodiment.mic` (next section) and hands the engine to `AsrBridge`. The bridge never sees the source; what it gets is a way to report the source's **capture health** — `mic_error`, a callable returning the embodiment's `mic_error` (`None` while healthy) — because the engine can keep reporting `running` while its stream has died, and the ASR panel must show that.
+The `hearing` capability builds the engine over a `MutableMic` wrapping `embodiment.mic` (next section) and hands the engine to `AsrBridge`. The bridge never sees the source; what it gets is a way to report the source's **capture health** — `mic_error`, a callable returning the embodiment's `mic_error` (`None` while healthy) — because the engine can keep reporting `running` while its stream has died, and the ASR panel must show that.
 
 ## Muting the microphone
 
@@ -94,7 +96,7 @@ class MutableMic:  # an asr-engine AudioSource
 - **Words are discarded, not held back.** What is said while muted is never recognized; unmuting replays nothing.
 - **A sentence cut by the mute ends there.** Silence closes the utterance in progress, and what was said before muting is delivered as usual.
 - **A dictation stays open.** The mute does not end a dictation in progress; it only removes audio from it. In `timeout` mode the silence closes the passage as any pause does. In `trigger_word` mode no timer runs, so the passage stays open across the mute, and what is said before and after it arrives as one passage.
-- **Only hearing is muted.** Typed text still reaches the agent, the agent still speaks, hand signs and the robot's people still wake it.
+- **Only hearing is muted.** Typed text (`typed_input`) still reaches the agent, the agent still speaks, hand signs and the robot's people still wake it.
 - **It is the app's, not a browser tab's.** Every open page shows the same state. The app starts unmuted; the mute is not in the config.
 - **The agent is not told.** A muted person is, to the agent, a silent person: no World entry, no persona line.
 - **The voice activity reads "no speech" while muted**, since silence is what the VAD hears. The page says the mic is muted ahead of it, so a mute never reads as a dead microphone.
@@ -139,14 +141,14 @@ class AsrBridge:
     async def stop_dictation(self) -> str: ...
 ```
 
-- The constructor wires `engine.on_speech_segment = self._on_segment`. The engine is built from `AppConfig.asr_engine` and the embodiment's mic by the app and injected here.
+- The constructor wires `engine.on_speech_segment = self._on_segment`. The engine is built from the `hearing` settings and the embodiment's mic by the `hearing` capability and injected here.
 - `start()` starts the engine in its default **`utterance`** mode (the engine always begins there; the app does **not** auto-start dictation — normal conversation is one segment per utterance). The ASR config's `auto_start` / `auto_start_dictation` signals are not honored: this app always starts the engine itself and stays in conversation mode until the agent asks otherwise.
 - `status()["vad"]` is the engine's voice activity, read from `engine.vad_state` (asr-engine's VAD gate, "meant to be polled, e.g. by a UI"): `"speech"` while the gate lets audio through to the recognizer, `"silence"` while it holds it back, `"failed_open"` when the VAD failed and everything passes ungated, `None` with no VAD configured — a module that ends utterances itself (a cloud recognizer's own endpointing), so there is no local speech detection to show. Before the first start and once stopped, `"silence"`.
 - `display_text` and `status()` are cheap reads the Gradio timer polls; `_on_segment` only mutates in-memory state and calls the callback, so it never blocks the ASR loop.
 
 ## Dictation — the agent's command
 
-Dictation lets the user speak a **longer, free-form passage** that shouldn't be chopped into a turn per sentence. It is entered by the agent, on request (e.g. "let me dictate something"), via a WICA Command the app registers:
+Dictation lets the user speak a **longer, free-form passage** that shouldn't be chopped into a turn per sentence. It is entered by the agent, on request (e.g. "let me dictate something"), via a WICA Command of the `hearing` capability:
 
 ```python
 async def start_dictation(segmentation_mode: str | None = None) -> str:
@@ -171,10 +173,24 @@ Semantics (a thin wrapper over the ASR engine's dictation — `asr-engine/specs/
   | `trigger_word` | the passage is delivered when the person says one of these words: `"submit"`, `"send"`, … — a pause does **not** end it |
   | `utterance` | the passage is delivered after the person's next sentence |
 
-  This is the one fact neither persona can carry: the mode is the config's `dictation_default_segmentation_mode` (or the call's argument), and the two differ in a way the model must not get wrong — the engine's `trigger_word` mode runs **no timer at all**, so a prompt saying "delivered when they pause" (as the robot persona did, against a `trigger_word` config) describes a passage that never closes that way. Conversation (`utterance`, the always-on mode) is unaffected; only a dictated passage depends on it. The trigger words are the ASR config's `segmentation.trigger_words`, which the engine keeps private: the app passes them to the bridge (`trigger_words=`), and with none given the reply says "the trigger word". **The reply is for the model, not for the person**: neither it nor the personas ask the agent to announce how the passage ends — an extra spoken turn before every dictation would break the flow, and the person who chose the mode knows their trigger words. It is there so the model's picture matches the config: what it answers if asked, and what it makes of the passage it then receives (an empty one included).
+  This is the one fact the "Dictation" section cannot carry: the mode is the config's `dictation_default_segmentation_mode` (or the call's argument), and the two differ in a way the model must not get wrong — the engine's `trigger_word` mode runs **no timer at all**, so a prompt saying "delivered when they pause" (as the robot persona did, against a `trigger_word` config) describes a passage that never closes that way. Conversation (`utterance`, the always-on mode) is unaffected; only a dictated passage depends on it. The trigger words are the ASR config's `segmentation.trigger_words`, which the engine keeps private: the app passes them to the bridge (`trigger_words=`), and with none given the reply says "the trigger word". **The reply is for the model, not for the person**: neither it nor the "Dictation" section asks the agent to announce how the passage ends — an extra spoken turn before every dictation would break the flow, and the person who chose the mode knows their trigger words. It is there so the model's picture matches the config: what it answers if asked, and what it makes of the passage it then receives (an empty one included).
 - **Never raises.** The engine raises `ValueError` on misuse (not running, already dictating, unknown mode); the command catches it and returns `"Could not start dictation: <msg>"`. The same non-raising Command contract `say` follows ([embodiment.md](embodiment.md)).
 
 `stop_dictation()` (`engine.stop_dictation()`, revert to `utterance`) backs the **UI stop button** — a manual hatch to leave dictation without waiting for the passage to close. It is a valid agent command too, but with `end_on_final_segment=True` the common path needs no explicit stop. It catches the engine's `ValueError` (no dictation in progress) and returns a readable string.
+
+## The `hearing` capability
+
+`hearing.py` holds the capability type `hearing` ([capability.md](capability.md), "Capability types"), declared under the `wica_interaction.capabilities` entry point. It is what turns this module's pieces into one capability.
+
+- **`parse(settings, context)`**: refuses an `audio_source` key (it is the body's, named in the message), adds the body's `audio_source`, and hands the block to `ASREngineConfig.from_dict`. Errors are asr-engine's `ValueError`s, unchanged.
+- **`build(name, settings, context)`**: wraps the body's `mic` in a `MutableMic`, builds the engine over it through an `asr_engine_factory` seam (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with the body's `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`. An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
+- **The capability**:
+  - `entries`: `speech_input`, `str`, triggering, `ttl` `SPEECH_INPUT_TTL` (2 s), rendered `You hear someone say: "<text>"`, or the dictated-passage wording for a `DictatedPassage`, and nothing for `None` ([app.md](app.md), "Inputs are transient"); shown in the transcript as `🗣️ "<text>"`;
+  - `commands`: `start_dictation`, `stop_dictation`;
+  - `instructions`: the "Dictation" section, moved verbatim from the two persona files;
+  - `producer`: starts the bridge, whose finals are delivered as `speech_input`, and stops it;
+  - `state`: the `AsrBridge` and the `MutableMic`, which the page's ASR panel and mute button read ([app.md](app.md), "What the user sees").
+- **Without a body** there is no mic, so `hearing` is not built, and nothing else is said: the banner already names the body's failure.
 
 ## Status for the UI
 
@@ -193,6 +209,8 @@ Drive `AsrBridge` against a fake `ASREngine` (no audio, no network) that lets a 
 - `status()["capture_error"]` is whatever the injected `mic_error` returns at that moment, and `None` without one.
 
 `MutableMic` is driven over a fake source fed chunk by chunk (`tests/test_mic.py`): chunks pass through unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`; unmuting passes the next chunk through; a stop then a start feeds again; the wrapped source's declared format is forwarded; a mic built over no source opens the one `use` gave it, and raises with none given.
+
+The `hearing` type (`tests/test_hearing.py`): `parse` refuses an `audio_source` and takes the body's (`custom` for a body that supplies a mic, the computer's `mic` document otherwise); `build` over a `FakeEmbodiment` hands the engine factory a `MutableMic` over the body's mic; a final reaches `speech_input` once the producer started, with the dictated-passage wording when dictation closed it; the instructions are the "Dictation" section; an engine factory that raises raises from `build`.
 
 The mic sources themselves are tested with their embodiments ([reachy-embodiment.md](reachy-embodiment.md), [audio-processing.md](audio-processing.md)).
 

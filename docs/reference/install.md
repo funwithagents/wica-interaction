@@ -21,7 +21,7 @@ uv sync --no-dev --extra reachy --extra reachy-sim --extra wica-huggingface-hub 
 # the same on a real Reachy Mini: no simulator
 uv sync --no-dev --extra reachy --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra vision
 
-# not on Apple silicon: swap the local recognizer for a hosted one (and set asr.engine.module to it)
+# not on Apple silicon: swap the local recognizer for a hosted one (and set the hearing definition's module to it)
 uv sync --no-dev --extra computer --extra wica-huggingface-hub --extra asr-deepgram --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
 
 # everything, one command
@@ -56,7 +56,7 @@ One extra per body, per optional feature, per provider, named after the sibling'
 | `asr-mistral` | `asr-engine[mistral]` | the Mistral Voxtral realtime speech recognizer (`mistral-realtime`) |
 | `asr-openai-compatible` | `asr-engine[openai-compatible]` | the OpenAI-protocol speech recognizers (`openai-realtime-compatible`, `openai-transcriptions-compatible`): OpenAI's own API or any compatible server |
 | `asr-mlx-audio` | `asr-engine[mlx-audio]` | the local speech recognizer on the mlx-audio runner (`mlx-audio`: Parakeet, Whisper, Qwen3-ASR), the templates' choice; Apple silicon only (elsewhere it installs nothing) |
-| `asr-silero` | `asr-engine[silero]` | the Silero voice-activity gate (`asr.engine.vad`), on in both templates: keeps silence from a billed recognizer, and required by the batch recognizers (`mlx-audio`, `openai-transcriptions-compatible`) |
+| `asr-silero` | `asr-engine[silero]` | the Silero voice-activity gate (`hearing.vad`), on in both templates: keeps silence from a billed recognizer, and required by the batch recognizers (`mlx-audio`, `openai-transcriptions-compatible`) |
 | `tts-elevenlabs` | `tts-engine[elevenlabs]` | the ElevenLabs hosted voice |
 | `tts-gradium` | `tts-engine[gradium]` | the Gradium hosted voice |
 | `tts-mistral` | `tts-engine[mistral]` | the Mistral hosted voice |

@@ -13,23 +13,25 @@ The path resolves relative to the config file ([../reference/configuration.md](.
 
 ## What the files say
 
-Both files share five sections:
+A persona file holds who the agent is and the rules that hold whatever is activated. What states an ability (how it speaks, how it moves, the people it sees) is not in the file: it is the section of the capability that gives the ability, appended only when that capability is activated ("What is appended at startup", below). So an agent with no voice is never told how it speaks, and a robot with `robot_control` off is never told it can move.
 
-- **How you speak.** Everything the person hears goes through `say`, written as a `<say>…</say>` tag in the response; text outside the tag is private thinking, never heard. The persona names the tag; WICA's primer teaches how it works. Replies are short and natural to hear aloud: a sentence or two, no bullet points, headings, code blocks or emoji, numbers spelled out the way one says them. The agent may choose not to react.
+Both files share two sections:
+
 - **What you can do, and what you know.** The agent can act only through its commands: a request none of them does (look left, open an app) is declined out loud and offered an alternative, never pretended. It knows what it is doing only from the commands it called, their results and the World: it does not claim to follow someone, play an emotion or take dictation unless one of those says so, and a command has not happened until its result says it did.
 - **Turns.** One turn at a time: each thing the person says arrives as one complete utterance; reply, then wait. No greeting or sign-off every turn.
-- **Dictation.** When the person wants to dictate something longer, call `start_dictation`; its reply says what ends the passage, which is for the model to know, not to announce. An empty passage means nothing came through: say so briefly and offer to try again.
-- The computer's file opens as *a friendly, helpful voice assistant*; the robot's as *the voice and mind of a Reachy Mini*, in a spoken, physical interaction.
 
-The robot's file adds three sections of its own:
+The computer's file opens as *a friendly, helpful voice assistant*; the robot's as *the voice and mind of a Reachy Mini*, in a spoken, physical interaction. The robot's file adds two sections of its own, rules of behaviour that need no capability to be true:
 
-- **How you move.** `play_emotion` plays a short recorded motion, kept for a real moment, a few times in a conversation at most — most replies have none; the names are listed under "Your emotions" further down. The motors are on: just move, never check first; only if a move reports them off, enable them and play again; rest in `gravity_compensation` or `disabled`. Don't narrate movements. Idle sway and face following happen on their own, with no command for any of it.
 - **One body: never collide, act in order.** The action rules below.
 - **Always answer out loud.** Acting is not answering: do what was asked, then say what was done.
 
 ## What is appended at startup
 
-The file is not the whole prompt. The robot's emotion names, the "Hand signs" section and WICA's runtime primer are appended when the agent is built, in a fixed order, from the config and the code: [../reference/agent.md](../reference/agent.md#the-persona-what-is-appended-at-startup).
+The file is not the whole prompt. Each activated capability's section and WICA's runtime primer are appended when the agent is built, the body's capabilities first, in the order the config activates them: [../reference/agent.md](../reference/agent.md#the-persona-what-is-appended-at-startup). The sections that teach an ability:
+
+- **How you speak** (`speech`). Everything the person hears goes through `say`, written as a `<say>…</say>` tag in the response; text outside the tag is private thinking, never heard. Replies are short and natural to hear aloud: a sentence or two, no bullet points, headings, code blocks or emoji, numbers spelled out the way one says them. The agent may choose not to react.
+- **How you move** (the robot's `robot_control`). `play_emotion` plays a short recorded motion, kept for a real moment, a few times in a conversation at most — most replies have none; the names follow, under "Your emotions". The motors are on: just move, never check first; only if a move reports them off, enable them and play again; rest in `gravity_compensation` or `disabled`. Don't narrate movements. Idle sway happens on its own, with no command for it.
+- **Following a person** (the robot's `tracking`): when to start following someone with `start_tracking`, and when to stop.
 
 ## The action rules
 
@@ -46,14 +48,16 @@ They are **prompt rules, not guards**: nothing in the code serializes speech and
 Some facts are seeded into the prompt from the config or the code, so the file must not hard-code them, or the two drift:
 
 - **How a dictated passage ends.** It depends on the config's `dictation_default_segmentation_mode` ([dictation.md](dictation.md)), and the engine's `trigger_word` mode runs no timer at all, so a sentence like "delivered when they pause" is wrong against a trigger-word config. `start_dictation`'s reply tells the model the mode in force.
-- **The emotion names.** They come from the robot's library at session start and are appended as "Your emotions"; the file only says to use the names listed further down.
-- **The hand vocabulary.** The "Hand signs" section is appended only when vision is on, from the same table the classifier's labels map through. A file that described hands would describe them to an agent with no camera.
+- **How it speaks, how it moves, whom it follows.** Those are the `speech`, `robot_control` and `tracking` sections: a file that said them would say them to an agent without the capability.
+- **The emotion names.** They come from the robot's library at session start and are appended as "Your emotions", under "How you move".
+- **The hand vocabulary.** The "Hand signs" section is appended only when `hand_signs` is activated, from the same table the classifier's labels map through. A file that described hands would describe them to an agent with no camera.
 - **Narrating movements**, or anything about presence, breathing or wobbling: the bridge does those on its own, and a persona that mentions them had the model treating idle aliveness as its job.
-- **The people.** The "The people around you" section is appended when the robot has a face detector: what the four people entries say, that a person's number is not a name, and how to follow someone with `start_tracking`. A file that described people would describe them to a robot that sees none.
+- **Dictation.** The "Dictation" section is `hearing`'s, appended only when it is activated: a file that offered dictation would offer it to an agent that hears nothing.
+- **The people.** The "The people around you" section is appended when the robot's `people` is activated: what the four people entries say, and that a person's number is not a name; following them is `tracking`'s section. A file that described people would describe them to a robot that sees none.
 - **A chatty style.** The replies are heard, not read: markdown, lists and emoji come out of a speaker as noise.
 
 ## Editing and language
 
 Edit the file and restart the app; the prompt is composed once, before the agent starts, and lands in the model's cached prefix. For a different persona, copy the file, edit it, and point `system_prompt_file` in your config copy at it.
 
-The committed files are in English. They do not fix the language of the conversation: the model answers in the language the person speaks on its own. What decides which languages are *transcribed* is the speech recognizer's module and model ([../reference/configuration.md](../reference/configuration.md#asr-speech-in)): the templates' `flux-general-en` is an English model, so a conversation in another language starts with a multilingual recognizer model, such as Deepgram's `nova-3` through the `deepgram-v1` module, and a voice that speaks that language. A persona written in another language works the same way.
+The committed files are in English. They do not fix the language of the conversation: the model answers in the language the person speaks on its own. What decides which languages are *transcribed* is the speech recognizer's module and model ([../reference/configuration.md](../reference/configuration.md#hearing-speech-in)): the templates' `flux-general-en` is an English model, so a conversation in another language starts with a multilingual recognizer model, such as Deepgram's `nova-3` through the `deepgram-v1` module, and a voice that speaks that language. A persona written in another language works the same way.

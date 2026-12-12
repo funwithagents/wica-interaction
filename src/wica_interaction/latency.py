@@ -382,7 +382,7 @@ def _default_describe(entry: WorldEntry) -> str:
 
 
 _KIND_OF_KEY = {
-    "speech_input": "typed",
+    "typed_input": "typed",
     "person_event": "person event",
     "personal_space": "person event",
 }
