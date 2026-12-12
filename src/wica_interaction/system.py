@@ -12,8 +12,8 @@ The composition follows WICA's conversation demo — **build → UI → wire →
 
 - ``build_system(config, embodiment)`` — pure build, no Gradio, no wiring: owns the loop, *enters*
   the embodiment on it, builds the capabilities (the body's, then each top-level one through its
-  type, then the page), folds their instructions into the persona, ``Wica.init``s the agent and
-  registers every capability's entries, each with a guarded ``deliver``.
+  type, then the page), ``Wica.init``s the agent, registers every capability's entries, each with
+  a guarded ``deliver``, and adds its instructions as a prompt section of its own.
 - ``build_ui(system)`` — the Gradio page (in [app_ui.py](app_ui.py)).
 - ``wire(system)`` — Gradio-free: sets the one output Command, registers every capability's
   Commands and guards, and hands their effects to the latency view.
@@ -31,7 +31,7 @@ import argparse
 import asyncio
 import logging
 import threading
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -39,8 +39,6 @@ from wica import Wica
 from wica.config import (
     ConfigError,
     MissingSecretError,
-    WicaConfig,
-    resolve_system_prompt,
 )
 
 from wica_interaction.app_ui import build_ui
@@ -143,8 +141,8 @@ def build_system(
     banner gets ``<display_name>: <exc>``, and nothing that needs a body is built). Then the
     capabilities, in the order ``activated`` gives (specs/capability.md, "Lifecycle"): the
     body's from ``embodiment.capabilities()``, then each definition through its type's ``build`` —
-    a raise is a ``<name>: …`` banner line — then the page. Their instructions are appended to the
-    persona, resolved here, before ``Wica.init``; their entries registered after it.
+    a raise is a ``<name>: …`` banner line — then the page. Each one's entries are registered after
+    ``Wica.init``, then its instructions added as a prompt section of its own.
     ``asr_engine_factory`` / ``gesture_models`` are test seams for the app's own two types.
     """
     loop = asyncio.new_event_loop()
@@ -187,11 +185,10 @@ def build_system(
         missing=missing,
     )
 
-    # --- The agent, its persona seeded with every capability's instructions. -----------------
+    # --- The agent: the persona from the config; the capabilities' sections added below. -----
     wica: Wica | None = None
     try:
-        instructions = [c.instructions for c in capabilities]
-        wica = Wica.init(_seeded_wica_config(config.wica, instructions), loop=loop)
+        wica = Wica.init(config.wica, loop=loop)
     except MissingSecretError as exc:
         missing.append(f"Agent: environment variable {exc.variable!r} is not set")
     except ConfigError as exc:
@@ -205,17 +202,21 @@ def build_system(
     displays: dict[str, Callable[[Any], str]] = {}
     if wica is not None:
         latency.attach(wica)
-        for capability in capabilities:
+        for section, capability in capabilities:
             registered = _register_entries(wica, capability)
             if isinstance(registered, str):
                 missing.append(f"{capability.name}: {registered}")
                 continue
             built.append(Built(capability, registered))
+            # Its instructions are a prompt section of its own, added only once it is in: a
+            # capability the World refused teaches the model nothing.
+            if capability.instructions.strip():
+                wica.add_prompt_section(section, capability.instructions)
             for entry in capability.entries:
                 if entry.display_fn is not None:
                     displays[entry.key] = entry.display_fn
     else:
-        built = [Built(capability, None) for capability in capabilities]
+        built = [Built(capability, None) for _, capability in capabilities]
 
     def state_of(kind: type) -> Any:
         return next(
@@ -249,14 +250,18 @@ def _build_capabilities(
     asr_engine_factory: AsrEngineFactory,
     gesture_models: GestureModels | None,
     missing: list[str],
-) -> list[Capability]:
-    """The activated capabilities, in order: the body's (``config.body.capabilities``, taken
-    from what it provides), then each activated definition built through its type; then the
-    ``requires`` check, the one output, and the page (specs/capability.md, "Lifecycle")."""
+) -> list[tuple[str, Capability]]:
+    """The activated capabilities, in order, each with the name of its prompt section: the body's
+    (``config.body.capabilities``, taken from what it provides, their sections named after the
+    body, since a definition may share a capability's name), then each activated definition built
+    through its type; then the ``requires`` check, the one output, and the page
+    (specs/capability.md, "Lifecycle")."""
     provided = {c.name: c for c in body.capabilities()} if body is not None else {}
     # A body capability the body did not provide degraded inside it: its line is in `missing`.
-    built: list[Capability] = [
-        provided[name] for name in config.body.capabilities if name in provided
+    built: list[tuple[str, Capability]] = [
+        (f"{config.body.name}.{name}", provided[name])
+        for name in config.body.capabilities
+        if name in provided
     ]
     # Without a body, nothing is built over it (its line is in `missing` already).
     for definition in config.capabilities:
@@ -273,25 +278,29 @@ def _build_capabilities(
             gesture_models=gesture_models,
         )
         try:
-            built.append(capability_type.build(name, definition.settings, context))
+            built.append(
+                (name, capability_type.build(name, definition.settings, context))
+            )
         except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
             missing.append(f"{name}: {exc}")
-    names = {c.name for c in built}
-    kept: list[Capability] = []
-    for capability in built:
+    names = {c.name for _, c in built}
+    kept: list[tuple[str, Capability]] = []
+    for section, capability in built:
         absent = [r for r in capability.requires if r not in names]
         if absent:
             missing.append(f"{capability.name}: needs {', '.join(absent)}")
             continue
-        kept.append(capability)
-    outputs = [c for c in kept if c.output is not None]
-    for extra in outputs[1:]:
+        kept.append((section, capability))
+    outputs = [i for i, (_, c) in enumerate(kept) if c.output is not None]
+    for index in outputs[1:]:
+        section, extra = kept[index]
+        first = kept[outputs[0]][1].name
         missing.append(
-            f"{extra.name}: a second output; {outputs[0].name!r} is the voice, "
+            f"{extra.name}: a second output; {first!r} is the voice, "
             f"{extra.name!r}'s output is not used"
         )
-        kept[kept.index(extra)] = replace(extra, output=None)
-    kept.append(build_page(has_output=bool(outputs)))
+        kept[index] = (section, replace(extra, output=None))
+    kept.append(("page", build_page(has_output=bool(outputs))))
     return kept
 
 
@@ -335,24 +344,6 @@ def _register_entries(wica: Wica, capability: Capability) -> Deliver | str:
             world.update(key, value)
 
     return deliver
-
-
-def compose_persona(persona: str, instructions: Sequence[str]) -> str:
-    """The persona followed by each non-empty section, one blank line between them."""
-    sections = [s.strip("\n") for s in instructions if s.strip()]
-    return "\n\n".join([persona.rstrip("\n"), *sections]) + "\n"
-
-
-def _seeded_wica_config(config: WicaConfig, instructions: Sequence[str]) -> WicaConfig:
-    """The WICA config `Wica.init` gets: *config* with its persona resolved here and the
-    capabilities' *instructions* appended — as an inline `system_prompt` (the `system_prompt_file`
-    cleared, since the two are exclusive). The prompt-file read happens here, so an unreadable file
-    raises `ConfigError` from this call. See specs/app.md, "Wiring and lifecycle"."""
-    persona = compose_persona(resolve_system_prompt(config.agent), instructions)
-    return replace(
-        config,
-        agent=replace(config.agent, system_prompt=persona, system_prompt_file=None),
-    )
 
 
 def wire(system: AppSystem) -> None:

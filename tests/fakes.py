@@ -255,7 +255,7 @@ class ScriptedInput:
     the transcript, and `around`, a standing one that never triggers), records `start` / `stop` in
     `log` (shared with the other fakes, to pin the order) and keeps the `deliver` the lifecycle
     handed it, so the test plays the producer: `deliver("seen", "a cat")`. `raise_on_start` makes
-    `start` raise.
+    `start` raise. `instructions` are its capability's prompt section.
     """
 
     def __init__(
@@ -264,7 +264,9 @@ class ScriptedInput:
         *,
         log: list[str] | None = None,
         raise_on_start: str | None = None,
+        instructions: str = "",
     ) -> None:
+        self.instructions = instructions
         self._entries = (
             tuple(entries)
             if entries is not None
@@ -410,6 +412,7 @@ class FakeEmbodiment:
                     "Perceive",
                     entries=body_input.entries,
                     producer=body_input,
+                    instructions=body_input.instructions,
                 )
             )
         if self._provides is not None:

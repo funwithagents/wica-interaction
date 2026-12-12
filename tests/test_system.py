@@ -306,9 +306,9 @@ def test_a_body_with_no_actions_registers_none() -> None:
 
 
 def test_instructions_are_seeded_into_the_persona_in_activated_order() -> None:
-    """Each capability's instructions are appended to the resolved persona, ahead of WICA's own
-    primer, in the order `activated` gives: the body's first, then the app's (here `hearing`, then
-    `hand_signs`), the page's last."""
+    """Each capability's instructions are a prompt section after the persona, ahead of WICA's own
+    primer, in the order `activated` gives: the body's first (named after the body), then the
+    app's (here `hearing`, then `hand_signs`), the page's last."""
     embodiment = FakeEmbodiment(
         prompt_addendum="## Test section\n\nhello from the body"
     )
@@ -335,6 +335,12 @@ def test_instructions_are_seeded_into_the_persona_in_activated_order() -> None:
         ]
         assert order == sorted(order)
         assert "\n\n## Test section\n\nhello from the body\n\n" in prompt
+        assert list(system.wica.prompt_sections) == [
+            "fake.actions",
+            "hearing",
+            "hand_signs",
+            "page",
+        ]
     finally:
         _shutdown(system)
 
@@ -1403,12 +1409,13 @@ def test_an_entry_the_world_refuses_drops_that_input_with_a_banner_line() -> Non
     """A capability declaring a key the World already holds (here the first one's `seen`) is
     dropped whole — its other entry unregistered — with a line naming it; another is unaffected and
     the agent runs."""
-    fine = ScriptedInput()
+    fine = ScriptedInput(instructions="## Fine\n\nYou see things.")
     clashing = ScriptedInput(
         entries=(
             InputEntry("fine_so_far", str, serialize_fn=lambda v, p: []),
             InputEntry("seen", str, serialize_fn=lambda v, p: []),
-        )
+        ),
+        instructions="## Clashing\n\nYou see other things.",
     )
     system = _build(
         FakeEmbodiment(inputs=(fine, clashing)), script=_say_once("still here")
@@ -1417,6 +1424,9 @@ def test_an_entry_the_world_refuses_drops_that_input_with_a_banner_line() -> Non
         assert system.wica is not None
         assert any(m.startswith("senses_2:") and "seen" in m for m in system.missing)
         assert not system.wica.world.is_registered("fine_so_far")
+        # The dropped capability teaches the model nothing: no section of its own.
+        assert "## Fine" in system.wica.agent.system_prompt
+        assert "## Clashing" not in system.wica.agent.system_prompt
         assert _producers(system) == [fine]
         _wire(system)
         _start(system)
@@ -1599,7 +1609,6 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
     from wica_interaction.config import load_config
     from wica_interaction.gesture_input import hand_signs_prompt_section
     from wica_interaction.hearing import DICTATION_SECTION
-    from wica_interaction.system import compose_persona
 
     repo = Path(__file__).resolve().parents[1]
     loaded = load_config(str(repo / "config.computer.example.json"))
@@ -1628,9 +1637,14 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
     )
     try:
         assert system.wica is not None
-        expected = compose_persona(
-            persona,
-            [DICTATION_SECTION, hand_signs_prompt_section(), TYPED_TEXT_SECTION],
+        sections = dict(system.wica.prompt_sections)
+        assert list(sections.items()) == [
+            ("hearing", DICTATION_SECTION),
+            ("hand_signs", hand_signs_prompt_section()),
+            ("page", TYPED_TEXT_SECTION),
+        ]
+        expected = "\n\n".join(
+            [persona.rstrip("\n"), *(t.strip("\n") for t in sections.values())]
         )
         assert system.wica.agent.system_prompt.startswith(expected)
         wire(system)
