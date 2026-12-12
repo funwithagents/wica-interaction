@@ -30,27 +30,25 @@ from asr_engine.audio import AudioFormat, AudioSource
 from reachy_mini_bridge import CameraFrame, ReachyMiniBridge
 from reachy_mini_bridge.tracing import (
     EVENT_FIRST_PUSH,
-    EVENT_MOTION_STARTED,
-    SPAN_PLAY_EMOTION,
     SPAN_SAY,
 )
 from wica import OutputStream
 
+from wica_interaction.capabilities.speech import SpeechCapability
 from wica_interaction.capability import Capability
 from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
     EmbodimentView,
-    speaking_prompt_section,
 )
 from wica_interaction.gesture_input import CameraFeed
 from wica_interaction.latency import EffectStart
 from wica_interaction.reachy.config import ReachyConfig
-from wica_interaction.reachy.people import (
-    PeopleInput,
-    people_prompt_section,
-    tracking_prompt_section,
+from wica_interaction.reachy.people import PeopleCapability, PeopleInput
+from wica_interaction.reachy.robot_control import (
+    RobotControl,
+    RobotControlCapability,
+    TrackingCapability,
 )
-from wica_interaction.reachy.robot_control import RobotControl, moving_prompt_section
 from wica_interaction.reachy.view import robot_view
 from wica_interaction.sayable import speakable
 
@@ -262,14 +260,12 @@ class ReachyEmbodiment:
         control = RobotControl(
             bridge, emotions=self._emotions, tracking=self._people is not None
         )
-        actions = control.commands()
         if "speech" in listed:
             built.append(
-                Capability(
-                    name="speech",
+                SpeechCapability(
+                    self.say,
+                    played="out of the robot's speaker",
                     description="Speak aloud out of the robot's speaker",
-                    output=self.say,
-                    instructions=speaking_prompt_section("out of the robot's speaker"),
                     effects={
                         "say": EffectStart(
                             SPAN_SAY,
@@ -281,43 +277,12 @@ class ReachyEmbodiment:
                 )
             )
         if "robot_control" in listed:
-            built.append(
-                Capability(
-                    name="robot_control",
-                    description="Play the robot's emotions and manage its motors",
-                    commands=actions[:3],
-                    instructions=moving_prompt_section(self._emotions),
-                    effects={
-                        "play_emotion": EffectStart(
-                            SPAN_PLAY_EMOTION,
-                            EVENT_MOTION_STARTED,
-                            label="the robot moving",
-                        )
-                    },
-                )
-            )
+            built.append(RobotControlCapability(control, emotions=self._emotions))
         people = self._people
         if "people" in listed and people is not None:
-            built.append(
-                Capability(
-                    name="people",
-                    description="See the people in front of the robot",
-                    entries=people.entries,
-                    instructions=people_prompt_section(),
-                    producer=people,
-                    state=people,
-                )
-            )
+            built.append(PeopleCapability(people))
             if "tracking" in listed:
-                built.append(
-                    Capability(
-                        name="tracking",
-                        description="Follow a person with the robot's head",
-                        commands=actions[3:],
-                        instructions=tracking_prompt_section(),
-                        requires=("people",),
-                    )
-                )
+                built.append(TrackingCapability(control))
         return tuple(built)
 
     async def _see_people(self, bridge: ReachyMiniBridge) -> None:

@@ -23,12 +23,15 @@ from vision_modules import Frame
 from wica import Command, Content, OutputStream, TextPart
 from wica.config import WicaConfig
 
-from wica_interaction.capability import Capability, CapabilityType
+from wica_interaction.capabilities.hand_signs import (
+    HandSignsCapability,
+    HandSignsConfig,
+)
+from wica_interaction.capabilities.hearing import HearingCapability
+from wica_interaction.capability import Capability
 from wica_interaction.config import AppConfig, CapabilityDefinition
 from wica_interaction.embodiment import Deliver, EmbodimentView, InputEntry
 from wica_interaction.gesture_input import CameraFeed
-from wica_interaction.hand_signs import HAND_SIGNS, HandSignsConfig
-from wica_interaction.hearing import HEARING
 from wica_interaction.latency import EffectStart
 
 
@@ -469,7 +472,7 @@ def app_config(
     body: FakeEmbodiment | None = None,
     hearing: ASREngineConfig | None = None,
     hand_signs: HandSignsConfig | None = None,
-    extra: Sequence[tuple[str, CapabilityType, Any]] = (),
+    extra: Sequence[tuple[str, type[Capability], Any]] = (),
     persona: str | None = "You are a test double.",
     persona_path: str | None = None,
 ) -> AppConfig:
@@ -479,9 +482,11 @@ def app_config(
     else a file holding *persona* (none with ``None``)."""
     definitions: list[CapabilityDefinition] = []
     if hearing is not None:
-        definitions.append(CapabilityDefinition("hearing", HEARING, hearing))
+        definitions.append(CapabilityDefinition("hearing", HearingCapability, hearing))
     if hand_signs is not None:
-        definitions.append(CapabilityDefinition("hand_signs", HAND_SIGNS, hand_signs))
+        definitions.append(
+            CapabilityDefinition("hand_signs", HandSignsCapability, hand_signs)
+        )
     for name, kind, settings in extra:
         definitions.append(CapabilityDefinition(name, kind, settings))
     activated = tuple(body.capability_names) if body is not None else ()

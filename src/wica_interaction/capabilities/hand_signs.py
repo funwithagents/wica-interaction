@@ -1,10 +1,10 @@
-"""The ``hand_signs`` capability type: the hand-sign input, as one capability
-(specs/gesture-input.md, "The ``hand_signs`` capability").
+"""The ``hand_signs`` capability: the hand-sign input (specs/gesture-input.md, "The ``hand_signs``
+capability"; specs/session.md).
 
-It builds a ``GestureInput`` over the body's camera and gives the agent one ``hand_gesture_<n>``
-entry per hand and the "Hand signs" section of the persona. Its settings are the app's own small
-schema (``vision-modules`` has no config document); there is no ``enabled``: the capability is on
-when it is activated.
+``HandSignsCapability`` builds a ``GestureInput`` over a camera and gives the agent one
+``hand_gesture_<n>`` entry per hand and the "Hand signs" section of the persona. Its settings are
+the app's own small schema (``vision-modules`` has no config document); there is no ``enabled``:
+the capability is on when it is activated.
 """
 
 from __future__ import annotations
@@ -140,79 +140,77 @@ class _HandSigns:
             await asyncio.to_thread(self.gesture.stop)
 
 
-class HandSignsType:
-    """The ``hand_signs`` capability type, declared under the ``wica_interaction.capabilities``
-    entry point."""
+class HandSignsCapability(Capability):
+    """The hand signs a camera sees, as a capability. The constructor builds it from code; a
+    config definition of type ``hand_signs`` goes through ``parse`` and ``from_definition``, which
+    end here. ``gesture`` is the ``GestureInput`` (its status, the last sign of each hand)."""
 
     type_name = "hand_signs"
 
+    def __init__(
+        self,
+        camera: CameraFeed,
+        settings: HandSignsConfig | None = None,
+        *,
+        models: GestureModels | None = None,
+        name: str = "hand_signs",
+    ) -> None:
+        """A ``GestureInput`` over *camera* (a body's ``camera(fps=…)``), with *settings* (the
+        defaults when ``None``). It loads no model and opens no camera, both happen on start;
+        calling ``preload_mediapipe`` and ``preload_transformers`` first is the caller's
+        (specs/gesture-input.md, "App integration")."""
+        settings = settings if settings is not None else HandSignsConfig()
+        producer = _HandSigns()
+        self.gesture = GestureInput(
+            camera,
+            on_gesture=producer.on_gesture,
+            threshold=settings.threshold,
+            fps=settings.fps,
+            max_hands=settings.max_hands,
+            hold_s=settings.hold_s,
+            release_hold_s=settings.release_hold_s,
+            device=settings.device,
+            models=models,
+        )
+        producer.gesture = self.gesture
+        # One entry per hand the pipeline can publish, so two hands are two states the agent reads
+        # side by side. Coalescing is not bypassed: two hands changing on the same frame make one
+        # reasoning step.
+        entries = tuple(
+            InputEntry(
+                key=f"hand_gesture_{hand}",
+                type=str,
+                serialize_fn=_hand_gesture(hand),
+                triggers_llm_call=True,
+                trigger_condition_fn=sign_shown,
+                ttl=HAND_GESTURE_TTL,
+                display_fn=lambda value, hand=hand: f"✋ hand {hand}: {value}",
+            )
+            for hand in range(1, settings.max_hands + 1)
+        )
+        super().__init__(
+            name,
+            "See the hand signs a camera detects (stop, like, ok, counts…)",
+            entries=entries,
+            instructions=hand_signs_prompt_section(),
+            producer=producer,
+        )
+
+    @classmethod
     def parse(
-        self, settings: Mapping[str, Any], context: ParseContext
+        cls, settings: Mapping[str, Any], context: ParseContext
     ) -> HandSignsConfig:
         return HandSignsConfig.from_dict(settings, path=context.path)
 
-    def build(
-        self, name: str, settings: HandSignsConfig, context: BuildContext
-    ) -> Capability:
-        """``build_hand_signs`` over the body's camera. A raise here is a programming or config
-        error: it costs ``hand_signs`` only."""
-        return build_hand_signs(
+    @classmethod
+    def from_definition(
+        cls, name: str, settings: HandSignsConfig, context: BuildContext
+    ) -> HandSignsCapability:
+        """Over the body's camera. A raise is a programming or config error: it costs
+        ``hand_signs`` only."""
+        return cls(
             context.embodiment.camera(fps=settings.fps),
             settings,
             models=context.gesture_models,
             name=name,
         )
-
-
-def build_hand_signs(
-    camera: CameraFeed,
-    settings: HandSignsConfig | None = None,
-    *,
-    models: GestureModels | None = None,
-    name: str = "hand_signs",
-) -> Capability:
-    """The ``hand_signs`` capability from code (specs/session.md, "Capabilities from code"): a
-    ``GestureInput`` over *camera* (a body's ``camera(fps=…)``), with *settings* (the defaults when
-    ``None``). Construction loads no model and opens no camera, both happen on start; calling
-    ``preload_mediapipe`` and ``preload_transformers`` first is the caller's (specs/gesture-input.md,
-    "App integration"). The state is the ``GestureInput``."""
-    settings = settings if settings is not None else HandSignsConfig()
-    producer = _HandSigns()
-    gesture = GestureInput(
-        camera,
-        on_gesture=producer.on_gesture,
-        threshold=settings.threshold,
-        fps=settings.fps,
-        max_hands=settings.max_hands,
-        hold_s=settings.hold_s,
-        release_hold_s=settings.release_hold_s,
-        device=settings.device,
-        models=models,
-    )
-    producer.gesture = gesture
-    # One entry per hand the pipeline can publish, so two hands are two states the agent reads side
-    # by side. Coalescing is not bypassed: two hands changing on the same frame make one reasoning
-    # step.
-    entries = tuple(
-        InputEntry(
-            key=f"hand_gesture_{hand}",
-            type=str,
-            serialize_fn=_hand_gesture(hand),
-            triggers_llm_call=True,
-            trigger_condition_fn=sign_shown,
-            ttl=HAND_GESTURE_TTL,
-            display_fn=lambda value, hand=hand: f"✋ hand {hand}: {value}",
-        )
-        for hand in range(1, settings.max_hands + 1)
-    )
-    return Capability(
-        name=name,
-        description="See the hand signs a camera detects (stop, like, ok, counts…)",
-        entries=entries,
-        instructions=hand_signs_prompt_section(),
-        producer=producer,
-        state=gesture,
-    )
-
-
-HAND_SIGNS = HandSignsType()

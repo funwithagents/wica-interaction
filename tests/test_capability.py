@@ -35,14 +35,16 @@ class _Entry:
         return self._loaded
 
 
-class _Game:
+class _Game(Capability):
     type_name = "game"
 
-    def parse(self, settings: Any, context: Any) -> Any:
+    @classmethod
+    def parse(cls, settings: Any, context: Any) -> Any:
         return settings
 
-    def build(self, name: str, settings: Any, context: Any) -> Capability:
-        return Capability(name, "plays a game")
+    @classmethod
+    def from_definition(cls, name: str, settings: Any, context: Any) -> _Game:
+        return cls(name, "plays a game")
 
 
 def _installed(monkeypatch: pytest.MonkeyPatch, *entries: _Entry) -> None:
@@ -58,9 +60,8 @@ def _installed(monkeypatch: pytest.MonkeyPatch, *entries: _Entry) -> None:
 def test_a_type_another_package_declares_is_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    game = _Game()
-    _installed(monkeypatch, _Entry("game", game))
-    assert load_types() == {"game": game}
+    _installed(monkeypatch, _Entry("game", _Game))
+    assert load_types() == {"game": _Game}
 
 
 def test_an_entry_that_fails_to_load_is_a_value_error_naming_it(
@@ -74,7 +75,12 @@ def test_an_entry_that_fails_to_load_is_a_value_error_naming_it(
 
 
 @pytest.mark.parametrize(
-    "loaded", [object(), type("Named", (_Game,), {"type_name": "chess"})()]
+    "loaded",
+    [
+        object(),
+        _Game("game", "an instance, not the class"),
+        type("Named", (_Game,), {"type_name": "chess"}),
+    ],
 )
 def test_an_entry_that_is_not_a_type_of_its_name_is_refused(
     monkeypatch: pytest.MonkeyPatch, loaded: Any
@@ -89,3 +95,23 @@ def test_the_group_is_the_one_pyproject_declares() -> None:
         entry.name for entry in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP)
     }
     assert {"hearing", "hand_signs"} <= names
+
+
+def test_a_class_that_sets_type_name_must_implement_the_config_path() -> None:
+    """A capability a config can define must parse its settings and build from a definition: a
+    class that sets ``type_name`` without both is refused where it is defined."""
+    with pytest.raises(TypeError, match="'notes'.*from_definition"):
+
+        class _Notes(Capability):
+            type_name = "notes"
+
+            @classmethod
+            def parse(cls, settings: Any, context: Any) -> Any:
+                return settings
+
+
+def test_a_plain_capability_is_built_directly_and_cannot_be_defined() -> None:
+    simple = Capability("wave", "Wave", commands=(print,))
+    assert simple.commands == (print,) and Capability.type_name is None
+    with pytest.raises(NotImplementedError):
+        Capability.from_definition("wave", None, None)  # type: ignore[arg-type]

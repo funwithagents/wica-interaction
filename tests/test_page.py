@@ -12,19 +12,19 @@ from wica import TextPart
 from wica.text_output import output_signature
 
 from tests.fakes import utterance
-from wica_interaction.page import (
+from wica_interaction.capabilities.page import (
     EMPTY_TEXT,
     TEXT_ONLY_SECTION,
     TYPED_INPUT,
     TYPED_INPUT_TTL,
     TYPED_TEXT_SECTION,
+    PageCapability,
     TypedText,
-    build_page,
 )
 
 
 def test_with_another_output_the_page_adds_only_typed_text() -> None:
-    page = build_page(has_output=True)
+    page = PageCapability(has_output=True)
     assert page.output is None
     assert page.instructions == TYPED_TEXT_SECTION
     (entry,) = page.entries
@@ -35,7 +35,7 @@ def test_with_another_output_the_page_adds_only_typed_text() -> None:
 def test_without_another_output_the_page_is_the_voice_and_says_its_replies_are_read() -> (
     None
 ):
-    page = build_page(has_output=False)
+    page = PageCapability(has_output=False)
     voice = page.output
     assert voice is not None
     assert voice.__name__ == "say"  # the tag the persona teaches
@@ -52,13 +52,13 @@ def test_without_another_output_the_page_is_the_voice_and_says_its_replies_are_r
 def test_the_text_only_say_answers_an_empty_tag_with_an_error(
     pieces: tuple[str, ...],
 ) -> None:
-    voice = build_page(has_output=False).output
+    voice = PageCapability(has_output=False).output
     assert voice is not None
     assert asyncio.run(asyncio.wait_for(voice(utterance(*pieces)), 2.0)) == EMPTY_TEXT
 
 
 def test_a_typed_line_renders_as_typed_and_none_renders_nothing() -> None:
-    (entry,) = build_page(has_output=True).entries
+    (entry,) = PageCapability(has_output=True).entries
     (part,) = entry.serialize_fn("hello", None)
     assert isinstance(part, TextPart) and part.text == 'Someone typed: "hello"'
     assert entry.serialize_fn(None, "hello") == []

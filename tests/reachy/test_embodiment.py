@@ -31,7 +31,7 @@ from wica_interaction.reachy.embodiment import (
     RobotCameraFeed,
     RobotMicSource,
 )
-from wica_interaction.reachy.people import PeopleInput
+from wica_interaction.reachy.people import PeopleCapability, PeopleInput
 
 
 def run[T](coro: Coroutine[Any, Any, T]) -> T:
@@ -170,9 +170,11 @@ def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
             people = _capability(embodiment, "people")
             assert isinstance(people.producer, PeopleInput)
             assert people.entries == people.producer.entries
+            # What an app's UI reads of the people: the capability holds the input.
             assert (
-                people.state is people.producer
-            )  # what an app's UI reads of the people
+                isinstance(people, PeopleCapability)
+                and people.people is people.producer
+            )
             assert people.instructions.lstrip().startswith("## The people around you")
             tracking = _capability(embodiment, "tracking")
             assert _names(tracking.commands) == ["start_tracking", "stop_tracking"]

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from asr_engine.config import ASREngineConfig
 
+from wica_interaction.capabilities.hand_signs import HandSignsConfig
 from wica_interaction.capability import BuildContext, Capability, ParseContext
 from wica_interaction.computer.config import ComputerConfig
 from wica_interaction.config import (
@@ -25,7 +26,6 @@ from wica_interaction.config import (
     load_config,
     read_config_file,
 )
-from wica_interaction.hand_signs import HandSignsConfig
 from wica_interaction.reachy.config import ReachyConfig
 
 REPO = Path(__file__).resolve().parents[1]
@@ -431,23 +431,29 @@ def test_config_problems_names_every_broken_rule() -> None:
 # --- Capability types --------------------------------------------------------------------------------
 
 
-class _Recorder:
-    """A capability type that records what its `parse` saw."""
+def _recorder(
+    raise_with: Exception | None = None,
+) -> tuple[type[Capability], list[tuple[Mapping[str, Any], ParseContext]]]:
+    """A capability type that records what its `parse` saw, and the list it records into."""
+    seen: list[tuple[Mapping[str, Any], ParseContext]] = []
 
-    type_name = "recorder"
+    class _Recorder(Capability):
+        type_name = "recorder"
 
-    def __init__(self, raise_with: Exception | None = None) -> None:
-        self.seen: list[tuple[Mapping[str, Any], ParseContext]] = []
-        self._raise = raise_with
+        @classmethod
+        def parse(cls, settings: Mapping[str, Any], context: ParseContext) -> Any:
+            seen.append((settings, context))
+            if raise_with is not None:
+                raise raise_with
+            return dict(settings)
 
-    def parse(self, settings: Mapping[str, Any], context: ParseContext) -> Any:
-        self.seen.append((settings, context))
-        if self._raise is not None:
-            raise self._raise
-        return dict(settings)
+        @classmethod
+        def from_definition(
+            cls, name: str, settings: Any, context: BuildContext
+        ) -> _Recorder:
+            return cls(name, "records")
 
-    def build(self, name: str, settings: Any, context: BuildContext) -> Capability:
-        return Capability(name, "records")
+    return _Recorder, seen
 
 
 def _with_recorder(name: str = "notes", definition: dict | None = None) -> dict:
@@ -463,11 +469,11 @@ def _with_recorder(name: str = "notes", definition: dict | None = None) -> dict:
 def test_a_type_parses_its_settings_and_sees_the_body(tmp_path: Path) -> None:
     from wica_interaction.capability import load_types
 
-    recorder = _Recorder()
+    recorder, seen = _recorder()
     cfg = _load(
         tmp_path, _with_recorder(), types={**load_types(), "recorder": recorder}
     )
-    ((settings, context),) = recorder.seen
+    ((settings, context),) = seen
     assert settings == {"level": 2}  # the definition's `config`, nothing else
     assert context.body.name == "laptop"
     assert [d.name for d in cfg.capabilities][-1] == "notes"
@@ -485,7 +491,7 @@ def test_a_type_raising_something_else_is_a_value_error_naming_it(
 ) -> None:
     from wica_interaction.capability import load_types
 
-    types = {**load_types(), "recorder": _Recorder(KeyError("level"))}
+    types = {**load_types(), "recorder": _recorder(KeyError("level"))[0]}
     with pytest.raises(ValueError, match="capability 'notes'"):
         _load(tmp_path, _with_recorder(), types=types)
 

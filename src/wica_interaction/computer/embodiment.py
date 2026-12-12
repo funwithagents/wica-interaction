@@ -40,6 +40,7 @@ from tts_engine.utterance import SPAN_NAME as UTTERANCE_SPAN
 from vision_modules import FrameSource, OpenCVSource
 from wica import OutputStream
 
+from wica_interaction.capabilities.speech import SpeechCapability
 from wica_interaction.capability import Capability
 from wica_interaction.computer.audio_processing import (
     AudioProcessingCoordinator,
@@ -50,7 +51,6 @@ from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
     EmbodimentView,
     display_frame,
-    speaking_prompt_section,
 )
 from wica_interaction.gesture_input import CameraFeed, StreamFeed
 from wica_interaction.latency import EffectStart
@@ -307,11 +307,10 @@ class ComputerEmbodiment:
         if self._text_only:
             return ()
         return (
-            Capability(
-                name="speech",
+            SpeechCapability(
+                self.say,
+                played="through the computer's speakers",
                 description="Speak aloud through the machine's speakers",
-                output=self.say,
-                instructions=speaking_prompt_section("through the computer's speakers"),
                 effects=self._effects(),
             ),
         )

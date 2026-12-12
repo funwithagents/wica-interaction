@@ -113,7 +113,7 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
 |---|---|---|---|
 | `wica` | yes | the agent: WICA's `{"agent": …}` document, the persona file included | WICA |
 | `embodiments` | no | the body, as one named definition | the body's package |
-| `capabilities` | no | the app's capabilities, each a named definition | each capability type |
+| `capabilities` | no | the app's capabilities, each a named definition | each capability class |
 | `activated` | with `embodiments` | the body and the capabilities activated at start | this app |
 
 - **A definition is a name and an object holding a `type` and a `config`**, for an embodiment and a capability alike: `{"type": …, "config": {…}}`. The app reads `type`; the `config` is the type's own document, which the app never reads into. `type` is required; `config` may be left out, which is `{}`. Any other key is refused.
@@ -140,7 +140,7 @@ One definition, the body. Its `type` names an **embodiment type**: `computer` or
 
 ### `capabilities`
 
-The app's own capabilities, the ones no body provides. Each definition's `type` names a **capability type** found by entry point ([capability.md](capability.md), "Capability types"). The type checks the `config` when the file loads (`parse`) and builds the capability once the body is entered.
+The app's own capabilities, the ones no body provides. Each definition's `type` names a **capability class** found by entry point ([capability.md](capability.md), "Capabilities a config can define"): a `Capability` subclass that checks the `config` when the file loads (`parse`) and builds the capability once the body is entered (`from_definition`, ending in its constructor).
 
 - **Several definitions may share a type**, under different names and with different configs: a local and a hosted recognizer, a French and an English one. Only the activated ones are loaded, so switching from one to the other is an edit of `activated` alone; a definition that is not activated is kept in the file and not read beyond its shape.
 - **A definition may share a name with a capability of the body's catalogue**: `activated` says whose each name is.
@@ -215,14 +215,14 @@ class AppConfig:
 @dataclass(frozen=True)
 class CapabilityDefinition:
     name: str
-    type: CapabilityType
-    settings: Any  # what the type's `parse` returned
+    type: type[Capability]  # the capability class its `type` names
+    settings: Any  # what the class's `parse` returned
 
 
 def read_config_file(path: str) -> dict[str, Any]: ...
 def config_problems(data: Mapping[str, Any]) -> list[str]: ...
 def load_config(
-    path: str, *, types: Mapping[str, CapabilityType] | None = None
+    path: str, *, types: Mapping[str, type[Capability]] | None = None
 ) -> AppConfig: ...
 ```
 
@@ -238,7 +238,7 @@ def load_config(
 
 **Why `base_dir`:** the config file's directory is passed to WICA's loader, which locates its relative paths against it, so loading stays a pure composition with nothing written to disk; the app locates `persona_file` against the same directory.
 
-**The pieces are public** for a host that composes its own file (a game with its own section next to these): `read_config_file`, `config_problems`, `load_config` with its `types`, the body config classes, and `CapabilityType`.
+**The pieces are public** for a host that composes its own file (a game with its own section next to these): `read_config_file`, `config_problems`, `load_config` with its `types`, the body config classes, and `Capability` with its config path (`parse`, `from_definition`).
 
 ## Secrets stay referenced, never stored
 
@@ -257,7 +257,7 @@ This composition rests on each library exposing a `from_dict` constructor that r
 - `wica` alone loads as the computer with no capability and no persona; a relative `persona_file` resolves against the file's directory, unread; a `persona_file` that is not a non-empty string, or a persona in `wica`'s block, is refused; keys unset do not fail the load.
 - The activated definitions load in the order of `activated.capabilities`, and only they: an unactivated definition with a broken `config` does not fail the load; a definition may share a name with a body capability.
 - A body whose package cannot be imported raises a `ValueError` naming the extra, while a computer file still loads.
-- A capability type's `parse` raising something other than `ValueError` surfaces as a `ValueError` naming the definition.
+- A capability class's `parse` raising something other than `ValueError` surfaces as a `ValueError` naming the definition.
 - Each committed template loads, and so does each end-to-end config.
 
 ## Open questions

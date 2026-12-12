@@ -135,10 +135,10 @@ Construction does nothing but keep the config (and the injected fake, if any). `
 The members:
 
 - **`capabilities()`**: each activated capability that came up:
-  - `speech`: `output` the bound `say` below, always once the robot came up; `effects` its first push to the speaker ("Effects"); `instructions` "How you speak" (`speaking_prompt_section`, [embodiment.md](embodiment.md), "Member by member"), the voice played out of the robot's speaker.
-  - `robot_control`: `commands` `play_emotion`, `get_motors_state`, `set_motors_state` ("`RobotControl`"); `instructions` `moving_prompt_section(names)`: "How you move" (the emotions kept for a real moment, the motors assumed on, no narrating), then "Your emotions" naming every emotion when the names were fetched; `effects` an emotion's first motion.
-  - `people`: `entries` and `producer` the `PeopleInput`; `instructions` `people_prompt_section()`.
-  - `tracking`: `commands` `start_tracking`, `stop_tracking`; `instructions` `tracking_prompt_section()`, "Following a person"; `requires` `("people",)`.
+  - `speech`, a `SpeechCapability` ([capability.md](capability.md)): `output` the bound `say` below, always once the robot came up; `effects` its first push to the speaker ("Effects"); `instructions` "How you speak" (`speaking_prompt_section`, in `capabilities/speech.py`, [embodiment.md](embodiment.md), "Member by member"), the voice played out of the robot's speaker.
+  - `robot_control`, a `RobotControlCapability` holding its `control`: `commands` `play_emotion`, `get_motors_state`, `set_motors_state` ("`RobotControl`"); `instructions` `moving_prompt_section(names)`: "How you move" (the emotions kept for a real moment, the motors assumed on, no narrating), then "Your emotions" naming every emotion when the names were fetched; `effects` an emotion's first motion.
+  - `people`, a `PeopleCapability` holding its `PeopleInput` as `people` (for a UI to read who is present): `entries` and `producer` the `PeopleInput`; `instructions` `people_prompt_section()`.
+  - `tracking`, a `TrackingCapability`: `commands` `start_tracking`, `stop_tracking`; `instructions` `tracking_prompt_section()`, "Following a person"; `requires` `("people",)`.
 - **`mic`**: the `RobotMicSource`; **`mic_error`**: its `capture_error`.
 - **`camera(fps=…)`**: `RobotCameraFeed(bridge)`, below; `fps` is ignored (the feed runs at the daemon's rate, the gesture stages pace themselves).
 - **`view()`**: `robot_view(bridge)`: the camera with the faces, the head line and the people ("The page view", below).

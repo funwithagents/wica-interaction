@@ -50,14 +50,15 @@ Shared concepts are top-level modules of `src/wica_interaction/`; each embodimen
 | Module | Role | Spec |
 |---|---|---|
 | `config.py` | The one config file: its shape (`wica`, `embodiments`, `capabilities`, `activated`), the rules across it, and the one loader, which hands the body's definition to its package and each capability's settings to its type | [configuration.md](configuration.md) |
-| `capability.py` | The capability: the named bundle of entries, Commands, output, instructions and producer; capability types, found by entry point | [capability.md](capability.md) |
+| `capability.py` | The capability: `Capability`, the package of entries, Commands, output, instructions and producer, a class each capability with parts of its own subclasses; one a config can define implements `parse` and `from_definition` and is found by entry point | [capability.md](capability.md) |
 | `embodiment.py` | The `Embodiment` protocol: the body as hardware (mic, camera, view) and as a provider of capabilities | [embodiment.md](embodiment.md) |
 | `asr_bridge.py` | Speech-in: the `ASREngine`'s segments → finals (one `speech_input` each) + the live view, the dictation Commands | [asr-bridge.md](asr-bridge.md) |
-| `hearing.py` | The `hearing` capability: `build_hearing` from code and the type over it; the recognizer over the body's mic, `speech_input`, the dictation Commands and section | [asr-bridge.md](asr-bridge.md), [session.md](session.md) |
+| `capabilities/hearing.py` | `HearingCapability`: the recognizer over a mic, `speech_input`, the dictation Commands and section | [asr-bridge.md](asr-bridge.md), [session.md](session.md) |
 | `mic.py` | The mic the person can mute: the source the engine reads, silence while muted | [asr-bridge.md](asr-bridge.md) |
 | `gesture_input.py` | Vision-in: the body's camera through the hand + gesture pipeline → one sign per hand, delivered on change; the "Hand signs" persona section | [gesture-input.md](gesture-input.md) |
-| `hand_signs.py` | The `hand_signs` capability: `build_hand_signs` from code and the type over it; its settings, the gesture input over the body's camera, one `hand_gesture_<n>` entry per hand | [gesture-input.md](gesture-input.md), [session.md](session.md) |
-| `page.py` | The `page` capability: typed text as `typed_input`, and the text-only `say` when no other capability has a voice | [capability.md](capability.md) |
+| `capabilities/hand_signs.py` | `HandSignsCapability`: its settings, the gesture input over a camera, one `hand_gesture_<n>` entry per hand | [gesture-input.md](gesture-input.md), [session.md](session.md) |
+| `capabilities/page.py` | `PageCapability`: typed text as `typed_input`, and the text-only `say` when no other capability has a voice | [capability.md](capability.md) |
+| `capabilities/speech.py` | `SpeechCapability`: a body's voice, its "How you speak" section and its effect; each body builds its own | [capability.md](capability.md) |
 | `session.py` | The library's assembly, Gradio-free: `Session`, a body, the capabilities added to it (each wired as it is added) and a WICA agent on one loop; what any app builds on | [session.md](session.md) |
 | `system.py` | The app's lifecycle on a `Session`: `build_system(config, embodiment)` over the capabilities, start/teardown, `run_app` | [app.md](app.md) |
 | `app.py` | The `wica-interaction` entry point, one for every body: load the config, construct the embodiment it describes, `run_app` | [app.md](app.md) |

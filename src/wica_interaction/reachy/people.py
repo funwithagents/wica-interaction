@@ -48,6 +48,7 @@ from reachy_mini_bridge import (
 from reachy_mini_bridge.tracing import wall_clock
 from wica import Content, TextPart
 
+from wica_interaction.capability import Capability
 from wica_interaction.embodiment import Deliver, InputEntry
 from wica_interaction.latency import PerceptionStep, perception
 
@@ -634,3 +635,19 @@ class PeopleInput:
 def _ns(ts: float) -> int:
     """A stamp on the bridge's clock as wall-clock nanoseconds."""
     return int(wall_clock(ts).timestamp() * 1e9)
+
+
+class PeopleCapability(Capability):
+    """The robot's ``people`` capability: the four entries of the people in front of it and the
+    producer that writes them, taught by "The people around you". ``people`` is the
+    ``PeopleInput`` (who is present, whom the head follows), for a UI to read."""
+
+    def __init__(self, people: PeopleInput, *, name: str = "people") -> None:
+        self.people = people
+        super().__init__(
+            name,
+            "See the people in front of the robot",
+            entries=people.entries,
+            instructions=people_prompt_section(),
+            producer=people,
+        )

@@ -1,7 +1,7 @@
 """The ``page`` capability: what the page itself gives the agent (specs/capability.md, "``page``").
 
-The page is the process's shell, so this capability is built by the app always and is never
-listed in the config. It gives the agent two things:
+In WICA Interaction's app the page is the process's shell, so ``PageCapability`` is built by the
+app always and is never listed in the config; another app with a page of its own may add it too. It gives the agent two things:
 
 - **Typed text**: the typed-text box writes ``typed_input``, the page's own one-shot input, so a
   typed line is never told to the model as heard.
@@ -87,29 +87,36 @@ class TypedText:
             deliver(TYPED_INPUT, text)
 
 
-def build_page(*, has_output: bool) -> Capability:
-    """The ``page`` capability. With *has_output* false (no other capability carries an output
-    Command), it carries the text-only ``say`` and the section telling the model its replies are
-    read."""
-    typed = TypedText()
-    instructions = TYPED_TEXT_SECTION
-    if not has_output:
-        instructions += "\n\n" + TEXT_ONLY_SECTION
-    return Capability(
-        name="page",
-        description="Typed text from the page, and the replies shown there",
-        entries=(
-            InputEntry(
-                key=TYPED_INPUT,
-                type=str,
-                serialize_fn=_typed_input,
-                triggers_llm_call=True,
-                ttl=TYPED_INPUT_TTL,
-                display_fn=lambda value: f'⌨️ "{value}"',
+class PageCapability(Capability):
+    """Typed text from a page, and the replies shown there. ``typed`` is the producer the page's
+    text box writes through (``submit``)."""
+
+    def __init__(self, *, has_output: bool, name: str = "page") -> None:
+        """With *has_output* false (no other capability carries an output Command), it carries the
+        text-only ``say`` and the section telling the model its replies are read."""
+        self.typed = TypedText()
+        instructions = TYPED_TEXT_SECTION
+        if not has_output:
+            instructions += "\n\n" + TEXT_ONLY_SECTION
+        super().__init__(
+            name,
+            "Typed text from the page, and the replies shown there",
+            entries=(
+                InputEntry(
+                    key=TYPED_INPUT,
+                    type=str,
+                    serialize_fn=_typed_input,
+                    triggers_llm_call=True,
+                    ttl=TYPED_INPUT_TTL,
+                    display_fn=lambda value: f'⌨️ "{value}"',
+                ),
             ),
-        ),
-        output=None if has_output else TextVoice().say,
-        instructions=instructions,
-        producer=typed,
-        state=typed,
-    )
+            output=None if has_output else TextVoice().say,
+            instructions=instructions,
+            producer=self.typed,
+        )
+
+    def submit(self, text: str) -> None:
+        """A typed line: delivered as ``typed_input``, stripped; an empty line is ignored, and a
+        line is dropped while the agent is not running."""
+        self.typed.submit(text)

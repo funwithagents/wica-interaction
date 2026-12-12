@@ -1,16 +1,17 @@
-"""The ``hearing`` capability type: speech in, as one capability (specs/asr-bridge.md).
+"""The ``hearing`` capability: speech in (specs/asr-bridge.md, specs/session.md).
 
-It builds the ASR engine over the body's microphone (through the mic the person can mute), the
-``AsrBridge`` over the engine, and gives the agent ``speech_input``, the dictation Commands and the
-"Dictation" section of the persona. Its settings are asr-engine's ``engine`` block without
-``audio_source``: which microphone is read is the body's, so ``parse`` takes it from the body.
+``HearingCapability`` builds the ASR engine over a microphone (through the mic the person can
+mute) and the ``AsrBridge`` over the engine, and gives the agent ``speech_input``, the dictation
+Commands and the "Dictation" section of the persona. From a config, its settings are asr-engine's
+``engine`` block without ``audio_source``: which microphone is read is the body's, so ``parse``
+takes it from the body.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -124,15 +125,6 @@ def _speech_input(value: Any, previous: Any) -> Content:
     return [TextPart(f'You hear someone say: "{value}"')]
 
 
-@dataclass(frozen=True)
-class HearingState:
-    """What the page reads of ``hearing``: the bridge (the ASR panel, the stop-dictation button)
-    and the mic the engine reads (the mute button; ``None`` when the engine reads a file)."""
-
-    bridge: AsrBridge
-    mic: MutableMic | None
-
-
 class _Hearing:
     """The producer: starts the bridge once the agent runs, and delivers each final it closes."""
 
@@ -160,14 +152,67 @@ class _Hearing:
             await self.bridge.stop()
 
 
-class HearingType:
-    """The ``hearing`` capability type, declared under the ``wica_interaction.capabilities`` entry
-    point."""
+class HearingCapability(Capability):
+    """Speech in, as a capability. The constructor builds it from code; a config definition of type
+    ``hearing`` goes through ``parse`` and ``from_definition``, which end here.
+
+    ``bridge`` is the ``AsrBridge`` (the partial text, the status, the stop-dictation button) and
+    ``mic`` the mic the engine reads, the person's mute (``None`` when the engine reads a file)."""
 
     type_name = "hearing"
 
+    def __init__(
+        self,
+        engine_config: ASREngineConfig,
+        *,
+        mic: AudioSource | None,
+        mic_error: Callable[[], str | None] | None = None,
+        latency: LatencyCollector | None = None,
+        engine_factory: AsrEngineFactory = build_asr_engine,
+        name: str = "hearing",
+    ) -> None:
+        """The engine reads *mic* (a body's mic) through the mutable mic the person can mute;
+        with *mic* ``None``, the mutable mic opens the input device *engine_config* names.
+        *mic_error* says why capture died (a body's ``mic_error``), *latency* receives the
+        person's speech for the latency view. An engine that cannot be built (a key unset, a
+        module's extra missing) raises."""
+        producer = _Hearing()
+        wrapper = MutableMic(mic)
+        engine = engine_factory(engine_config, wrapper)
+        self.bridge = AsrBridge(
+            engine,
+            on_final_segment=producer.final,
+            mic_error=mic_error,
+            # The engine keeps its trigger words private; `start_dictation`'s reply names them.
+            trigger_words=engine_config.segmentation.trigger_words,
+            # The person speaking, for the latency timeline's You row.
+            on_speech=latency.speech if latency is not None else None,
+        )
+        producer.bridge = self.bridge
+        self.mic: MutableMic | None = (
+            wrapper if listens_through(engine_config, wrapper) else None
+        )
+        super().__init__(
+            name,
+            "Hear what people say, and take a longer dictated passage on request",
+            entries=(
+                InputEntry(
+                    key=SPEECH_INPUT,
+                    type=str,
+                    serialize_fn=_speech_input,
+                    triggers_llm_call=True,
+                    ttl=SPEECH_INPUT_TTL,
+                    display_fn=lambda value: f'🗣️ "{value}"',
+                ),
+            ),
+            commands=(self.bridge.start_dictation, self.bridge.stop_dictation),
+            instructions=DICTATION_SECTION,
+            producer=producer,
+        )
+
+    @classmethod
     def parse(
-        self, settings: Mapping[str, Any], context: ParseContext
+        cls, settings: Mapping[str, Any], context: ParseContext
     ) -> ASREngineConfig:
         if not isinstance(settings, Mapping):
             raise ValueError(  # noqa: TRY004 - one error type for a bad file
@@ -182,13 +227,13 @@ class HearingType:
         block = {**settings, "audio_source": dict(context.body.audio_source)}
         return ASREngineConfig.from_dict(block)
 
-    def build(
-        self, name: str, settings: ASREngineConfig, context: BuildContext
-    ) -> Capability:
-        """``build_hearing`` over the body's mic. An engine that cannot be built (a key unset, a
-        module's extra missing) raises: that costs ``hearing`` only."""
+    @classmethod
+    def from_definition(
+        cls, name: str, settings: ASREngineConfig, context: BuildContext
+    ) -> HearingCapability:
+        """Over the body's mic. A raise costs ``hearing`` only."""
         body = context.embodiment
-        return build_hearing(
+        return cls(
             settings,
             mic=body.mic,
             mic_error=lambda: body.mic_error,
@@ -196,57 +241,3 @@ class HearingType:
             engine_factory=context.asr_engine_factory or build_asr_engine,
             name=name,
         )
-
-
-def build_hearing(
-    engine_config: ASREngineConfig,
-    *,
-    mic: AudioSource | None,
-    mic_error: Callable[[], str | None] | None = None,
-    latency: LatencyCollector | None = None,
-    engine_factory: AsrEngineFactory = build_asr_engine,
-    name: str = "hearing",
-) -> Capability:
-    """The ``hearing`` capability from code (specs/session.md, "Capabilities from code").
-
-    The engine reads *mic* (a body's mic) through the mutable mic the person can mute; with *mic*
-    ``None``, the mutable mic opens the input device *engine_config* names. *mic_error* says why
-    capture died (a body's ``mic_error``), *latency* receives the person's speech for the latency
-    view. The state is a ``HearingState``. An engine that cannot be built raises."""
-    producer = _Hearing()
-    wrapper = MutableMic(mic)
-    engine = engine_factory(engine_config, wrapper)
-    bridge = AsrBridge(
-        engine,
-        on_final_segment=producer.final,
-        mic_error=mic_error,
-        # The engine keeps its trigger words private; `start_dictation`'s reply names them.
-        trigger_words=engine_config.segmentation.trigger_words,
-        # The person speaking, for the latency timeline's You row.
-        on_speech=latency.speech if latency is not None else None,
-    )
-    producer.bridge = bridge
-    return Capability(
-        name=name,
-        description="Hear what people say, and take a longer dictated passage on request",
-        entries=(
-            InputEntry(
-                key=SPEECH_INPUT,
-                type=str,
-                serialize_fn=_speech_input,
-                triggers_llm_call=True,
-                ttl=SPEECH_INPUT_TTL,
-                display_fn=lambda value: f'🗣️ "{value}"',
-            ),
-        ),
-        commands=(bridge.start_dictation, bridge.stop_dictation),
-        instructions=DICTATION_SECTION,
-        producer=producer,
-        state=HearingState(
-            bridge=bridge,
-            mic=wrapper if listens_through(engine_config, wrapper) else None,
-        ),
-    )
-
-
-HEARING = HearingType()

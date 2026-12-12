@@ -48,20 +48,28 @@ from wica_interaction import session as session_module
 from wica_interaction import system as system_module
 from wica_interaction.app_ui import display_entry, entry_display
 from wica_interaction.asr_bridge import DictatedPassage
-from wica_interaction.config import AppConfig
-from wica_interaction.embodiment import Embodiment, InputEntry
-from wica_interaction.gesture_input import GestureModels
-from wica_interaction.hand_signs import HAND_GESTURE_TTL, HandSignsConfig, _hand_gesture
-from wica_interaction.hearing import (
+from wica_interaction.capabilities.hand_signs import (
+    HAND_GESTURE_TTL,
+    HandSignsConfig,
+    _hand_gesture,
+)
+from wica_interaction.capabilities.hearing import (
     SPEECH_INPUT_TTL,
     _speech_input,
     asr_config_for,
     build_asr_engine,
     listens_through,
 )
+from wica_interaction.capabilities.page import (
+    TEXT_ONLY_SECTION,
+    TYPED_INPUT_TTL,
+    TYPED_TEXT_SECTION,
+)
+from wica_interaction.config import AppConfig
+from wica_interaction.embodiment import Embodiment, InputEntry
+from wica_interaction.gesture_input import GestureModels
 from wica_interaction.latency import EffectStart
 from wica_interaction.mic import MutableMic
-from wica_interaction.page import TEXT_ONLY_SECTION, TYPED_INPUT_TTL, TYPED_TEXT_SECTION
 from wica_interaction.system import (
     AppSystem,
     _degraded_system,
@@ -1596,9 +1604,9 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
     """The computer template, loaded as a user runs it, gives the agent its persona file followed
     by `hearing`'s "Dictation", `hand_signs`' "Hand signs" and the page's "Typed text", in that
     order, and the dictation Commands; the body's `speech` is the voice."""
+    from wica_interaction.capabilities.hearing import DICTATION_SECTION
     from wica_interaction.config import load_config
     from wica_interaction.gesture_input import hand_signs_prompt_section
-    from wica_interaction.hearing import DICTATION_SECTION
 
     repo = Path(__file__).resolve().parents[1]
     loaded = load_config(str(repo / "config.computer.example.json"))

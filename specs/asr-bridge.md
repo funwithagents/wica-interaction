@@ -2,7 +2,7 @@
 code:
   - src/wica_interaction/asr_bridge.py
   - src/wica_interaction/mic.py
-  - src/wica_interaction/hearing.py
+  - src/wica_interaction/capabilities/hearing.py
 tests:
   - tests/test_asr_bridge.py
   - tests/test_mic.py
@@ -180,16 +180,16 @@ Semantics (a thin wrapper over the ASR engine's dictation — `asr-engine/specs/
 
 ## The `hearing` capability
 
-`hearing.py` holds the capability type `hearing` ([capability.md](capability.md), "Capability types"), declared under the `wica_interaction.capabilities` entry point. It is what turns this module's pieces into one capability.
+`capabilities/hearing.py` holds `HearingCapability`, the capability a config defines with type `hearing` ([capability.md](capability.md), "Capabilities a config can define"), declared under the `wica_interaction.capabilities` entry point. It is what turns this module's pieces into one capability.
 
 - **`parse(settings, context)`**: refuses an `audio_source` key (it is the body's, named in the message), adds the body's `audio_source`, and hands the block to `ASREngineConfig.from_dict`. Errors are asr-engine's `ValueError`s, unchanged.
-- **`build(name, settings, context)`**: wraps the body's `mic` in a `MutableMic`, builds the engine over it through an `asr_engine_factory` seam (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with the body's `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`. An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
+- **The constructor, `HearingCapability(engine_config, *, mic, mic_error=None, latency=None, engine_factory=…, name="hearing")`**: wraps `mic` in a `MutableMic`, builds the engine over it through `engine_factory` (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`; it keeps the bridge as `bridge` and the mutable mic as `mic` (`None` when the engine reads a file). `from_definition(name, settings, context)` calls it with the body's `mic` and `mic_error`, the context's collector and its `asr_engine_factory` seam. An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
 - **The capability**:
   - `entries`: `speech_input`, `str`, triggering, `ttl` `SPEECH_INPUT_TTL` (2 s), rendered `You hear someone say: "<text>"`, or the dictated-passage wording for a `DictatedPassage`, and nothing for `None` ([app.md](app.md), "Inputs are transient"); shown in the transcript as `🗣️ "<text>"`;
   - `commands`: `start_dictation`, `stop_dictation`;
   - `instructions`: the "Dictation" section, moved verbatim from the two persona files;
   - `producer`: starts the bridge, whose finals are delivered as `speech_input`, and stops it;
-  - `state`: the `AsrBridge` and the `MutableMic`, which the page's ASR panel and mute button read ([app.md](app.md), "What the user sees").
+  - its `bridge` and `mic`, which the page's ASR panel and mute button read ([app.md](app.md), "What the user sees").
 - **Without a body** there is no mic, so `hearing` is not built, and nothing else is said: the banner already names the body's failure.
 
 ## Status for the UI

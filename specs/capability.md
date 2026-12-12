@@ -4,9 +4,12 @@ code:
   - src/wica_interaction/embodiment.py
   - src/wica_interaction/system.py
   - src/wica_interaction/config.py
-  - src/wica_interaction/hearing.py
-  - src/wica_interaction/hand_signs.py
-  - src/wica_interaction/page.py
+  - src/wica_interaction/capabilities/hearing.py
+  - src/wica_interaction/capabilities/hand_signs.py
+  - src/wica_interaction/capabilities/page.py
+  - src/wica_interaction/capabilities/speech.py
+  - src/wica_interaction/reachy/robot_control.py
+  - src/wica_interaction/reachy/people.py
 tests:
   - tests/test_capability.py
   - tests/test_system.py
@@ -57,19 +60,31 @@ An **embodiment** stays what it is, the body that owns hardware ([embodiment.md]
 
 ```python
 # src/wica_interaction/capability.py
-@dataclass(frozen=True)
 class Capability:
-    name: str  # the definition's name: what `activated` and the page use
-    description: str  # one line, what it gives the agent
-    entries: Sequence[InputEntry] = ()  # the World entries it owns
-    commands: Sequence[Command | Callable[..., Any]] = ()
-    output: Voice | None = None  # the output Command; at most one capability has one
-    instructions: str = ""  # its section of the system prompt ("" for none)
-    guards: Sequence[ResponseGuard] = ()
-    effects: Mapping[str, EffectStart] = field(default_factory=dict)  # per Command name
-    requires: Sequence[str] = ()  # names of capabilities that must be activated with it
-    producer: Producer | None = None  # what writes its entries while the agent runs
-    state: object | None = None  # what the app's own page reads of it (below)
+    type_name: ClassVar[str | None] = None  # set by a capability a config can define
+
+    def __init__(
+        self,
+        name: str,  # the definition's name: what `activated` and the page use
+        description: str,  # one line, what it gives the agent
+        *,
+        entries: Sequence[InputEntry] = (),  # the World entries it owns
+        commands: Sequence[Command | Callable[..., Any]] = (),
+        output: Voice | None = None,  # the output Command; the session keeps the first
+        instructions: str = "",  # its section of the system prompt ("" for none)
+        guards: Sequence[ResponseGuard] = (),
+        effects: Mapping[str, EffectStart] | None = None,  # per Command name
+        requires: Sequence[str] = (),  # capabilities that must be added before it
+        producer: Producer
+        | None = None,  # what writes its entries while the agent runs
+    ) -> None: ...
+
+    @classmethod
+    def parse(cls, settings: Mapping[str, Any], context: ParseContext) -> Any: ...
+    @classmethod
+    def from_definition(
+        cls, name: str, settings: Any, context: BuildContext
+    ) -> Self: ...
 
 
 class Producer(Protocol):
@@ -79,27 +94,19 @@ class Producer(Protocol):
     async def stop(self) -> None: ...  # on the app loop, before the body exits
 ```
 
+- **A capability is an object of the class `Capability`, or of a subclass.** A simple one is built directly: `Capability("wave", "Wave at the person", commands=(wave,))`. One with parts of its own is a subclass whose constructor builds them from typed arguments, keeps them as attributes, and passes the agent-facing ones to `Capability.__init__`: `HearingCapability(engine_config, mic=…)` builds the recognizer and holds its `bridge` and `mic`. The class name ends in `Capability`, so what an import brings is clear.
 - **`entries` reuses `InputEntry`** ([embodiment.md](embodiment.md)): registration, the prompt wording and the transcript label travel together. An entry that is the capability's own state (a game's phase) is the same record with `triggers_llm_call=False`; one the model does not need at all (a drawing's points) also has `include_in_prompt=False` ([session.md](session.md), "Entries out of the prompt").
 - **`producer` is the former `Input` without its entries.** `deliver(key, value)` writes only the capability's own keys (any other is logged and dropped) and only while the agent runs.
 - **Everything is optional but the name and the description.** A capability with only instructions is legitimate; so is one with only entries.
-- **A capability is data.** The lifecycle never asks what kind it is: it registers what the record holds.
-- **`state` is what a UI reads of it**, a public type ([session.md](session.md), "Public states"). The app's ASR panel reads the `hearing` capability's `AsrBridge` and mic, the Vision panel the `hand_signs` capability's `GestureInput`. Each app builds its own page from the states of the capabilities it holds.
+- **The session never asks what kind of capability it holds.** It registers what the fields hold; a subclass's own attributes are for its UI.
+- **What a UI reads of a capability is its attributes.** The app's ASR panel reads the `HearingCapability`'s `bridge` and `mic`, the Vision panel the `HandSignsCapability`'s `gesture`. An app holds the capabilities it built; a UI that did not build one finds it with `session.find(HearingCapability)` ([session.md](session.md)).
 - **The description is not yet shown to the model.** It is what the catalog of ready capabilities will list ("Later").
 
-### Capability types
+### Capabilities a config can define
 
-A definition's `type` names a **capability type**: what checks the definition's settings when the file loads, and builds the `Capability` once the body is entered.
+A definition's `type` names a **capability class**: a `Capability` subclass that sets `type_name` and implements the config path, two classmethods.
 
 ```python
-class CapabilityType(Protocol):
-    type_name: str  # what a definition's `type` says
-
-    def parse(
-        self, settings: Mapping[str, Any], context: ParseContext
-    ) -> Any: ...  # ValueError on bad settings
-    def build(self, name: str, settings: Any, context: BuildContext) -> Capability: ...
-
-
 @dataclass(frozen=True)
 class ParseContext:
     path: str  # the config file, for error messages
@@ -112,26 +119,28 @@ class BuildContext:
     loop: asyncio.AbstractEventLoop  # the app loop
     latency: LatencyCollector | None  # the latency view's collector
     base_dir: str  # the config file's directory
-    asr_engine_factory: Any = None  # the app's test seams for its own two types
+    asr_engine_factory: Any = None  # the app's test seams for its own two capabilities
     gesture_models: Any = None
 ```
 
-- **`parse` runs when the file loads**, so a bad setting refuses the file before anything starts, as a bad section always has. It returns the type's own settings object.
-- **`build` runs after the body is entered.** A `build` that raises costs that capability only: one banner line, `<name>: <why>`, the rest of the app up.
-- **Types are found by Python entry point**, group `wica_interaction.capabilities`, each naming a `CapabilityType`. So a package installed next to the app adds a type without the app naming it. The app declares its own two, `hearing` and `hand_signs`, in its `pyproject.toml` the same way.
+- **`parse(settings, context)` runs when the file loads**, so a bad setting refuses the file before anything starts, as a bad section always has. It returns the capability's own settings object (an `ASREngineConfig`, a `HandSignsConfig`).
+- **`from_definition(name, settings, context)` runs after the body is entered.** It takes what `parse` returned, gets the live objects from the context (the body's mic or camera, the latency collector), and ends in the constructor. One that raises costs that capability only: one banner line, `<name>: <why>`, the rest of the app up.
+- **The two are required of a class that sets `type_name`.** `Capability.__init_subclass__` refuses, with a `TypeError` where the class is defined, a class that sets `type_name` without overriding both. The constructor's arguments are each capability's own and are not checked: no generic code calls the constructor, the config path does.
+- **They are found by Python entry point**, group `wica_interaction.capabilities`, each naming its class. So a package installed next to the app adds one without the app naming it. The app declares its own two, `hearing = "wica_interaction.capabilities.hearing:HearingCapability"` and `hand_signs = "wica_interaction.capabilities.hand_signs:HandSignsCapability"`, in its `pyproject.toml` the same way. An entry that is not a `Capability` subclass with that `type_name` is refused, naming it.
 - **An unknown type** refuses the file, naming the definition and the installed types.
+- **The body's capabilities set no `type_name`.** They take no settings of their own: what they need is in the body's config ("The embodiment provides capabilities").
 
 ### The app's capabilities
 
-| Capability | Built by | Entries | Commands | Instructions | Producer |
+| Capability | Class, built by | Entries | Commands | Instructions | Producer |
 |---|---|---|---|---|---|
-| `hearing` | the `hearing` type, over the body's mic ([asr-bridge.md](asr-bridge.md)) | `speech_input` | `start_dictation`, `stop_dictation` | "Dictation" | the ASR bridge |
-| `hand_signs` | the `hand_signs` type, over the body's camera ([gesture-input.md](gesture-input.md)) | `hand_gesture_1` … `hand_gesture_<max_hands>` | — | "Hand signs" | the gesture input |
-| `page` | the app, always ("`page`") | `typed_input` | — | "Typed text"; "Your replies are shown as text" when it provides the output | — |
-| `speech` | each embodiment | — | — (it is the `output`) | "How you speak", saying where the voice comes out | — |
-| `robot_control` | the Reachy Mini | — | `play_emotion`, `get_motors_state`, `set_motors_state` | "How you move", then "Your emotions" when the names were read | — |
-| `people` | the Reachy Mini | `person_event`, `people_in_view`, `personal_space`, `tracked_person` | — | "The people around you" | the people input |
-| `tracking` | the Reachy Mini, requires `people` | — | `start_tracking`, `stop_tracking` | "Following a person" | — |
+| `hearing` | `HearingCapability` (`capabilities/hearing.py`), over the body's mic ([asr-bridge.md](asr-bridge.md)) | `speech_input` | `start_dictation`, `stop_dictation` | "Dictation" | the ASR bridge |
+| `hand_signs` | `HandSignsCapability` (`capabilities/hand_signs.py`), over the body's camera ([gesture-input.md](gesture-input.md)) | `hand_gesture_1` … `hand_gesture_<max_hands>` | — | "Hand signs" | the gesture input |
+| `page` | `PageCapability` (`capabilities/page.py`), by the app, always ("`page`") | `typed_input` | — | "Typed text"; "Your replies are shown as text" when it provides the output | the typed text |
+| `speech` | `SpeechCapability` (`capabilities/speech.py`), by each embodiment over its own `say` | — | — (it is the `output`) | "How you speak", saying where the voice comes out | — |
+| `robot_control` | `RobotControlCapability` (`reachy/robot_control.py`), by the Reachy Mini | — | `play_emotion`, `get_motors_state`, `set_motors_state` | "How you move", then "Your emotions" when the names were read | — |
+| `people` | `PeopleCapability` (`reachy/people.py`), by the Reachy Mini | `person_event`, `people_in_view`, `personal_space`, `tracked_person` | — | "The people around you" | the people input |
+| `tracking` | `TrackingCapability` (`reachy/robot_control.py`), by the Reachy Mini, requires `people` | — | `start_tracking`, `stop_tracking` | "Following a person" | — |
 
 The instructions are the persona text that was appended at startup or written in the persona files, moved: the "Dictation" section leaves the two persona files for `hearing`; "How you speak" leaves them for each body's `speech`; the robot's "How you move" leaves its persona for `robot_control`, its emotion names after it; the paragraph on following a person leaves "The people around you" for `tracking`; the voiceless computer's "Your replies are shown as text" moves to `page`.
 
@@ -169,9 +178,9 @@ The page is the process's shell in this step: there is always one, so `page` is 
 `build_system` walks one list instead of naming each bundle, on a `Session` ([session.md](session.md)), which does the registering and the wiring as each capability is added:
 
 1. **Enter** the activated embodiment. A raise is "no embodiment": no body capability, and no `hearing` or `hand_signs` (they need its mic or camera), with the banner line as before.
-2. **Build** the activated capabilities, in order: each name of `activated.embodiment.capabilities` from `capabilities()`, then each definition of `activated.capabilities` through its type's `build`. A name the body did not provide (it degraded) is skipped, its `missing` line already given.
+2. **Build** the activated capabilities, in order: each name of `activated.embodiment.capabilities` from `capabilities()`, then each definition of `activated.capabilities` through its class's `from_definition`. A name the body did not provide (it degraded) is skipped, its `missing` line already given.
 3. **The agent**, with the config's persona file.
-4. **Each capability added to the session**, in the order of step 2, then `page`. Adding checks `requires` against what is already added (a miss is `<name>: needs <required>`), drops a second `output` with a banner line (only a body's `speech` carries one today, so this guards against a third-party type), registers the entries, the Commands and the guards, adds the instructions as a WICA prompt section of its own, sets the output and hands the effects to the latency view. A key, Command or section name already held drops that capability with a banner line, whatever it had registered undone. So the persona reads: the persona file, then each section in the order of step 2, `page` last. A body's capability's section is named `<body>.<capability>` (`reachy.speech`), a definition's after the definition, the page's `page`.
+4. **Each capability added to the session**, in the order of step 2, then `page`. Adding checks `requires` against what is already added (a miss is `<name>: needs <required>`), drops a second `output` with a banner line (only a body's `speech` carries one today, so this guards against a third-party capability), registers the entries, the Commands and the guards, adds the instructions as a WICA prompt section of its own, sets the output and hands the effects to the latency view. A key, Command or section name already held drops that capability with a banner line, whatever it had registered undone. So the persona reads: the persona file, then each section in the order of step 2, `page` last. A body's capability's section is named `<body>.<capability>` (`reachy.speech`), a definition's after the definition, the page's `page`.
 5. **Start**: the agent, then each producer, in order.
 6. **Close**: the agent, the producers in reverse order, then the body.
 
@@ -181,24 +190,25 @@ The page is the process's shell in this step: there is always one, so `page` is 
 
 Not built here; recorded so that nothing here has to be undone.
 
-- **Ready and activated.** A defined capability not in `activated` will be *ready*: built, its description in a catalog in the prompt. Activating it registers what its record holds and adds its instructions as a persona section; deactivating undoes each, cancels its running Commands, and may be refused with a sentence the agent reads. The agent is told of a change it did not ask for by a one-shot World entry.
+- **Ready and activated.** A defined capability not in `activated` will be *ready*: built, its description in a catalog in the prompt. Activating it is the session's `add` on a running agent; deactivating undoes each, cancels its running Commands, and may be refused with a sentence the agent reads. The agent is told of a change it did not ask for by a one-shot World entry.
 - **Switching body.** Several embodiments defined, one activated; a switch enters the new body first, then moves the body's capabilities over. The persona file then splits into a character shared by every body and the body's own part.
-- **Variants of a body's capability.** An embodiment definition may gain an optional `capabilities` map of `{type, config}` definitions, each of a type in its body's catalogue: `speech_cloud`, of type `speech`, with a voice of its own. A catalogue capability with no definition keeps its name and reads the body's config as today, so the robot's `speech` speaks with the bridge's `tts`, untouched; a definition replaces it for that capability. `activated.embodiment.capabilities` names a type or one of these definitions, one of a type at a time, and every definition is checked at load, the inactive ones too. Switching between them at runtime is a change of the active definition of a type; on the robot it needs the bridge to swap its voice while running, which is to be checked first.
+- **Variants of a body's capability.** An embodiment definition may gain an optional `capabilities` map of `{type, config}` definitions, each of a type in its body's catalogue: `speech_cloud`, of type `speech`, with a voice of its own. A catalogue capability with no definition keeps its name and reads the body's config as today, so the robot's `speech` speaks with the bridge's `tts`, untouched; a definition replaces it for that capability. `activated.embodiment.capabilities` names a type or one of these definitions, one of a type at a time, and every definition is checked at load, the inactive ones too. Switching between them at runtime is a change of the active definition of a type; on the robot it needs the bridge to swap its voice while running, which is to be checked first. With the capabilities as classes, it is the day the robot's `SpeechCapability` takes a `tts` setting of its own (`None`: the bridge's voice), and so a `parse` and a `from_definition`, like the app's capabilities.
 - **What the WICA framework provides for it.** Prompt sections added and removed by name, kept across a change of output Command, are used from startup already. `unregister_command` removes a Command, a call already issued running to its end; every provider accepts a history holding calls to a Command no longer offered. What remains is the app's: each capability's setup and teardown of its own, in place of the body's `enter` doing it for all.
 - **A capability in a process of its own**, a store, installing at runtime, permissions.
 
 ## Testing
 
-`tests/test_capability.py`, `tests/test_system.py`, `tests/test_page.py` and `tests/test_config.py`, over a `FakeEmbodiment` and scripted capability types handed to the build in place of the entry points:
+`tests/test_capability.py`, `tests/test_system.py`, `tests/test_page.py` and `tests/test_config.py`, over a `FakeEmbodiment` and scripted capability classes handed to the build in place of the entry points:
 
 - a capability's entries render in the prompt through their `serialize_fn`, its Commands route back to it, its instructions appear in the first step's prompt, its producer starts after the agent and stops before the body exits;
 - the order of `activated`, the body's capabilities first, is the order of the persona sections and of the producers' start, reversed at stop;
-- a `build` that raises, an entry the World refuses, a `requires` not met: one banner line each, the other capabilities up;
+- a `from_definition` that raises, an entry the World refuses, a `requires` not met: one banner line each, the other capabilities up;
+- a class that sets `type_name` without `parse` and `from_definition` is refused where it is defined; an entry point that is not such a class is refused, naming it;
 - a body capability the body did not provide (degraded) is skipped without a second banner line;
 - no capability with an `output`: the page's text-only `say` is the output Command, its section in the prompt, and a scripted reply shows in the transcript; with `speech`, neither;
 - a typed line lands in `typed_input`, renders as typed and wakes the agent, with and without `hearing`; an empty line is ignored; with `hearing`, a recognizer final still lands in `speech_input`;
 - the config: an unknown type, a name in `activated` that is not defined or not in the body's catalogue, two activated definitions of one type, `page` defined: each refused with its reason (the full list is in [configuration.md](configuration.md));
-- types found by entry point: the app's own two are found by name through the installed package's metadata;
+- capability classes found by entry point: the app's own two are found by name through the installed package's metadata;
 - for each committed template, the first step's prompt (a spoken utterance) and the registered Commands, against the expected text written in the test.
 
 ## Open questions

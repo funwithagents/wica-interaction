@@ -22,9 +22,9 @@ from tests.fakes import (
     asr_factory,
     scripted_wica_config,
 )
+from wica_interaction.capabilities.hearing import HearingCapability
+from wica_interaction.capabilities.page import PageCapability
 from wica_interaction.capability import Capability, InputEntry
-from wica_interaction.hearing import HearingState, build_hearing
-from wica_interaction.page import TypedText, build_page
 from wica_interaction.session import Session
 
 
@@ -68,17 +68,19 @@ def _with_body(
 
 
 def test_a_session_built_in_code_answers_what_it_hears(session: Session) -> None:
-    """A body, its capabilities, `hearing` from its factory and the page: a closed speech segment
+    """A body, its capabilities, `hearing` built by its constructor and the page: a closed speech segment
     reaches the agent, and its reply reaches the body's voice."""
     body = _with_body(session, [{"text": "<say>I heard you</say>"}])
     engine = FakeASREngine()
     assert session.add(
-        build_hearing(_asr_config(), mic=body.mic, engine_factory=asr_factory(engine))
+        HearingCapability(
+            _asr_config(), mic=body.mic, engine_factory=asr_factory(engine)
+        )
     )
-    assert session.add(build_page(has_output=session.output is not None))
+    assert session.add(PageCapability(has_output=session.output is not None))
     assert session.missing == []
-    hearing = session.state(HearingState)
-    assert hearing is not None
+    hearing = session.find(HearingCapability)
+    assert hearing is not None and hearing.bridge is not None
     session.start()
 
     segment = SpeechSegment(
@@ -148,10 +150,10 @@ def test_a_command_name_taken_refuses_that_capability_and_undoes_it(
     assert "Never seen" not in wica.agent.system_prompt
     assert [a.capability.name for a in session.capabilities] == ["speech", "actions"]
 
-    page = build_page(has_output=True)
+    page = PageCapability(has_output=True)
     assert session.add(page)
     session.start()
-    typed = session.state(TypedText)
+    typed = session.find(PageCapability)
     assert typed is not None
     typed.submit("wave please")
     assert _wait_until(lambda: body.waved == 1)
@@ -193,7 +195,7 @@ def test_without_an_agent_a_capability_is_held_and_nothing_runs() -> None:
         body = FakeEmbodiment()
         assert session.enter(body)
         producer = ScriptedInput()
-        typed_page = build_page(has_output=False)
+        typed_page = PageCapability(has_output=False)
         assert session.add(
             Capability(
                 "senses", "Perceive", entries=producer.entries, producer=producer
@@ -201,7 +203,7 @@ def test_without_an_agent_a_capability_is_held_and_nothing_runs() -> None:
         )
         assert session.add(typed_page)
         assert session.wica is None
-        assert session.state(TypedText) is typed_page.state
+        assert session.find(PageCapability) is typed_page
         assert all(a.deliver is None for a in session.capabilities)
         session.start()
         assert producer.started == 0
@@ -217,7 +219,7 @@ def test_a_capability_added_to_a_running_session_reaches_the_next_step(
     of the next step. (The scripted model checks its script against the tools bound at its first
     call, so the late Command is checked registered rather than called.)"""
     _with_body(session, [{"text": "<noop/>"}, {"text": "<noop/>"}])
-    assert session.add(build_page(has_output=True))
+    assert session.add(PageCapability(has_output=True))
     wica = session.wica
     assert wica is not None
     prompts: list[str] = []
@@ -225,7 +227,7 @@ def test_a_capability_added_to_a_running_session_reaches_the_next_step(
         lambda _reaction: prompts.append(wica.agent.system_prompt)
     )
     session.start()
-    typed = session.state(TypedText)
+    typed = session.find(PageCapability)
     assert typed is not None
     typed.submit("first")
     assert _wait_until(lambda: len(prompts) == 1)

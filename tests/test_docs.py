@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
+from wica_interaction.capabilities.hand_signs import HandSignsConfig
 from wica_interaction.computer.config import (
     CameraConfig,
     EchoCancellationConfig,
     NoiseSuppressionConfig,
 )
-from wica_interaction.hand_signs import HandSignsConfig
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DOCS = _REPO_ROOT / "docs"

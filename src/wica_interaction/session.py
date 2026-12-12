@@ -12,7 +12,8 @@ creates one and hands it to ``Wica.init``) and runs it in a daemon thread from c
 - ``add(capability)`` wires one capability at once: its entries, Commands, guards, prompt section,
   output and effects. One that fails to be added costs only itself, everything it had registered
   undone;
-- ``start()`` starts the agent then the producers; ``close()`` tears everything down.
+- ``start()`` starts the agent then the producers; ``close()`` tears everything down;
+- ``find(kind)`` returns the first capability added of a class, for a UI that did not build it.
 
 Each step that can fail on a missing key, extra or device leaves one line in ``missing`` and the
 session goes on without that part.
@@ -24,7 +25,7 @@ import asyncio
 import logging
 import threading
 from collections.abc import Callable, Coroutine, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from wica import Wica
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-T = TypeVar("T")
+C = TypeVar("C", bound="Capability")
 
 # Per-step bound on each teardown coroutine, so a hung provider connection or media session cannot
 # wedge the close.
@@ -71,6 +72,9 @@ class Session:
         self.latency = latency
         self.missing: list[str] = []
         self._added: list[Added] = []
+        # The output Command and the capability it came from: the first added that carries one.
+        self._output: Voice | None = None
+        self._output_holder: str | None = None
         self._labels: dict[str, Callable[[Any], str]] = {}
         self._effects: dict[str, EffectStart] = {}
         self._closed = False
@@ -120,15 +124,17 @@ class Session:
         if absent:
             self.missing.append(f"{name}: needs {', '.join(absent)}")
             return False
-        first = self.output_holder
+        first = self._output_holder
+        # Its output is the voice only when none is yet; a second one is left unused.
+        voice = capability.output if first is None else None
         if capability.output is not None and first is not None:
             self.missing.append(
                 f"{name}: a second output; {first!r} is the voice, {name!r}'s output is not used"
             )
-            capability = replace(capability, output=None)
         wica = self.wica
         if wica is None:
             self._added.append(Added(capability, None))
+            self._take_output(voice, name)
             return True
 
         world = wica.world
@@ -169,8 +175,9 @@ class Session:
             self.missing.append(f"{name}: {exc}")
             return False
 
-        if capability.output is not None:
-            wica.set_output_command(capability.output)
+        if voice is not None:
+            wica.set_output_command(voice)
+        self._take_output(voice, name)
         self._added.append(
             Added(capability, self._deliver(wica, name, frozenset(keys)))
         )
@@ -183,6 +190,10 @@ class Session:
                 self._effects, output_command=wica.agent.output_command_name
             )
         return True
+
+    def _take_output(self, voice: Voice | None, name: str) -> None:
+        if voice is not None:
+            self._output, self._output_holder = voice, name
 
     @staticmethod
     def _deliver(wica: Wica, name: str, keys: frozenset[str]) -> Deliver:
@@ -215,32 +226,24 @@ class Session:
 
     @property
     def output(self) -> Voice | None:
-        """The output Command: the first capability's that carries one."""
-        return next(
-            (a.capability.output for a in self._added if a.capability.output), None
-        )
+        """The output Command: the first added capability's that carries one."""
+        return self._output
 
     @property
     def output_holder(self) -> str | None:
         """The name of the capability whose output is the voice, ``None`` without one."""
-        return next(
-            (a.capability.name for a in self._added if a.capability.output), None
-        )
+        return self._output_holder
 
     @property
     def entry_labels(self) -> Mapping[str, Callable[[Any], str]]:
         """How a transcript labels the capabilities' entries: key → the entry's ``display_fn``."""
         return dict(self._labels)
 
-    def state(self, kind: type[T]) -> T | None:
-        """The ``state`` of the first capability added whose state is a *kind*, else ``None``."""
+    def find(self, kind: type[C]) -> C | None:
+        """The first capability added that is a *kind* (``HearingCapability``), else ``None``: how
+        a UI that did not build it reaches its parts."""
         return next(
-            (
-                a.capability.state
-                for a in self._added
-                if isinstance(a.capability.state, kind)
-            ),
-            None,
+            (a.capability for a in self._added if isinstance(a.capability, kind)), None
         )
 
     # --- Running ---------------------------------------------------------------------------------

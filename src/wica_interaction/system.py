@@ -35,11 +35,14 @@ from wica import Wica
 from wica.config import ConfigError
 
 from wica_interaction.app_ui import build_ui
-from wica_interaction.capability import (
-    BuildContext,
-    Capability,
-    CapabilityType,
+from wica_interaction.capabilities.hand_signs import HandSignsCapability
+from wica_interaction.capabilities.hearing import (
+    AsrEngineFactory,
+    HearingCapability,
+    build_asr_engine,
 )
+from wica_interaction.capabilities.page import PageCapability, TypedText
+from wica_interaction.capability import BuildContext, Capability
 from wica_interaction.config import AppConfig
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.gesture_input import (
@@ -48,9 +51,7 @@ from wica_interaction.gesture_input import (
     preload_mediapipe,
     preload_transformers,
 )
-from wica_interaction.hearing import AsrEngineFactory, HearingState, build_asr_engine
 from wica_interaction.latency import LatencyCollector, install_tracing
-from wica_interaction.page import TypedText, build_page
 from wica_interaction.session import Added, Session
 
 if TYPE_CHECKING:
@@ -123,7 +124,8 @@ def build_system(
     The embodiment is **entered on the loop** here; **any** exception degrades to *no embodiment*
     (the banner gets ``<display_name>: <exc>``, and nothing that needs a body is built). Then the
     capabilities, in the order ``activated`` gives (specs/capability.md, "Lifecycle"): the body's
-    from ``embodiment.capabilities()``, then each definition through its type's ``build`` — a raise
+    from ``embodiment.capabilities()``, then each definition through its class's
+    ``from_definition`` — a raise
     is a ``<name>: …`` banner line. Once the agent is built, each is added to the session, which
     wires it (specs/session.md); then the page.
     ``asr_engine_factory`` / ``gesture_models`` are test seams for the app's own two types.
@@ -162,9 +164,11 @@ def build_system(
         session.init_agent(config.wica, persona=persona)
     for section, capability in capabilities:
         session.add(capability, section=section)
-    session.add(build_page(has_output=session.output is not None), section="page")
+    page = PageCapability(has_output=session.output is not None)
+    session.add(page, section="page")
 
-    hearing = session.state(HearingState)
+    hearing = session.find(HearingCapability)
+    hand_signs = session.find(HandSignsCapability)
     wica = session.wica
     return AppSystem(
         loop=session.loop,
@@ -177,8 +181,9 @@ def build_system(
         latency=latency if wica is not None else None,
         bridge=hearing.bridge if hearing is not None else None,
         mic=hearing.mic if hearing is not None else None,
-        gesture=session.state(GestureInput),
-        typed=session.state(TypedText),
+        gesture=hand_signs.gesture if hand_signs is not None else None,
+        # Never started when the session refused it, so a line typed then is dropped.
+        typed=page.typed,
         session=session,
     )
 
@@ -193,7 +198,7 @@ def _build_capabilities(
     """The activated capabilities, in order, each with the name of its prompt section: the body's
     (``config.body.capabilities``, taken from what it provides, their sections named after the
     body, since a definition may share a capability's name), then each activated definition built
-    through its type. The ``requires`` check and the one output are the session's, as each is
+    through its class's ``from_definition``. The ``requires`` check and the one output are the session's, as each is
     added (specs/session.md)."""
     body = session.embodiment
     if body is None:
@@ -208,7 +213,6 @@ def _build_capabilities(
     ]
     for definition in config.capabilities:
         name = definition.name
-        capability_type: CapabilityType = definition.type
         context = BuildContext(
             embodiment=body,
             loop=session.loop,
@@ -219,7 +223,10 @@ def _build_capabilities(
         )
         try:
             built.append(
-                (name, capability_type.build(name, definition.settings, context))
+                (
+                    name,
+                    definition.type.from_definition(name, definition.settings, context),
+                )
             )
         except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
             session.missing.append(f"{name}: {exc}")

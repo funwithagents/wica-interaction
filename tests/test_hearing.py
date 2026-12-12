@@ -19,20 +19,18 @@ from tests.fakes import (
     FakeEmbodiment,
     asr_factory,
 )
-from wica_interaction.capability import BuildContext, ParseContext
-from wica_interaction.hearing import (
+from wica_interaction.capabilities.hearing import (
     DICTATION_SECTION,
-    HEARING,
     SPEECH_INPUT,
-    HearingState,
-    build_hearing,
+    HearingCapability,
 )
+from wica_interaction.capability import BuildContext, ParseContext
 from wica_interaction.mic import MutableMic
 
 
 def _parse(settings: dict, audio_source: dict | None = None) -> Any:
     body = FakeBodyConfig(audio_source=audio_source or {"type": "custom"})
-    return HEARING.parse(settings, ParseContext(path="app.json", body=body))
+    return HearingCapability.parse(settings, ParseContext(path="app.json", body=body))
 
 
 def test_parse_takes_the_bodys_microphone() -> None:
@@ -65,7 +63,7 @@ def _build(body: FakeEmbodiment, engine: FakeASREngine) -> Any:
         base_dir=".",
         asr_engine_factory=asr_factory(engine),
     )
-    return HEARING.build(
+    return HearingCapability.from_definition(
         "hearing", _parse({"module": {"type": "deepgram-v2"}}), context
     )
 
@@ -77,8 +75,7 @@ def test_build_wires_the_recognizer_over_the_bodys_mic_through_the_mute() -> Non
 
     assert isinstance(engine.audio_source, MutableMic)
     assert engine.audio_source.wraps_a_source
-    state = capability.state
-    assert isinstance(state, HearingState) and state.mic is engine.audio_source
+    assert capability.mic is engine.audio_source
     assert [c.__name__ for c in capability.commands] == [
         "start_dictation",
         "stop_dictation",
@@ -128,15 +125,17 @@ def test_an_engine_that_cannot_be_built_raises_from_build() -> None:
         asr_engine_factory=broken,
     )
     with pytest.raises(ValueError, match="DEEPGRAM_API_KEY"):
-        HEARING.build("hearing", _parse({"module": {"type": "deepgram-v2"}}), context)
+        HearingCapability.from_definition(
+            "hearing", _parse({"module": {"type": "deepgram-v2"}}), context
+        )
 
 
-def test_build_hearing_from_code_reads_the_mic_it_is_given() -> None:
+def test_the_constructor_reads_the_mic_it_is_given() -> None:
     """The factory an app calls without a config: the engine reads the given mic through the mute,
     the capability takes the given name, and a final is delivered as for the type."""
     mic = FakeAudioSource()
     engine = FakeASREngine()
-    capability = build_hearing(
+    capability = HearingCapability(
         _parse({"module": {"type": "deepgram-v2"}}),
         mic=mic,
         engine_factory=asr_factory(engine),
@@ -145,8 +144,7 @@ def test_build_hearing_from_code_reads_the_mic_it_is_given() -> None:
     assert capability.name == "ears"
     assert isinstance(engine.audio_source, MutableMic)
     assert engine.audio_source.wraps_a_source
-    state = capability.state
-    assert isinstance(state, HearingState) and state.mic is engine.audio_source
+    assert capability.mic is engine.audio_source
     delivered: list[tuple[str, Any]] = []
     producer = capability.producer
     assert producer is not None

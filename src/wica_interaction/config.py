@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from wica.config import WicaConfig
 
-from wica_interaction.capability import CapabilityType, ParseContext, load_types
+from wica_interaction.capability import Capability, ParseContext, load_types
 
 if TYPE_CHECKING:
     from wica_interaction.computer.config import ComputerConfig
@@ -104,7 +104,7 @@ class CapabilityDefinition:
     ``parse`` returned of its ``config``."""
 
     name: str
-    type: CapabilityType
+    type: type[Capability]
     settings: Any
 
 
@@ -338,7 +338,7 @@ def config_problems(data: Mapping[str, Any]) -> list[str]:
 
 
 def load_config(
-    path: str, *, types: Mapping[str, CapabilityType] | None = None
+    path: str, *, types: Mapping[str, type[Capability]] | None = None
 ) -> AppConfig:
     """Load the config file at *path*.
 

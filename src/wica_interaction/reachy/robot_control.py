@@ -38,7 +38,12 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from reachy_mini_bridge.errors import MotorsNotEnabledError
+from reachy_mini_bridge.tracing import EVENT_MOTION_STARTED, SPAN_PLAY_EMOTION
 from wica import Command
+
+from wica_interaction.capability import Capability
+from wica_interaction.latency import EffectStart
+from wica_interaction.reachy.people import tracking_prompt_section
 
 if TYPE_CHECKING:
     from reachy_mini_bridge import ReachyMiniBridge
@@ -203,3 +208,45 @@ class RobotControl:
         except Exception as exc:  # noqa: BLE001 - any bridge failure becomes a readable reply
             return f"stop_tracking failed: {exc}"
         return "OK — your head no longer follows anyone."
+
+
+class RobotControlCapability(Capability):
+    """The robot's ``robot_control`` capability: ``play_emotion`` and the motor Commands, taught by
+    "How you move" with the emotion names when they were read. ``control`` is the ``RobotControl``
+    behind them."""
+
+    def __init__(
+        self,
+        control: RobotControl,
+        *,
+        emotions: Sequence[str] | None,
+        name: str = "robot_control",
+    ) -> None:
+        self.control = control
+        super().__init__(
+            name,
+            "Play the robot's emotions and manage its motors",
+            commands=control.commands()[:3],
+            instructions=moving_prompt_section(emotions),
+            effects={
+                "play_emotion": EffectStart(
+                    SPAN_PLAY_EMOTION, EVENT_MOTION_STARTED, label="the robot moving"
+                )
+            },
+        )
+
+
+class TrackingCapability(Capability):
+    """The robot's ``tracking`` capability: ``start_tracking`` and ``stop_tracking``, taught by
+    "Following a person"; it requires ``people``. *control* must have been built with
+    ``tracking=True``."""
+
+    def __init__(self, control: RobotControl, *, name: str = "tracking") -> None:
+        self.control = control
+        super().__init__(
+            name,
+            "Follow a person with the robot's head",
+            commands=control.commands()[3:],
+            instructions=tracking_prompt_section(),
+            requires=("people",),
+        )
