@@ -31,6 +31,12 @@ An **embodiment** stays what it is, the body that owns hardware ([embodiment.md]
 ## Decided
 
 - **The unit is called a capability.** It covers senses (inputs), means of action (Commands) and know-how (instructions). "Skill" names only the last, and is taken in agentic AI.
+- **A capability is a package; a Command is a primitive.** A Command is one tool the model can call, which the WICA framework adds and removes like an entry or a prompt section. A capability is what is added to the agent, on top of an embodiment, as one piece. It brings everything its parts need to work: its Commands, its World entries and the producer that keeps them current, the instructions that teach them, the resource it runs on and its setup. Being able to switch something on and off does not tell the two apart, since a Command can be removed too; being self-contained does.
+- **A Command never comes alone.** It comes inside a capability, and adding or removing the capability adds or removes all its members together. So the question is never "a capability or a Command?" but "which capability does this belong to, or is it one of its own?":
+  - **One of its own** when it is useful without the others, and they are useful without it: `speech`, `hearing`, `people`, `tracking`, a game.
+  - **Inside another** when it needs that capability's state or resource, or only makes sense with it: `start_dictation` is inside `hearing`. A game's Command that celebrates with the body's emotions is inside the game, which then depends on the capability that plays them.
+  - **Size does not matter.** A capability may hold one Command, or none: `people` holds only entries.
+- **The embodiment is the base, and capabilities come from two places.** Some are provided by the body and built on its hardware (`speech`, `people`). Others are added on top: they use the body's resources (`hearing` its mic, `hand_signs` its camera) or none (a game).
 - **The concept lives in this app.** The WICA framework keeps its primitives (entries, Commands, guards, the persona) unchanged.
 - **An embodiment is not a capability.** It owns hardware, provides several capabilities that come up and fail one by one, and others depend on what it supplies (its mic, its camera).
 - **Named definitions.** Every embodiment and every capability in the config is a definition: a name chosen by the person, holding a `type` and a `config`, the type's own document. Two capability definitions can share a type.
