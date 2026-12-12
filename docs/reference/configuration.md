@@ -8,6 +8,7 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 
 ```json
 {
+  "persona_file": "prompts/computer.md",
   "wica": {
     "agent": { "…": "…" }
   },
@@ -38,7 +39,7 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 - **Every body and every capability is a definition**: a name you choose, holding a `type` and a `config`, the type's own settings. `type` is required; `config` may be left out when the type needs none. Nothing else goes next to them.
 - **A body comes with its capabilities.** Its type has a fixed list of them, its catalogue (the computer's `speech`, the robot's `people`…): you never define them, you say which are on, under `activated.embodiment`. They take no settings of their own: what they need is in the body's `config` (the computer's voice is its `tts`).
 - **The app's own capabilities are defined under `capabilities`**: `hearing` (speech in) and `hand_signs`, or one another package installs. You may keep several definitions of one type (a local and a hosted recognizer) and activate one of them.
-- **`wica` alone is a valid file**: the computer, nothing activated, an agent you type to that answers in text.
+- **`wica` alone is a valid file**: the computer, nothing activated, no persona, an agent you type to that answers in text.
 - **Any other top-level key is refused**, and so is a key written twice in one object, so a misspelt or duplicated key never loads as "off". A file in the flat shape this one replaced (`asr`, `tts`, `vision`, `reachy` at the top) is refused with a message saying where each part now goes.
 
 ## One file, one body
@@ -48,7 +49,7 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 | the computer | [config.computer.example.json](../../config.computer.example.json) | `mic`, `tts`, `audio_processing`, `camera` | `speech` |
 | the Reachy Mini | [config.reachy.example.json](../../config.reachy.example.json) | the bridge's config | `speech`, `robot_control`, `people`, `tracking` |
 
-One command runs every body: `uv run wica-interaction --config <file>`. `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`system_prompt_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
+One command runs every body: `uv run wica-interaction --config <file>`. `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`persona_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
 
 **The body is the one under `embodiments`**, and `activated.embodiment.name` names it. One body per file for now. The command needs the extra of the body its file describes, and only that one ([install.md](install.md#extras)).
 
@@ -70,6 +71,14 @@ Every part is a field away from another provider. Change the block, install the 
 - **Speech in** (the `hearing` definition's `module`): asr-engine's [choosing a module](https://github.com/funwithagents/asr-engine/blob/main/docs/choosing-a-module.md), one [page per module](https://github.com/funwithagents/asr-engine/blob/main/docs/modules/index.md), and its [local speech recognition guide](https://github.com/funwithagents/asr-engine/blob/main/docs/local-speech-recognition.md).
 - **The voice** (the body's `tts.module`): tts-engine's [choosing a backend and a voice](https://github.com/funwithagents/tts-engine/blob/main/docs/choosing-a-backend-and-voice.md) and one [page per module](https://github.com/funwithagents/tts-engine/blob/main/docs/modules/index.md), each with its voices, its key and its platforms.
 
+## `persona_file`: who the agent is
+
+```json
+"persona_file": "prompts/computer.md"
+```
+
+The persona file, relative to the config file: `prompts/computer.md` or `prompts/reachy.md` ([guides/personas.md](../guides/personas.md)). The app reads it when it builds the agent and hands it to WICA (`set_persona_prompt`); an unreadable file is an `Agent: …` banner line. Optional: without it the agent has no persona, only the capabilities' sections and WICA's own instructions. It sits at the top level, not in `wica`: the persona is the app's, and WICA refuses `system_prompt` and `system_prompt_file` in its block.
+
 ## `wica`: the agent
 
 ```json
@@ -79,7 +88,6 @@ Every part is a field away from another provider. Change the block, install the 
     "model": "openai/gpt-oss-120b",
     "hf_provider": "cerebras",
     "api_key_env": "WICA_HF_TOKEN",
-    "system_prompt_file": "prompts/computer.md",
     "context_window": 128000,
     "history_budget": 0.5
   }
@@ -93,11 +101,10 @@ A WICA config, `{"agent": {...}}`, handed to `WicaConfig.from_dict`. Required. T
 | `provider` | `anthropic`, `openai`, `gemini`, `mistral`, `huggingface-hub`, or `openai-chat-completions-compatible` (any server implementing OpenAI's Chat Completions API, a local model among them; it needs `base_url` and the `wica-openai-compatible` extra); the matching `wica-*` extra must be installed ([install.md](install.md#extras)). The old names `google_genai` and `mistralai` still load, with a deprecation warning |
 | `model` | the model id (the Hub `repo_id` for `huggingface-hub`, with `hf_provider` naming the backend that serves it) |
 | `api_key_env` | the environment variable holding the key, read when the agent is built; never a literal key in a committed file |
-| `system_prompt_file` | the persona, relative to the config file: `prompts/computer.md` or `prompts/reachy.md` ([guides/personas.md](../guides/personas.md)) |
 | `model_kwargs` | forwarded to the provider's model constructor: `temperature`, Gemini's `thinking_level` |
 | `context_window`, `history_budget`, `history_reactions` | bound the prompt's history; the templates keep the prompt under half the model's 128k window |
 
-Every field, the providers and their notes (Gemini thinks by default, Mistral's free tier) are in WICA's [configuration reference](https://github.com/funwithagents/wica-framework/blob/main/docs/reference/configuration.md). Two things the app does with this block: it resolves the persona itself and appends each activated capability's section before WICA sees it ([agent.md](agent.md#the-persona-what-is-appended-at-startup)), and the `say` output Command is the body's voice, set at wiring, not a config field.
+Every field, the providers and their notes (Gemini thinks by default, Mistral's free tier) are in WICA's [configuration reference](https://github.com/funwithagents/wica-framework/blob/main/docs/reference/configuration.md). The persona is not in this block (above, `persona_file`), and neither are the capabilities' sections, which the app adds as WICA prompt sections ([agent.md](agent.md#the-persona-what-is-appended-at-startup)); the `say` output Command is the body's voice, set at wiring, not a config field.
 
 ## `embodiments`: the body
 
@@ -361,13 +368,13 @@ A variable that is unset does not fail the load: it fails that capability's buil
 Everything a loader can raise for a bad file is one `ValueError`, so the app opens in degraded mode with the message in the banner rather than crashing:
 
 - a file that is missing, unreadable, not JSON, or not a JSON object;
-- a missing `wica`; a top-level key that is not one of the four (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
+- a missing `wica`; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the five (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
 - a shape that does not hold: not exactly one body under `embodiments`, a definition without a `type` or with a key beside `type` and `config`, an `activated` missing or naming another body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated, `page` defined (the app builds it);
 - capabilities that do not go together: `tracking` without `people`, the computer's `audio_processing` without a `hearing` capability;
 - a body capability its config cannot serve: `speech` with no `tts`, the robot's `people` with no detector or with detection off;
 - a `type` no installed body or capability type provides, the message naming the installed ones;
 - a body whose extra is not installed: a `reachy` body without the `reachy` extra, the message naming it;
-- a block its owner rejects, with the owner's own message: an unknown `agent` key, both `system_prompt` and `system_prompt_file`, a `daemon.spawn` on the `fake` backend, a `face_detection` enabled with no detector; `hearing` holding an `audio_source`;
+- a block its owner rejects, with the owner's own message: an unknown `agent` key, a `daemon.spawn` on the `fake` backend, a `face_detection` enabled with no detector; `hearing` holding an `audio_source`;
 - in the parts the app owns, an unknown key, a wrong type, or an out-of-range value, naming the file and the field: a `hand_signs` `threshold` outside `[0, 1]`, `max_hands` below 1 or not an integer, a negative `hold_s` or `release_hold_s`, a `camera.device` that is neither an int nor a string, a `noise_suppression.level` outside `0` to `3`.
 
 A key that is unset, or a provider extra that is not installed, is **not** a load error: the file loads, and the failure lands on that capability's banner line at build time.

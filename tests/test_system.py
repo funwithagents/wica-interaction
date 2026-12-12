@@ -32,7 +32,6 @@ from asr_engine.segmenter import SpeechSegment
 from opentelemetry import trace
 from vision_modules.hand import DetectedHand
 from wica import Content, OutputStream, TextPart
-from wica.config import WicaConfig
 from wica.contrib.gradio import ReactionLog, TranscriptLog
 
 from tests.fakes import (
@@ -86,7 +85,8 @@ def _config(
     The `hearing` settings are a real ASR config the fake engine never reads (loading it needs no
     key); the capability reads its trigger words for the bridge."""
     return app_config(
-        scripted_wica_config(script, persona=persona),
+        scripted_wica_config(script),
+        persona=persona,
         body=body,
         hearing=_asr_config(),
         hand_signs=vision,
@@ -840,7 +840,7 @@ def _asr_degrade_config(body: FakeEmbodiment) -> AppConfig:
         {"module": {"type": "deepgram-v2", "api_key_env": "WICA_TEST_UNSET_ASR_KEY"}}
     )
     return app_config(
-        scripted_wica_config([], persona="double"), body=body, hearing=asr
+        scripted_wica_config([]), body=body, hearing=asr, persona="double"
     )
 
 
@@ -861,21 +861,16 @@ def test_missing_asr_key_degrades_but_the_body_survives(monkeypatch: Any) -> Non
         _shutdown(system)
 
 
-def test_bad_system_prompt_file_degrades(tmp_path: Path) -> None:
-    """A `system_prompt_file` that doesn't exist lands in the banner as an `Agent:` line (the app's
+def test_bad_persona_file_degrades(tmp_path: Path) -> None:
+    """A `persona_file` that doesn't exist lands in the banner as an `Agent:` line (the app's
     own persona read raises WICA's ConfigError, before Wica.init) rather than crashing; the rest of
     the system still builds."""
-    wica = WicaConfig.from_dict(
-        {
-            "agent": {
-                "provider": "fake",
-                "model": "scripted",
-                "system_prompt_file": str(tmp_path / "no-such-prompt.md"),
-            }
-        }
-    )
+    wica = scripted_wica_config([])
+    missing_persona = str(tmp_path / "no-such-prompt.md")
     embodiment = FakeEmbodiment()
-    config = app_config(wica, body=embodiment, hearing=_asr_config())
+    config = app_config(
+        wica, body=embodiment, hearing=_asr_config(), persona_path=missing_persona
+    )
     system = build_system(
         config, embodiment, asr_engine_factory=asr_factory(FakeASREngine())
     )
@@ -1466,18 +1461,13 @@ def test_no_inputs_without_a_body_or_without_an_agent(tmp_path: Path) -> None:
         _shutdown(system)
 
     body_input = ScriptedInput()
-    wica = WicaConfig.from_dict(
-        {
-            "agent": {
-                "provider": "fake",
-                "model": "scripted",
-                "system_prompt_file": str(tmp_path / "no-such-prompt.md"),
-            }
-        }
-    )
+    wica = scripted_wica_config([])
+    missing_persona = str(tmp_path / "no-such-prompt.md")
     embodiment = FakeEmbodiment(inputs=(body_input,))
     system = build_system(
-        app_config(wica, body=embodiment, hearing=_asr_config()),
+        app_config(
+            wica, body=embodiment, hearing=_asr_config(), persona_path=missing_persona
+        ),
         embodiment,
         asr_engine_factory=asr_factory(FakeASREngine()),
     )
@@ -1576,18 +1566,13 @@ def test_an_exporter_that_cannot_be_had_is_a_banner_line(
 
 
 def test_with_no_agent_there_is_nothing_to_measure(tmp_path: Path) -> None:
-    wica = WicaConfig.from_dict(
-        {
-            "agent": {
-                "provider": "fake",
-                "model": "scripted",
-                "system_prompt_file": str(tmp_path / "no-such-prompt.md"),
-            }
-        }
-    )
+    wica = scripted_wica_config([])
+    missing_persona = str(tmp_path / "no-such-prompt.md")
     body = FakeEmbodiment()
     system = build_system(
-        app_config(wica, body=body, hearing=_asr_config()),
+        app_config(
+            wica, body=body, hearing=_asr_config(), persona_path=missing_persona
+        ),
         body,
         asr_engine_factory=asr_factory(FakeASREngine()),
     )
@@ -1612,12 +1597,12 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
 
     repo = Path(__file__).resolve().parents[1]
     loaded = load_config(str(repo / "config.computer.example.json"))
-    persona_file = loaded.wica.agent.system_prompt_file
-    assert persona_file is not None
-    persona = Path(persona_file).read_text(encoding="utf-8")
+    assert loaded.persona_file is not None
+    persona = Path(loaded.persona_file).read_text(encoding="utf-8")
     embodiment = FakeEmbodiment(commands=())
     config = app_config(
-        scripted_wica_config([], persona=persona),
+        scripted_wica_config([]),
+        persona_path=loaded.persona_file,
         body=embodiment,
         hearing=next(d.settings for d in loaded.capabilities if d.name == "hearing"),
         hand_signs=next(

@@ -31,13 +31,12 @@ from wica_interaction.reachy.config import ReachyConfig
 REPO = Path(__file__).resolve().parents[1]
 
 
-def _agent(system_prompt_file: str = "prompts/computer.md") -> dict:
+def _agent() -> dict:
     return {
         "agent": {
             "provider": "anthropic",
             "model": "claude-sonnet-5",
             "api_key_env": "WICA_ANTHROPIC_API_KEY",
-            "system_prompt_file": system_prompt_file,
         }
     }
 
@@ -79,7 +78,7 @@ def _computer_file() -> dict:
 
 def _robot_file() -> dict:
     return {
-        "wica": _agent("prompts/reachy.md"),
+        "wica": _agent(),
         "embodiments": {
             "reachy": {
                 "type": "reachy",
@@ -176,15 +175,31 @@ def test_wica_alone_is_the_computer_with_nothing_activated(tmp_path: Path) -> No
     assert cfg.body.capabilities == () and cfg.capabilities == ()
 
 
-def test_system_prompt_file_is_located_against_config_dir(tmp_path: Path) -> None:
-    # A relative system_prompt_file resolves against the config file's own directory. Compare
-    # *resolved* paths: WICA calls Path.resolve(), which canonicalizes symlinks (macOS /var).
-    cfg = _load(tmp_path, {"wica": _agent("prompts/reachy.md")})
-    located = cfg.wica.agent.system_prompt_file
-    assert located is not None
+def test_persona_file_is_located_against_config_dir(tmp_path: Path) -> None:
+    # A relative persona_file resolves against the config file's own directory, and is not read
+    # at load (the agent's build reads it). Compare *resolved* paths (macOS /var symlinks).
+    cfg = _load(tmp_path, {"persona_file": "prompts/reachy.md", "wica": _agent()})
+    assert cfg.persona_file is not None
     expected = (tmp_path / "prompts" / "reachy.md").resolve()
-    assert Path(located).resolve() == expected
+    assert Path(cfg.persona_file).resolve() == expected
     assert not expected.exists()  # located, not read
+    assert _load(tmp_path, {"wica": _agent()}).persona_file is None
+
+
+@pytest.mark.parametrize("key", ["system_prompt", "system_prompt_file"])
+def test_a_persona_in_wicas_block_is_refused_with_where_it_went(
+    tmp_path: Path, key: str
+) -> None:
+    agent = _agent()
+    agent["agent"][key] = "prompts/computer.md"
+    with pytest.raises(ValueError, match=rf"'wica.agent.{key}' moved.*'persona_file'"):
+        _load(tmp_path, {"wica": agent})
+
+
+@pytest.mark.parametrize("value", ["", "  ", 3])
+def test_persona_file_must_be_a_path(tmp_path: Path, value: object) -> None:
+    with pytest.raises(ValueError, match="'persona_file' must be a non-empty string"):
+        _load(tmp_path, {"persona_file": value, "wica": _agent()})
 
 
 def test_loads_with_credentials_unset(

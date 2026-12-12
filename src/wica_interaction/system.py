@@ -185,14 +185,16 @@ def build_system(
         missing=missing,
     )
 
-    # --- The agent: the persona from the config; the capabilities' sections added below. -----
+    # --- The agent: its persona, read here; the capabilities' sections added below. ---------
     wica: Wica | None = None
     try:
+        persona = _read_persona(config.persona_file)
         wica = Wica.init(config.wica, loop=loop)
+        wica.set_persona_prompt(persona)
     except MissingSecretError as exc:
         missing.append(f"Agent: environment variable {exc.variable!r} is not set")
     except ConfigError as exc:
-        # After MissingSecretError (its subclass): an unreadable `system_prompt_file` lands here.
+        # After MissingSecretError (its subclass); an unreadable persona file lands here too.
         missing.append(f"Agent: {exc}")
     except ImportError as exc:
         # The configured provider's extra isn't installed: say what to install.
@@ -302,6 +304,18 @@ def _build_capabilities(
         kept[index] = (section, replace(extra, output=None))
     kept.append(("page", build_page(has_output=bool(outputs))))
     return kept
+
+
+def _read_persona(path: str | None) -> str:
+    """The persona file's text, ``""`` without one; an unreadable file is a ``ConfigError``
+    naming it, the agent's degrade (specs/app.md, "Wiring and lifecycle")."""
+    if path is None:
+        return ""
+    try:
+        with open(path, encoding="utf-8") as file:
+            return file.read()
+    except OSError as exc:
+        raise ConfigError(f"could not read persona file {path}: {exc}") from exc
 
 
 def _register_entries(wica: Wica, capability: Capability) -> Deliver | str:

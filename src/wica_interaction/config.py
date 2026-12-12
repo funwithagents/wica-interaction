@@ -29,7 +29,11 @@ if TYPE_CHECKING:
     from wica_interaction.reachy.config import ReachyConfig
 
 # The top-level keys a config may carry.
-SECTIONS = frozenset({"wica", "embodiments", "capabilities", "activated"})
+SECTIONS = frozenset(
+    {"persona_file", "wica", "embodiments", "capabilities", "activated"}
+)
+# The persona's keys in WICA's block, before the persona became the app's: refused with where it went.
+_PERSONA_KEYS = ("system_prompt", "system_prompt_file")
 
 # The keys of the flat shape this one replaced, and where each part went: refused with that message.
 _OLD_SECTIONS = {
@@ -116,6 +120,8 @@ class AppConfig:
     body: ComputerConfig | ReachyConfig
     capabilities: Sequence[CapabilityDefinition]
     base_dir: str
+    # The persona file, absolute (``None``: no persona); read when the agent is built.
+    persona_file: str | None = None
 
 
 def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -210,6 +216,23 @@ def config_problems(data: Mapping[str, Any]) -> list[str]:
         problems.append(f"unknown key(s): {', '.join(repr(k) for k in unknown)}")
     if data.get("wica") is None:
         problems.append("'wica' is required")
+    persona = data.get("persona_file")
+    if persona is not None and (not isinstance(persona, str) or not persona.strip()):
+        problems.append(
+            "'persona_file' must be a non-empty string: the persona file's path"
+        )
+    agent = (
+        data.get("wica", {}).get("agent")
+        if isinstance(data.get("wica"), Mapping)
+        else None
+    )
+    if isinstance(agent, Mapping):
+        for key in _PERSONA_KEYS:
+            if key in agent:
+                problems.append(
+                    f"'wica.agent.{key}' moved: the persona is the app's, named at the top "
+                    "level as 'persona_file' (a path relative to the config file)"
+                )
     if problems:
         return problems
 
@@ -332,6 +355,12 @@ def load_config(
         raise ValueError(f"config file {path!r}: {problems[0]}")
     base_dir = os.path.dirname(path)
     wica = WicaConfig.from_dict(data["wica"], base_dir=base_dir)
+    persona = data.get("persona_file")
+    persona_file = (
+        os.path.abspath(os.path.join(base_dir, persona))
+        if persona is not None
+        else None
+    )
 
     embodiments = data.get("embodiments") or {_DEFAULT_BODY: {"type": "computer"}}
     ((body_name, definition),) = embodiments.items()
@@ -379,6 +408,7 @@ def load_config(
         body=body_config,
         capabilities=tuple(definitions),
         base_dir=base_dir,
+        persona_file=persona_file,
     )
 
 

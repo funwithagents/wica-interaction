@@ -7,6 +7,8 @@ Nothing here imports a robot SDK or an audio engine: the lifecycle is tested onc
 from __future__ import annotations
 
 import asyncio
+import os
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -30,20 +32,25 @@ from wica_interaction.hearing import HEARING
 from wica_interaction.latency import EffectStart
 
 
-def scripted_wica_config(
-    script: list[dict], *, persona: str = "You are a test double."
-) -> WicaConfig:
+def scripted_wica_config(script: list[dict]) -> WicaConfig:
     """A WICA config running the `fake` provider over *script* — no key, no network, no delay."""
     return WicaConfig.from_dict(
         {
             "agent": {
                 "provider": "fake",
                 "model": "scripted",
-                "system_prompt": persona,
                 "model_kwargs": {"delay_s": 0, "script": script},
             }
         }
     )
+
+
+def persona_file(text: str) -> str:
+    """A persona file holding *text*, in a temporary directory: what `persona_file` names."""
+    handle, path = tempfile.mkstemp(suffix=".md", prefix="persona-")
+    with os.fdopen(handle, "w", encoding="utf-8") as file:
+        file.write(text)
+    return path
 
 
 class FakeASREngine:
@@ -463,10 +470,13 @@ def app_config(
     hearing: ASREngineConfig | None = None,
     hand_signs: HandSignsConfig | None = None,
     extra: Sequence[tuple[str, CapabilityType, Any]] = (),
+    persona: str | None = "You are a test double.",
+    persona_path: str | None = None,
 ) -> AppConfig:
     """The `AppConfig` a lifecycle test builds the system from: *wica*; *body*'s capabilities
     activated, in its order; then the app's, in order `hearing` (when given), `hand_signs` (when
-    given), and any *extra* definition as (name, type, settings)."""
+    given), and any *extra* definition as (name, type, settings). The persona is *persona_path*,
+    else a file holding *persona* (none with ``None``)."""
     definitions: list[CapabilityDefinition] = []
     if hearing is not None:
         definitions.append(CapabilityDefinition("hearing", HEARING, hearing))
@@ -481,6 +491,9 @@ def app_config(
         body=FakeBodyConfig(capabilities=activated),  # type: ignore[arg-type]
         capabilities=tuple(definitions),
         base_dir=".",
+        persona_file=persona_path
+        if persona_path is not None
+        else (persona_file(persona) if persona is not None else None),
     )
 
 
