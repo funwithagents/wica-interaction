@@ -38,7 +38,7 @@ from wica.testing import TestRun
 from wica_interaction.app_ui import entry_display
 from wica_interaction.computer.config import ComputerConfig
 from wica_interaction.computer.embodiment import ComputerEmbodiment
-from wica_interaction.config import load_config
+from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.gesture_input import preload_mediapipe
 from wica_interaction.reachy.config import ReachyConfig
 from wica_interaction.reachy.embodiment import ReachyEmbodiment
@@ -218,7 +218,7 @@ def _computer(devices: Devices, out: Path, scenario: str) -> Iterator[E2E]:
         },
         out / "config.json",
     )
-    config = load_config(str(config_path))
+    config = WicaInteractionConfig.from_json_file(str(config_path))
     assert isinstance(config.body, ComputerConfig)
     if devices.echo is None:
         system = build_system(config, ComputerEmbodiment(config.body))
@@ -288,7 +288,7 @@ def _reachy(
         {"embodiments.reachy.config.robot": robot_options(host, port)},
         out / "config.json",
     )
-    config = load_config(str(config_path))
+    config = WicaInteractionConfig.from_json_file(str(config_path))
     assert isinstance(config.body, ReachyConfig)
     system = build_system(config, ReachyEmbodiment(config.body))
     try:

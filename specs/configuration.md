@@ -119,7 +119,7 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
 - **A definition is a name and an object holding a `type` and a `config`**, for an embodiment and a capability alike: `{"type": …, "config": {…}}`. The app reads `type`; the `config` is the type's own document, which the app never reads into. `type` is required; `config` may be left out, which is `{}`. Any other key is refused.
 - **`embodiments` and `capabilities` are maps keyed by name**, not lists: a name is unique by construction, `activated` refers to definitions by it, and a dotted path (`embodiments.laptop.config.mic.device`) reaches any field. A key written twice in one object is refused when the file is read, since `json` would keep the last silently.
 - **`wica` alone is a valid file**: the computer with its defaults and no capability, an agent you type to that answers in text (the page's own capability, [capability.md](capability.md), "`page`").
-- **`persona_file`** names the persona, one per body (`prompts/computer.md`, `prompts/reachy.md`), resolved relative to the config file's directory and kept on `AppConfig.persona_file` (absolute); the app reads it when it builds the agent and sets it with `set_persona_prompt`, and each activated capability's instructions follow it as prompt sections ([capability.md](capability.md), "Lifecycle"). Optional: absent, the agent has no persona. It is at the top level, not in `wica`: the persona is the app's, WICA refuses it in its block, and the loader refuses `wica.agent.system_prompt` and `wica.agent.system_prompt_file` with a message pointing here.
+- **`persona_file`** names the persona, one per body (`prompts/computer.md`, `prompts/reachy.md`), resolved relative to the config file's directory and kept on `WicaInteractionConfig.persona_file` (absolute); the app reads it when it builds the agent and sets it with `set_persona_prompt`, and each activated capability's instructions follow it as prompt sections ([capability.md](capability.md), "Lifecycle"). Optional: absent, the agent has no persona. It is at the top level, not in `wica`: the persona is the app's, WICA refuses it in its block, and the loader refuses `wica.agent.system_prompt` and `wica.agent.system_prompt_file` with a message pointing here.
 - **An absent key and one set to `null` are the same**: absent.
 - **Any other top-level key is refused**, so a misspelt key never loads as "off". A key of the flat shape this one replaced (`asr`, `tts`, `vision`, `audio_processing`, `camera`, `reachy`) is refused with a message saying the file is in the old shape and naming where each part now goes.
 
@@ -199,17 +199,27 @@ A file breaking one is refused by the loader, with a message naming what is wron
 
 ```python
 @dataclass
-class AppConfig:
+class WicaInteractionConfig:
     """What the lifecycle (system.py) is built from."""
 
     wica: WicaConfig
-    body: (
-        ComputerConfig | ReachyConfig
-    )  # the activated body; `body.capabilities` the activated ones of its catalogue
-    capabilities: Sequence[
-        CapabilityDefinition
-    ]  # the activated definitions, in `activated` order
+    # The activated body; `body.capabilities` the activated ones of its catalogue.
+    body: ComputerConfig | ReachyConfig
+    # The activated definitions, in `activated` order.
+    capabilities: Sequence[CapabilityDefinition]
     base_dir: str
+    persona_file: str | None = None
+
+    @classmethod
+    def from_dict(
+        cls, data, *, base_dir=None, types=None, source=None
+    ) -> WicaInteractionConfig: ...
+    @classmethod
+    def from_json(
+        cls, text, *, base_dir=None, types=None, source=None
+    ) -> WicaInteractionConfig: ...
+    @classmethod
+    def from_json_file(cls, path, *, types=None) -> WicaInteractionConfig: ...
 
 
 @dataclass(frozen=True)
@@ -221,24 +231,28 @@ class CapabilityDefinition:
 
 def read_config_file(path: str) -> dict[str, Any]: ...
 def config_problems(data: Mapping[str, Any]) -> list[str]: ...
-def load_config(
-    path: str, *, types: Mapping[str, type[Capability]] | None = None
-) -> AppConfig: ...
 ```
 
-`load_config(path)` is the one loader, called by the entry point ([app.md](app.md), "Wiring and lifecycle"). In order:
+**Three loaders, as in every config of the family.** WICA, tts-engine, asr-engine and the bridge each load their config with `from_dict` (a parsed document), `from_json` (a JSON string) and `from_json_file` (a file); this config does the same:
 
-1. **`read_config_file(path)`** reads and JSON-parses the file; raises `ValueError` if it is missing, unreadable, not valid JSON (a key twice in one object included), or not a JSON object.
-2. **The shape** (`config_problems`): an unknown or old-shape key, and every rule above that needs no library, raise a `ValueError` carrying the first.
-3. **`wica`** → `WicaConfig.from_dict(data["wica"], base_dir=os.path.dirname(path))`.
-4. **The body**: its type's package imported **then**, and its `from_definition(name, config, capabilities=…, path=…)` returns the body's config.
-5. **Each activated definition**: its type looked up in `types` (the entry points when `None`), then `parse(config, ParseContext(path, body))`.
+- **`from_json_file(path)`** reads the file with `read_config_file` and calls `from_dict` with the file's directory as `base_dir` and the path as `source`. The entry point calls it ([app.md](app.md), "Wiring and lifecycle").
+- **`from_json(text)`** parses the string (a key written twice refused, as for a file) and calls `from_dict`.
+- **`from_dict(data)`** builds the config. A document has no location of its own, so `base_dir` locates its relative paths (the working directory when `None`), and `source` names it in error messages (`"<config>"` when `None`). `types` replaces the installed capability classes, a test seam.
 
-**One error type.** Everything the loader raises for a bad file is a `ValueError`, so `run_app` has a single thing to catch to open in degraded mode ([app.md](app.md), "Degraded start"). WICA's, tts-engine's and the bridge's `ConfigError` all subclass `ValueError`, the ASR loader raises `ValueError` directly, and the app's own parsers raise it too. A capability type's `parse` must raise `ValueError` as well; anything else it raises is wrapped into one naming the definition. Field-level errors keep their owner's message.
+`from_dict`, in order:
 
-**Why `base_dir`:** the config file's directory is passed to WICA's loader, which locates its relative paths against it, so loading stays a pure composition with nothing written to disk; the app locates `persona_file` against the same directory.
+1. **The shape** (`config_problems`): an unknown or old-shape key, and every rule above that needs no library, raise a `ValueError` carrying the first.
+2. **`wica`** → `WicaConfig.from_dict(data["wica"], base_dir=base_dir)`.
+3. **The body**: its type's package imported **then**, and its `from_definition(name, config, capabilities=…, path=…)` returns the body's config.
+4. **Each activated definition**: its class looked up in `types` (the entry points when `None`), then `parse(config, ParseContext(path, body))`.
 
-**The pieces are public** for a host that composes its own file (a game with its own section next to these): `read_config_file`, `config_problems`, `load_config` with its `types`, the body config classes, and `Capability` with its config path (`parse`, `from_definition`).
+`read_config_file(path)` reads and JSON-parses a file; it raises `ValueError` if the file is missing, unreadable, not valid JSON (a key twice in one object included), or not a JSON object.
+
+**One error type.** Everything the loaders raise for a bad document is a `ValueError`, so `run_app` has a single thing to catch to open in degraded mode ([app.md](app.md), "Degraded start"). WICA's, tts-engine's and the bridge's `ConfigError` all subclass `ValueError`, the ASR loader raises `ValueError` directly, and the app's own parsers raise it too. A capability class's `parse` must raise `ValueError` as well; anything else it raises is wrapped into one naming the definition. Field-level errors keep their owner's message.
+
+**Why `base_dir`:** the directory relative paths are located against is passed to WICA's loader, so loading stays a pure composition with nothing written to disk; the app locates `persona_file` against the same directory.
+
+**A host's own file.** An app with a config of its own holds this config whole under a section, `wica_interaction`, next to its own (a game's `game`). It reads its file with `read_config_file`, loads its section with `WicaInteractionConfig.from_dict(document["wica_interaction"], base_dir=<its file's directory>, source="<its file>: wica_interaction")`, and parses the rest itself. WICA Interaction never sees the host's sections. The pieces it can use are public: the three loaders with `types`, `read_config_file`, `config_problems`, the body config classes, and `Capability` with its config path (`parse`, `from_definition`).
 
 ## Secrets stay referenced, never stored
 
@@ -250,9 +264,10 @@ This composition rests on each library exposing a `from_dict` constructor that r
 
 ## Testing
 
-`tests/test_config.py` (the file as a whole) and each body's `tests/<body>/test_config.py` (its config), all through `load_config` or the body's `from_definition`:
+`tests/test_config.py` (the file as a whole) and each body's `tests/<body>/test_config.py` (its config), all through `WicaInteractionConfig.from_json_file` or the body's `from_definition`:
 
 - `read_config_file`: a missing file, invalid JSON, a key written twice, a non-object document each raise `ValueError` naming the path.
+- The three loaders build the same config from a file, its text and its parsed document, relative paths resolved against the file's directory or the given `base_dir`; a host's section names the `source` it gives; `from_json` refuses a key written twice.
 - The shape: a missing or `null` `wica`, an unknown key, an old-shape key (the message names the new place), `embodiments` without `activated`, two embodiments, a definition without `type`, with a key beside `type` and `config`, or with a `config` that is not an object, an `activated.embodiment` that is not an object or names another, a body capability outside the catalogue or named twice, a name in `activated.capabilities` that is not defined or is named twice, two activated definitions of one type, `page` defined, an unknown type: each refused with its reason; `config_problems` names every broken rule.
 - `wica` alone loads as the computer with no capability and no persona; a relative `persona_file` resolves against the file's directory, unread; a `persona_file` that is not a non-empty string, or a persona in `wica`'s block, is refused; keys unset do not fail the load.
 - The activated definitions load in the order of `activated.capabilities`, and only they: an unactivated definition with a broken `config` does not fail the load; a definition may share a name with a body capability.

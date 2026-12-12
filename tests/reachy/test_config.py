@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from reachy_mini_bridge.config import ReachyMiniConfig
 
-from wica_interaction.config import config_problems, load_config
+from wica_interaction.config import WicaInteractionConfig, config_problems
 from wica_interaction.reachy.config import ReachyConfig, from_definition
 
 PATH = "app.json"
@@ -145,7 +145,7 @@ def test_tracking_without_people_is_refused_by_the_loader() -> None:
 def test_the_committed_template_loads() -> None:
     """The shipped template must open, seeing people (a detector, detection on) with tracking off:
     tracking is the agent's to start (specs/reachy-embodiment.md, "Configuration")."""
-    cfg = load_config(
+    cfg = WicaInteractionConfig.from_json_file(
         str(Path(__file__).resolve().parents[2] / "config.reachy.example.json")
     )
     assert isinstance(cfg.body, ReachyConfig)

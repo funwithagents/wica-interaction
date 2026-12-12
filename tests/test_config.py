@@ -1,6 +1,6 @@
 """Functional tests for the one config file (specs/configuration.md).
 
-Drives the loader the way the entry point does — ``load_config`` — plus the pieces it is made of:
+Drives the loader the way the entry point does — ``WicaInteractionConfig.from_json_file`` — plus the pieces it is made of:
 ``read_config_file`` (the file rules) and ``config_problems`` (the shape and the rules across its
 parts). A body's own definition is tested with that body (``tests/computer/test_config.py``,
 ``tests/reachy/test_config.py``); each capability type's settings with the type.
@@ -21,9 +21,8 @@ from wica_interaction.capabilities.hand_signs import HandSignsConfig
 from wica_interaction.capability import BuildContext, Capability, ParseContext
 from wica_interaction.computer.config import ComputerConfig
 from wica_interaction.config import (
-    AppConfig,
+    WicaInteractionConfig,
     config_problems,
-    load_config,
     read_config_file,
 )
 from wica_interaction.reachy.config import ReachyConfig
@@ -99,8 +98,50 @@ def _write(tmp_path: Path, config: dict, name: str = "app.json") -> str:
     return str(path)
 
 
-def _load(tmp_path: Path, config: dict, **kwargs: Any) -> AppConfig:
-    return load_config(_write(tmp_path, config), **kwargs)
+def _load(tmp_path: Path, config: dict, **kwargs: Any) -> WicaInteractionConfig:
+    return WicaInteractionConfig.from_json_file(_write(tmp_path, config), **kwargs)
+
+
+# --- The three loaders -------------------------------------------------------------------------
+
+
+def test_the_three_loaders_build_the_same_config(tmp_path: Path) -> None:
+    """From a file, from its text and from its parsed document, the same config, relative paths
+    resolved against the file's directory or the given ``base_dir`` (specs/configuration.md,
+    "Loading")."""
+    document = {**_computer_file(), "persona_file": "prompts/host.md"}
+    path = _write(tmp_path, document)
+    from_file = WicaInteractionConfig.from_json_file(path)
+    from_text = WicaInteractionConfig.from_json(
+        json.dumps(document), base_dir=str(tmp_path)
+    )
+    from_data = WicaInteractionConfig.from_dict(document, base_dir=str(tmp_path))
+    for loaded in (from_text, from_data):
+        assert loaded.persona_file == from_file.persona_file
+        assert loaded.body == from_file.body
+        assert loaded.wica == from_file.wica
+        assert [d.name for d in loaded.capabilities] == [
+            d.name for d in from_file.capabilities
+        ]
+    assert from_file.persona_file == str(tmp_path / "prompts" / "host.md")
+
+
+def test_a_section_of_a_hosts_file_names_its_source(tmp_path: Path) -> None:
+    """A host holding this config under a section of its own loads that section with
+    ``from_dict``; a problem names the source it gives."""
+    document = {
+        "game": {"rounds": 3},
+        "wica_interaction": {"wica": _agent(), "extra": 1},
+    }
+    with pytest.raises(ValueError, match=r"'host\.json: wica_interaction'.*extra"):
+        WicaInteractionConfig.from_dict(
+            document["wica_interaction"], source="host.json: wica_interaction"
+        )
+
+
+def test_from_json_refuses_a_key_written_twice() -> None:
+    with pytest.raises(ValueError, match="'<config>'"):
+        WicaInteractionConfig.from_json('{"wica": {}, "wica": {}}')
 
 
 # --- The file -------------------------------------------------------------------------------------
@@ -231,7 +272,7 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
     "template", ["config.computer.example.json", "config.reachy.example.json"]
 )
 def test_each_committed_template_loads(template: str) -> None:
-    cfg = load_config(str(REPO / template))
+    cfg = WicaInteractionConfig.from_json_file(str(REPO / template))
     # Each template activates every capability of its body, and the app's two.
     assert cfg.body.capabilities and len(cfg.capabilities) == 2
 

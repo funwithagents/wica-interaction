@@ -65,7 +65,7 @@ from wica_interaction.capabilities.page import (
     TYPED_INPUT_TTL,
     TYPED_TEXT_SECTION,
 )
-from wica_interaction.config import AppConfig
+from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiment import Embodiment, InputEntry
 from wica_interaction.gesture_input import GestureModels
 from wica_interaction.latency import EffectStart
@@ -87,8 +87,8 @@ def _config(
     vision: HandSignsConfig | None = None,
     persona: str = "You are a test double.",
     body: FakeEmbodiment | None = None,
-) -> AppConfig:
-    """An `AppConfig` whose WICA section is the `fake` provider running *script*, activating
+) -> WicaInteractionConfig:
+    """An `WicaInteractionConfig` whose WICA section is the `fake` provider running *script*, activating
     `hearing`, then *body*'s capabilities, then `hand_signs` when *vision* is given.
 
     The `hearing` settings are a real ASR config the fake engine never reads (loading it needs no
@@ -841,7 +841,7 @@ def test_a_file_source_next_to_a_body_mic_is_refused_not_overridden(
         build_asr_engine(config, MutableMic(_Mic16k()))
 
 
-def _asr_degrade_config(body: FakeEmbodiment) -> AppConfig:
+def _asr_degrade_config(body: FakeEmbodiment) -> WicaInteractionConfig:
     """A real ASR config referencing an unset env var (so `ASREngine` construction raises), with a
     fake WICA agent — `hearing` alone should degrade."""
     asr = ASREngineConfig.from_dict(
@@ -1071,7 +1071,7 @@ def test_run_app_requires_a_config_path(
     monkeypatch.setattr(sys, "argv", ["wica-interaction-fake"])
     loaded: list[str] = []
 
-    def _load(path: str) -> tuple[AppConfig, Embodiment]:
+    def _load(path: str) -> tuple[WicaInteractionConfig, Embodiment]:
         loaded.append(path)
         raise AssertionError("load must not be reached")
 
@@ -1092,7 +1092,7 @@ def test_run_app_degrades_a_bad_config_into_the_banner(
     seen: list[AppSystem] = []
     monkeypatch.setattr(system_module, "_serve", seen.append)
 
-    def _load(path: str) -> tuple[AppConfig, Embodiment]:
+    def _load(path: str) -> tuple[WicaInteractionConfig, Embodiment]:
         raise ValueError(f"could not read config file {path!r}")
 
     run_app(description="a fake body", load=_load)
@@ -1605,11 +1605,13 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
     by `hearing`'s "Dictation", `hand_signs`' "Hand signs" and the page's "Typed text", in that
     order, and the dictation Commands; the body's `speech` is the voice."""
     from wica_interaction.capabilities.hearing import DICTATION_SECTION
-    from wica_interaction.config import load_config
+    from wica_interaction.config import WicaInteractionConfig
     from wica_interaction.gesture_input import hand_signs_prompt_section
 
     repo = Path(__file__).resolve().parents[1]
-    loaded = load_config(str(repo / "config.computer.example.json"))
+    loaded = WicaInteractionConfig.from_json_file(
+        str(repo / "config.computer.example.json")
+    )
     assert loaded.persona_file is not None
     persona = Path(loaded.persona_file).read_text(encoding="utf-8")
     embodiment = FakeEmbodiment(commands=())

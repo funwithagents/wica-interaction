@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from wica_interaction.config import AppConfig, body_named, import_body, load_config
+from wica_interaction.config import WicaInteractionConfig, body_named, import_body
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.system import run_app
 
@@ -26,9 +26,9 @@ def embodiment_for(config: ComputerConfig | ReachyConfig) -> Embodiment:
     return getattr(module, body.embodiment_class)(config)
 
 
-def load(path: str) -> tuple[AppConfig, Embodiment]:
+def load(path: str) -> tuple[WicaInteractionConfig, Embodiment]:
     """What ``run_app`` builds the system from: the config and the body, from one file."""
-    config = load_config(path)
+    config = WicaInteractionConfig.from_json_file(path)
     return config, embodiment_for(config.body)
 
 

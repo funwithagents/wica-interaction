@@ -43,7 +43,7 @@ from wica_interaction.capabilities.hearing import (
 )
 from wica_interaction.capabilities.page import PageCapability, TypedText
 from wica_interaction.capability import BuildContext, Capability
-from wica_interaction.config import AppConfig
+from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.gesture_input import (
     GestureInput,
@@ -111,7 +111,7 @@ class AppSystem:
 
 
 def build_system(
-    config: AppConfig,
+    config: WicaInteractionConfig,
     embodiment: Embodiment,
     *,
     asr_engine_factory: AsrEngineFactory = build_asr_engine,
@@ -189,7 +189,7 @@ def build_system(
 
 
 def _build_capabilities(
-    config: AppConfig,
+    config: WicaInteractionConfig,
     session: Session,
     *,
     asr_engine_factory: AsrEngineFactory,
@@ -288,12 +288,12 @@ def _serve(system: AppSystem) -> None:
 
 
 def run_app(
-    *, description: str, load: Callable[[str], tuple[AppConfig, Embodiment]]
+    *, description: str, load: Callable[[str], tuple[WicaInteractionConfig, Embodiment]]
 ) -> None:
     """The whole app, from the command line: the entry point's ``main()`` is one call to this.
 
     *description* is the argparse description; *load* reads a config path into the shared
-    ``AppConfig`` plus the embodiment the file describes, built from that body's own sections
+    ``WicaInteractionConfig`` plus the embodiment the file describes, built from that body's own sections
     (no I/O in its constructor — ``build_system`` enters it). A ``ValueError`` from *load* — a
     missing, malformed, or wrongly-sectioned file — opens the UI with the message in the banner
     rather than a traceback.

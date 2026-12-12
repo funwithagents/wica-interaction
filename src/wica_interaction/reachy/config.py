@@ -1,6 +1,6 @@
 """The Reachy Mini embodiment's config: the ``config`` of its definition under ``embodiments``.
 
-``from_definition`` is what ``wica_interaction.config.load_config`` calls for a ``reachy``
+``from_definition`` is what ``wica_interaction.config.WicaInteractionConfig`` calls for a ``reachy``
 definition. Its ``config`` is a bridge config, whole and untouched: every field, default and
 validation rule the bridge's own, handed to ``ReachyMiniConfig.from_dict``. The body's catalogue —
 ``speech``, ``robot_control``, ``people``, ``tracking`` — takes no settings: what each needs is in

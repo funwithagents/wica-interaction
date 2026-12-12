@@ -36,7 +36,7 @@ from wica_interaction.computer.config import (
     EchoCancellationConfig,
     NoiseSuppressionConfig,
 )
-from wica_interaction.config import load_config
+from wica_interaction.config import WicaInteractionConfig
 
 
 def run[T](coro: Coroutine[Any, Any, T]) -> T:
@@ -545,7 +545,7 @@ def _load_with(tmp_path: Path, section: object | None) -> ComputerConfig:
     }
     path = tmp_path / "app.json"
     path.write_text(json.dumps(config), encoding="utf-8")
-    loaded = load_config(str(path)).body
+    loaded = WicaInteractionConfig.from_json_file(str(path)).body
     assert isinstance(loaded, ComputerConfig)
     return loaded
 

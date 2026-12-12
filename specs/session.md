@@ -21,7 +21,7 @@ tests:
 
 ## Purpose
 
-WICA Interaction's bodies and capabilities are meant to be reused by other apps, each with its own UI: a game, a demo, an assistant with a page of its own. Before this spec, only the building blocks could be reused. The embodiments were classes, and so were the capabilities' parts (`AsrBridge`, `MutableMic`, `GestureInput`). But the capabilities were built from config JSON, and what puts them around a WICA agent was private to the app's `system.py`, tied to its `AppConfig`, and imported its Gradio page. That covers registering the entries, adding the prompt sections, wiring the output and the Commands, running the producers and owning the loop. An app had to copy it.
+WICA Interaction's bodies and capabilities are meant to be reused by other apps, each with its own UI: a game, a demo, an assistant with a page of its own. Before this spec, only the building blocks could be reused. The embodiments were classes, and so were the capabilities' parts (`AsrBridge`, `MutableMic`, `GestureInput`). But the capabilities were built from config JSON, and what puts them around a WICA agent was private to the app's `system.py`, tied to its `WicaInteractionConfig`, and imported its Gradio page. That covers registering the entries, adding the prompt sections, wiring the output and the Commands, running the producers and owning the loop. An app had to copy it.
 
 This spec makes WICA Interaction a **library first**:
 

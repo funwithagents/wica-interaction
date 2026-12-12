@@ -6,9 +6,10 @@ activated at start (``activated``: the embodiment with the capabilities of its c
 on, and the capability definitions that are). A definition is a ``type`` and its ``config``. Each
 library's document is nested verbatim where it belongs and handed to that library's own
 ``from_dict``, so field-level validation and defaults are the library's. This module owns the
-shape and the rules across its parts (``config_problems``), and ``load_config``, which hands the
+shape and the rules across its parts (``config_problems``), and ``WicaInteractionConfig``, loaded like
+every config of the family (``from_dict``, ``from_json``, ``from_json_file``), which hands the
 body's ``config`` to that body's package — imported only then, so a config for one body needs only
-that body's extra — and each activated capability's ``config`` to its type.
+that body's extra — and each activated capability's ``config`` to its class.
 """
 
 from __future__ import annotations
@@ -109,8 +110,10 @@ class CapabilityDefinition:
 
 
 @dataclass
-class AppConfig:
-    """What the lifecycle (system.py) is built from.
+class WicaInteractionConfig:
+    """A WICA Interaction config: the agent, the body and the capabilities the lifecycle
+    (system.py) is built from, loaded like every config of the family — from a dict
+    (``from_dict``), a JSON string (``from_json``) or a JSON file (``from_json_file``).
 
     ``body`` is the activated embodiment's config, which carries the names of its activated
     capabilities (``body.capabilities``, in order); ``capabilities`` the activated capability
@@ -122,6 +125,53 @@ class AppConfig:
     base_dir: str
     # The persona file, absolute (``None``: no persona); read when the agent is built.
     persona_file: str | None = None
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: Mapping[str, Any],
+        *,
+        base_dir: str | None = None,
+        types: Mapping[str, type[Capability]] | None = None,
+        source: str | None = None,
+    ) -> WicaInteractionConfig:
+        """From an already-parsed document. A document has no location of its own, so relative
+        paths (``persona_file``, WICA's) resolve against *base_dir* (the working directory when
+        ``None``). *source* names it in error messages (a host's file and section, say);
+        *types* replaces the installed capability classes (a test seam)."""
+        return _from_document(
+            data,
+            base_dir=base_dir if base_dir is not None else ".",
+            path=source if source is not None else "<config>",
+            types=types,
+        )
+
+    @classmethod
+    def from_json(
+        cls,
+        text: str,
+        *,
+        base_dir: str | None = None,
+        types: Mapping[str, type[Capability]] | None = None,
+        source: str | None = None,
+    ) -> WicaInteractionConfig:
+        """From a JSON string: like ``from_dict``, a key written twice refused."""
+        where = source if source is not None else "<config>"
+        return cls.from_dict(
+            _parse_json(text, where), base_dir=base_dir, types=types, source=where
+        )
+
+    @classmethod
+    def from_json_file(
+        cls, path: str, *, types: Mapping[str, type[Capability]] | None = None
+    ) -> WicaInteractionConfig:
+        """From a JSON file, its relative paths resolving against the file's directory."""
+        return cls.from_dict(
+            read_config_file(path),
+            base_dir=os.path.dirname(path),
+            types=types,
+            source=path,
+        )
 
 
 def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -139,16 +189,22 @@ def read_config_file(path: str) -> dict[str, Any]:
 
     Raises ``ValueError`` if it is missing, unreadable, not valid JSON (an object holding a key
     twice included), or not a JSON object — the one error type ``run_app`` catches to open in
-    degraded mode.
+    degraded mode. A host whose own file holds this config under a section of its own reads its
+    file with it and hands the section to ``WicaInteractionConfig.from_dict``.
     """
     try:
         with open(path, encoding="utf-8") as f:
             raw = f.read()
     except OSError as exc:
         raise ValueError(f"could not read config file {path!r}: {exc}") from exc
+    return _parse_json(raw, path)
 
+
+def _parse_json(text: str, path: str) -> dict[str, Any]:
+    """*text* parsed into a JSON object, a key written twice refused (``json`` would keep the
+    last silently); ``ValueError`` naming *path* otherwise."""
     try:
-        data = json.loads(raw, object_pairs_hook=_unique_keys)
+        data = json.loads(text, object_pairs_hook=_unique_keys)
     except ValueError as exc:
         raise ValueError(f"invalid JSON in config file {path!r}: {exc}") from exc
 
@@ -337,24 +393,23 @@ def config_problems(data: Mapping[str, Any]) -> list[str]:
     return problems
 
 
-def load_config(
-    path: str, *, types: Mapping[str, type[Capability]] | None = None
-) -> AppConfig:
-    """Load the config file at *path*.
-
-    In order: read and parse the file, refuse a broken shape or rule, build WICA's config, hand the
-    body's ``config`` and its activated capabilities to its package, then each activated
-    definition's ``config`` to its type's ``parse`` (*types*, or the installed entry points when
-    ``None``). Raises ``ValueError`` for
-    anything wrong with the file — and for a body whose extra is not installed — so the entry
-    point has one thing to catch.
-    """
-    data = read_config_file(path)
+def _from_document(
+    data: Mapping[str, Any],
+    *,
+    base_dir: str,
+    path: str,
+    types: Mapping[str, type[Capability]] | None,
+) -> WicaInteractionConfig:
+    """Build the config from an already-parsed document: refuse a broken shape or rule, build
+    WICA's config, hand the body's ``config`` and its activated capabilities to its package, then
+    each activated definition's ``config`` to its class's ``parse`` (*types*, or the installed
+    entry points when ``None``). *base_dir* locates relative paths; *path* names the document in
+    messages. Raises ``ValueError`` for anything wrong with it — and for a body whose extra is not
+    installed — so the entry point has one thing to catch."""
     problems = config_problems(data)
     if problems:
         raise ValueError(f"config file {path!r}: {problems[0]}")
-    base_dir = os.path.dirname(path)
-    wica = WicaConfig.from_dict(data["wica"], base_dir=base_dir)
+    wica = WicaConfig.from_dict(dict(data["wica"]), base_dir=base_dir)
     persona = data.get("persona_file")
     persona_file = (
         os.path.abspath(os.path.join(base_dir, persona))
@@ -403,7 +458,7 @@ def load_config(
                     f"config file {path!r}: capability {name!r}: {exc}"
                 ) from exc
             definitions.append(CapabilityDefinition(name, capability_type, parsed))
-    return AppConfig(
+    return WicaInteractionConfig(
         wica=wica,
         body=body_config,
         capabilities=tuple(definitions),

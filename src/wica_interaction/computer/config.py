@@ -1,6 +1,6 @@
 """The computer embodiment's config: the ``config`` of its definition under ``embodiments``.
 
-``from_definition`` is what ``wica_interaction.config.load_config`` calls for a ``computer``
+``from_definition`` is what ``wica_interaction.config.WicaInteractionConfig`` calls for a ``computer``
 definition: ``mic`` (optional, asr-engine's ``audio_source`` document, verbatim: the microphone the
 ``hearing`` capability reads), ``tts`` (optional, a tts-engine ``engine`` block handed verbatim to
 tts-engine's loader: the voice its ``speech`` capability speaks with), ``audio_processing``

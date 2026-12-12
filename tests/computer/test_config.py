@@ -20,7 +20,7 @@ from wica_interaction.computer.config import (
     ComputerConfig,
     from_definition,
 )
-from wica_interaction.config import load_config
+from wica_interaction.config import WicaInteractionConfig
 
 PATH = "app.json"
 
@@ -183,7 +183,7 @@ def test_camera_device_of_the_wrong_type_raises(device: object) -> None:
 def test_the_committed_template_loads() -> None:
     """The shipped template must open, and run without a hosted speech key: a local recognizer and
     a local voice, echo cancellation and hand signs activated, the webcam device 0."""
-    cfg = load_config(
+    cfg = WicaInteractionConfig.from_json_file(
         str(Path(__file__).resolve().parents[2] / "config.computer.example.json")
     )
     assert isinstance(cfg.body, ComputerConfig)

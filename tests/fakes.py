@@ -29,7 +29,7 @@ from wica_interaction.capabilities.hand_signs import (
 )
 from wica_interaction.capabilities.hearing import HearingCapability
 from wica_interaction.capability import Capability
-from wica_interaction.config import AppConfig, CapabilityDefinition
+from wica_interaction.config import CapabilityDefinition, WicaInteractionConfig
 from wica_interaction.embodiment import Deliver, EmbodimentView, InputEntry
 from wica_interaction.gesture_input import CameraFeed
 from wica_interaction.latency import EffectStart
@@ -458,7 +458,7 @@ class FakeEmbodiment:
 
 @dataclass(frozen=True)
 class FakeBodyConfig:
-    """The body config `AppConfig.body` holds in the lifecycle tests: a name, a microphone, and
+    """The body config `WicaInteractionConfig.body` holds in the lifecycle tests: a name, a microphone, and
     the activated capabilities of its catalogue."""
 
     name: str = "fake"
@@ -475,8 +475,8 @@ def app_config(
     extra: Sequence[tuple[str, type[Capability], Any]] = (),
     persona: str | None = "You are a test double.",
     persona_path: str | None = None,
-) -> AppConfig:
-    """The `AppConfig` a lifecycle test builds the system from: *wica*; *body*'s capabilities
+) -> WicaInteractionConfig:
+    """The `WicaInteractionConfig` a lifecycle test builds the system from: *wica*; *body*'s capabilities
     activated, in its order; then the app's, in order `hearing` (when given), `hand_signs` (when
     given), and any *extra* definition as (name, type, settings). The persona is *persona_path*,
     else a file holding *persona* (none with ``None``)."""
@@ -490,7 +490,7 @@ def app_config(
     for name, kind, settings in extra:
         definitions.append(CapabilityDefinition(name, kind, settings))
     activated = tuple(body.capability_names) if body is not None else ()
-    return AppConfig(
+    return WicaInteractionConfig(
         wica=wica,
         # A stand-in for a body's config.
         body=FakeBodyConfig(capabilities=activated),  # type: ignore[arg-type]
