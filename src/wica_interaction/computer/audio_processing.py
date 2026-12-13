@@ -171,8 +171,10 @@ def _default_stream(
 class ContinuousPlayer:
     """One output stream for the app's lifetime: what ``feed`` queues plays, silence otherwise.
 
-    The stream's callback hands every block that carries queued audio to *on_played* — the samples
-    as they go to the device — which is the echo canceller's reference. ``feed`` returns once the
+    The stream's callback hands every block of an utterance to *on_played* — the samples as they
+    go to the device, from its first ``feed`` until ``drain`` returns, a gap in the voice included —
+    which is the echo canceller's reference; the silence between utterances is not handed over.
+    ``feed`` returns once the
     queue is within ``_MAX_AHEAD_S`` of the device; ``drain`` once the queue has gone out (the end of
     an utterance), leaving the stream open; ``close`` stops it. A stream that has stopped on its own
     (the device gone) unblocks both, dropping what was queued, rather than hanging the TTS worker.
@@ -191,6 +193,8 @@ class ContinuousPlayer:
         self._queue = np.zeros(0, dtype=np.int16)
         self._ahead = int(_MAX_AHEAD_S * sample_rate)
         self._closed = False
+        # Between an utterance's first `feed` and the end of its `drain`: its silence is reference.
+        self._speaking = False
         self._stream = stream_factory(device, sample_rate, self._callback)
         self._stream.start()
 
@@ -202,9 +206,15 @@ class ContinuousPlayer:
             n = min(frames, len(self._queue))
             block[:n] = self._queue[:n]
             self._queue = self._queue[n:]
+            speaking = self._speaking
             self._cond.notify_all()
         outdata[:, 0] = block
-        if n:
+        # A block with the voice in it, or the silence of a gap inside an utterance (the TTS stream
+        # late): that silence goes out too, so the reference carries it, or everything after it
+        # would pair with the mic that much early and the canceller let the echo through while it
+        # re-tracked. Between utterances nothing is handed over: the far buffer empties, and the
+        # next utterance starts close to the mic.
+        if n or speaking:
             self._on_played(block)
 
     def _wait(self, done: Callable[[], bool]) -> None:
@@ -222,10 +232,13 @@ class ContinuousPlayer:
             self._queue = np.concatenate(
                 [self._queue, np.frombuffer(chunk, dtype=np.int16)]
             )
+            self._speaking = True
         self._wait(lambda: len(self._queue) <= self._ahead)
 
     def drain(self) -> None:
         self._wait(lambda: len(self._queue) == 0)
+        with self._cond:
+            self._speaking = False
 
     @property
     def output_latency(self) -> float | None:
