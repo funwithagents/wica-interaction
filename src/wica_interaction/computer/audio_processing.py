@@ -53,9 +53,8 @@ FRAME_BYTES = FRAME_SAMPLES * 2  # s16 mono
 NEAR_FORMAT = AudioFormat(sample_rate=NEAR_RATE, channels=1, encoding="linear16")
 
 # Cap the far-end reference backlog (samples @16 kHz) so a stalled mic pump can't grow it without
-# bound. Reached only pathologically — the pump consumes it at the mic's pace, as fast as the player
-# fills it — so on overflow the oldest reference is dropped (a brief realignment) rather than leaking
-# memory.
+# bound. Reached only pathologically — feed is real-time-paced by blocking playback — so on overflow
+# the oldest reference is dropped (a brief realignment) rather than leaking memory.
 _MAX_FAR_SAMPLES = NEAR_RATE * 5
 
 
@@ -172,8 +171,10 @@ def _default_stream(
 class ContinuousPlayer:
     """One output stream for the app's lifetime: what ``feed`` queues plays, silence otherwise.
 
-    The stream's callback hands every block to *on_played* — the samples as they go to the device,
-    silence included — which is the echo canceller's reference. ``feed`` returns once the
+    The stream's callback hands every block of an utterance to *on_played* — the samples as they
+    go to the device, from its first ``feed`` until ``drain`` returns, a gap in the voice included —
+    which is the echo canceller's reference; the silence between utterances is not handed over.
+    ``feed`` returns once the
     queue is within ``_MAX_AHEAD_S`` of the device; ``drain`` once the queue has gone out (the end of
     an utterance), leaving the stream open; ``close`` stops it. A stream that has stopped on its own
     (the device gone) unblocks both, dropping what was queued, rather than hanging the TTS worker.
@@ -192,6 +193,8 @@ class ContinuousPlayer:
         self._queue = np.zeros(0, dtype=np.int16)
         self._ahead = int(_MAX_AHEAD_S * sample_rate)
         self._closed = False
+        # Between an utterance's first `feed` and the end of its `drain`: its silence is reference.
+        self._speaking = False
         self._stream = stream_factory(device, sample_rate, self._callback)
         self._stream.start()
 
@@ -203,12 +206,16 @@ class ContinuousPlayer:
             n = min(frames, len(self._queue))
             block[:n] = self._queue[:n]
             self._queue = self._queue[n:]
+            speaking = self._speaking
             self._cond.notify_all()
         outdata[:, 0] = block
-        # Every block, the silence too: a gap in the voice (the TTS stream late, a pause between
-        # chunks) is played, so the reference carries it, or everything after it would pair with
-        # the mic that much early and the canceller let the echo through while it re-tracked.
-        self._on_played(block)
+        # A block with the voice in it, or the silence of a gap inside an utterance (the TTS stream
+        # late): that silence goes out too, so the reference carries it, or everything after it
+        # would pair with the mic that much early and the canceller let the echo through while it
+        # re-tracked. Between utterances nothing is handed over: the far buffer empties, and the
+        # next utterance starts close to the mic.
+        if n or speaking:
+            self._on_played(block)
 
     def _wait(self, done: Callable[[], bool]) -> None:
         with self._cond:
@@ -225,10 +232,13 @@ class ContinuousPlayer:
             self._queue = np.concatenate(
                 [self._queue, np.frombuffer(chunk, dtype=np.int16)]
             )
+            self._speaking = True
         self._wait(lambda: len(self._queue) <= self._ahead)
 
     def drain(self) -> None:
         self._wait(lambda: len(self._queue) == 0)
+        with self._cond:
+            self._speaking = False
 
     @property
     def output_latency(self) -> float | None:
@@ -350,8 +360,6 @@ class AudioProcessingCoordinator:
         self._resampler: Resampler | None = None
         self._far = np.zeros(0, dtype=np.int16)
         self._far_lock = threading.Lock()
-        # Whether the source is listening: the reference is kept only then (`_played`).
-        self._listening = False
 
         # Near-end (mic) path — built at source start.
         self._capture: AudioSource | None = None
@@ -388,13 +396,8 @@ class AudioProcessingCoordinator:
     # --- Far-end reference ------------------------------------------------------------------------
 
     def _played(self, block: np.ndarray) -> None:
-        """A block the player just sent to the device (its stream callback): the reference.
-
-        Every block, silence included, so the reference runs at the device's pace and stays a fixed
-        distance ahead of the mic. Kept only while the source listens: nothing consumes it
-        otherwise, and a backlog built up before the mic starts would put the reference seconds
-        ahead of its echo."""
-        if self._resampler is None or not self._listening:
+        """A block the player just sent to the device (its stream callback): the reference."""
+        if self._resampler is None:
             return
         reference = self._resampler.process(block.tobytes())  # → int16 @16 kHz
         with self._far_lock:
@@ -443,11 +446,6 @@ class AudioProcessingCoordinator:
         self._out_queue = asyncio.Queue(maxsize=self._out_maxsize)
         self._near_buf = np.zeros(0, dtype=np.int16)
         self._capture_error = None
-        # The reference starts with the mic: from here both run at the devices' pace, so the
-        # distance between them (the output and input buffering, the room) holds.
-        with self._far_lock:
-            self._far = np.zeros(0, dtype=np.int16)
-            self._listening = True
         self._pump_task = asyncio.create_task(self._pump(raw_queue, self._out_queue))
         return self._out_queue
 
@@ -497,9 +495,6 @@ class AudioProcessingCoordinator:
         return b"".join(out)
 
     def _source_stop(self) -> None:
-        with self._far_lock:
-            self._listening = False
-            self._far = np.zeros(0, dtype=np.int16)
         if self._pump_task is not None:
             self._pump_task.cancel()
             self._pump_task = None

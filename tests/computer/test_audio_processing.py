@@ -150,39 +150,11 @@ def test_the_reference_is_what_the_player_played() -> None:
     coordinator, _processor, player, _capture = _make_coordinator()
     player.plays_on_feed = False
 
-    async def scenario() -> tuple[int, np.ndarray]:
-        coordinator.source.start()
-        coordinator.sink.feed(np.arange(1600, dtype=np.int16).tobytes())
-        before = len(coordinator._far)
-        player.on_played(np.arange(800, dtype=np.int16))
-        return before, coordinator._far.copy()
-
-    before, after = run(scenario())
-    assert before == 0
-    assert np.array_equal(after, np.arange(800, dtype=np.int16))
-
-
-def test_the_reference_is_kept_only_while_the_mic_listens() -> None:
-    """What plays before the source starts is dropped, so no backlog puts the reference seconds
-    ahead of its echo; once listening, every block is kept; stopping drops what is left."""
-    coordinator, _processor, player, _capture = _make_coordinator()
-    player.on_played(
-        np.full(800, 5, dtype=np.int16)
-    )  # the voice's silence before the mic
+    coordinator.sink.feed(np.arange(1600, dtype=np.int16).tobytes())
     assert len(coordinator._far) == 0
 
-    async def scenario() -> tuple[np.ndarray, int]:
-        coordinator.source.start()
-        player.on_played(np.zeros(160, dtype=np.int16))
-        player.on_played(np.full(160, 9, dtype=np.int16))
-        kept = coordinator._far.copy()
-        coordinator.source.stop()
-        player.on_played(np.full(160, 9, dtype=np.int16))
-        return kept, len(coordinator._far)
-
-    kept, after_stop = run(scenario())
-    assert kept.tolist() == [0] * 160 + [9] * 160
-    assert after_stop == 0
+    player.on_played(np.arange(800, dtype=np.int16))
+    assert np.array_equal(coordinator._far, np.arange(800, dtype=np.int16))
 
 
 def test_close_closes_the_player() -> None:
@@ -233,14 +205,13 @@ def _player(rate: int = 1000) -> tuple[ContinuousPlayer, FakeStream, list[np.nda
 
 
 def test_the_player_plays_what_is_fed_and_silence_between() -> None:
-    """One stream, started at once: a fed chunk goes out block by block, and every block is handed
-    to `on_played`, the silence too — the reference is what went out, gaps included."""
+    """One stream, started at once: a fed chunk goes out block by block, each block handed to
+    `on_played`; with nothing queued between utterances it plays silence and reports nothing."""
     player, stream, played = _player()
     assert stream.active
 
     assert not stream.pull(10).any()  # silence before anything is fed
-    assert [b.tolist() for b in played] == [[0] * 10]
-    played.clear()
+    assert played == []
 
     player.feed(
         np.arange(1, 51, dtype=np.int16).tobytes()
@@ -250,11 +221,27 @@ def test_the_player_plays_what_is_fed_and_silence_between() -> None:
     last = stream.pull(30)
     assert np.array_equal(last[:20], np.arange(31, 51)) and not last[20:].any()
     assert [len(b) for b in played] == [30, 30]
-    assert np.array_equal(
-        played[1], last
-    )  # the block's silent tail is reported as played
+    player.drain()  # the utterance is over
     assert not stream.pull(10).any()  # silence again
-    assert [len(b) for b in played] == [30, 30, 10] and not played[2].any()
+    assert len(played) == 2
+
+
+def test_a_gap_inside_an_utterance_is_reported_the_silence_between_is_not() -> None:
+    """The TTS stream running late mid-utterance leaves the queue empty: the silence played then is
+    reported, so the reference keeps its place against the mic. Once `drain` has returned the
+    utterance is over, and the silence until the next one is not reported."""
+    player, stream, played = _player()
+    player.feed(np.full(20, 3, dtype=np.int16).tobytes())
+    stream.pull(20)
+    stream.pull(10)  # the stream late: silence, inside the utterance
+    player.feed(np.full(20, 4, dtype=np.int16).tobytes())
+    stream.pull(20)
+    assert [b.tolist() for b in played] == [[3] * 20, [0] * 10, [4] * 20]
+
+    player.drain()
+    played.clear()
+    stream.pull(10)  # between utterances
+    assert played == []
 
 
 def test_feed_blocks_until_the_queue_is_within_its_lead() -> None:
@@ -324,13 +311,14 @@ def test_source_reframes_chunk_into_160_sample_frames_paired_with_reference() ->
     (real reference while it lasts, silence once exhausted); output preserves chunk length."""
     coordinator, processor, _player, capture = _make_coordinator()
 
-    # 320 reference samples (two frames' worth) played once listening, before the mic chunk arrives.
+    # Buffer 320 reference samples (two frames' worth) via the sink before the mic chunk arrives.
     reference = np.arange(1, 321, dtype=np.int16)  # 1..320, all non-zero
+    coordinator.sink.feed(reference.tobytes())
+
     near = np.full(1600, 7, dtype=np.int16)
 
     async def scenario() -> bytes:
         out_queue = coordinator.source.start()
-        coordinator.sink.feed(reference.tobytes())
         await capture.push(near.tobytes())
         return await asyncio.wait_for(out_queue.get(), timeout=1.0)
 
