@@ -99,6 +99,12 @@ wica-interaction = "wica_interaction.app.main:main"
 # The capabilities a config can define, found by type name when a config lists them
 # (specs/capability.md): each a `Capability` subclass. Another package adds one by declaring it in
 # this group.
+# The body types a config can name (specs/device.md, "Bodies a config can define"). The bracket
+# names the extra the body needs, which the loader's message repeats when it is not installed.
+[project.entry-points."wica_interaction.embodiments"]
+computer = "wica_interaction.embodiments.computer:ComputerEmbodiment"
+reachy = "wica_interaction.embodiments.reachy:ReachyEmbodiment [reachy]"
+
 [project.entry-points."wica_interaction.capabilities"]
 hearing = "wica_interaction.capabilities.hearing:HearingCapability"
 hand_signs = "wica_interaction.capabilities.hand_signs:HandSignsCapability"

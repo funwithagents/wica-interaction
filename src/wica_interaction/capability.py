@@ -16,7 +16,6 @@ app naming it.
 
 from __future__ import annotations
 
-import importlib.metadata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
@@ -36,9 +35,6 @@ if TYPE_CHECKING:
     from wica_interaction.voice import Voice
 
 D = TypeVar("D", bound=Device)
-
-# The entry point group a package declares its capability types under.
-ENTRY_POINT_GROUP = "wica_interaction.capabilities"
 
 # How a producer writes one of its capability's World entries: `deliver(key, value)`. The lifecycle
 # builds it (system.py): it accepts the capability's declared keys only and drops a write while the
@@ -192,29 +188,3 @@ class BuildContext:
         slot is built over. ``LookupError`` when the slot is empty (its device failed to open) or
         holds another kind."""
         return self.embodiment.device(slot, kind)
-
-
-def load_types() -> dict[str, type[Capability]]:
-    """The capabilities a config can define, by type name, from the ``wica_interaction.capabilities``
-    entry points. An entry that fails to load, or that is not a ``Capability`` subclass with that
-    ``type_name``, is a ``ValueError`` naming it: a broken install must not pass for an unknown
-    type."""
-    types: dict[str, type[Capability]] = {}
-    for entry in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
-        try:
-            loaded = entry.load()
-        except Exception as exc:
-            raise ValueError(
-                f"capability type {entry.name!r} ({entry.value}) failed to load: {exc}"
-            ) from exc
-        if (
-            not isinstance(loaded, type)
-            or not issubclass(loaded, Capability)
-            or loaded.type_name != entry.name
-        ):
-            raise ValueError(
-                f"capability type {entry.name!r} ({entry.value}) is not a capability type "
-                f"named {entry.name!r}"
-            )
-        types[entry.name] = loaded
-    return types

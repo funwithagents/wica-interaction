@@ -26,6 +26,7 @@ from wica_interaction.config import (
 )
 from wica_interaction.embodiments.computer.config import ComputerConfig
 from wica_interaction.embodiments.reachy.config import ReachyConfig
+from wica_interaction.registry import Registry
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -559,13 +560,16 @@ def _with_recorder(name: str = "notes", definition: dict | None = None) -> dict:
     return config
 
 
-def test_a_type_parses_its_settings_and_sees_the_body(tmp_path: Path) -> None:
-    from wica_interaction.capability import load_types
+def _registry_with(recorder: type[Capability]) -> Registry:
+    """What is installed, plus a scripted class added from code under the name `recorder`."""
+    registry = Registry.installed()
+    registry.add_capability(recorder, name="recorder")
+    return registry
 
+
+def test_a_type_parses_its_settings_and_sees_the_body(tmp_path: Path) -> None:
     recorder, seen = _recorder()
-    cfg = _load(
-        tmp_path, _with_recorder(), types={**load_types(), "recorder": recorder}
-    )
+    cfg = _load(tmp_path, _with_recorder(), registry=_registry_with(recorder))
     ((settings, context),) = seen
     assert settings == {"level": 2}  # the definition's `config`, nothing else
     assert context.body.name == "laptop"
@@ -582,19 +586,9 @@ def test_an_unknown_type_names_the_installed_ones(tmp_path: Path) -> None:
 def test_a_type_raising_something_else_is_a_value_error_naming_it(
     tmp_path: Path,
 ) -> None:
-    from wica_interaction.capability import load_types
-
-    types = {**load_types(), "recorder": _recorder(KeyError("level"))[0]}
+    registry = _registry_with(_recorder(KeyError("level"))[0])
     with pytest.raises(ValueError, match="capability 'notes'"):
-        _load(tmp_path, _with_recorder(), types=types)
-
-
-def test_the_apps_own_types_are_found_by_entry_point() -> None:
-    from wica_interaction.capability import load_types
-
-    types = load_types()
-    assert {"hearing", "hand_signs"} <= set(types)
-    assert types["hearing"].type_name == "hearing"
+        _load(tmp_path, _with_recorder(), registry=registry)
 
 
 # --- A body's package is imported only for its own file ----------------------------------------------
@@ -603,8 +597,11 @@ def test_the_apps_own_types_are_found_by_entry_point() -> None:
 def test_a_body_whose_extra_is_missing_is_a_value_error_naming_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(sys.modules, "wica_interaction.embodiments.reachy.config", None)
-    with pytest.raises(ValueError, match=r"install wica-interaction\[reachy\]"):
+    monkeypatch.setitem(sys.modules, "wica_interaction.embodiments.reachy", None)
+    with pytest.raises(
+        ValueError,
+        match=r"the reachy embodiment needs the 'reachy' extra \(install wica-interaction\[reachy\]\)",
+    ):
         _load(tmp_path, _robot_file())
     # A computer file never touches it.
     assert isinstance(_load(tmp_path, _computer_file()).body, ComputerConfig)

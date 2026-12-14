@@ -14,7 +14,6 @@ that body's extra — and each activated capability's ``config`` to its class.
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
 from collections.abc import Mapping, Sequence
@@ -23,12 +22,9 @@ from typing import Any
 
 from wica.config import WicaConfig
 
-from wica_interaction.capability import (
-    BodyConfig,
-    Capability,
-    ParseContext,
-    load_types,
-)
+from wica_interaction.capability import BodyConfig, Capability, ParseContext
+from wica_interaction.embodiment import Embodiment
+from wica_interaction.registry import Registry
 
 # The top-level keys a config may carry.
 SECTIONS = frozenset(
@@ -58,44 +54,6 @@ _ACTIVATED_BODY_KEYS = frozenset({"name", "capabilities"})
 # The capability the app builds always, which a file cannot define.
 PAGE = "page"
 
-
-@dataclass(frozen=True)
-class Body:
-    """One embodiment type the app can run in: what a definition's ``type`` names, and what it
-    takes.
-
-    ``config_module`` exposes ``from_definition(name, config, *, capabilities, path)``;
-    ``embodiment_module`` the embodiment class ``embodiment_class``. ``provides`` is the type's
-    catalogue, the capabilities it can provide, and ``requires`` which of them need another."""
-
-    type_name: str
-    extra: str
-    config_module: str
-    embodiment_module: str
-    embodiment_class: str
-    provides: tuple[str, ...]
-    requires: Mapping[str, tuple[str, ...]]
-
-
-COMPUTER = Body(
-    type_name="computer",
-    extra="computer",
-    config_module="wica_interaction.embodiments.computer.config",
-    embodiment_module="wica_interaction.embodiments.computer.embodiment",
-    embodiment_class="ComputerEmbodiment",
-    provides=(),
-    requires={},
-)
-REACHY = Body(
-    type_name="reachy",
-    extra="reachy",
-    config_module="wica_interaction.embodiments.reachy.config",
-    embodiment_module="wica_interaction.embodiments.reachy.embodiment",
-    embodiment_class="ReachyEmbodiment",
-    provides=("speech", "robot_control", "people", "tracking"),
-    requires={"tracking": ("people",)},
-)
-BODIES: tuple[Body, ...] = (COMPUTER, REACHY)
 
 # The body of a file with `wica` alone: the computer, at its defaults, with nothing activated.
 _DEFAULT_BODY = "computer"
@@ -127,9 +85,20 @@ class WicaInteractionConfig:
     base_dir: str
     # The persona file, absolute (``None``: no persona); read when the agent is built.
     persona_file: str | None = None
+    # The class the body's `type` names: `body_type.from_config(body)` constructs the body.
+    body_type: type[Embodiment] | None = None
     # The activated definitions the body's own capability of their type replaces: checked, not
     # built (specs/device.md, "What is active").
     set_aside: tuple[str, ...] = ()
+
+    def embodiment(self) -> Embodiment:
+        """The body this config describes, constructed through its class (no I/O: whoever runs
+        it enters it)."""
+        if self.body_type is None:
+            raise ValueError(
+                "this config names no body type to construct its body from"
+            )
+        return self.body_type.from_config(self.body)
 
     @classmethod
     def from_dict(
@@ -137,18 +106,18 @@ class WicaInteractionConfig:
         data: Mapping[str, Any],
         *,
         base_dir: str | None = None,
-        types: Mapping[str, type[Capability]] | None = None,
+        registry: Registry | None = None,
         source: str | None = None,
     ) -> WicaInteractionConfig:
         """From an already-parsed document. A document has no location of its own, so relative
         paths (``persona_file``, WICA's) resolve against *base_dir* (the working directory when
-        ``None``). *source* names it in error messages (a host's file and section, say);
-        *types* replaces the installed capability classes (a test seam)."""
+        ``None``). *source* names it in error messages (a host's file and section, say).
+        *registry* is where each ``type`` finds its class: the installed one when ``None``."""
         return _from_document(
             data,
             base_dir=base_dir if base_dir is not None else ".",
             path=source if source is not None else "<config>",
-            types=types,
+            registry=registry,
         )
 
     @classmethod
@@ -157,24 +126,24 @@ class WicaInteractionConfig:
         text: str,
         *,
         base_dir: str | None = None,
-        types: Mapping[str, type[Capability]] | None = None,
+        registry: Registry | None = None,
         source: str | None = None,
     ) -> WicaInteractionConfig:
         """From a JSON string: like ``from_dict``, a key written twice refused."""
         where = source if source is not None else "<config>"
         return cls.from_dict(
-            _parse_json(text, where), base_dir=base_dir, types=types, source=where
+            _parse_json(text, where), base_dir=base_dir, registry=registry, source=where
         )
 
     @classmethod
     def from_json_file(
-        cls, path: str, *, types: Mapping[str, type[Capability]] | None = None
+        cls, path: str, *, registry: Registry | None = None
     ) -> WicaInteractionConfig:
         """From a JSON file, its relative paths resolving against the file's directory."""
         return cls.from_dict(
             read_config_file(path),
             base_dir=os.path.dirname(path),
-            types=types,
+            registry=registry,
             source=path,
         )
 
@@ -220,10 +189,6 @@ def _parse_json(text: str, path: str) -> dict[str, Any]:
     return data
 
 
-def body_named(type_name: str) -> Body | None:
-    return next((body for body in BODIES if body.type_name == type_name), None)
-
-
 def _definition_problems(kind: str, name: str, definition: Any) -> list[str]:
     """What is wrong with one definition: an object with a ``type`` (a string) and an optional
     ``config`` (an object), nothing else."""
@@ -257,13 +222,17 @@ def _names(value: Any, where: str, problems: list[str]) -> list[str]:
     return value
 
 
-def config_problems(data: Mapping[str, Any]) -> list[str]:
+def config_problems(
+    data: Mapping[str, Any], *, registry: Registry | None = None
+) -> list[str]:
     """What is wrong with the shape of *data*, in plain words; empty when nothing is.
 
-    Everything that needs no library: the keys, the definitions, the one embodiment, what
-    ``activated`` names, the rules across the body and the capabilities (specs/configuration.md,
-    "Rules"). The rules that read the body's own config are its package's (``from_definition``).
-    An absent key and one set to ``null`` are alike."""
+    The keys, the definitions, the one embodiment, what ``activated`` names, the rules across the
+    body and the capabilities (specs/configuration.md, "Rules"). The body's catalogue is its
+    class's, found in *registry* (the installed one when ``None``). The rules that read the
+    body's own config are its class's (``parse``). An absent key and one set to ``null`` are
+    alike."""
+    registry = registry if registry is not None else Registry.installed()
     problems: list[str] = []
     old = [key for key in data if key in _OLD_SECTIONS]
     if old:
@@ -321,13 +290,18 @@ def config_problems(data: Mapping[str, Any]) -> list[str]:
         problems.append("'page' cannot be defined: the app builds it always")
     if problems:
         return problems
-    body = body_named(definition["type"])
-    if body is None:
-        known = ", ".join(repr(b.type_name) for b in BODIES)
+    if definition["type"] not in registry.embodiment_names:
+        known = ", ".join(repr(n) for n in registry.embodiment_names) or "none"
         problems.append(
             f"embodiment {body_name!r} has an unknown type {definition['type']!r} "
-            f"(known: {known})"
+            f"(installed: {known})"
         )
+        return problems
+    try:
+        body = registry.embodiment(definition["type"])
+    except ValueError as exc:
+        # Its class cannot be loaded (its extra is not installed), or two packages declare it.
+        problems.append(str(exc))
         return problems
 
     if not isinstance(activated, Mapping):
@@ -394,15 +368,16 @@ def _from_document(
     *,
     base_dir: str,
     path: str,
-    types: Mapping[str, type[Capability]] | None,
+    registry: Registry | None,
 ) -> WicaInteractionConfig:
     """Build the config from an already-parsed document: refuse a broken shape or rule, build
-    WICA's config, hand the body's ``config`` and its activated capabilities to its package, then
-    each activated definition's ``config`` to its class's ``parse`` (*types*, or the installed
-    entry points when ``None``). *base_dir* locates relative paths; *path* names the document in
-    messages. Raises ``ValueError`` for anything wrong with it — and for a body whose extra is not
-    installed — so the entry point has one thing to catch."""
-    problems = config_problems(data)
+    WICA's config, hand the body's ``config`` and its activated capabilities to its class, then
+    each activated definition's ``config`` to its class's ``parse``, each class found in
+    *registry* (the installed one when ``None``). *base_dir* locates relative paths; *path* names
+    the document in messages. Raises ``ValueError`` for anything wrong with it — and for a body
+    whose extra is not installed — so the entry point has one thing to catch."""
+    registry = registry if registry is not None else Registry.installed()
+    problems = config_problems(data, registry=registry)
     if problems:
         raise ValueError(f"config file {path!r}: {problems[0]}")
     wica = WicaConfig.from_dict(dict(data["wica"]), base_dir=base_dir)
@@ -413,13 +388,16 @@ def _from_document(
         else None
     )
 
-    embodiments = data.get("embodiments") or {_DEFAULT_BODY: {"type": "computer"}}
+    embodiments: Mapping[str, Mapping[str, Any]] = data.get("embodiments") or {
+        _DEFAULT_BODY: {"type": "computer"}
+    }
     ((body_name, definition),) = embodiments.items()
-    body = body_named(definition["type"])
-    assert body is not None  # config_problems refused an unknown type
+    try:
+        body_type = registry.embodiment(definition["type"])
+    except ValueError as exc:
+        raise ValueError(f"config file {path!r}: {exc}") from exc
     activated = data.get("activated") or {}
-    module = import_body(body, body.config_module)
-    body_config = module.from_definition(
+    body_config = body_type.parse(
         body_name,
         definition.get("config") or {},
         capabilities=tuple(
@@ -433,17 +411,21 @@ def _from_document(
     definitions: list[CapabilityDefinition] = []
     set_aside: list[str] = []
     if names:
-        installed = types if types is not None else load_types()
         context = ParseContext(path=path, body=body_config)
         for name in names:
             kind = defined[name]["type"]
-            capability_type = installed.get(kind)
-            if capability_type is None:
-                known = ", ".join(repr(k) for k in sorted(installed)) or "none"
+            if kind not in registry.capability_names:
+                known = ", ".join(repr(k) for k in registry.capability_names) or "none"
                 raise ValueError(
                     f"config file {path!r}: capability {name!r} has an unknown type {kind!r} "
                     f"(installed: {known})"
                 )
+            try:
+                capability_type = registry.capability(kind)
+            except ValueError as exc:
+                raise ValueError(
+                    f"config file {path!r}: capability {name!r}: {exc}"
+                ) from exc
             try:
                 parsed = capability_type.parse(
                     dict(defined[name].get("config") or {}), context
@@ -468,6 +450,7 @@ def _from_document(
         capabilities=tuple(definitions),
         base_dir=base_dir,
         persona_file=persona_file,
+        body_type=body_type,
         set_aside=tuple(set_aside),
     )
 
@@ -490,19 +473,6 @@ def _check_needs(
                 f"config file {path!r}: capability {name!r} needs a {kind.__name__} in the "
                 f"{slot} slot; embodiment {body.name!r} fills it with a {filled.__name__}"
             )
-
-
-def import_body(body: Body, module: str) -> Any:
-    """Import *module* of *body*'s package; a failed import is a ``ValueError`` naming the extra.
-
-    The body's package imports its library at the top, so this is where a missing extra shows."""
-    try:
-        return importlib.import_module(module)
-    except ImportError as exc:
-        raise ValueError(
-            f"the {body.type_name} body needs the '{body.extra}' extra "
-            f"(install wica-interaction[{body.extra}]): {exc}"
-        ) from exc
 
 
 def config_keys(

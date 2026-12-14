@@ -31,10 +31,13 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from wica import Wica
 from wica.config import ConfigError, MissingSecretError
 
+from wica_interaction.capability import BuildContext
+
 if TYPE_CHECKING:
     from wica.config import WicaConfig
 
     from wica_interaction.capability import Capability, Deliver
+    from wica_interaction.config import WicaInteractionConfig
     from wica_interaction.embodiment import Embodiment, Voice
     from wica_interaction.latency import EffectStart, LatencyCollector
 
@@ -80,6 +83,80 @@ class Session:
         self._closed = False
 
     # --- Building --------------------------------------------------------------------------------
+
+    @classmethod
+    def from_config(
+        cls,
+        config: WicaInteractionConfig,
+        *,
+        embodiment: Embodiment | None = None,
+        latency: LatencyCollector | None = None,
+    ) -> Session:
+        """What *config* describes, built (specs/session.md, "A session from a config"): the body
+        entered, its activated capabilities and each activated definition built and added, the
+        agent with the config's persona. Entered and wired, **not started**; nothing is added
+        that the config does not name (a page's capability, an app's own: the caller adds them
+        before ``start()``).
+
+        *embodiment* is the body to enter, for a caller that changed it first (its devices added
+        or removed); by default the one the config describes, constructed through its class.
+        Each failure is one line in ``missing``, the rest up."""
+        session = cls(latency=latency)
+        # What a definition needs on this thread before the body and any worker thread: the hand
+        # models' imports for `hand_signs` (specs/capability.md, "Capabilities a config can
+        # define").
+        for definition in config.capabilities:
+            definition.type.prepare(definition.settings)
+
+        session.enter(embodiment if embodiment is not None else config.embodiment())
+        built = session._build(config)
+
+        # The agent: its persona, read here; then each capability added, which wires it.
+        try:
+            persona = _read_persona(config.persona_file)
+        except ConfigError as exc:
+            session.missing.append(f"Agent: {exc}")
+        else:
+            session.init_agent(config.wica, persona=persona)
+        for section, capability in built:
+            session.add(capability, section=section)
+        return session
+
+    def _build(self, config: WicaInteractionConfig) -> list[tuple[str, Capability]]:
+        """The activated capabilities of *config*, in order, each with the name of its prompt
+        section: the body's (taken from what it provides, their sections named after the body,
+        since a definition may share a capability's name), then each activated definition built
+        through its class's ``from_definition``. Without a body, none: they are built over it."""
+        body = self.embodiment
+        if body is None:
+            return []
+        provided = {c.name: c for c in body.capabilities()}
+        # A body capability the body did not provide degraded inside it: its line is in `missing`.
+        built: list[tuple[str, Capability]] = [
+            (f"{config.body.name}.{name}", provided[name])
+            for name in config.body.capabilities
+            if name in provided
+        ]
+        context = BuildContext(
+            embodiment=body,
+            loop=self.loop,
+            latency=self.latency,
+            base_dir=config.base_dir,
+        )
+        for definition in config.capabilities:
+            name = definition.name
+            try:
+                built.append(
+                    (
+                        name,
+                        definition.type.from_definition(
+                            name, definition.settings, context
+                        ),
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
+                self.missing.append(f"{name}: {exc}")
+        return built
 
     def enter(self, embodiment: Embodiment) -> bool:
         """Enter *embodiment* on the loop. Any exception is one ``<display_name>: …`` line and no
@@ -305,3 +382,15 @@ def _command_name(command: Any) -> str:
     """The name WICA registers *command* under: a ``Command``'s own, else the callable's."""
     name = getattr(command, "name", None)
     return name if isinstance(name, str) else command.__name__
+
+
+def _read_persona(path: str | None) -> str:
+    """The persona file's text, ``""`` without one; an unreadable file is a ``ConfigError``
+    naming it, the agent's degrade (specs/app.md, "Wiring and lifecycle")."""
+    if path is None:
+        return ""
+    try:
+        with open(path, encoding="utf-8") as file:
+            return file.read()
+    except OSError as exc:
+        raise ConfigError(f"could not read persona file {path}: {exc}") from exc

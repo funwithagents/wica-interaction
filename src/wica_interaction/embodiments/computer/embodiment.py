@@ -17,8 +17,8 @@ import asyncio
 import logging
 import threading
 import time
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
@@ -48,6 +48,7 @@ from wica_interaction.embodiments.computer.config import (
     CameraConfig,
     ComputerConfig,
     SpeakerConfig,
+    from_definition,
 )
 
 if TYPE_CHECKING:
@@ -362,6 +363,8 @@ class ComputerEmbodiment(Embodiment):
     devices only, its microphone, its speakers and its webcam, each unless its section turns it
     off. It provides no capability of its own."""
 
+    type_name = "computer"
+
     def __init__(
         self,
         config: ComputerConfig,
@@ -420,3 +423,19 @@ class ComputerEmbodiment(Embodiment):
         capture and its pump."""
         if self._coordinator is not None:
             self._coordinator.close()
+
+    @classmethod
+    def parse(
+        cls,
+        name: str,
+        config: Mapping[str, Any],
+        *,
+        capabilities: tuple[str, ...],
+        path: str,
+    ) -> ComputerConfig:
+        """Its definition's *config*, checked when the file loads (``computer/config.py``)."""
+        return from_definition(name, config, capabilities=capabilities, path=path)
+
+    @classmethod
+    def from_config(cls, config: ComputerConfig) -> ComputerEmbodiment:
+        return cls(config)

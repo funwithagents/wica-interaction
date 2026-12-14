@@ -1,20 +1,20 @@
 """The app's wiring + lifecycle, written against an embodiment and its capabilities.
 
-Stands up the WICA agent around whatever [Embodiment](embodiment.py) the entry point hands it — the
-computer it runs on, a Reachy Mini — and the [capabilities](capability.py) the config activates, on
-a [Session](session.py), the library's assembly: each capability is data, added to the session in
+Stands up the WICA agent around whatever [Embodiment](../embodiment.py) the entry point hands it —
+the computer it runs on, a Reachy Mini — and the [capabilities](../capability.py) the config
+activates, on a [Session](../session.py), the library's assembly: each capability is data, added to the session in
 the order ``activated`` gives (the body's first, then the app's, the page last), which wires it
 without this module knowing what any of them is. The Gradio presentation layer (the page, the
-presenters it owns, the live views) lives in [app_ui.py](app_ui.py). See specs/app.md,
+presenters it owns, the live views) lives in [ui.py](ui.py). See specs/app.md,
 specs/capability.md and specs/session.md.
 
 The composition follows WICA's conversation demo — **build → UI → start → launch → close**:
 
-- ``build_system(config, embodiment)`` — no Gradio: creates the session (its loop), *enters* the
-  embodiment on it, builds the capabilities (the body's, then each top-level one through its type),
-  builds the agent, then adds each capability to the session — its entries, Commands, guards,
-  prompt section, output and effects — and the page.
-- ``build_ui(system)`` — the Gradio page (in [app_ui.py](app_ui.py)).
+- ``build_system(config, embodiment)`` — no Gradio: ``Session.from_config``, the library's build
+  (the session and its loop, the embodiment *entered* on it, the capabilities built, the agent,
+  each capability added — its entries, Commands, guards, prompt section, output and effects),
+  then the page's capability.
+- ``build_ui(system)`` — the Gradio page (in [ui.py](ui.py)).
 - ``run_app(description, load)`` — parse ``--config``, ``load`` it, build, then ``_serve`` — UI,
   start and launch, all inside the one ``try`` whose ``finally`` runs ``_shutdown``.
 
@@ -32,14 +32,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from wica import Wica
-from wica.config import ConfigError
 
 from wica_interaction.app.ui import build_ui
 from wica_interaction.capabilities.hand_signs.capability import HandSignsCapability
 from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
 from wica_interaction.capabilities.hearing.capability import HearingCapability
 from wica_interaction.capabilities.page.capability import PageCapability, TypedText
-from wica_interaction.capability import BuildContext, Capability
 from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.latency import LatencyCollector, install_tracing
@@ -105,41 +103,19 @@ def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSy
     """Stand up the whole system from *config* and *embodiment* on a ``Session`` — the build step
     of ``run_app``, minus the UI and starting.
 
-    The session owns a fresh event loop (run in a daemon thread) and injects it into ``Wica.init``.
-    Each activated definition's class first ``prepare``s it, on this thread. The embodiment is **entered on the loop** here; **any** exception degrades to *no embodiment*
-    (the banner gets ``<display_name>: <exc>``, and nothing that needs a body is built). Then the
-    capabilities, in the order ``activated`` gives (specs/capability.md, "Lifecycle"): the body's
-    from ``embodiment.capabilities()``, then each definition through its class's
-    ``from_definition`` — a raise
-    is a ``<name>: …`` banner line. Once the agent is built, each is added to the session, which
-    wires it (specs/session.md); then the page.
+    The build itself is the library's, ``Session.from_config`` (specs/session.md, "A session from
+    a config"): the session owns a fresh event loop, each activated definition is prepared, the
+    embodiment is **entered on the loop** (any exception degrades to *no embodiment*), the
+    capabilities are built in the order ``activated`` gives, the agent is built and each
+    capability is added, which wires it. What the app adds is its own: the latency view's
+    collection, and the page's capability, last.
     """
     latency = LatencyCollector()
-    session = Session(latency=latency)
-
-    # What a definition needs on this thread before the body and any worker thread: the hand
-    # models' imports for `hand_signs` (specs/capability.md, "Lifecycle").
-    for definition in config.capabilities:
-        definition.type.prepare(definition.settings)
-
-    # --- The body: entered on the app loop. Any failure is "no embodiment". -----------------
-    session.enter(embodiment)
-
-    # --- The latency view's collection, before the agent so its first spans are seen. --------
-    session.missing.extend(install_tracing(latency))
-
-    # --- The capabilities: the body's, then the app's. ---------------------------------------
-    capabilities = _build_capabilities(config, session)
-
-    # --- The agent: its persona, read here; then each capability added, which wires it. -----
-    try:
-        persona = _read_persona(config.persona_file)
-    except ConfigError as exc:
-        session.missing.append(f"Agent: {exc}")
-    else:
-        session.init_agent(config.wica, persona=persona)
-    for section, capability in capabilities:
-        session.add(capability, section=section)
+    # The latency view's collection, installed before the agent exists so its first spans are
+    # seen.
+    tracing = install_tracing(latency)
+    session = Session.from_config(config, embodiment=embodiment, latency=latency)
+    session.missing.extend(tracing)
     page = PageCapability(has_output=session.output is not None)
     session.add(page, section="page")
 
@@ -162,57 +138,6 @@ def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSy
         typed=page.typed,
         session=session,
     )
-
-
-def _build_capabilities(
-    config: WicaInteractionConfig, session: Session
-) -> list[tuple[str, Capability]]:
-    """The activated capabilities, in order, each with the name of its prompt section: the body's
-    (``config.body.capabilities``, taken from what it provides, their sections named after the
-    body, since a definition may share a capability's name), then each activated definition built
-    through its class's ``from_definition``. The ``requires`` check and the one output are the session's, as each is
-    added (specs/session.md)."""
-    body = session.embodiment
-    if body is None:
-        # Without a body, nothing is built over it (its line is in `missing` already).
-        return []
-    provided = {c.name: c for c in body.capabilities()}
-    # A body capability the body did not provide degraded inside it: its line is in `missing`.
-    built: list[tuple[str, Capability]] = [
-        (f"{config.body.name}.{name}", provided[name])
-        for name in config.body.capabilities
-        if name in provided
-    ]
-    for definition in config.capabilities:
-        name = definition.name
-        context = BuildContext(
-            embodiment=body,
-            loop=session.loop,
-            latency=session.latency,
-            base_dir=config.base_dir,
-        )
-        try:
-            built.append(
-                (
-                    name,
-                    definition.type.from_definition(name, definition.settings, context),
-                )
-            )
-        except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
-            session.missing.append(f"{name}: {exc}")
-    return built
-
-
-def _read_persona(path: str | None) -> str:
-    """The persona file's text, ``""`` without one; an unreadable file is a ``ConfigError``
-    naming it, the agent's degrade (specs/app.md, "Wiring and lifecycle")."""
-    if path is None:
-        return ""
-    try:
-        with open(path, encoding="utf-8") as file:
-            return file.read()
-    except OSError as exc:
-        raise ConfigError(f"could not read persona file {path}: {exc}") from exc
 
 
 def _start(system: AppSystem) -> None:

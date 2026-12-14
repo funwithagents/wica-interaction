@@ -1,6 +1,7 @@
 ---
 code:
   - src/wica_interaction/session.py
+  - src/wica_interaction/registry.py
   - src/wica_interaction/capability.py
   - src/wica_interaction/capabilities/hearing/capability.py
   - src/wica_interaction/capabilities/hand_signs/capability.py
@@ -10,6 +11,7 @@ code:
   - src/wica_interaction/embodiments/reachy/embodiment.py
 tests:
   - tests/test_session.py
+  - tests/test_registry.py
   - tests/capabilities/hearing/test_hearing.py
   - tests/capabilities/hand_signs/test_hand_signs.py
   - tests/app/test_system.py

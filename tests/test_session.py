@@ -18,7 +18,9 @@ from wica.contrib.gradio import ReactionLog
 from tests.fakes import (
     FakeASREngine,
     FakeEmbodiment,
+    FakeMicrophoneDevice,
     ScriptedInput,
+    app_config,
     asr_factory,
     scripted_wica_config,
 )
@@ -272,3 +274,108 @@ def test_close_stops_producers_in_reverse_before_the_body_exits() -> None:
     assert log == ["input.stop", "input.stop", "embodiment.exit"]
     assert (second.stopped, first.stopped) == (1, 1)
     assert _wait_until(lambda: not session.loop.is_running())
+
+
+# --- A session from a config (specs/session.md, "A session from a config") -----------------------
+
+
+def test_from_config_builds_what_the_config_names_and_does_not_start_it() -> None:
+    """The body entered, its capabilities first, then the definitions, the agent with the
+    config's persona; nothing the config does not name (no page), and nothing started."""
+    body = FakeEmbodiment()
+    asr = FakeASREngine()
+    config = app_config(
+        scripted_wica_config([]),
+        body=body,
+        hearing=_asr_config(),
+        asr=asr,
+        persona="You are a careful host.",
+    )
+    session = Session.from_config(config, embodiment=body)
+    try:
+        assert session.embodiment is body and body.entered
+        assert [a.capability.name for a in session.capabilities] == [
+            "speech",
+            "actions",
+            "hearing",
+        ]
+        assert session.missing == []
+        assert session.wica is not None
+        assert "You are a careful host." in session.wica.agent.system_prompt
+        # The body's sections are named after it, a definition's after the definition.
+        assert list(dict(session.wica.prompt_sections)) == ["hearing"]
+        assert session.find(PageCapability) is None
+        assert not asr.started
+    finally:
+        session.close()
+
+
+def test_from_config_constructs_the_body_the_config_describes() -> None:
+    """Without a body handed over, the one the config names, through its class."""
+
+    built: list[Any] = []
+
+    class _Rig(FakeEmbodiment):
+        type_name = "rig"
+
+        @classmethod
+        def parse(cls, name: str, config: Any, *, capabilities: Any, path: str) -> Any:
+            return config
+
+        @classmethod
+        def from_config(cls, config: Any) -> _Rig:
+            built.append(config)
+            return cls(voice=False, commands=())
+
+    config = app_config(scripted_wica_config([]))
+    config.body_type = _Rig
+    session = Session.from_config(config)
+    try:
+        assert built == [config.body]
+        assert isinstance(session.embodiment, _Rig) and session.embodiment.entered
+    finally:
+        session.close()
+
+
+def test_from_config_gives_a_device_added_from_code_to_the_capability_that_needs_it() -> (
+    None
+):
+    """A body the app changed first is the one entered: `hearing` reads the microphone the app
+    put in its slot."""
+    body = FakeEmbodiment(devices=("camera", "speaker"))
+    mine = FakeMicrophoneDevice()
+    body.add_device("microphone", mine)
+    asr = FakeASREngine()
+    config = app_config(
+        scripted_wica_config([]), body=body, hearing=_asr_config(), asr=asr
+    )
+    session = Session.from_config(config, embodiment=body)
+    try:
+        assert session.find(HearingCapability) is not None
+        assert len(mine.asked) == 1  # its source is the one the recognizer reads
+    finally:
+        session.close()
+
+
+def test_from_config_degrades_one_part_at_a_time(tmp_path: Any) -> None:
+    """A definition that fails to build, a persona file that cannot be read: one line each, the
+    rest up."""
+    body = FakeEmbodiment()
+    config = app_config(
+        scripted_wica_config([]),
+        body=body,
+        extra=(("hearing", HearingCapability, _asr_config()),),  # the real recognizer
+        persona_path=str(tmp_path / "no-such-persona.md"),
+    )
+    session = Session.from_config(config, embodiment=body)
+    try:
+        assert any(line.startswith("hearing:") for line in session.missing)
+        assert any(line.startswith("Agent:") for line in session.missing)
+        assert session.wica is None
+        # The body and its own capabilities are there all the same.
+        assert [a.capability.name for a in session.capabilities] == [
+            "speech",
+            "actions",
+        ]
+    finally:
+        session.close()

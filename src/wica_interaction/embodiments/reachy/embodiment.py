@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from typing import Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
@@ -43,7 +44,7 @@ from wica_interaction.embodiment import (
     Embodiment,
     EmbodimentView,
 )
-from wica_interaction.embodiments.reachy.config import ReachyConfig
+from wica_interaction.embodiments.reachy.config import ReachyConfig, from_definition
 from wica_interaction.embodiments.reachy.people import PeopleCapability, PeopleInput
 from wica_interaction.embodiments.reachy.robot_control import (
     RobotControl,
@@ -260,6 +261,15 @@ class ReachyEmbodiment(Embodiment):
     the body stays up.
     """
 
+    type_name = "reachy"
+    provides: ClassVar[Sequence[str]] = (
+        "speech",
+        "robot_control",
+        "people",
+        "tracking",
+    )
+    requires: ClassVar[Mapping[str, Sequence[str]]] = {"tracking": ("people",)}
+
     def __init__(
         self, config: ReachyConfig, *, bridge: ReachyMiniBridge | None = None
     ) -> None:
@@ -398,3 +408,20 @@ class ReachyEmbodiment(Embodiment):
         if self._bridge is None:
             return EmbodimentView()
         return robot_view(self._bridge, people=self._people is not None)
+
+    @classmethod
+    def parse(
+        cls,
+        name: str,
+        config: Mapping[str, Any],
+        *,
+        capabilities: tuple[str, ...],
+        path: str,
+    ) -> ReachyConfig:
+        """Its definition's *config*, the bridge's, checked when the file loads
+        (``reachy/config.py``)."""
+        return from_definition(name, config, capabilities=capabilities, path=path)
+
+    @classmethod
+    def from_config(cls, config: ReachyConfig) -> ReachyEmbodiment:
+        return cls(config)
