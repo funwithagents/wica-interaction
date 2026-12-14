@@ -96,7 +96,7 @@ class SpeakerDevice(Device):
 - **`CameraDevice.feed(fps=…)`** returns the latest-value frame slot the hand stage samples ([gesture-input.md](gesture-input.md), "Frames come from the embodiment"), `fps` being the rate to deliver at if the camera can pace itself. `latest()` is the newest frame it published, `None` before the first: what a page shows.
 - **`SpeakerDevice`** is where a voice plays. Without a `sink`, a TTS engine plays through its own player on `output_device`. With one, it plays through the sink, which is how the computer's echo canceller takes its reference ([audio-processing.md](audio-processing.md), "Far-end path"); `bind_rate` gives the sink the engine's sample rate once it is known. `first_sound()` is the effect a voice declares for the latency view ([latency-view.md](latency-view.md), "`EffectStart`"), which only the speaker knows.
 
-The three kinds ship with WICA Interaction because its capabilities use them. A kind two packages must agree on has to live in a package both import.
+The three kinds ship with WICA Interaction, in the core, because its capabilities use them; `CameraFeed` and its adapter over a frame source, `StreamFeed`, live with them, since the camera devices of both bodies give one and `hand_signs` reads it ([project.md](project.md), "Layout"). A kind two packages must agree on has to live in a package both import.
 
 ## The embodiment
 
@@ -144,13 +144,13 @@ class Embodiment:
 
 ### Bodies a config can define
 
-A definition's `type` under `embodiments` names an `Embodiment` subclass that sets `type_name` and implements two classmethods, found by entry point: `[project.entry-points."wica_interaction.embodiments"]`, each entry naming its class. The app declares its own two there.
+A definition's `type` under `embodiments` names an `Embodiment` subclass that sets `type_name` and implements two classmethods, found by entry point: `[project.entry-points."wica_interaction.embodiments"]`, each entry naming its class. The app declares its own two there, and the registry is where a name finds its class ([session.md](session.md), "The registry").
 
 - **`parse(name, config, *, capabilities, path)` runs when the file loads** and returns the body's config: an object with its `name`, its activated `capabilities`, and `slots`, the slots this body will fill and their kinds (`{"microphone": MicrophoneDevice, …}`), read from the config so that a device turned off is not listed. It refuses an activated capability its config cannot serve, as today.
 - **`from_config(config)`** constructs the body, with no I/O. The entry point of the app calls it ([app.md](app.md), "Wiring and lifecycle").
 - **Required of a class that sets `type_name`**, checked where the class is defined, as for a capability class.
 - **The catalogue is `provides`**, and `requires` says which of its capabilities needs another (the robot's `tracking` needs `people`).
-- **A body whose package cannot be imported** refuses the file, naming the extra to install when its entry gives one (`reachy = "wica_interaction.reachy.embodiment:ReachyEmbodiment [reachy]"`).
+- **A body whose package cannot be imported** refuses the file, naming the extra to install when its entry gives one (`reachy = "wica_interaction.embodiments.reachy:ReachyEmbodiment [reachy]"`).
 - **An unknown type** refuses the file, naming the installed ones. `Body`, `BODIES` and `body_named` leave `config.py`.
 
 ### The computer

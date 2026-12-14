@@ -27,7 +27,9 @@ This spec makes WICA Interaction a **library first**:
 
 - a public **`Session`** holds the assembly: a body, the capabilities added to it, a WICA agent, one loop;
 - each capability is **built from code** by its class's constructor, with typed arguments (`HearingCapability(engine_config, mic=…)`), the class keeping its parts as attributes for a UI to read;
-- an entry can stay **out of the prompt** (`include_in_prompt`).
+- an entry can stay **out of the prompt** (`include_in_prompt`);
+- a **`Registry`** names what is installed, so a config's `type` finds its class;
+- **`Session.from_config`** builds a session from a config, so an app with a config does not copy the app's build.
 
 WICA Interaction's own app ([app.md](app.md)) is one consumer: it reads the config, builds the capabilities through their classes' `from_definition` ([capability.md](capability.md)), which ends in the same constructors, and runs a `Session` behind its own page. Another app composes the same pieces in code and builds its own page. The page is not built from the capabilities: each app writes its own.
 
@@ -40,6 +42,9 @@ WICA Interaction's own app ([app.md](app.md)) is one consumer: it reads the conf
 - **The session degrades like the app.** A body that cannot be entered, an agent that cannot be built: a line in `missing`, and the session goes on without it. Without an agent, a capability is still held (its parts are there for the page) but nothing is registered.
 - **The latency view is optional.** A session given a `LatencyCollector` attaches it to the agent and hands it the capabilities' effects. Installing the OpenTelemetry SDK stays the app's choice (`install_tracing`), since it is process-wide.
 - **A capability is built by its constructor; the config path ends there.** A capability a config can define also has `parse` and `from_definition` ([capability.md](capability.md), "Capabilities a config can define"), so an app driven by a config file and an app written in code build the same objects.
+- **The registry translates a name into a class, and nothing else.** A config holds type names; the class behind each is declared by the package that provides it, as an entry point. The registry is what is installed, read once.
+- **A name two packages declare is refused when it is used**, never resolved by install order.
+- **Building from a config is the library's.** The app's page aside, what `build_system` did is what any app with a config needs: it is `Session.from_config`. What a config cannot hold is added in code, on top.
 - **No Gradio pieces are shared yet.** The app's ASR panel, camera view and latency view stay in `app_ui.py`. Offering them as functions an app can place is left for later.
 
 ## The session
@@ -127,6 +132,89 @@ A body's devices are its own to change before it is entered: `body.add_device("l
 
 A capability that needs the World, the agent or another capability's Command is built once the session holds them: it is the app's code, not a config's.
 
+## The registry
+
+```python
+# src/wica_interaction/registry.py
+class Registry:
+    def __init__(
+        self,
+        *,
+        embodiments: Mapping[str, type[Embodiment]] | None = None,
+        capabilities: Mapping[str, type[Capability]] | None = None,
+    ) -> None: ...
+
+    @classmethod
+    def installed(cls) -> Registry: ...  # what the entry points declare
+
+    @property
+    def embodiment_names(self) -> tuple[str, ...]: ...
+    @property
+    def capability_names(self) -> tuple[str, ...]: ...
+
+    def embodiment(self, name: str) -> type[Embodiment]: ...
+    def capability(self, name: str) -> type[Capability]: ...
+
+    def add_embodiment(
+        self, body: type[Embodiment], *, name: str | None = None
+    ) -> None: ...
+    def add_capability(
+        self, kind: type[Capability], *, name: str | None = None
+    ) -> None: ...
+```
+
+- **`Registry.installed()`** reads two entry-point groups, `wica_interaction.embodiments` and `wica_interaction.capabilities` ([project.md](project.md), "Entry point"): each entry is a name and the class it stands for, written by the package that provides the class. Reading them imports nothing.
+- **A class is loaded when its name is looked up**, not before: listing the names of a computer-only install never imports a robot's SDK. `embodiment(name)` and `capability(name)` return the class, and raise a `ValueError` otherwise:
+  - an unknown name, listing the names there are;
+  - a class that fails to load, naming the extra to install when its entry gives one;
+  - an entry that is not a subclass with that `type_name`;
+  - **a name declared by two packages**: `capability type 'hearing' is declared by two installed packages: wica-interaction (…:HearingCapability) and acme-audio (…:AcmeHearing)`. Two entries naming the same class are one.
+- **A name nobody looks up harms nothing**: an ambiguous or broken entry a config does not use does not stop the app.
+- **`add_embodiment` and `add_capability`** put a class in from code, under `name` or its `type_name`. A class added from code wins over the entry points, which is how an ambiguity is settled and how a built-in is replaced on purpose. It is also how a class that no package declares (an app's own, in its own code) becomes a type a config can name.
+- **`Registry()` is empty**; a test builds one holding its scripted classes.
+- **A third-party name starts with its package's** (`acme_lidar`). The short names are this package's.
+- **The config's loaders take one** (`registry=None`: the installed one), in place of the scripted classes they took ([configuration.md](configuration.md), "Loading"). `load_types()` is gone.
+
+## A session from a config
+
+```python
+class Session:
+    @classmethod
+    def from_config(
+        cls,
+        config: WicaInteractionConfig,
+        *,
+        embodiment: Embodiment | None = None,
+        latency: LatencyCollector | None = None,
+    ) -> Session: ...
+```
+
+What a config describes, built: the steps the app's build took, without its page. In order:
+
+1. **Prepare**: each activated definition's class `prepare`s it, on the calling thread ([capability.md](capability.md), "Capabilities a config can define").
+2. **The body**: `embodiment` when given, else `config.body_type.from_config(config.body)`; then `enter` it. A body is given when the app changed it first, its devices added or removed ([device.md](device.md), "The embodiment").
+3. **The capabilities**, built: the body's activated ones from `capabilities()`, then each activated definition through its class's `from_definition`. One that raises is its banner line.
+4. **The agent**: the persona file read (`config.persona_file`; an unreadable one is an `Agent: …` line and no agent), then `init_agent`.
+5. **Each capability added**, in that order, the body's under `<body>.<capability>`.
+
+The session comes back entered and wired, **not started**, with its `missing` lines. Nothing is added that the config does not name: the page's capability, an app's own, are added by the app, before `start()`.
+
+```python
+config = WicaInteractionConfig.from_json_file("my.json")
+session = Session.from_config(config)
+session.add(GameCapability(session.wica.world, …))  # the app's own, on top
+session.add(PageCapability(has_output=session.output is not None))
+session.start()
+```
+
+What a config cannot describe has its place in code:
+
+| Case | Where it goes |
+|---|---|
+| A class no package declares by entry point | `registry.add_capability(MyCapability)`, then the loader with that registry: the config names its type like any other |
+| A capability that needs a live object a file cannot hold (the World, another capability's Command) | built in code and added after `from_config` |
+| A device added or removed from code | on a body the app constructs, handed to `from_config` as `embodiment` |
+
 ## Capabilities from code
 
 Each capability is built by its class's constructor, with typed arguments: the capability's own settings as a typed object, and the live objects a file cannot hold, a device of the body among them ([device.md](device.md), "Needs"). `from_definition` gets the same arguments from the config and the body, then calls it.
@@ -151,7 +239,7 @@ The body's capabilities are built by the body in `enter()` and returned by `capa
 
 ## The app on the session
 
-`build_system` ([app.md](app.md)) keeps its signature and its `AppSystem`, which gains `session`. It creates the session (with the latency collector), enters the body, installs tracing, builds the capabilities through their classes' `from_definition`, reads the persona and builds the agent, then adds each capability (the body's under `<body>.<capability>`), then the `PageCapability`. `wire` disappears: `add` has wired each one. `_start` and `_shutdown` call the session's `start` and `close`. The page reads the same fields as before, filled from the capabilities' attributes.
+`build_system` ([app.md](app.md)) keeps its signature and its `AppSystem`, which holds the `session`. It creates the latency collector, installs tracing, and calls `Session.from_config(config, embodiment=embodiment, latency=collector)`, then adds the `PageCapability`. `_start` and `_shutdown` call the session's `start` and `close`. The page reads the same fields as before, filled from the capabilities' attributes.
 
 ## Testing
 
@@ -164,6 +252,10 @@ The body's capabilities are built by the body in `enter()` and returned by `capa
 - without an agent, a capability is held and found by its class, nothing is registered, and `start` starts nothing;
 - a capability added to a running session reaches the agent's next step: its Command is callable, its section is in the prompt;
 - `close` stops the producers in reverse order before the body exits, and a second call does nothing.
+
+`tests/test_registry.py`, over entry points a test fakes: the installed names listed without a class loaded; a name looked up giving its class; an unknown name, a class that fails to load (its extra named), an entry that is not such a class, each refused; a name two packages declare refused when looked up, naming both, and harmless when not; two entries naming one class counted as one; a class added from code found, and winning over an installed one of its name.
+
+`Session.from_config`, in `tests/test_session.py`: a config over the fakes gives a session entered and wired, the body's capabilities first, then the definitions, not started; nothing the config does not name is added; a body handed over is the one entered, its added device given to the capability that needs it; a definition that fails to build, a persona file that cannot be read: one line each, the rest up.
 
 `tests/test_hearing.py` and `tests/test_hand_signs.py` build their capability through its constructor as well as through `from_definition`; `tests/test_capability.py` checks the config path is required of a class that sets `type_name`. `tests/test_system.py` keeps driving the app through `build_system`, and its wiring-failure test becomes the capability dropped with a banner line.
 

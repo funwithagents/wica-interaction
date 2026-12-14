@@ -200,6 +200,7 @@ A file breaking one is refused by the loader, with a message naming what is wron
 | every slot an activated definition needs is one the body fills, with a device of that kind | A capability cannot run without its hardware ([device.md](device.md), "Needs") |
 | a definition whose type is a capability the body's own list activates is set aside, not refused | One capability of a type is active, and the body's own wins ([device.md](device.md), "What is active") |
 | a `type` that no installed capability class or body class provides | refused, naming the installed ones |
+| a `type` that two installed packages declare | refused, naming both, unless the registry was given one from code ([session.md](session.md), "The registry") |
 
 `config_problems(data) -> list[str]` returns every broken rule of the file's shape in plain words (empty when none), for a caller that wants to show them all; the loader raises on the first. The rules that read a body's own config are its package's, raised when it parses it.
 
@@ -225,16 +226,14 @@ class WicaInteractionConfig:
 
     @classmethod
     def from_dict(
-        cls, data, *, base_dir=None, types=None, bodies=None, source=None
+        cls, data, *, base_dir=None, registry=None, source=None
     ) -> WicaInteractionConfig: ...
     @classmethod
     def from_json(
-        cls, text, *, base_dir=None, types=None, bodies=None, source=None
+        cls, text, *, base_dir=None, registry=None, source=None
     ) -> WicaInteractionConfig: ...
     @classmethod
-    def from_json_file(
-        cls, path, *, types=None, bodies=None
-    ) -> WicaInteractionConfig: ...
+    def from_json_file(cls, path, *, registry=None) -> WicaInteractionConfig: ...
 
 
 @dataclass(frozen=True)
@@ -252,14 +251,14 @@ def config_problems(data: Mapping[str, Any]) -> list[str]: ...
 
 - **`from_json_file(path)`** reads the file with `read_config_file` and calls `from_dict` with the file's directory as `base_dir` and the path as `source`. The entry point calls it ([app.md](app.md), "Wiring and lifecycle").
 - **`from_json(text)`** parses the string (a key written twice refused, as for a file) and calls `from_dict`.
-- **`from_dict(data)`** builds the config. A document has no location of its own, so `base_dir` locates its relative paths (the working directory when `None`), and `source` names it in error messages (`"<config>"` when `None`). `types` replaces the installed capability classes, and `bodies` the installed body classes, both test seams.
+- **`from_dict(data)`** builds the config. A document has no location of its own, so `base_dir` locates its relative paths (the working directory when `None`), and `source` names it in error messages (`"<config>"` when `None`). `registry` is where each `type` finds its class: the installed one when `None`, else the one given, which a test fills with its scripted classes and an app with a class of its own ([session.md](session.md), "The registry").
 
 `from_dict`, in order:
 
 1. **The shape** (`config_problems`): an unknown or old-shape key, and every rule above that needs no library, raise a `ValueError` carrying the first.
 2. **`wica`** → `WicaConfig.from_dict(data["wica"], base_dir=base_dir)`.
-3. **The body**: its class loaded **then**, from the entry points, and its `parse(name, config, capabilities=…, path=…)` returns the body's config.
-4. **Each activated definition**: its class looked up in `types` (the entry points when `None`), then `parse(config, ParseContext(path, body))`. One whose type the body's own list activates is set aside after that. For the others, each needed slot is checked against `body.slots`.
+3. **The body**: its class looked up in the registry, which loads it **then**, and its `parse(name, config, capabilities=…, path=…)` returns the body's config.
+4. **Each activated definition**: its class looked up in the registry, then `parse(config, ParseContext(path, body))`. One whose type the body's own list activates is set aside after that. For the others, each needed slot is checked against `body.slots`.
 
 `read_config_file(path)` reads and JSON-parses a file; it raises `ValueError` if the file is missing, unreadable, not valid JSON (a key twice in one object included), or not a JSON object.
 
@@ -267,7 +266,7 @@ def config_problems(data: Mapping[str, Any]) -> list[str]: ...
 
 **Why `base_dir`:** the directory relative paths are located against is passed to WICA's loader, so loading stays a pure composition with nothing written to disk; the app locates `persona_file` against the same directory.
 
-**A host's own file.** An app with a config of its own holds this config whole under a section, `wica_interaction`, next to its own (a game's `game`). It reads its file with `read_config_file`, loads its section with `WicaInteractionConfig.from_dict(document["wica_interaction"], base_dir=<its file's directory>, source="<its file>: wica_interaction")`, and parses the rest itself. WICA Interaction never sees the host's sections. The pieces it can use are public: the three loaders with `types`, `read_config_file`, `config_problems`, the body config classes, and `Capability` with its config path (`parse`, `from_definition`).
+**A host's own file.** An app with a config of its own holds this config whole under a section, `wica_interaction`, next to its own (a game's `game`). It reads its file with `read_config_file`, loads its section with `WicaInteractionConfig.from_dict(document["wica_interaction"], base_dir=<its file's directory>, source="<its file>: wica_interaction")`, and parses the rest itself. WICA Interaction never sees the host's sections. The pieces it can use are public: the three loaders with `registry`, `read_config_file`, `config_problems`, the body config classes, `Capability` with its config path (`parse`, `from_definition`), and `Session.from_config`, which builds what the loaded section describes ([session.md](session.md), "A session from a config").
 
 ## Secrets stay referenced, never stored
 
