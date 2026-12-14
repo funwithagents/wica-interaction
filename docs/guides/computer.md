@@ -1,6 +1,6 @@
 # The computer embodiment
 
-The agent on the machine the app runs on: it listens through a local microphone, speaks through the speakers with a [tts-engine](https://github.com/funwithagents/tts-engine) voice (its one capability, `speech`), and, with a webcam, sees the person's hand signs. It has no actions beyond speaking. The design is [specs/computer-embodiment.md](../../specs/computer-embodiment.md), with the microphone processing in [specs/audio-processing.md](../../specs/audio-processing.md).
+The agent on the machine the app runs on. The computer is three devices: a microphone, speakers and a webcam. The agent listens through the first (`hearing`), speaks through the second with a [tts-engine](https://github.com/funwithagents/tts-engine) voice (`speech`), and sees the person's hand signs through the third (`hand_signs`). It has no actions beyond speaking. The design is [specs/computer-embodiment.md](../../specs/computer-embodiment.md), with the microphone processing in [specs/audio-processing.md](../../specs/audio-processing.md).
 
 ## What it is
 
@@ -14,9 +14,11 @@ Three devices, each named in the computer's `config`, under `embodiments`:
 
 | Device | Field | Value |
 |---|---|---|
-| the microphone | `mic.device` ([reference](../reference/configuration.md#mic-the-computers-microphone)) | a device name, an index, or `null` for the system default |
-| the speaker | `tts.player.device` ([reference](../reference/configuration.md#speech-the-voice)) | a device name, an index, or `null` for the system default |
+| the microphone | `microphone.device` ([reference](../reference/configuration.md#microphone-the-computers-microphone)) | a device name, or `null` for the system default |
+| the speaker | `speaker.device` ([reference](../reference/configuration.md#speaker-the-computers-speaker)) | a device name, an index, or `null` for the system default |
 | the webcam | `camera.device` ([reference](../reference/configuration.md#camera-the-computers-webcam)) | an OpenCV index (`0` by default), or a path or URL |
+
+Each is on by default. `"enabled": false` in its block turns it off: a computer with no camera, or one with no speaker. A capability that needs a device turned off cannot be activated, and the file says so when it loads.
 
 To list the audio devices and their indices:
 
@@ -28,9 +30,11 @@ On macOS, the first run asks for microphone access, and camera access when `hand
 
 ## Without a voice
 
-The voice is optional. Remove `speech` from `activated.embodiment.capabilities`, and the app runs the same interaction with nothing spoken: you still talk to the agent and show it hand signs, and its replies appear in the conversation on the page. The `tts` block may stay in the file, unused, or go; no voice provider, key or `tts-<name>` extra is needed, and the page shows no warning, since this is a choice and not a failure.
+The voice is optional. Remove `speech` from `activated.capabilities`, and the app runs the same interaction with nothing spoken: you still talk to the agent and show it hand signs, and its replies appear in the conversation on the page. The `speech` definition may stay in the file, unused, or go; no voice provider, key or `tts-<name>` extra is needed, and the page shows no warning, since this is a choice and not a failure.
 
-Two things follow. The agent is told that its replies are read, so it writes them for the screen. And [echo cancellation](#echo-cancellation) is off even if the file enables it, as there is no voice for the microphone to pick up; noise suppression still works.
+The agent is then told that its replies are read, so it writes them for the screen. [Echo cancellation](#echo-cancellation) stays as the file sets it: with nothing played it has nothing to remove, and does no harm.
+
+A voice that cannot be built (its key unset, its extra not installed) ends the same way, with a `speech:` line in the banner saying why.
 
 ## Echo cancellation
 

@@ -1,35 +1,39 @@
-"""The ``Embodiment`` protocol: what the shared lifecycle (system.py) needs from a body.
+"""The ``Embodiment``: the body the agent has in a deployment (specs/embodiment.md,
+specs/device.md).
 
 The app is one program that can be embodied in different things — the computer it runs on, a Reachy
-Mini, later a Nao. Everything WICA-side is the same whatever the body; what varies is only **where
-audio comes in and goes out, what it sees through, and the capabilities it provides** (its voice,
-what the agent can act with, what the body itself perceives — specs/capability.md). This module
-names that variation, and nothing else: it imports no robot SDK and no audio engine.
+Mini, a rig a client assembles. Everything WICA-side is the same whatever the body; what varies is
+**the devices the body has** (where audio comes in and goes out, what it sees through) **and the
+capabilities it provides** (what the agent can act with, what the body itself perceives). This
+module names that variation, and nothing else: it imports no robot SDK and no audio engine.
 
-A ``typing.Protocol``, not a base class, so each real embodiment is checked structurally by pyright
-at the ``build_system(config, embodiment)`` call — an implementation that drifts from this surface
-is a type error in its own package — and the lifecycle tests run over a ``FakeEmbodiment`` that
-imports neither. See specs/embodiment.md for who calls each member and when.
+An ordinary class, usable directly as an empty body or subclassed, as ``Capability`` is. It holds
+what every body shares: its devices by slot, adding and removing one, opening and closing them
+around the body's own ``connect`` and ``disconnect``. See specs/embodiment.md for who calls each
+member and when.
 """
 
 from __future__ import annotations
 
+import logging
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeVar
 
 import numpy as np
 import numpy.typing as npt
-from asr_engine.audio import AudioSource
 
 # Re-exported for the bodies: a body's capability declares its entries and delivers through these.
 from wica_interaction.capability import Deliver, InputEntry
-from wica_interaction.device import CameraFeed
+from wica_interaction.device import CameraDevice, Device
 from wica_interaction.voice import EMPTY_UTTERANCE, Voice
 
 if TYPE_CHECKING:
     from wica_interaction.capability import Capability
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "EMPTY_UTTERANCE",
@@ -41,6 +45,8 @@ __all__ = [
     "Voice",
     "display_frame",
 ]
+
+D = TypeVar("D", bound=Device)
 
 # The widest frame the page is sent: a camera's full frame is subsampled down to this, so a tick
 # encodes a few hundred kilobytes, not a sensor's worth.
@@ -68,53 +74,159 @@ def display_frame(
     return np.ascontiguousarray(image_bgr[::step, ::step, ::-1])
 
 
-class Embodiment(Protocol):
-    """The body the agent has in a deployment.
+class Embodiment:
+    """The body the agent has in a deployment (specs/device.md, "The embodiment").
 
-    Degradation is per component, never per embodiment: ``enter()`` raises only when the body itself
-    is unavailable, and anything narrower (a voice's key unset, an optional dependency absent) is
-    one line in ``missing`` while the corresponding member degrades.
-    """
+    ``Embodiment("workbench")`` is an empty body: no device, no capability. A subclass declares its
+    devices when it is constructed, unopened (construction does no I/O), and writes ``connect`` and
+    ``disconnect``, its own way in and out.
 
-    # "computer", "Reachy Mini": the page title, and the banner line when `enter` raises.
-    display_name: str
-    # Degrade lines gathered while entering, one per component; the banner shows them verbatim.
-    missing: list[str]
+    Degradation is per component, never per embodiment: ``enter()`` raises only when the body
+    itself is unavailable, and anything narrower (a device that fails to open, an optional
+    dependency absent) is one line in ``missing`` while the rest of the body stays up.
+
+    A body a config can define sets ``type_name`` and overrides ``parse`` and ``from_config``
+    (checked when the class is defined): ``parse`` checks a definition's config when the file
+    loads, ``from_config`` constructs the body from what it returned."""
+
+    type_name: ClassVar[str | None] = None
+    # Its catalogue: the capabilities it can provide, and which of them need another.
+    provides: ClassVar[Sequence[str]] = ()
+    requires: ClassVar[Mapping[str, Sequence[str]]] = {}
+
+    def __init__(self, display_name: str) -> None:
+        # "computer", "Reachy Mini": the page title, and the banner line when `enter` raises.
+        self.display_name = display_name
+        # Degrade lines gathered while entering, one per component; the banner shows them verbatim.
+        self.missing: list[str] = []
+        self._devices: dict[str, Device] = {}
+        self._entered = False
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if cls.type_name is None:
+            return
+        absent = [
+            method
+            for method in ("parse", "from_config")
+            if getattr(cls, method).__func__ is getattr(Embodiment, method).__func__
+        ]
+        if absent:
+            raise TypeError(
+                f"embodiment {cls.__name__} sets type_name {cls.type_name!r} but does not "
+                f"implement {' and '.join(absent)}"
+            )
+
+    # --- The devices -----------------------------------------------------------------------------
+
+    def add_device(self, slot: str, device: Device) -> None:
+        """Fill *slot* with *device*, before the body is entered. A slot already filled is
+        refused: replacing a device is ``remove_device`` then ``add_device``."""
+        self._changeable()
+        if slot in self._devices:
+            raise ValueError(
+                f"{self.display_name}: slot {slot!r} is already filled; remove its device first"
+            )
+        self._devices[slot] = device
+
+    def remove_device(self, slot: str) -> Device:
+        """Empty *slot*, before the body is entered, and return its device (``KeyError`` on an
+        empty one)."""
+        self._changeable()
+        return self._devices.pop(slot)
+
+    def _changeable(self) -> None:
+        if self._entered:
+            raise RuntimeError(
+                f"{self.display_name}: its devices cannot change once the body is entered"
+            )
+
+    @property
+    def devices(self) -> Mapping[str, Device]:
+        """The devices, by slot, in the order the slots were filled."""
+        return MappingProxyType(self._devices)
+
+    def device(self, slot: str, kind: type[D]) -> D:
+        """The device in *slot*, checked to be a *kind*. ``LookupError`` says what is missing: an
+        empty slot, or a device of another kind."""
+        found = self._devices.get(slot)
+        if found is None:
+            raise LookupError(f"no {slot}: {self.display_name} fills no such slot")
+        if not isinstance(found, kind):
+            # One error type for "this slot cannot serve": a caller catches a single thing.
+            raise LookupError(  # noqa: TRY004
+                f"the {slot} of {self.display_name} is a {type(found).__name__}, "
+                f"not a {kind.__name__}"
+            )
+        return found
+
+    # --- The lifecycle ---------------------------------------------------------------------------
 
     async def enter(self) -> None:
-        """Connect / build, on the app loop. A raise means "no embodiment"."""
-        ...
+        """Connect, then open each device in the order the slots were filled, on the app loop. A
+        raise from ``connect`` means "no embodiment"; a device that fails to open leaves its slot
+        empty, with a ``missing`` line."""
+        await self.connect()
+        for slot, device in list(self._devices.items()):
+            try:
+                await device.open()
+            except Exception as exc:  # noqa: BLE001 - a device degrades alone, whatever broke it
+                del self._devices[slot]
+                self.missing.append(f"{slot}: {exc}")
+        self._entered = True
 
     async def exit(self) -> None:
-        """Release, on the app loop, after every capability's producer has stopped."""
-        ...
+        """Close the devices, in reverse, then disconnect, on the app loop, after every
+        capability's producer has stopped."""
+        for slot, device in reversed(list(self._devices.items())):
+            try:
+                await device.close()
+            except Exception:
+                logger.exception("closing the %s failed", slot)
+        self._entered = False
+        await self.disconnect()
 
-    @property
-    def mic(self) -> AudioSource | None:
-        """The ASR engine's audio source; ``None`` ⇒ the engine opens its own default device."""
-        ...
+    async def connect(self) -> None:
+        """The body's own way in (nothing to do for a body of devices only). A raise means "no
+        embodiment"."""
 
-    @property
-    def mic_error(self) -> str | None:
-        """Why capture died on its own; ``None`` while healthy."""
-        ...
+    async def disconnect(self) -> None:
+        """The body's own way out."""
 
-    def camera(self, *, fps: float) -> CameraFeed:
-        """The gesture input's upstream: a latest-value frame slot with ``open``/``close`` and a
-        ``capture_error``. ``fps`` is the rate to deliver frames at *if the body can pace them* (a
-        webcam); a camera running at its own rate (the robot's feed) ignores it — the stages pace
-        themselves."""
-        ...
+    # --- What it provides and shows --------------------------------------------------------------
 
     def capabilities(self) -> Sequence[Capability]:
-        """What the body provides to the agent, built in ``enter()``: its voice (``speech``), its
-        Commands, its perceptions, their instructions and effects — each only when its definition
-        lists it and it came up. Called once, after ``enter()``; the order is not significant (the
-        lifecycle follows ``activated.capabilities``)."""
-        ...
+        """What the body provides to the agent, built in ``connect()``: its Commands, its
+        perceptions, a voice of its own, their instructions and effects — each only when its
+        definition lists it and it came up. Called once, after ``enter()``; the order is not
+        significant (the lifecycle follows ``activated.embodiment.capabilities``)."""
+        return ()
 
     def view(self) -> EmbodimentView:
-        """What the page shows of the body: its camera's frame and its state, read on the page's
-        timer from the Gradio thread — cheap, no I/O, never raising (``EmbodimentView()`` with
-        nothing to show)."""
-        ...
+        """What the page shows of the body, read on the page's timer from the Gradio thread —
+        cheap, no I/O, never raising. By default the ``camera`` slot's newest frame, mirrored like
+        a selfie, and nothing without one."""
+        camera = self._devices.get("camera")
+        image = camera.latest() if isinstance(camera, CameraDevice) else None
+        if image is None:
+            return EmbodimentView()
+        return EmbodimentView(frame=display_frame(image)[:, ::-1].copy())
+
+    # --- The config path -------------------------------------------------------------------------
+
+    @classmethod
+    def parse(
+        cls,
+        name: str,
+        config: Mapping[str, Any],
+        *,
+        capabilities: tuple[str, ...],
+        path: str,
+    ) -> Any:
+        """A definition's config, checked when the file loads; ``ValueError`` on a bad one."""
+        raise NotImplementedError(f"{cls.__name__} cannot be defined in a config")
+
+    @classmethod
+    def from_config(cls, config: Any) -> Self:
+        """The body *config* (what ``parse`` returned) describes, constructed with no I/O."""
+        raise NotImplementedError(f"{cls.__name__} cannot be defined in a config")

@@ -50,7 +50,7 @@ Python 3.12+ and [`uv`](https://docs.astral.sh/uv/), from a checkout. Pick a bod
 git clone https://github.com/funwithagents/wica-interaction.git && cd wica-interaction
 
 # the computer, as the template configures it
-uv sync --no-dev --extra computer --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
+uv sync --no-dev --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
 
 # the Reachy Mini, as the template configures it: in the simulator (drop reachy-sim for a real robot)
 uv sync --no-dev --extra reachy --extra reachy-sim --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra vision

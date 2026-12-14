@@ -1,8 +1,7 @@
 """The microphone the person can mute (specs/asr-bridge.md, "Muting the microphone").
 
-``MutableMic`` is the audio source the ASR engine reads whenever it listens to a microphone. It
-wraps another source — the embodiment's mic, or a capture of the input device it opens itself when
-the embodiment supplies none — and passes each chunk through unchanged, or, while ``muted``, as
+``MutableMic`` is the audio source the ASR engine reads. It wraps another source — the one the
+body's microphone device gives — and passes each chunk through unchanged, or, while ``muted``, as
 silence of the same length. The recognizer keeps receiving a continuous stream either way, so
 nothing downstream of the audio knows about the mute.
 """
@@ -10,7 +9,6 @@ nothing downstream of the audio knows about the mute.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 
 from asr_engine.audio import AudioFormat, AudioSource
 
@@ -24,51 +22,35 @@ def silence_like(chunk: bytes, encoding: str) -> bytes:
 
 
 class MutableMic:
-    """An asr-engine ``AudioSource`` over *inner*, silent while ``muted``.
+    """An asr-engine ``AudioSource`` over another one, silent while ``muted``.
 
-    Built over no source, it opens one at each ``start()`` with the factory ``use`` was given.
-    ``muted`` is written from any thread and read once per chunk. ``encoding`` is the encoding of
-    the chunks when the source declares no format: the engine's, set by whoever builds the engine.
+    Built empty, then given the source to wrap (``wrap``): the microphone device's source is asked
+    for at the recognizer's own format, which is known only once its engine exists. ``muted`` is
+    written from any thread and read once per chunk. ``encoding`` is the encoding of the chunks
+    when the source declares no format: the engine's, set by whoever builds the engine.
     """
 
     def __init__(self, inner: AudioSource | None = None) -> None:
         self._inner = inner
-        self._open: Callable[[], AudioSource] | None = None
-        self._opened_format: AudioFormat | None = None
         self._active: AudioSource | None = None
         self._pump: asyncio.Task[None] | None = None
         self.muted = False
         self.encoding = "linear16"
 
-    @property
-    def wraps_a_source(self) -> bool:
-        """Whether it was built over a source, as opposed to opening its own."""
-        return self._inner is not None
-
-    def use(
-        self,
-        open_source: Callable[[], AudioSource],
-        audio_format: AudioFormat | None = None,
-    ) -> None:
-        """The factory for the source to open at ``start()`` when built over none, and the format
-        that source will produce, when it is known before it is opened."""
-        self._open = open_source
-        self._opened_format = audio_format
+    def wrap(self, source: AudioSource) -> None:
+        """The source to read, set before the first ``start()``."""
+        self._inner = source
 
     @property
     def audio_format(self) -> AudioFormat | None:
-        """What the wrapped source declares, or the format ``use`` was given; ``None`` (the
-        engine's own format) when neither says."""
-        if self._inner is not None:
-            return getattr(self._inner, "audio_format", None)
-        return self._opened_format
+        """What the wrapped source declares; ``None`` (the engine's own format) when it declares
+        nothing, or before a source was given."""
+        return getattr(self._inner, "audio_format", None)
 
     def start(self) -> asyncio.Queue[bytes]:
         source = self._inner
         if source is None:
-            if self._open is None:
-                raise ValueError("the microphone has no source to open")
-            source = self._open()
+            raise ValueError("the microphone has no source to read")
         incoming = source.start()
         self._active = source
         declared = getattr(source, "audio_format", None)

@@ -1,21 +1,20 @@
 """The ``hearing`` capability: speech in (specs/asr-bridge.md, specs/session.md).
 
-``HearingCapability`` builds the ASR engine over a microphone (through the mic the person can
-mute) and the ``AsrBridge`` over the engine, and gives the agent ``speech_input``, the dictation
-Commands and the "Dictation" section of the persona. From a config, its settings are asr-engine's
-``engine`` block without ``audio_source``: which microphone is read is the body's, so ``parse``
-takes it from the body.
+``HearingCapability`` builds the ASR engine over the source of a microphone device (through the
+mic the person can mute) and the ``AsrBridge`` over the engine, and gives the agent
+``speech_input``, the dictation Commands and the "Dictation" section of the persona. From a
+config, its settings are asr-engine's ``engine`` block without ``audio_source``: which microphone
+is read is the body's, so the recognizer is always handed the device's source.
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from asr_engine.audio import AudioCapture, AudioFormat, AudioSource
+from asr_engine.audio import DEFAULT_AUDIO_FORMAT
 from asr_engine.config import ASREngineConfig, AudioSourceConfig
 from asr_engine.engine import ASREngine
 from wica import Content, TextPart
@@ -29,6 +28,7 @@ from wica_interaction.capability import (
     InputEntry,
     ParseContext,
 )
+from wica_interaction.device import Device, MicrophoneDevice
 
 if TYPE_CHECKING:
     from wica_interaction.latency import LatencyCollector
@@ -50,58 +50,15 @@ Normally the person speaks in short conversational turns. If they want to dictat
 AsrEngineFactory = Callable[[ASREngineConfig, MutableMic], ASREngine]
 
 
-def listens_through(config: ASREngineConfig, mic: MutableMic) -> bool:
-    """Whether the engine reads *mic*: it wraps the body's mic, or the config names an input
-    device, which the mic then opens itself. Otherwise (a file, with no body mic) the engine reads
-    its source itself and there is nothing to mute."""
-    return mic.wraps_a_source or config.audio_source.type == "input-device"
-
-
 def build_asr_engine(config: ASREngineConfig, mic: MutableMic) -> ASREngine:
-    """The engine over *mic* (specs/asr-bridge.md, "Muting the microphone").
-
-    With no body mic, *mic* opens the configured input device at each start, in the format the
-    engine would have opened it at: each field of ``audio_source.audio_format`` the config sets,
-    else the module's. That format is known only once the module is built, so when the config sets
-    one that differs, the engine is built again over a mic declaring it, and converts as before.
-    """
-    if not listens_through(config, mic):
-        return ASREngine(config)
-    engine = ASREngine(asr_config_for(config, mic), audio_source=mic)
-    if not mic.wraps_a_source:
-        module = engine.module_audio_format
-        asked = config.audio_source.audio_format
-        device_format = AudioFormat(
-            sample_rate=asked.sample_rate or module.sample_rate,
-            channels=asked.channels or module.channels,
-            encoding=asked.encoding or module.encoding,
-        )
-        device = config.audio_source.device
-        mic.use(
-            lambda: AudioCapture(device, asyncio.get_running_loop(), device_format),
-            device_format,
-        )
-        if device_format != engine.audio_format:
-            engine = ASREngine(asr_config_for(config, mic), audio_source=mic)
-    mic.encoding = engine.audio_format.encoding
-    return engine
+    """The engine over *mic*, the mutable mic wrapping the microphone device's source."""
+    return ASREngine(config, audio_source=mic)
 
 
-def asr_config_for(
-    config: ASREngineConfig, audio_source: AudioSource | None
-) -> ASREngineConfig:
-    """The engine config for the mic the body supplies (specs/asr-bridge.md, "The mic is the
-    embodiment's").
-
-    The engine checks ``audio_source.type`` against how it is built: a source handed to it needs
-    ``"custom"``. An ``"input-device"`` block names a device, and whether the engine opens it
-    itself or the body opens it and hands over what it made of it (the computer's echo canceller)
-    is the body's decision, taken at ``enter()`` — so with a mic supplied, that block becomes
-    ``"custom"`` here. Any other type is left as written: ``"custom"`` already fits, and a
-    ``"file"`` next to a supplied mic is the engine's own error, not silently overridden.
-    """
-    if audio_source is None or config.audio_source.type != "input-device":
-        return config
+def asr_config_for(config: ASREngineConfig) -> ASREngineConfig:
+    """The engine config for a source handed to it (specs/asr-bridge.md, "The mic is the
+    embodiment's"): the engine checks ``audio_source.type`` against how it is built, and a source
+    handed over needs ``"custom"``. The recognizer never opens a microphone itself."""
     return replace(config, audio_source=AudioSourceConfig(type="custom"))
 
 
@@ -157,41 +114,53 @@ class HearingCapability(Capability):
     ``hearing`` goes through ``parse`` and ``from_definition``, which end here.
 
     ``bridge`` is the ``AsrBridge`` (the partial text, the status, the stop-dictation button) and
-    ``mic`` the mic the engine reads, the person's mute (``None`` when the engine reads a file)."""
+    ``mic`` the mic the engine reads, the person's mute."""
 
     type_name = "hearing"
+    needs: ClassVar[Mapping[str, type[Device]]] = {"microphone": MicrophoneDevice}
 
     def __init__(
         self,
         engine_config: ASREngineConfig,
         *,
-        mic: AudioSource | None,
-        mic_error: Callable[[], str | None] | None = None,
+        microphone: MicrophoneDevice,
         latency: LatencyCollector | None = None,
         engine_factory: AsrEngineFactory = build_asr_engine,
         name: str = "hearing",
     ) -> None:
-        """The engine reads *mic* (a body's mic) through the mutable mic the person can mute;
-        with *mic* ``None``, the mutable mic opens the input device *engine_config* names.
-        *mic_error* says why capture died (a body's ``mic_error``), *latency* receives the
-        person's speech for the latency view. An engine that cannot be built (a key unset, a
-        module's extra missing) raises."""
+        """The engine reads *microphone*'s source through the mutable mic the person can mute.
+        *latency* receives the person's speech for the latency view. An engine that cannot be
+        built (a key unset, a module's extra missing) raises.
+
+        The source is asked for at the recognizer module's own format, which is known only once
+        the engine exists: the engine is built over the mutable mic first, then the mic is given
+        the source. A source that declares another format than the engine took (a microphone with
+        a format of its own, a file) has the engine built again over it, so that it converts."""
         producer = _Hearing()
-        wrapper = MutableMic(mic)
-        engine = engine_factory(engine_config, wrapper)
+        config = asr_config_for(engine_config)
+        wrapper = MutableMic()
+        engine = engine_factory(config, wrapper)
+        preferred = getattr(engine, "module_audio_format", None) or DEFAULT_AUDIO_FORMAT
+        source = microphone.source(preferred)
+        wrapper.wrap(source)
+        took = getattr(engine, "audio_format", None)
+        declared = getattr(source, "audio_format", None)
+        if took is not None and declared is not None and declared != took:
+            engine = engine_factory(config, wrapper)
+            took = getattr(engine, "audio_format", took)
+        if took is not None:
+            wrapper.encoding = took.encoding
         self.bridge = AsrBridge(
             engine,
             on_final_segment=producer.final,
-            mic_error=mic_error,
+            mic_error=lambda: microphone.error,
             # The engine keeps its trigger words private; `start_dictation`'s reply names them.
             trigger_words=engine_config.segmentation.trigger_words,
             # The person speaking, for the latency timeline's You row.
             on_speech=latency.speech if latency is not None else None,
         )
         producer.bridge = self.bridge
-        self.mic: MutableMic | None = (
-            wrapper if listens_through(engine_config, wrapper) else None
-        )
+        self.mic: MutableMic = wrapper
         super().__init__(
             name,
             "Hear what people say, and take a longer dictated passage on request",
@@ -224,19 +193,16 @@ class HearingCapability(Capability):
                 f"config file {context.path!r}: 'hearing' has no 'audio_source': the "
                 f"microphone is the body's, set in the definition of {context.body.name!r}"
             )
-        block = {**settings, "audio_source": dict(context.body.audio_source)}
-        return ASREngineConfig.from_dict(block)
+        return ASREngineConfig.from_dict(dict(settings))
 
     @classmethod
     def from_definition(
         cls, name: str, settings: ASREngineConfig, context: BuildContext
     ) -> HearingCapability:
-        """Over the body's mic. A raise costs ``hearing`` only."""
-        body = context.embodiment
+        """Over the body's microphone device. A raise costs ``hearing`` only."""
         return cls(
             settings,
-            mic=body.mic,
-            mic_error=lambda: body.mic_error,
+            microphone=context.device("microphone", MicrophoneDevice),
             latency=context.latency,
             name=name,
         )

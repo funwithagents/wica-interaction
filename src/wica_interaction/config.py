@@ -19,15 +19,16 @@ import json
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from wica.config import WicaConfig
 
-from wica_interaction.capability import Capability, ParseContext, load_types
-
-if TYPE_CHECKING:
-    from wica_interaction.embodiments.computer.config import ComputerConfig
-    from wica_interaction.embodiments.reachy.config import ReachyConfig
+from wica_interaction.capability import (
+    BodyConfig,
+    Capability,
+    ParseContext,
+    load_types,
+)
 
 # The top-level keys a config may carry.
 SECTIONS = frozenset(
@@ -39,9 +40,10 @@ _PERSONA_KEYS = ("system_prompt", "system_prompt_file")
 # The keys of the flat shape this one replaced, and where each part went: refused with that message.
 _OLD_SECTIONS = {
     "asr": "a 'hearing' definition under 'capabilities' (its microphone in the computer's "
-    "'config.mic')",
+    "'config.microphone')",
     "vision": "a 'hand_signs' definition under 'capabilities' (on when activated)",
-    "tts": "the computer's 'config.tts' (its voice, the 'speech' capability when activated)",
+    "tts": "a 'speech' definition under 'capabilities' (its output device in the computer's "
+    "'config.speaker')",
     "audio_processing": "the computer's 'config' under 'embodiments'",
     "camera": "the computer's 'config' under 'embodiments'",
     "reachy": "a 'reachy' definition under 'embodiments', the bridge's config as its 'config'",
@@ -81,7 +83,7 @@ COMPUTER = Body(
     config_module="wica_interaction.embodiments.computer.config",
     embodiment_module="wica_interaction.embodiments.computer.embodiment",
     embodiment_class="ComputerEmbodiment",
-    provides=("speech",),
+    provides=(),
     requires={},
 )
 REACHY = Body(
@@ -120,11 +122,14 @@ class WicaInteractionConfig:
     definitions, in the order of ``activated.capabilities``."""
 
     wica: WicaConfig
-    body: ComputerConfig | ReachyConfig
+    body: BodyConfig
     capabilities: Sequence[CapabilityDefinition]
     base_dir: str
     # The persona file, absolute (``None``: no persona); read when the agent is built.
     persona_file: str | None = None
+    # The activated definitions the body's own capability of their type replaces: checked, not
+    # built (specs/device.md, "What is active").
+    set_aside: tuple[str, ...] = ()
 
     @classmethod
     def from_dict(
@@ -357,7 +362,8 @@ def config_problems(data: Mapping[str, Any]) -> list[str]:
         if name not in body.provides:
             problems.append(
                 f"embodiment {body_name!r} provides no {name!r} capability "
-                f"(a {body.type_name} provides {', '.join(repr(p) for p in body.provides)})"
+                f"(a {body.type_name} provides "
+                f"{', '.join(repr(p) for p in body.provides) or 'none'})"
             )
     for name, required in body.requires.items():
         for needed in required:
@@ -380,16 +386,6 @@ def config_problems(data: Mapping[str, Any]) -> list[str]:
                 f"{' and '.join(repr(n) for n in same)} are both of type {kind!r}: one "
                 "definition of a type is activated at a time"
             )
-    body_config = definition.get("config") or {}
-    if (
-        body is COMPUTER
-        and body_config.get("audio_processing") is not None
-        and "hearing" not in by_type
-    ):
-        problems.append(
-            f"'audio_processing' of embodiment {body_name!r} needs a 'hearing' capability "
-            "activated: it cleans the microphone the recognizer reads"
-        )
     return problems
 
 
@@ -435,6 +431,7 @@ def _from_document(
     defined = data.get("capabilities") or {}
     names = activated.get("capabilities") or []
     definitions: list[CapabilityDefinition] = []
+    set_aside: list[str] = []
     if names:
         installed = types if types is not None else load_types()
         context = ParseContext(path=path, body=body_config)
@@ -457,6 +454,13 @@ def _from_document(
                 raise ValueError(
                     f"config file {path!r}: capability {name!r}: {exc}"
                 ) from exc
+            # One capability of a type: the body's own, when its list activates one of this
+            # type's name, is the one that runs, and the definition is set aside, its needs
+            # unchecked (specs/device.md, "What is active").
+            if kind in body_config.capabilities:
+                set_aside.append(name)
+                continue
+            _check_needs(name, capability_type, body_config, path=path)
             definitions.append(CapabilityDefinition(name, capability_type, parsed))
     return WicaInteractionConfig(
         wica=wica,
@@ -464,7 +468,28 @@ def _from_document(
         capabilities=tuple(definitions),
         base_dir=base_dir,
         persona_file=persona_file,
+        set_aside=tuple(set_aside),
     )
+
+
+def _check_needs(
+    name: str, capability_type: type[Capability], body: Any, *, path: str
+) -> None:
+    """Refuse a capability that needs a slot *body* does not fill, or fills with another kind of
+    device (specs/device.md, "Needs")."""
+    slots = body.slots
+    for slot, kind in capability_type.needs.items():
+        filled = slots.get(slot)
+        if filled is None:
+            raise ValueError(
+                f"config file {path!r}: capability {name!r} needs a {slot}; embodiment "
+                f"{body.name!r} fills no such slot"
+            )
+        if not issubclass(filled, kind):
+            raise ValueError(  # noqa: TRY004 - one error type for a bad file
+                f"config file {path!r}: capability {name!r} needs a {kind.__name__} in the "
+                f"{slot} slot; embodiment {body.name!r} fills it with a {filled.__name__}"
+            )
 
 
 def import_body(body: Body, module: str) -> Any:

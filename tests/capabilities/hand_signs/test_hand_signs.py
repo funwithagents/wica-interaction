@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.fakes import FakeBodyConfig, ScriptedCameraFeed
+from tests.fakes import FakeBodyConfig, FakeCameraDevice
 from wica_interaction.capabilities.hand_signs.capability import (
     HAND_GESTURE_TTL,
     HandSignsCapability,
@@ -14,6 +14,7 @@ from wica_interaction.capabilities.hand_signs.capability import (
 )
 from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
 from wica_interaction.capability import ParseContext
+from wica_interaction.device import CameraDevice
 
 
 def _parse(settings: object) -> HandSignsConfig:
@@ -98,7 +99,7 @@ def test_the_constructor_gives_one_entry_per_hand() -> None:
     """The factory an app calls without a config: one triggering, one-shot entry per hand over the
     camera it is given, the gesture input as its state, the section of the vocabulary; nothing is
     loaded or opened until it starts."""
-    camera = ScriptedCameraFeed()
+    camera = FakeCameraDevice()
     capability = HandSignsCapability(camera, HandSignsConfig(max_hands=3), name="signs")
     assert capability.name == "signs"
     assert [e.key for e in capability.entries] == [
@@ -111,10 +112,13 @@ def test_the_constructor_gives_one_entry_per_hand() -> None:
     )
     assert isinstance(capability.gesture, GestureInput)
     assert "## Hand signs" in capability.instructions
-    assert camera.opens == 0
+    # It took one feed of its camera device, at its own rate, and opened nothing.
+    (feed,) = camera.feeds
+    assert feed.opens == 0
+    assert HandSignsCapability.needs == {"camera": CameraDevice}
 
 
 def test_the_constructor_takes_the_defaults_without_settings() -> None:
-    capability = HandSignsCapability(ScriptedCameraFeed())
+    capability = HandSignsCapability(FakeCameraDevice())
     assert capability.name == "hand_signs"
     assert len(capability.entries) == HandSignsConfig().max_hands

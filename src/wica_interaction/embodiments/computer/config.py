@@ -1,13 +1,11 @@
 """The computer embodiment's config: the ``config`` of its definition under ``embodiments``.
 
-``from_definition`` is what ``wica_interaction.config.WicaInteractionConfig`` calls for a ``computer``
-definition: ``mic`` (optional, asr-engine's ``audio_source`` document, verbatim: the microphone the
-``hearing`` capability reads), ``tts`` (optional, a tts-engine ``engine`` block handed verbatim to
-tts-engine's loader: the voice its ``speech`` capability speaks with), ``audio_processing``
-(optional, app-owned — it is a bridge between two engines, not an engine) and ``camera`` (optional,
-the webcam the ``hand_signs`` capability reads). The body's catalogue is ``speech`` alone: not
-activated, the agent's replies are shown on the page and nothing is spoken. See
-specs/computer-embodiment.md and specs/audio-processing.md.
+The computer is a body of devices only (specs/computer-embodiment.md): ``microphone`` (asr-engine's
+``audio_source`` document, verbatim), ``speaker`` (the output device a voice plays on) and
+``camera`` (the webcam), each on by default and turned off with ``"enabled": false``, plus
+``audio_processing`` (app-owned: it couples this body's microphone and speaker). Its catalogue is
+empty: what the agent hears, sees and says through it are the app's capabilities. See
+specs/audio-processing.md for the processing section.
 """
 
 from __future__ import annotations
@@ -16,12 +14,27 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal
 
-from tts_engine.config import TTSEngineConfig
+from asr_engine.config import AudioSourceConfig, _parse_audio_source
 
 from wica_interaction.config import config_keys
+from wica_interaction.device import (
+    CameraDevice,
+    Device,
+    MicrophoneDevice,
+    SpeakerDevice,
+)
 
-_CONFIG_KEYS = frozenset({"mic", "tts", "audio_processing", "camera"})
-_CAMERA_KEYS = frozenset({"device"})
+_CONFIG_KEYS = frozenset({"microphone", "speaker", "camera", "audio_processing"})
+# Where each key of the shape this one replaced went: the message a file still holding it gets.
+_MOVED_KEYS = {
+    "mic": "it is now 'microphone'",
+    "tts": (
+        "the voice is now a capability: define one of type 'speech' under 'capabilities', "
+        "with this block as its config, and name the output device in 'speaker'"
+    ),
+}
+_SPEAKER_KEYS = frozenset({"device", "enabled"})
+_CAMERA_KEYS = frozenset({"device", "enabled"})
 _AUDIO_PROCESSING_KEYS = frozenset({"echo_cancellation", "noise_suppression"})
 _ECHO_CANCELLATION_KEYS = frozenset({"enabled", "stream_delay_ms"})
 _NOISE_SUPPRESSION_KEYS = frozenset({"enabled", "level"})
@@ -69,13 +82,14 @@ class AudioProcessingConfig:
 
 @dataclass(frozen=True)
 class CameraConfig:
-    """The optional `camera` block: the webcam the `hand_signs` capability reads.
+    """The optional `camera` block: the webcam.
 
     `device` is whatever `cv2.VideoCapture` takes — an index (default `0`) or a path/URL. Absent ⇒
-    device `0`.
+    device `0`. `enabled` false: this body has no camera.
     """
 
     device: int | str = 0
+    enabled: bool = True
 
     @classmethod
     def from_dict(cls, data: Any, *, path: str) -> CameraConfig:
@@ -96,46 +110,92 @@ class CameraConfig:
                 f"config file {path!r}: camera.device must be an integer or a string"
             )
             raise ValueError(message)  # noqa: TRY004
-        return cls(device=device)
+        return cls(device=device, enabled=_enabled(data, "camera", path=path))
+
+
+@dataclass(frozen=True)
+class SpeakerConfig:
+    """The optional `speaker` block: where a voice plays.
+
+    `device` is the output device, as `sounddevice` takes it (a name or an index); `None`, the
+    default one. `enabled` false: this body has no speaker.
+    """
+
+    device: int | str | None = None
+    enabled: bool = True
+
+    @classmethod
+    def from_dict(cls, data: Any, *, path: str) -> SpeakerConfig:
+        if not isinstance(data, dict):
+            message = f"config file {path!r}: 'speaker' must be an object"
+            raise ValueError(message)  # noqa: TRY004
+        unknown = sorted(set(data) - _SPEAKER_KEYS)
+        if unknown:
+            raise ValueError(
+                f"config file {path!r}: 'speaker' has unknown key(s): "
+                f"{', '.join(repr(k) for k in unknown)}"
+            )
+        device = data.get("device")
+        if device is not None and (
+            isinstance(device, bool) or not isinstance(device, (int, str))
+        ):
+            message = f"config file {path!r}: speaker.device must be an integer, a string or null"
+            raise ValueError(message)
+        return cls(device=device, enabled=_enabled(data, "speaker", path=path))
+
+
+def _enabled(data: Mapping[str, Any], section: str, *, path: str) -> bool:
+    """A device section's `enabled` (default on), which must be a boolean."""
+    enabled = data.get("enabled", True)
+    if not isinstance(enabled, bool):
+        message = f"config file {path!r}: {section}.enabled must be true or false"
+        raise ValueError(message)  # noqa: TRY004
+    return enabled
 
 
 @dataclass
 class ComputerConfig:
-    """This embodiment's whole config: its microphone, voice, processing and webcam, and which of
-    its capabilities are activated."""
+    """This embodiment's whole config: its microphone, speaker, webcam and processing."""
 
     body: ClassVar[Literal["computer"]] = "computer"
 
     name: str
-    # The activated capabilities of its catalogue, in order: `speech`, or none.
+    # The activated capabilities of its catalogue: always empty, the catalogue is.
     capabilities: tuple[str, ...]
-    # asr-engine's `audio_source` document: the microphone the `hearing` capability reads.
-    mic: Mapping[str, Any]
-    # `None`: `speech` not activated, so no voice — the replies are text on the page.
-    tts_engine: TTSEngineConfig | None
+    # asr-engine's `audio_source` block for the microphone; `None`: the microphone is off.
+    microphone: AudioSourceConfig | None
+    speaker: SpeakerConfig
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
 
     @property
-    def audio_source(self) -> Mapping[str, Any]:
-        """What ``hearing`` gives its recognizer as ``audio_source``: the ``mic`` document. When
-        the audio processing supplies the cleaned mic instead, the recognizer is told ``custom``
-        at build (``hearing.asr_config_for``)."""
-        return self.mic
+    def slots(self) -> Mapping[str, type[Device]]:
+        """The slots this body fills, and their kinds: each device unless turned off."""
+        slots: dict[str, type[Device]] = {}
+        if self.microphone is not None:
+            slots["microphone"] = MicrophoneDevice
+        if self.speaker.enabled:
+            slots["speaker"] = SpeakerDevice
+        if self.camera.enabled:
+            slots["camera"] = CameraDevice
+        return slots
 
     @property
     def echo_cancellation_on(self) -> bool:
-        """Whether echo cancellation runs: asked for, and there is a voice to cancel. Without
-        ``speech`` nothing is played, so the feature is off whatever the file says."""
+        """Whether echo cancellation runs: asked for, with a microphone to clean and a speaker to
+        take the reference from. It no longer depends on a voice being configured: with nothing
+        played, the canceller subtracts silence."""
         return (
             self.audio_processing.echo_cancellation.enabled
-            and self.tts_engine is not None
+            and self.microphone is not None
+            and self.speaker.enabled
         )
 
     @property
     def processing_on(self) -> bool:
-        """Whether the processing coordinator should be built: a feature that runs is on."""
-        return (
+        """Whether the processing coordinator should be built: a feature that runs is on, and
+        there is a microphone to process."""
+        return self.microphone is not None and (
             self.echo_cancellation_on or self.audio_processing.noise_suppression.enabled
         )
 
@@ -147,40 +207,24 @@ def from_definition(
     capabilities: tuple[str, ...],
     path: str,
 ) -> ComputerConfig:
-    """This body's config from its definition's *config*, with *capabilities* the activated ones
-    of its catalogue (specs/computer-embodiment.md, "Configuration").
-
-    ``tts`` is optional, and required when ``speech`` is activated; configured while ``speech`` is
-    not, it is checked and left unused (``tts_engine`` is ``None``). Field-level errors propagate
-    from the owners' loaders unchanged (tts-engine's ``ConfigError`` is a ``ValueError`` subclass,
-    so the one error type holds).
-    """
+    """This body's config from its definition's *config* (specs/computer-embodiment.md,
+    "Configuration"). Its catalogue is empty, so *capabilities* is. Field-level errors of the
+    microphone document are asr-engine's, unchanged."""
+    for key, where in _MOVED_KEYS.items():
+        if key in config:
+            raise ValueError(
+                f"config file {path!r}: {key!r} is no longer a key of embodiment {name!r}: {where}"
+            )
     config_keys(config, _CONFIG_KEYS, name=name, path=path)
-    mic = config.get("mic")
-    if mic is None:
-        mic = {"type": "input-device", "device": None}
-    if not isinstance(mic, Mapping):
-        raise ValueError(  # noqa: TRY004
-            f"config file {path!r}: 'mic' of embodiment {name!r} must be an object "
-            "(asr-engine's audio_source document)"
-        )
-    tts = config.get("tts")
-    if tts is not None and not isinstance(tts, Mapping):
-        raise ValueError(
-            f"config file {path!r}: 'tts' of embodiment {name!r} must be an object "
-            "(tts-engine's engine block)"
-        )
-    if "speech" in capabilities and tts is None:
-        raise ValueError(
-            f"config file {path!r}: 'speech' is activated but embodiment {name!r} has no "
-            "'tts' in its config: the voice it speaks with"
-        )
-    voice = TTSEngineConfig.from_dict(dict(tts)) if tts is not None else None
     return ComputerConfig(
         name=name,
         capabilities=tuple(capabilities),
-        mic=dict(mic),
-        tts_engine=voice if "speech" in capabilities else None,
+        microphone=_microphone(config.get("microphone"), name=name, path=path),
+        speaker=(
+            SpeakerConfig.from_dict(config["speaker"], path=path)
+            if config.get("speaker") is not None
+            else SpeakerConfig()
+        ),
         audio_processing=_audio_processing_config(
             config.get("audio_processing"), path=path
         ),
@@ -190,6 +234,31 @@ def from_definition(
             else CameraConfig()
         ),
     )
+
+
+def _microphone(document: Any, *, name: str, path: str) -> AudioSourceConfig | None:
+    """The `microphone` section: asr-engine's `audio_source` document plus `enabled`. Absent: the
+    default input device. `None` when turned off. A `custom` source is refused: this body has to
+    open something."""
+    if document is None:
+        return AudioSourceConfig()
+    if not isinstance(document, Mapping):
+        raise ValueError(  # noqa: TRY004
+            f"config file {path!r}: 'microphone' of embodiment {name!r} must be an object "
+            "(asr-engine's audio_source document)"
+        )
+    block = dict(document)
+    if not _enabled(block, "microphone", path=path):
+        return None
+    block.pop("enabled", None)
+    # asr-engine has no public parser for this one block; its engine loader calls this.
+    source = _parse_audio_source({"audio_source": block})
+    if source.type == "custom":
+        raise ValueError(
+            f"config file {path!r}: 'microphone' of embodiment {name!r} cannot be of type "
+            "'custom': name an input device or a file"
+        )
+    return source
 
 
 def _typed(

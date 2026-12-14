@@ -17,6 +17,8 @@ from typing import Any, ClassVar, Literal
 
 from reachy_mini_bridge.config import ReachyMiniConfig
 
+from wica_interaction.device import CameraDevice, Device, MicrophoneDevice
+
 
 @dataclass
 class ReachyConfig:
@@ -31,9 +33,10 @@ class ReachyConfig:
     capabilities: tuple[str, ...]
 
     @property
-    def audio_source(self) -> Mapping[str, Any]:
-        """The robot's own microphone, which the embodiment hands the recognizer."""
-        return {"type": "custom"}
+    def slots(self) -> Mapping[str, type[Device]]:
+        """The slots the robot fills, and their kinds: its own microphone and camera. No
+        speaker: its bridge speaks through its own synthesizer (specs/device.md, "``speech``")."""
+        return {"microphone": MicrophoneDevice, "camera": CameraDevice}
 
 
 def from_definition(

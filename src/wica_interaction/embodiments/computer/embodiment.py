@@ -1,60 +1,57 @@
-"""The agent embodied in the machine it runs on: a TTS voice, the local mic, a webcam.
+"""The agent embodied in the machine it runs on: a body of devices only.
 
-Speech out through the local speakers via a [`tts-engine`](../../../../tts-engine) ``TTSEngine``,
-speech in from the local microphone — optionally cleaned by
-[audio processing](audio_processing.py) (WebRTC echo cancellation and noise suppression) — and the
-person's hand signs read through a webcam. It has no actions beyond speaking. One implementation of
-the [Embodiment](../embodiment.py) protocol; see specs/computer-embodiment.md.
+The local microphone — optionally cleaned by [audio processing](audio_processing.py) (WebRTC echo
+cancellation and noise suppression) — the local speakers and a webcam, each a device in its slot
+(specs/device.md), each unless its section of the config turns it off. What the agent hears, sees
+and says through them are the app's capabilities, built over these devices; the body provides none
+of its own and imports no TTS engine. See specs/computer-embodiment.md.
 
-Construction does no I/O and opens no device: ``enter()`` builds the coordinator (when a processing
-feature is on) and the TTS engine, wiring the two together through the seams the engines already
-expose — the sink for the far-end reference, the source for the cleaned mic — and recording each
-failure in ``missing`` rather than raising, so a body with a degraded voice or no processing is
-still a body. The voice keeps the one contract every embodiment's ``say`` has: it stays wired, and
-with no engine it answers ``"TTS error: …"`` instead of disappearing.
-
-It provides one capability, ``speech`` (specs/capability.md): the voice as the output Command, and
-the moment its first sound is heard. A definition that does not list ``speech`` is a body with no
-voice by choice, not a degraded one: it provides nothing, the page's text-only ``say`` is the output,
-and nothing of tts-engine is built.
+Construction does no I/O and opens no device: ``connect()`` builds the coordinator (when a
+processing feature is on), recording its failure in ``missing`` rather than raising, and the
+devices read it at use — the source for the cleaned microphone, the sink for the far-end reference.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import numpy as np
-from asr_engine.audio import AudioSource
-from tts_engine.config import TTSEngineConfig
-from tts_engine.engine import TTSEngine
-from tts_engine.modules.base import TTSError
-from tts_engine.utterance import (
-    ATTR_OUTPUT_LATENCY_SECONDS,
-    EVENT_FIRST_AUDIO,
-    EVENT_PLAYBACK_STARTED,
+import numpy.typing as npt
+from asr_engine.audio import (
+    AudioCapture,
+    AudioFormat,
+    AudioSource,
+    FileAudioSource,
+    read_file_format,
 )
-from tts_engine.utterance import SPAN_NAME as UTTERANCE_SPAN
+from asr_engine.config import AudioSourceConfig
 from vision_modules import FrameSource, OpenCVSource
-from wica import OutputStream
 
-from wica_interaction.capabilities.speech.capability import SpeechCapability
-from wica_interaction.capability import Capability
-from wica_interaction.device import CameraFeed, StreamFeed
-from wica_interaction.embodiment import (
-    EMPTY_UTTERANCE,
-    EmbodimentView,
-    display_frame,
+from wica_interaction.device import (
+    CameraDevice,
+    CameraFeed,
+    MicrophoneDevice,
+    SpeakerDevice,
+    StreamFeed,
 )
+from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiments.computer.audio_processing import (
     AudioProcessingCoordinator,
     build_coordinator,
 )
-from wica_interaction.embodiments.computer.config import ComputerConfig
-from wica_interaction.latency import EffectStart
-from wica_interaction.voice import speakable
+from wica_interaction.embodiments.computer.config import (
+    CameraConfig,
+    ComputerConfig,
+    SpeakerConfig,
+)
+
+if TYPE_CHECKING:
+    from tts_engine.audio import AudioSink
 
 logger = logging.getLogger(__name__)
 
@@ -217,186 +214,209 @@ class WebcamSource:
         return 1.0 / self._interval
 
 
-class ComputerEmbodiment:
-    """The agent embodied in the machine the app runs on (specs/computer-embodiment.md)."""
+class _DeviceCapture:
+    """An input device as an asr-engine ``AudioSource`` that declares its format before it is
+    opened: the capture is created at each ``start()``, on the running loop, as the engine would
+    have opened it."""
 
-    display_name = "computer"
+    def __init__(self, device: str | None, audio_format: AudioFormat) -> None:
+        self._device = device
+        self.audio_format = audio_format
+        self._capture: AudioCapture | None = None
+
+    def start(self) -> asyncio.Queue[bytes]:
+        self._capture = AudioCapture(
+            self._device, asyncio.get_running_loop(), self.audio_format
+        )
+        return self._capture.start()
+
+    def stop(self) -> None:
+        if self._capture is not None:
+            self._capture.stop()
+            self._capture = None
+
+
+class ComputerMicrophoneDevice(MicrophoneDevice):
+    """The computer's microphone, in the ``microphone`` slot (specs/computer-embodiment.md, "The
+    devices"): the audio-processing coordinator's cleaned source when one was built, else a plain
+    capture of the configured device."""
+
+    def __init__(
+        self,
+        config: AudioSourceConfig,
+        coordinator: Callable[[], AudioProcessingCoordinator | None],
+    ) -> None:
+        self._config = config
+        self._coordinator = coordinator
+
+    def source(self, preferred: AudioFormat) -> AudioSource:
+        """The processed microphone, in its own 16 kHz format, when processing runs. Otherwise the
+        configured device, opened at each start at each field of its ``audio_format`` the config
+        sets, else *preferred*'s; or, for a file, asr-engine's own source for it, at the file's
+        rate and channels."""
+        coordinator = self._coordinator()
+        if coordinator is not None:
+            return coordinator.source
+        config = self._config
+        if config.type == "file":
+            assert config.audio_file is not None  # the loader requires it of a file
+            rate, channels = read_file_format(config.audio_file)
+            return FileAudioSource(
+                config.audio_file,
+                AudioFormat(
+                    sample_rate=rate, channels=channels, encoding=preferred.encoding
+                ),
+                trailing_silence_s=config.trailing_silence_s,
+            )
+        asked = config.audio_format
+        return _DeviceCapture(
+            config.device,
+            AudioFormat(
+                sample_rate=asked.sample_rate or preferred.sample_rate,
+                channels=asked.channels or preferred.channels,
+                encoding=asked.encoding or preferred.encoding,
+            ),
+        )
+
+    @property
+    def error(self) -> str | None:
+        """Why the processed microphone went silent (the coordinator's pump failed), ``None``
+        while healthy. Without a coordinator, always ``None``: a plain capture that dies raises
+        inside the engine, which reports it its own way."""
+        coordinator = self._coordinator()
+        return coordinator.capture_error if coordinator is not None else None
+
+
+class ComputerSpeakerDevice(SpeakerDevice):
+    """The computer's speakers, in the ``speaker`` slot. With echo cancellation running, a voice
+    plays through the coordinator's sink, the canceller's far-end tap; otherwise through its own
+    player on the configured output device."""
+
+    played = "through the computer's speakers"
+
+    def __init__(
+        self,
+        config: SpeakerConfig,
+        coordinator: Callable[[], AudioProcessingCoordinator | None],
+        *,
+        echo_cancellation: bool,
+    ) -> None:
+        self.output_device = config.device
+        self._coordinator = coordinator
+        self._echo_cancellation = echo_cancellation
+
+    def _tap(self) -> AudioProcessingCoordinator | None:
+        return self._coordinator() if self._echo_cancellation else None
+
+    @property
+    def sink(self) -> AudioSink | None:
+        coordinator = self._tap()
+        return coordinator.sink if coordinator is not None else None
+
+    def bind_rate(self, sample_rate: int) -> None:
+        """Two-step: the sink's player and resampler need the voice's rate, known only once its
+        engine is built."""
+        coordinator = self._tap()
+        if coordinator is not None:
+            coordinator.bind_far_rate(sample_rate)
+
+    @property
+    def output_latency(self) -> float | None:
+        """The reported latency of the coordinator's always-open stream, once a voice bound its
+        rate: what the latency view adds to the first audio queued there."""
+        coordinator = self._tap()
+        return coordinator.output_latency if coordinator is not None else None
+
+
+class ComputerCameraDevice(CameraDevice):
+    """The computer's webcam, in the ``camera`` slot: paced at the rate asked, behind the gesture
+    module's ``StreamProvider`` adapter, so the hand stage samples a latest-value slot here as it
+    does on a robot. The feed's ``open()`` opens the device and its ``close()`` releases it: the
+    webcam is opened when something reads it, never by the body."""
+
+    def __init__(self, config: CameraConfig) -> None:
+        self._config = config
+        self._source: WebcamSource | None = None
+        self._feed: StreamFeed | None = None
+
+    def feed(self, *, fps: float) -> CameraFeed:
+        # The opener is named here, not left to the default, so the module attribute is what is
+        # resolved at call time (a test swaps it for a fake device).
+        self._source = WebcamSource(self._config.device, fps=fps, opener=OpenCVSource)
+        self._feed = StreamFeed(self._source)
+        return self._feed
+
+    def latest(self) -> npt.NDArray[np.uint8] | None:
+        """The newest frame of the feed it built — the one the gesture input samples, so a page
+        opens no device of its own. ``None`` before a feed was built, or its first frame."""
+        frame = self._feed.latest() if self._feed is not None else None
+        return frame.image if frame is not None else None
+
+    @property
+    def error(self) -> str | None:
+        return self._source.capture_error if self._source is not None else None
+
+
+class ComputerEmbodiment(Embodiment):
+    """The agent embodied in the machine the app runs on (specs/computer-embodiment.md): a body of
+    devices only, its microphone, its speakers and its webcam, each unless its section turns it
+    off. It provides no capability of its own."""
 
     def __init__(
         self,
         config: ComputerConfig,
         *,
-        tts_engine: TTSEngine | None = None,  # test seam
         coordinator_factory: Callable[
             [ComputerConfig], AudioProcessingCoordinator
         ] = build_coordinator,
     ) -> None:
+        super().__init__("computer")
         self._config = config
-        self._injected_engine = tts_engine
         self._factory = coordinator_factory
         self._coordinator: AudioProcessingCoordinator | None = None
-        self._engine: TTSEngine | None = None
-        self._feed: StreamFeed | None = (
-            None  # the webcam, once `camera()` built it (vision on)
-        )
-        # Why there is no engine, once `enter()` failed to build one: what `say` answers with.
-        self._voice_error: str | None = None
-        # No `speech` (and no engine injected): no voice, the page shows the replies.
-        self._text_only = config.tts_engine is None and tts_engine is None
-        self.missing: list[str] = []
+        if config.microphone is not None:
+            self.add_device(
+                "microphone",
+                ComputerMicrophoneDevice(config.microphone, self._processing),
+            )
+        if config.speaker.enabled:
+            self.add_device(
+                "speaker",
+                ComputerSpeakerDevice(
+                    config.speaker,
+                    self._processing,
+                    echo_cancellation=config.echo_cancellation_on,
+                ),
+            )
+        if config.camera.enabled:
+            self.add_device("camera", ComputerCameraDevice(config.camera))
 
-    async def enter(self) -> None:
-        """Build the audio-processing coordinator (when a feature is on) and the voice, on the app
-        loop. Neither failure is fatal: each is one ``missing`` line and the member it backs
-        degrades — no coordinator means the mic goes straight to ASR, no engine means a ``say`` that
-        reports the TTS error. Without ``speech`` there is no voice to build, and echo
-        cancellation, having nothing to cancel, is off."""
+    def _processing(self) -> AudioProcessingCoordinator | None:
+        """The coordinator, for the devices: read at use, since it exists only once connected."""
+        return self._coordinator
+
+    async def connect(self) -> None:
+        """Build the audio-processing coordinator, when a feature is on, on the app loop. Its
+        failure is not fatal: one ``missing`` line, and the microphone goes straight to the
+        recognizer, a voice straight to its own player. It never raises: the computer is always
+        there."""
         ap = self._config.audio_processing
         if ap.echo_cancellation.enabled and not self._config.echo_cancellation_on:
-            logger.info("no speech: echo cancellation has no voice to cancel, off")
+            logger.info(
+                "echo cancellation is off: it needs both the microphone and the speaker"
+            )
         if self._config.processing_on:
             try:
                 self._coordinator = self._factory(self._config)
             except Exception as exc:  # noqa: BLE001 - processing degrades alone, whatever broke it
-                # The extra absent (ImportError), an ASR source the processor cannot capture
+                # The extra absent (ImportError), a microphone the processor cannot capture
                 # (RuntimeError), or anything else a native audio dependency raises: the body is
-                # up, its mic going straight to ASR.
+                # up, its microphone going straight to the recognizer.
                 self.missing.append(f"Audio processing: {exc}")
-        # The TTS far-end tap (and its rate binding) is needed only for echo cancellation; noise
-        # suppression processes the mic alone. So the sink is wired only when AEC is on.
-        sink = (
-            self._coordinator.sink
-            if self._coordinator is not None and self._config.echo_cancellation_on
-            else None
-        )
-        if self._text_only:
-            return
-        try:
-            engine = (
-                self._injected_engine
-                if self._injected_engine is not None
-                else TTSEngine(_required(self._config.tts_engine), sink=sink)
-            )
-            if sink is not None:
-                assert (
-                    self._coordinator is not None
-                )  # sink is set only with a coordinator
-                # Two-step: the sink's player/resampler need the module's rate, known only now.
-                self._coordinator.bind_far_rate(engine.sample_rate)
-            self._engine = engine
-        except Exception as exc:  # noqa: BLE001 - the voice degrades alone, whatever broke it
-            # A key unset or a misconfigured module (tts-engine's ConfigError), the provider's extra
-            # not installed (ImportError — the SDK import is lazy inside the module), or anything
-            # else a provider's constructor raises (a local model that fails to load): the body is
-            # up — mic and camera included — it just cannot speak, and `say` says why.
-            self._voice_error = str(exc)
-            self.missing.append(f"TTS: {exc}")
 
-    async def exit(self) -> None:
+    async def disconnect(self) -> None:
         """Close the coordinator's voice stream, kept open for the app's lifetime so the echo's delay
         stays put (specs/audio-processing.md); stopping the ASR bridge has already stopped the
-        injected source (capture + pump)."""
+        capture and its pump."""
         if self._coordinator is not None:
             self._coordinator.close()
-
-    def capabilities(self) -> Sequence[Capability]:
-        """``speech``, when the config activates it: the ``say`` below as the output, always — the
-        same contract as the robot's: with no engine it stays wired and reports the TTS error
-        itself, so the persona's `<say>` tag still reaches a real output Command and the model can
-        see why nothing was heard. Without ``speech``, nothing: the page provides the output."""
-        if self._text_only:
-            return ()
-        return (
-            SpeechCapability(
-                self.say,
-                played="through the computer's speakers",
-                description="Speak aloud through the machine's speakers",
-                effects=self._effects(),
-            ),
-        )
-
-    async def say(self, text: OutputStream) -> str:
-        """Your voice: spoken aloud to the user through the machine's speakers."""
-        if self._engine is None:
-            # Nothing to speak with: let the tag finish, then say why it was not heard.
-            await text.read()
-            return f"TTS error: {self._voice_error or 'no voice was built'}"
-        words = await speakable(text)
-        if words is None:
-            return EMPTY_UTTERANCE
-        try:
-            # Synthesis starts on the first words and plays as the model writes the rest; returns
-            # once the whole utterance has been played (the engine drains its sink).
-            await self._engine.say_stream(words)
-        except TTSError as exc:
-            return f"TTS error: {exc}"
-        return "OK"
-
-    @property
-    def mic(self) -> AudioSource | None:
-        """The processed mic when a coordinator was built, else ``None``: the ASR engine then opens
-        its own capture on the device the ``mic`` document names."""
-        return self._coordinator.source if self._coordinator is not None else None
-
-    @property
-    def mic_error(self) -> str | None:
-        """Why the processed mic went silent (the coordinator's pump failed), ``None`` while
-        healthy. Without a coordinator, always ``None``: the engine's own capture, when it dies,
-        raises inside the engine, which reports it its own way."""
-        return (
-            self._coordinator.capture_error if self._coordinator is not None else None
-        )
-
-    def camera(self, *, fps: float) -> CameraFeed:
-        """The webcam, paced at ``fps``, behind the gesture module's ``StreamProvider`` adapter: the
-        hand stage samples a latest-value slot here as it does on the robot; ``open()`` opens the
-        device, ``close()`` releases it, ``capture_error`` is the webcam's."""
-        # The opener is named here, not left to the default, so the module attribute is what is
-        # resolved at call time (a test swaps it for a fake device).
-        self._feed = StreamFeed(
-            WebcamSource(self._config.camera.device, fps=fps, opener=OpenCVSource)
-        )
-        return self._feed
-
-    def _effects(self) -> dict[str, EffectStart]:
-        """The voice's first sound (specs/latency-view.md, "`EffectStart`"). Through the engine's
-        own player, the moment it started the device plus the latency the device reports. With echo
-        cancellation the voice plays through the app's always-open stream instead, which the engine
-        does not stamp: the first audio it queued there, plus that stream's reported latency."""
-        coordinator = self._coordinator
-        if coordinator is not None and self._config.echo_cancellation_on:
-            return {
-                "say": EffectStart(
-                    UTTERANCE_SPAN,
-                    EVENT_FIRST_AUDIO,
-                    latency_s=coordinator.output_latency,
-                    label="the first sound",
-                    note="the first audio queued on the echo canceller's open stream, plus its reported latency",
-                )
-            }
-        return {
-            "say": EffectStart(
-                UTTERANCE_SPAN,
-                EVENT_PLAYBACK_STARTED,
-                latency_attribute=ATTR_OUTPUT_LATENCY_SECONDS,
-                label="the first sound",
-                note="the audio device started, plus the latency it reports",
-            )
-        }
-
-    def view(self) -> EmbodimentView:
-        """The webcam on the page: the newest frame of the feed `camera()` built — the one the
-        gesture input samples, so the page opens no device of its own — mirrored like a selfie, no
-        status. Nothing before `hand_signs` built the feed or its first frame."""
-        frame = self._feed.latest() if self._feed is not None else None
-        if frame is None:
-            return EmbodimentView()
-        return EmbodimentView(frame=display_frame(frame.image)[:, ::-1].copy())
-
-
-def _required(config: TTSEngineConfig | None) -> TTSEngineConfig:
-    """The voice's config where one is needed: `enter()` builds an engine only with ``speech``
-    listed, so `None` here is a wiring bug, reported like any other voice build failure."""
-    if config is None:
-        raise RuntimeError("no speech in the config")
-    return config

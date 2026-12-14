@@ -15,6 +15,7 @@ import pytest
 from reachy_mini_bridge.config import ReachyMiniConfig
 
 from wica_interaction.config import WicaInteractionConfig, config_problems
+from wica_interaction.device import CameraDevice, MicrophoneDevice
 from wica_interaction.embodiments.reachy.config import ReachyConfig, from_definition
 
 PATH = "app.json"
@@ -55,7 +56,8 @@ def test_the_config_is_the_bridges_config_untouched() -> None:
     assert cfg.reachy.face_detection.score_threshold == 0.75
     assert cfg.reachy.motion.tracking.enabled is True
     assert cfg.capabilities == ("speech", "people", "tracking")
-    assert cfg.audio_source == {"type": "custom"}  # the robot's own mic
+    # Its own microphone and camera, and no speaker: its bridge speaks by itself.
+    assert dict(cfg.slots) == {"microphone": MicrophoneDevice, "camera": CameraDevice}
 
 
 def test_an_empty_config_is_the_bridges_own_defaults() -> None:

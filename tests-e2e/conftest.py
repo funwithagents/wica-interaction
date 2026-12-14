@@ -209,8 +209,8 @@ def _computer(devices: Devices, out: Path, scenario: str) -> Iterator[E2E]:
     config_path = _fill(
         "computer.json",
         {
-            "embodiments.computer.config.mic.device": devices.mic,
-            "embodiments.computer.config.tts.player.device": devices.speaker,
+            "embodiments.computer.config.microphone.device": devices.mic,
+            "embodiments.computer.config.speaker.device": devices.speaker,
             "embodiments.computer.config.audio_processing.echo_cancellation.enabled": (
                 devices.echo is not None
             ),

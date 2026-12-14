@@ -2,9 +2,9 @@
 "Configuration").
 
 The file as a whole is tested in ``tests/test_config.py``; what is pinned here is this body's own
-``config`` — ``mic``, ``tts``, ``camera`` — and its one capability, ``speech``, through
-``from_definition``, the parser the loader calls. The ``audio_processing`` cases live with that feature, in
-``test_audio_processing.py``.
+``config`` — ``microphone``, ``speaker``, ``camera``, each on by default — through
+``from_definition``, the parser the loader calls. The ``audio_processing`` cases live with that
+feature, in ``test_audio_processing.py``.
 """
 
 from __future__ import annotations
@@ -13,133 +13,147 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tts_engine.config import TTSEngineConfig
+from asr_engine.config import AudioSourceConfig
 
 from wica_interaction.config import WicaInteractionConfig
+from wica_interaction.device import CameraDevice, MicrophoneDevice, SpeakerDevice
 from wica_interaction.embodiments.computer.config import (
     CameraConfig,
     ComputerConfig,
+    SpeakerConfig,
     from_definition,
 )
 
 PATH = "app.json"
 
 
-def _tts() -> dict:
-    return {
-        "module": {
-            "type": "elevenlabs",
-            "api_key_env": "ELEVENLABS_API_KEY",
-            "voice_id": "JBFqnCBsd6RMkjVDRZzb",
-        },
-        "player": {"device": None},
-    }
-
-
-def _definition(**changes: Any) -> dict:
-    """A full, valid computer config using env-reference keys."""
-    config: dict[str, Any] = {"tts": _tts()}
-    config.update(changes)
-    return config
-
-
-def _parse(config: dict, capabilities: tuple[str, ...] = ("speech",)) -> ComputerConfig:
+def _parse(config: dict, capabilities: tuple[str, ...] = ()) -> ComputerConfig:
     return from_definition("laptop", config, capabilities=capabilities, path=PATH)
 
 
-def test_happy_path_yields_this_bodys_voice_mic_and_camera() -> None:
-    cfg = _parse(_definition())
+def test_an_empty_config_is_the_three_devices_at_their_defaults() -> None:
+    cfg = _parse({})
 
-    assert cfg.name == "laptop"
-    assert isinstance(cfg.tts_engine, TTSEngineConfig)
-    # The `tts` block goes verbatim to tts-engine's own loader, module dict and all.
-    assert cfg.tts_engine.module["type"] == "elevenlabs"
-    assert cfg.tts_engine.module["voice_id"] == "JBFqnCBsd6RMkjVDRZzb"
+    assert cfg.name == "laptop" and cfg.capabilities == ()
+    # Absent `microphone`: the default input device.
+    assert cfg.microphone == AudioSourceConfig()
+    assert cfg.speaker == SpeakerConfig(device=None, enabled=True)
+    assert cfg.camera == CameraConfig(device=0, enabled=True)
     assert not cfg.audio_processing.any_enabled  # absent ⇒ every feature off
-    assert cfg.camera == CameraConfig(device=0)  # absent ⇒ the default device
-    # Absent `mic`: the default input device, which is what the recognizer is given.
-    assert cfg.audio_source == {"type": "input-device", "device": None}
+    assert dict(cfg.slots) == {
+        "microphone": MicrophoneDevice,
+        "speaker": SpeakerDevice,
+        "camera": CameraDevice,
+    }
 
 
-def test_the_mic_document_is_what_the_recognizer_is_given() -> None:
-    mic = {"type": "input-device", "device": "BlackHole 2ch"}
-    assert _parse(_definition(mic=mic)).audio_source == mic
+def test_the_microphone_is_asr_engines_audio_source_document() -> None:
+    cfg = _parse({"microphone": {"type": "input-device", "device": "BlackHole 2ch"}})
+    assert cfg.microphone is not None
+    assert cfg.microphone.type == "input-device"
+    assert cfg.microphone.device == "BlackHole 2ch"
+
+    file = _parse({"microphone": {"type": "file", "audio_file": "speech.wav"}})
+    assert file.microphone is not None and file.microphone.audio_file == "speech.wav"
 
 
-def test_a_mic_that_is_not_an_object_raises() -> None:
+def test_a_microphone_that_is_not_an_object_raises() -> None:
     with pytest.raises(
-        ValueError, match="'mic' of embodiment 'laptop' must be an object"
+        ValueError, match="'microphone' of embodiment 'laptop' must be an object"
     ):
-        _parse(_definition(mic="BlackHole"))
+        _parse({"microphone": "BlackHole"})
 
 
-def test_without_speech_the_config_has_no_voice() -> None:
-    """`speech` is optional: not activated, the body has no voice to build, even with a `tts`
-    configured (checked, and left unused)."""
-    cfg = _parse(_definition(), capabilities=())
-    assert cfg.tts_engine is None and cfg.capabilities == ()
-    cfg = _parse(_definition(tts=None), capabilities=())
-    assert cfg.tts_engine is None
+def test_a_microphone_field_error_is_asr_engines_own() -> None:
+    with pytest.raises(ValueError, match="audio_file does not apply"):
+        _parse({"microphone": {"type": "input-device", "audio_file": "x.wav"}})
 
 
-def test_speech_activated_needs_a_tts() -> None:
-    with pytest.raises(
-        ValueError, match="'speech' is activated but embodiment 'laptop' has no 'tts'"
-    ):
-        _parse(_definition(tts=None))
+def test_a_custom_microphone_is_refused() -> None:
+    """The body has to open something: `custom` names nothing to open."""
+    with pytest.raises(ValueError, match="cannot be of type 'custom'"):
+        _parse({"microphone": {"type": "custom"}})
 
 
-def test_a_tts_left_unused_is_still_checked() -> None:
-    tts = _tts()
-    tts["module"] = "elevenlabs"
-    with pytest.raises(ValueError, match="'engine.module' must be an object"):
-        _parse(_definition(tts=tts), capabilities=())
+@pytest.mark.parametrize(
+    ("section", "left"),
+    [
+        ("microphone", ["speaker", "camera"]),
+        ("speaker", ["microphone", "camera"]),
+        ("camera", ["microphone", "speaker"]),
+    ],
+)
+def test_a_device_turned_off_fills_no_slot(section: str, left: list[str]) -> None:
+    cfg = _parse({section: {"enabled": False}})
+    assert list(cfg.slots) == left
 
 
-def test_echo_cancellation_runs_only_with_a_voice_to_cancel() -> None:
-    """Asked for without `speech`, echo cancellation is off rather than an error; noise
-    suppression, which needs no voice, still turns the processing on."""
-    processing: dict[str, Any] = {"echo_cancellation": {"enabled": True}}
-    cfg = _parse(_definition(audio_processing=processing), capabilities=())
-    assert cfg.audio_processing.echo_cancellation.enabled  # the file, as written
-    assert not cfg.echo_cancellation_on
-    assert not cfg.processing_on
-
-    processing["noise_suppression"] = {"enabled": True}
-    cfg = _parse(_definition(audio_processing=processing), capabilities=())
-    assert not cfg.echo_cancellation_on
-    assert cfg.processing_on
-
-    cfg = _parse(_definition(audio_processing={"echo_cancellation": {"enabled": True}}))
-    assert cfg.echo_cancellation_on and cfg.processing_on
+@pytest.mark.parametrize("section", ["microphone", "speaker", "camera"])
+def test_enabled_must_be_a_boolean(section: str) -> None:
+    with pytest.raises(ValueError, match=f"{section}.enabled must be true or false"):
+        _parse({section: {"enabled": "no"}})
 
 
-def test_a_tts_that_is_not_an_object_raises() -> None:
-    with pytest.raises(
-        ValueError, match="'tts' of embodiment 'laptop' must be an object"
-    ):
-        _parse(_definition(tts="phonon"))
-
-
-def test_tts_field_error_propagates_from_the_engines_loader() -> None:
-    # A field-level error is tts-engine's own, raised as-is — its ConfigError is a ValueError
-    # subclass, so `run_app` still has one error type to catch.
-    tts = _tts()
-    tts["module"] = "elevenlabs"  # a string where the block belongs
-    with pytest.raises(ValueError, match="'engine.module' must be an object"):
-        _parse(_definition(tts=tts))
+@pytest.mark.parametrize(
+    ("key", "where"),
+    [("mic", "it is now 'microphone'"), ("tts", "type 'speech' under 'capabilities'")],
+)
+def test_a_key_of_the_shape_this_one_replaced_is_refused_naming_the_new_place(
+    key: str, where: str
+) -> None:
+    with pytest.raises(ValueError, match=f"'{key}' is no longer a key.*{where}"):
+        _parse({key: {}})
 
 
 def test_an_unknown_key_of_the_config_is_named() -> None:
     with pytest.raises(ValueError, match="'config' of embodiment 'laptop'.*'speech'"):
-        _parse(_definition(speech={"engine": {}}))
+        _parse({"speech": {"engine": {}}})
 
 
-def test_loads_with_credentials_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
-    cfg = _parse(_definition())
-    assert cfg.tts_engine is not None
-    assert cfg.tts_engine.module["api_key_env"] == "ELEVENLABS_API_KEY"
+def test_echo_cancellation_needs_the_microphone_and_the_speaker() -> None:
+    """Asked for with one of the two devices off, echo cancellation is off rather than an error;
+    noise suppression still turns the processing on, as long as there is a microphone. Whether a
+    voice is configured plays no part."""
+    processing: dict[str, Any] = {"echo_cancellation": {"enabled": True}}
+    cfg = _parse({"audio_processing": processing})
+    assert cfg.echo_cancellation_on and cfg.processing_on
+
+    cfg = _parse({"audio_processing": processing, "speaker": {"enabled": False}})
+    assert cfg.audio_processing.echo_cancellation.enabled  # the file, as written
+    assert not cfg.echo_cancellation_on and not cfg.processing_on
+
+    processing["noise_suppression"] = {"enabled": True}
+    cfg = _parse({"audio_processing": processing, "speaker": {"enabled": False}})
+    assert not cfg.echo_cancellation_on and cfg.processing_on
+
+    cfg = _parse({"audio_processing": processing, "microphone": {"enabled": False}})
+    assert not cfg.echo_cancellation_on and not cfg.processing_on
+
+
+# --- The `speaker` block --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("device", [None, 3, "Desk Speakers"])
+def test_speaker_device_round_trips(device: int | str | None) -> None:
+    assert _parse({"speaker": {"device": device}}).speaker == SpeakerConfig(
+        device=device
+    )
+
+
+def test_speaker_not_an_object_raises() -> None:
+    with pytest.raises(ValueError, match="'speaker' must be an object"):
+        _parse({"speaker": "Desk Speakers"})
+
+
+def test_speaker_unknown_key_names_it() -> None:
+    with pytest.raises(ValueError, match="'volume'"):
+        _parse({"speaker": {"volume": 3}})
+
+
+@pytest.mark.parametrize("device", [True, 1.5, []])
+def test_speaker_device_of_the_wrong_type_raises(device: object) -> None:
+    with pytest.raises(ValueError, match="speaker.device must be an integer, a string"):
+        _parse({"speaker": {"device": device}})
 
 
 # --- The `camera` block ---------------------------------------------------------------------------
@@ -147,27 +161,25 @@ def test_loads_with_credentials_unset(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("device", [0, 2, "/dev/video0", "http://cam.local/stream"])
 def test_camera_device_round_trips(device: int | str) -> None:
-    assert _parse(_definition(camera={"device": device})).camera == CameraConfig(
-        device=device
-    )
+    assert _parse({"camera": {"device": device}}).camera == CameraConfig(device=device)
 
 
 def test_camera_empty_object_takes_the_default() -> None:
-    assert _parse(_definition(camera={})).camera == CameraConfig(device=0)
+    assert _parse({"camera": {}}).camera == CameraConfig(device=0)
 
 
 def test_camera_null_takes_the_default() -> None:
-    assert _parse(_definition(camera=None)).camera == CameraConfig(device=0)
+    assert _parse({"camera": None}).camera == CameraConfig(device=0)
 
 
 def test_camera_not_an_object_raises() -> None:
     with pytest.raises(ValueError, match="'camera' must be an object"):
-        _parse(_definition(camera=0))
+        _parse({"camera": 0})
 
 
 def test_camera_unknown_key_names_it() -> None:
     with pytest.raises(ValueError, match="'mirror'"):
-        _parse(_definition(camera={"device": 0, "mirror": True}))
+        _parse({"camera": {"device": 0, "mirror": True}})
 
 
 @pytest.mark.parametrize("device", [True, 1.5, None, []])
@@ -177,7 +189,7 @@ def test_camera_device_of_the_wrong_type_raises(device: object) -> None:
     with pytest.raises(
         ValueError, match="camera.device must be an integer or a string"
     ):
-        _parse(_definition(camera={"device": device}))
+        _parse({"camera": {"device": device}})
 
 
 def test_the_committed_template_loads() -> None:
@@ -187,11 +199,11 @@ def test_the_committed_template_loads() -> None:
         str(Path(__file__).resolve().parents[3] / "config.computer.example.json")
     )
     assert isinstance(cfg.body, ComputerConfig)
-    hearing = next(d for d in cfg.capabilities if d.name == "hearing")
-    assert hearing.settings.module.type == "mlx-audio"
-    assert cfg.body.tts_engine is not None
-    assert cfg.body.tts_engine.module["type"] == "phonon"
+    by_name = {d.name: d for d in cfg.capabilities}
+    assert by_name["hearing"].settings.module.type == "mlx-audio"
+    assert by_name["speech"].settings.module["type"] == "phonon"
     assert cfg.body.audio_processing.echo_cancellation.enabled is True
-    assert cfg.body.capabilities == ("speech",)
-    assert [d.name for d in cfg.capabilities] == ["hearing", "hand_signs"]
+    assert cfg.body.capabilities == ()
+    assert list(by_name) == ["speech", "hearing", "hand_signs"]
     assert cfg.body.camera == CameraConfig()
+    assert list(cfg.body.slots) == ["microphone", "speaker", "camera"]

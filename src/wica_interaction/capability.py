@@ -20,17 +20,22 @@ import importlib.metadata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self, TypeVar
 
 from wica import Command, Content
+
+from wica_interaction.device import Device
 
 if TYPE_CHECKING:
     import asyncio
 
     from wica.guards import ResponseGuard
 
-    from wica_interaction.embodiment import Embodiment, Voice
+    from wica_interaction.embodiment import Embodiment
     from wica_interaction.latency import EffectStart, LatencyCollector
+    from wica_interaction.voice import Voice
+
+D = TypeVar("D", bound=Device)
 
 # The entry point group a package declares its capability types under.
 ENTRY_POINT_GROUP = "wica_interaction.capabilities"
@@ -85,6 +90,9 @@ class Capability:
     only). It may also override ``prepare``, run before the body is entered."""
 
     type_name: ClassVar[str | None] = None
+    # The slots it needs, and the kind of device it needs in each: checked against the body's
+    # when a file loads, and given at build (specs/device.md, "Needs").
+    needs: ClassVar[Mapping[str, type[Device]]] = {}
 
     def __init__(
         self,
@@ -148,15 +156,18 @@ class Capability:
 
 
 class BodyConfig(Protocol):
-    """What a capability type may read of the body's parsed config when the file loads."""
+    """A body's parsed config, as the rest of the app reads it: the definition's name, the
+    activated capabilities of its catalogue, and the slots the body will fill, with their kinds (a
+    device turned off is not listed)."""
 
     @property
     def name(self) -> str: ...
 
     @property
-    def audio_source(self) -> Mapping[str, Any]:
-        """The recognizer's ``audio_source`` document for this body's microphone."""
-        ...
+    def capabilities(self) -> tuple[str, ...]: ...
+
+    @property
+    def slots(self) -> Mapping[str, type[Device]]: ...
 
 
 @dataclass(frozen=True)
@@ -175,6 +186,12 @@ class BuildContext:
     loop: asyncio.AbstractEventLoop
     latency: LatencyCollector | None
     base_dir: str
+
+    def device(self, slot: str, kind: type[D]) -> D:
+        """The body's device in *slot*, checked to be a *kind*: what a capability that needs the
+        slot is built over. ``LookupError`` when the slot is empty (its device failed to open) or
+        holds another kind."""
+        return self.embodiment.device(slot, kind)
 
 
 def load_types() -> dict[str, type[Capability]]:

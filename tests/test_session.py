@@ -25,6 +25,7 @@ from tests.fakes import (
 from wica_interaction.capabilities.hearing.capability import HearingCapability
 from wica_interaction.capabilities.page.capability import PageCapability
 from wica_interaction.capability import Capability, InputEntry
+from wica_interaction.device import MicrophoneDevice
 from wica_interaction.session import Session
 
 
@@ -74,7 +75,9 @@ def test_a_session_built_in_code_answers_what_it_hears(session: Session) -> None
     engine = FakeASREngine()
     assert session.add(
         HearingCapability(
-            _asr_config(), mic=body.mic, engine_factory=asr_factory(engine)
+            _asr_config(),
+            microphone=body.device("microphone", MicrophoneDevice),
+            engine_factory=asr_factory(engine),
         )
     )
     assert session.add(PageCapability(has_output=session.output is not None))

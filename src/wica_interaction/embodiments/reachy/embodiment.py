@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 
+import numpy as np
+import numpy.typing as npt
 from asr_engine.audio import AudioFormat, AudioSource
 from reachy_mini_bridge import CameraFrame, ReachyMiniBridge
 from reachy_mini_bridge.tracing import (
@@ -34,11 +36,11 @@ from reachy_mini_bridge.tracing import (
 )
 from wica import OutputStream
 
-from wica_interaction.capabilities.speech.capability import SpeechCapability
 from wica_interaction.capability import Capability
-from wica_interaction.device import CameraFeed
+from wica_interaction.device import CameraDevice, CameraFeed, MicrophoneDevice
 from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
+    Embodiment,
     EmbodimentView,
 )
 from wica_interaction.embodiments.reachy.config import ReachyConfig
@@ -50,7 +52,7 @@ from wica_interaction.embodiments.reachy.robot_control import (
 )
 from wica_interaction.embodiments.reachy.view import robot_view
 from wica_interaction.latency import EffectStart
-from wica_interaction.voice import speakable
+from wica_interaction.voice import Voice, speakable, speaking_prompt_section
 
 logger = logging.getLogger(__name__)
 
@@ -184,36 +186,102 @@ class RobotCameraFeed:
         return None
 
 
-class ReachyEmbodiment:
+class RobotSpeechCapability(Capability):
+    """The robot's own voice: its bridge's ``say`` as the output Command, taught by "How you
+    speak". The robot keeps a voice of its own because its bridge speaks through its own
+    synthesizer (specs/device.md, "``speech``"). ``voice`` is kept for a UI or a test."""
+
+    def __init__(
+        self, voice: Voice, *, effects: Mapping[str, EffectStart], name: str = "speech"
+    ) -> None:
+        self.voice = voice
+        super().__init__(
+            name,
+            "Speak aloud out of the robot's speaker",
+            output=voice,
+            instructions=speaking_prompt_section("out of the robot's speaker"),
+            effects=effects,
+        )
+
+
+class RobotMicrophoneDevice(MicrophoneDevice):
+    """The robot's microphone, in the ``microphone`` slot: the ``RobotMicSource`` over the bridge,
+    built once the bridge runs (it reads the bridge's rate). The format a recognizer prefers is
+    ignored: the robot's stream has its own, which the source declares."""
+
+    def __init__(self, bridge: Callable[[], ReachyMiniBridge | None]) -> None:
+        self._bridge = bridge
+        self._source: RobotMicSource | None = None
+
+    async def open(self) -> None:
+        bridge = self._bridge()
+        if bridge is None:
+            raise RuntimeError("the robot is not connected")
+        self._source = RobotMicSource(bridge)
+
+    def source(self, preferred: AudioFormat) -> AudioSource:
+        if self._source is None:
+            raise RuntimeError("the robot's microphone is not open")
+        return self._source
+
+    @property
+    def error(self) -> str | None:
+        return self._source.capture_error if self._source is not None else None
+
+
+class RobotCameraDevice(CameraDevice):
+    """The robot's camera, in the ``camera`` slot: the bridge's feed behind ``RobotCameraFeed``.
+    The rate asked is ignored (the feed runs at the daemon's, the gesture stages pace
+    themselves), and it has no failure of its own to report."""
+
+    def __init__(self, bridge: Callable[[], ReachyMiniBridge | None]) -> None:
+        self._bridge = bridge
+
+    def feed(self, *, fps: float) -> CameraFeed:
+        bridge = self._bridge()
+        if bridge is None:
+            raise RuntimeError("the robot is not connected")
+        return RobotCameraFeed(bridge)
+
+    def latest(self) -> npt.NDArray[np.uint8] | None:
+        bridge = self._bridge()
+        frame = bridge.camera.latest() if bridge is not None else None
+        return frame.image if frame is not None else None
+
+
+class ReachyEmbodiment(Embodiment):
     """The agent embodied in a Reachy Mini (specs/reachy-embodiment.md).
 
-    Construction keeps the config (and the injected fake bridge, if any) and does no I/O; everything
-    comes up in ``enter()``, on the app loop. Every other member is called only after a successful
-    ``enter`` (specs/embodiment.md, "Member by member"), which is what the ``assert``s below state.
-    Degradation is per component: ``enter`` raises only when the robot itself cannot be connected —
-    a voice that failed to build or an unreadable emotion library is one line in ``missing`` and the
-    rest of the body stays up.
+    Construction keeps the config (and the injected fake bridge, if any), fills the ``microphone``
+    and ``camera`` slots with devices not yet opened, and does no I/O; everything comes up in
+    ``connect()``, on the app loop, and the devices are opened after it. Degradation is per
+    component: ``connect`` raises only when the robot itself cannot be connected — a voice that
+    failed to build or an unreadable emotion library is one line in ``missing`` and the rest of
+    the body stays up.
     """
-
-    display_name = "Reachy Mini"
 
     def __init__(
         self, config: ReachyConfig, *, bridge: ReachyMiniBridge | None = None
     ) -> None:
+        super().__init__("Reachy Mini")
         self._config = config
         self._bridge: ReachyMiniBridge | None = bridge
         self._injected = bridge is not None
-        self._mic: RobotMicSource | None = None
+        self._running = False
         self._emotions: tuple[str, ...] | None = None
         self._people: PeopleInput | None = None
         self._capabilities: tuple[Capability, ...] = ()
-        self.missing: list[str] = []
+        self.add_device("microphone", RobotMicrophoneDevice(self._connected))
+        self.add_device("camera", RobotCameraDevice(self._connected))
 
-    async def enter(self) -> None:
+    def _connected(self) -> ReachyMiniBridge | None:
+        """The bridge once it runs, for the devices: ``None`` before ``connect()``."""
+        return self._bridge if self._running else None
+
+    async def connect(self) -> None:
         """Bring the robot up: the bridge's session (``start()`` — daemon, connection, media
-        session, camera feed, motion), the voice's health, the emotion names, the mic source. Any
-        exception from ``start()`` propagates — that is the "no embodiment" degrade the lifecycle
-        catches."""
+        session, camera feed, motion), the voice's health, the emotion names. Any exception from
+        ``start()`` propagates — that is the "no embodiment" degrade the lifecycle catches."""
         bridge = (
             self._bridge
             if self._bridge is not None
@@ -230,6 +298,7 @@ class ReachyEmbodiment:
                 raise
             raise RuntimeError(f"{exc} {_OFFLINE_HINT}") from exc
         self._bridge = bridge
+        self._running = True
         listed = self._config.capabilities
         # The voice degrades independently of the rest of the robot: the bridge records a failed
         # synthesizer build rather than raising. Skipped for an injected fake (it carries its own
@@ -248,7 +317,6 @@ class ReachyEmbodiment:
                 self._emotions = tuple(await bridge.list_emotions())
             except Exception as exc:  # noqa: BLE001 - a library load failure degrades, never crashes
                 self.missing.append(f"Robot: emotions unavailable: {exc}")
-        self._mic = RobotMicSource(bridge)
         if "people" in listed:
             await self._see_people(bridge)
         self._capabilities = self._build_capabilities(bridge)
@@ -262,10 +330,8 @@ class ReachyEmbodiment:
         )
         if "speech" in listed:
             built.append(
-                SpeechCapability(
+                RobotSpeechCapability(
                     self.say,
-                    played="out of the robot's speaker",
-                    description="Speak aloud out of the robot's speaker",
                     effects={
                         "say": EffectStart(
                             SPAN_SAY,
@@ -298,14 +364,15 @@ class ReachyEmbodiment:
         except Exception as exc:  # noqa: BLE001 - the people degrade alone, never the robot
             self.missing.append(f"People: {exc}")
 
-    async def exit(self) -> None:
+    async def disconnect(self) -> None:
         """Stop the bridge's session: the motion loop, the camera feed, the media session, the
         robot connection and the managed daemon (a no-op on a bridge that never started)."""
+        self._running = False
         if self._bridge is not None:
             await self._bridge.stop()
 
     def capabilities(self) -> Sequence[Capability]:
-        """What the robot provides, built in ``enter()``: ``speech``, ``robot_control``,
+        """What the robot provides, built in ``connect()``: ``speech``, ``robot_control``,
         ``people`` and ``tracking``, each when the config activates it and it came up."""
         return self._capabilities
 
@@ -323,20 +390,6 @@ class ReachyEmbodiment:
         except Exception as exc:  # noqa: BLE001 - any synth/media/bridge failure becomes a readable reply
             return f"TTS error: {exc}"
         return "OK"
-
-    @property
-    def mic(self) -> AudioSource | None:
-        return self._mic
-
-    @property
-    def mic_error(self) -> str | None:
-        return self._mic.capture_error if self._mic is not None else None
-
-    def camera(self, *, fps: float) -> CameraFeed:
-        """The bridge's camera feed behind ``RobotCameraFeed``. ``fps`` is ignored: the feed runs at
-        the daemon's rate (10 fps on a local daemon), the gesture stages pace themselves."""
-        assert self._bridge is not None
-        return RobotCameraFeed(self._bridge)
 
     def view(self) -> EmbodimentView:
         """The robot on the page: its camera with the detected faces and their numbers, and — when

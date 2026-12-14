@@ -632,7 +632,7 @@ def test_webrtc_noise_suppression_only_attenuates_stationary_noise() -> None:
 
 def _load_with(tmp_path: Path, section: object | None) -> ComputerConfig:
     """Load a valid computer file whose body carries *section* as its `audio_processing`."""
-    body_config: dict[str, Any] = {"tts": {"module": {"type": "elevenlabs"}}}
+    body_config: dict[str, Any] = {}
     if section is not None:
         body_config["audio_processing"] = section
     config: dict[str, Any] = {
@@ -650,7 +650,7 @@ def _load_with(tmp_path: Path, section: object | None) -> ComputerConfig:
             }
         },
         "activated": {
-            "embodiment": {"name": "computer", "capabilities": ["speech"]},
+            "embodiment": {"name": "computer", "capabilities": []},
             "capabilities": ["hearing"],
         },
     }

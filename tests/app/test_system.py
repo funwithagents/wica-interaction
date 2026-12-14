@@ -27,10 +27,10 @@ from typing import Any, cast
 import gradio as gr
 import numpy as np
 import pytest
-from asr_engine.audio import AudioFormat
 from asr_engine.config import ASREngineConfig
 from asr_engine.segmenter import SpeechSegment
 from opentelemetry import trace
+from tts_engine.config import TTSEngineConfig
 from vision_modules.hand import DetectedHand
 from wica import Content, OutputStream, TextPart
 from wica.contrib.gradio import ReactionLog, TranscriptLog
@@ -39,6 +39,8 @@ from tests.fakes import (
     FakeASREngine,
     FakeAudioSource,
     FakeEmbodiment,
+    FakeMicrophoneDevice,
+    FakeTTSEngine,
     ScriptedInput,
     app_config,
     scripted_wica_config,
@@ -66,9 +68,6 @@ from wica_interaction.capabilities.hearing.capability import (
     SPEECH_INPUT_TTL,
     HearingCapability,
     _speech_input,
-    asr_config_for,
-    build_asr_engine,
-    listens_through,
 )
 from wica_interaction.capabilities.hearing.mic import MutableMic
 from wica_interaction.capabilities.page.capability import (
@@ -76,6 +75,7 @@ from wica_interaction.capabilities.page.capability import (
     TYPED_INPUT_TTL,
     TYPED_TEXT_SECTION,
 )
+from wica_interaction.capabilities.speech.capability import SpeechCapability
 from wica_interaction.capability import BuildContext, Capability, ParseContext
 from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiment import Embodiment, InputEntry
@@ -244,6 +244,83 @@ def test_a_body_without_speech_answers_through_the_pages_text_only_say() -> None
 
         assert _wait_until(reply_shown)
         assert embodiment.said == []
+    finally:
+        _shutdown(system)
+
+
+def _tts_config() -> TTSEngineConfig:
+    return TTSEngineConfig.from_dict({"module": {"type": "elevenlabs"}})
+
+
+def test_a_defined_speech_is_the_voice_and_plays_through_the_bodys_speaker() -> None:
+    """A body of devices only, like the computer: the `speech` a config defines is the output
+    Command, built over the body's speaker device, and its section teaches where it plays."""
+    embodiment = FakeEmbodiment(voice=False, commands=())
+    embodiment.speaker.output_device = "Desk Speakers"
+    tts = FakeTTSEngine()
+    config = app_config(
+        scripted_wica_config(_say_once("hello there")),
+        body=embodiment,
+        speech=_tts_config(),
+        tts=tts,
+    )
+    system = build_system(config, embodiment)
+    try:
+        assert system.wica is not None and system.missing == []
+        speech = system.session.find(SpeechCapability) if system.session else None
+        assert speech is not None and system.output is speech.voice
+        assert TEXT_ONLY_SECTION not in system.wica.agent.system_prompt
+        assert "through the fake speaker" in system.wica.agent.system_prompt
+        _wire(system)
+        _start(system)
+        system.submit_text("hi")
+        assert _wait_until(lambda: tts.said == ["hello there"])
+        assert embodiment.said == []  # the body has no voice of its own
+    finally:
+        _shutdown(system)
+
+
+def test_a_speech_that_cannot_be_built_leaves_the_replies_on_the_page() -> None:
+    """A definition like any other: the voice's key unset costs `speech` alone, with its banner
+    line, and the page's text-only `say` takes over, so the tag is still taught."""
+    embodiment = FakeEmbodiment(voice=False, commands=())
+    config = app_config(
+        scripted_wica_config(_say_once("written, not spoken")),
+        body=embodiment,
+        extra=(("speech", SpeechCapability, _tts_config()),),  # the real engine
+    )
+    system = build_system(config, embodiment)
+    try:
+        assert any(line.startswith("speech:") for line in system.missing)
+        assert system.wica is not None
+        assert TEXT_ONLY_SECTION in system.wica.agent.system_prompt
+        assert system.wica.agent.output_command_name == "say"
+    finally:
+        _shutdown(system)
+
+
+def test_a_device_that_failed_to_open_costs_the_capability_that_needs_it() -> None:
+    """The slot is left empty: `hearing` is not built, with a line of its own next to the
+    device's, and the rest of the app is up."""
+
+    class Unplugged(FakeMicrophoneDevice):
+        async def open(self) -> None:
+            raise RuntimeError("device not found")
+
+    embodiment = FakeEmbodiment(devices=("camera", "speaker"))
+    embodiment.add_device("microphone", Unplugged())
+    system = _build(embodiment, script=_say_once("still here"))
+    try:
+        assert "microphone: device not found" in system.missing
+        assert any(
+            line.startswith("hearing:") and "no microphone" in line
+            for line in system.missing
+        )
+        assert system.bridge is None and system.wica is not None
+        _wire(system)
+        _start(system)
+        system.submit_text("hi")
+        assert _wait_until(lambda: embodiment.said == ["still here"])
     finally:
         _shutdown(system)
 
@@ -425,8 +502,8 @@ def _feed_on(system: AppSystem, source: FakeAudioSource, chunk: bytes) -> None:
 
 
 def test_the_mic_is_what_the_asr_engine_reads() -> None:
-    """The engine reads `embodiment.mic` through the mutable mic, and its capture health reaches
-    the ASR panel through the bridge's status."""
+    """The engine reads the source of the body's microphone device through the mutable mic, and
+    the device's health reaches the ASR panel through the bridge's status."""
     mic = FakeAudioSource()
     embodiment = FakeEmbodiment(mic=mic, mic_error="mic stream ended")
     fake_asr = FakeASREngine()
@@ -460,19 +537,6 @@ def test_muting_feeds_the_engine_silence_and_unmuting_restores_the_mic() -> None
         assert _read_on(system, queue) == b"\x05\x06"
     finally:
         _stop_engine_side(system)
-        _shutdown(system)
-
-
-def test_a_body_without_a_mic_still_gets_a_mutable_mic() -> None:
-    """The computer without audio processing: the mic opens the configured device itself, so the
-    mute reaches it too."""
-    fake_asr = FakeASREngine()
-    system = _build(FakeEmbodiment(mic=None), script=[], asr=fake_asr)
-    try:
-        assert isinstance(fake_asr.audio_source, MutableMic)
-        assert not fake_asr.audio_source.wraps_a_source
-        assert system.mic is fake_asr.audio_source
-    finally:
         _shutdown(system)
 
 
@@ -748,106 +812,6 @@ def test_no_body_means_no_prompt_addendum() -> None:
         assert "Test section" not in system.wica.agent.system_prompt
     finally:
         _shutdown(system)
-
-
-class _Mic16k:
-    """A body's mic as the engine sees it: a source declaring 16 kHz, like both embodiments'."""
-
-    audio_format = AudioFormat(sample_rate=16000, channels=1, encoding="linear16")
-
-    def start(self) -> asyncio.Queue[bytes]:
-        return asyncio.Queue()
-
-    def stop(self) -> None:
-        pass
-
-
-def _converting_asr_config(audio_source: dict[str, Any] | None) -> ASREngineConfig:
-    """A real engine config whose module is fed 24 kHz, a rate neither body's mic produces."""
-    engine: dict[str, Any] = {
-        "module": {"type": "fake", "audio_format": {"sample_rate": 24000}}
-    }
-    if audio_source is not None:
-        engine["audio_source"] = audio_source
-    return ASREngineConfig.from_dict(engine)
-
-
-@pytest.mark.parametrize(
-    "audio_source",
-    [
-        None,
-        {"type": "input-device", "device": "Built-in Microphone"},
-        {"type": "custom"},
-    ],
-)
-def test_the_engine_is_built_over_the_bodys_mic_and_converts_it(
-    audio_source: dict[str, Any] | None,
-) -> None:
-    """A mic the body supplies is the engine's source whether the file names an input device (the
-    computer, whose echo canceller opened it), nothing, or `custom` (the robot) — and its 16 kHz is
-    converted for a module fed another rate, not refused."""
-    mic = MutableMic(_Mic16k())
-    engine = build_asr_engine(_converting_asr_config(audio_source), mic)
-
-    assert engine.audio_format.sample_rate == 16000
-    assert mic.encoding == "linear16"
-    assert engine.module_audio_format.sample_rate == 24000
-
-
-def test_without_a_body_mic_the_mutable_mic_opens_the_configured_device() -> None:
-    """No mic supplied (the computer without audio processing): the mutable mic opens the device
-    the config names, at what the module is fed, as the engine itself would have."""
-    config = _converting_asr_config(
-        {"type": "input-device", "device": "Built-in Microphone"}
-    )
-
-    assert asr_config_for(config, None) is config
-    mic = MutableMic()
-    engine = build_asr_engine(config, mic)
-    assert engine.audio_format.sample_rate == 24000
-    assert mic.audio_format == engine.audio_format
-    assert listens_through(config, mic)
-
-
-def test_a_device_format_the_config_sets_is_kept_and_converted() -> None:
-    """`audio_source.audio_format` is what the device is opened at, as before the mute: the mic
-    declares it and the engine converts it for the module."""
-    config = _converting_asr_config(
-        {
-            "type": "input-device",
-            "device": "Built-in Microphone",
-            "audio_format": {"sample_rate": 16000},
-        }
-    )
-
-    mic = MutableMic()
-    engine = build_asr_engine(config, mic)
-    assert mic.audio_format is not None and mic.audio_format.sample_rate == 16000
-    assert engine.audio_format.sample_rate == 16000
-    assert engine.module_audio_format.sample_rate == 24000
-
-
-def test_a_file_with_no_body_mic_is_read_by_the_engine_with_nothing_to_mute(
-    tmp_path: Path,
-) -> None:
-    wav = tmp_path / "speech.wav"
-    config = _converting_asr_config({"type": "file", "audio_file": str(wav)})
-    mic = MutableMic()
-
-    assert not listens_through(config, mic)
-
-
-def test_a_file_source_next_to_a_body_mic_is_refused_not_overridden(
-    tmp_path: Path,
-) -> None:
-    """Only an input device gives way to the body's mic. A config asking for a file while the body
-    supplies a mic is the engine's own error (an `ASR:` banner line), not a silent choice."""
-    config = _converting_asr_config(
-        {"type": "file", "audio_file": str(tmp_path / "speech.wav")}
-    )
-
-    with pytest.raises(ValueError, match="custom"):
-        build_asr_engine(config, MutableMic(_Mic16k()))
 
 
 def _asr_degrade_config(body: FakeEmbodiment) -> WicaInteractionConfig:
@@ -1647,13 +1611,15 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
     None
 ):
     """The computer template, loaded as a user runs it, gives the agent its persona file followed
-    by `hearing`'s "Dictation", `hand_signs`' "Hand signs" and the page's "Typed text", in that
-    order, and the dictation Commands; the body's `speech` is the voice."""
+    by `speech`'s "How you speak", `hearing`'s "Dictation", `hand_signs`' "Hand signs" and the
+    page's "Typed text", in that order, and the dictation Commands; the `speech` it defines is
+    the voice."""
     from wica_interaction.capabilities.hand_signs.gesture_input import (
         hand_signs_prompt_section,
     )
     from wica_interaction.capabilities.hearing.capability import DICTATION_SECTION
     from wica_interaction.config import WicaInteractionConfig
+    from wica_interaction.voice import speaking_prompt_section
 
     repo = Path(__file__).resolve().parents[2]
     loaded = WicaInteractionConfig.from_json_file(
@@ -1661,11 +1627,13 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
     )
     assert loaded.persona_file is not None
     persona = Path(loaded.persona_file).read_text(encoding="utf-8")
-    embodiment = FakeEmbodiment(commands=())
+    # Like the computer: devices only, no capability of its own.
+    embodiment = FakeEmbodiment(voice=False, commands=())
     config = app_config(
         scripted_wica_config([]),
         persona_path=loaded.persona_file,
         body=embodiment,
+        speech=next(d.settings for d in loaded.capabilities if d.name == "speech"),
         hearing=next(d.settings for d in loaded.capabilities if d.name == "hearing"),
         hand_signs=next(
             d.settings for d in loaded.capabilities if d.name == "hand_signs"
@@ -1682,6 +1650,7 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
         assert system.wica is not None
         sections = dict(system.wica.prompt_sections)
         assert list(sections.items()) == [
+            ("speech", speaking_prompt_section(embodiment.speaker.played)),
             ("hearing", DICTATION_SECTION),
             ("hand_signs", hand_signs_prompt_section()),
             ("page", TYPED_TEXT_SECTION),

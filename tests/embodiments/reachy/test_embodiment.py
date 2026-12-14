@@ -36,6 +36,7 @@ from wica_interaction.capabilities.hand_signs.gesture_input import (
     GestureModels,
 )
 from wica_interaction.capability import Capability
+from wica_interaction.device import CameraDevice, MicrophoneDevice
 from wica_interaction.embodiments.reachy.config import ReachyConfig
 from wica_interaction.embodiments.reachy.embodiment import (
     ReachyEmbodiment,
@@ -76,6 +77,13 @@ def _entered(
     return embodiment
 
 
+_PREFERRED = AudioFormat(sample_rate=24000, channels=1, encoding="linear16")
+
+
+def _mic(embodiment: ReachyEmbodiment) -> MicrophoneDevice:
+    return embodiment.device("microphone", MicrophoneDevice)
+
+
 def _capability(embodiment: ReachyEmbodiment, name: str) -> Capability:
     """The body's capability *name*, which must be there."""
     found = [c for c in embodiment.capabilities() if c.name == name]
@@ -97,9 +105,12 @@ def test_enter_brings_the_robot_up_and_wires_every_member() -> None:
     assert bridge.started and bridge.running
     assert bridge.emotion_fetches == 1  # one snapshot per session
     assert _capability(embodiment, "speech").output == embodiment.say
-    assert isinstance(embodiment.mic, RobotMicSource)
-    assert embodiment.mic_error is None
-    assert isinstance(embodiment.camera(fps=5.0), RobotCameraFeed)
+    assert list(embodiment.devices) == ["microphone", "camera"]  # and no speaker
+    assert isinstance(_mic(embodiment).source(_PREFERRED), RobotMicSource)
+    assert _mic(embodiment).error is None
+    camera = embodiment.device("camera", CameraDevice)
+    assert isinstance(camera.feed(fps=5.0), RobotCameraFeed)
+    assert camera.error is None
     assert embodiment.missing == []
     # `people` not listed: the robot sees no people, so no people and no tracking.
     assert [c.name for c in embodiment.capabilities()] == ["speech", "robot_control"]
@@ -495,15 +506,17 @@ def test_pump_error_is_recorded_and_reaches_the_embodiment() -> None:
     assert source.capture_error is not None and "usb unplugged" in source.capture_error
 
 
-def test_mic_error_reads_the_sources_capture_error() -> None:
+def test_the_microphone_devices_error_is_the_sources_capture_error() -> None:
     bridge = FakeReachyMiniBridge()
     embodiment = _entered(bridge)
-    mic = embodiment.mic
+    mic = _mic(embodiment).source(_PREFERRED)
     assert isinstance(mic, RobotMicSource)
+    # The robot's stream has a format of its own: what a recognizer prefers changes nothing.
+    assert mic.audio_format.sample_rate == bridge.mic_sample_rate
 
-    assert embodiment.mic_error is None
+    assert _mic(embodiment).error is None
     mic._error = "mic stream ended"  # what a dead stream records
-    assert embodiment.mic_error == "mic stream ended"
+    assert _mic(embodiment).error == "mic stream ended"
 
 
 def test_stream_end_is_recorded_and_a_restart_clears_it() -> None:
@@ -599,8 +612,10 @@ def test_camera_feed_forwards_the_bridges_feed_without_copying() -> None:
     `published_count` its count; `None` before the session's first frame."""
     bridge = FakeReachyMiniBridge()
     embodiment = _entered(bridge)
-    feed = embodiment.camera(fps=5.0)
+    camera = embodiment.device("camera", CameraDevice)
+    feed = camera.feed(fps=5.0)
     assert feed.latest() is None and feed.published_count == 0
+    assert camera.latest() is None
     published = bridge.camera.publish()
     assert feed.latest() is published  # the same object, not a copy
     assert feed.published_count == 1
@@ -629,7 +644,7 @@ def test_a_sign_on_the_robots_feed_reaches_the_gesture_input() -> None:
     embodiment = _entered(bridge)
     deliveries: list[tuple[int, str | None]] = []
     gesture = GestureInput(
-        embodiment.camera(fps=100.0),
+        embodiment.device("camera", CameraDevice).feed(fps=100.0),
         on_gesture=lambda hand, sign: deliveries.append((hand, sign)),
         fps=100.0,
         hold_s=0.0,

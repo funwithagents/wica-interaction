@@ -24,7 +24,7 @@ from opentelemetry import trace
 from vision_modules import StageTiming
 from vision_modules.hand import DetectedHand
 
-from tests.fakes import ScriptedCameraFeed, ScriptedCameraSource
+from tests.fakes import ScriptedCameraFeed
 from wica_interaction.capabilities.hand_signs.gesture_input import (
     SIGNS,
     FrameStamp,
@@ -36,7 +36,6 @@ from wica_interaction.capabilities.hand_signs.gesture_input import (
     sign_steps,
     snapshot_path,
 )
-from wica_interaction.device import StreamFeed
 from wica_interaction.latency import (
     SPAN_PERCEPTION,
     LatencyCollector,
@@ -731,49 +730,6 @@ def test_the_feeds_own_error_takes_precedence_over_the_stall_line() -> None:
 def test_stall_s_must_be_positive() -> None:
     with pytest.raises(ValueError, match="stall_s"):
         _input(_camera(), ScriptedClassifier(_scores("fist", 0.9)), [], stall_s=0.0)
-
-
-# --- StreamFeed: a FrameSource as a feed ---------------------------------------------------------
-
-
-def test_stream_feed_publishes_the_sources_frames_between_open_and_close() -> None:
-    source = ScriptedCameraSource(_HAND_FRAME, fps=_FPS)
-    feed = StreamFeed(source)
-    assert feed.latest() is None and feed.published_count == 0
-    assert source.opens == 0  # construction opens nothing
-    feed.open()
-    try:
-        assert source.opens == 1
-        assert _wait_until(lambda: feed.published_count >= 3)
-        frame = feed.latest()
-        assert frame is not None and frame.image is _HAND_FRAME
-        assert (
-            frame.frame_id == feed.published_count
-            or frame.frame_id + 1 >= feed.published_count
-        )
-    finally:
-        feed.close()
-    assert source.closes == 1
-    count = feed.published_count
-    time.sleep(0.05)
-    assert feed.published_count == count  # the capture thread is gone
-
-
-def test_stream_feed_forwards_the_sources_error_and_survives_no_frame_yet() -> None:
-    source = ScriptedCameraSource(None, fps=_FPS)  # nothing to read yet
-    source.capture_error = "camera open failed: device 0 not found"
-    feed = StreamFeed(source)
-    feed.open()
-    try:
-        assert feed.capture_error == "camera open failed: device 0 not found"
-        time.sleep(0.05)
-        assert feed.latest() is None  # nothing yet — and the provider has not ended
-        source.capture_error = None
-        source.frame = _HAND_FRAME  # the camera comes back
-        assert _wait_until(lambda: feed.latest() is not None)
-        assert feed.capture_error is None
-    finally:
-        feed.close()
 
 
 def test_classifier_failure_is_reported_not_fatal() -> None:

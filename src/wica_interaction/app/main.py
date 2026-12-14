@@ -7,18 +7,14 @@ extra of the body its config describes.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Any
 
 from wica_interaction.app.system import run_app
 from wica_interaction.config import WicaInteractionConfig, body_named, import_body
 from wica_interaction.embodiment import Embodiment
 
-if TYPE_CHECKING:
-    from wica_interaction.embodiments.computer.config import ComputerConfig
-    from wica_interaction.embodiments.reachy.config import ReachyConfig
 
-
-def embodiment_for(config: ComputerConfig | ReachyConfig) -> Embodiment:
+def embodiment_for(config: Any) -> Embodiment:
     """The embodiment *config* describes, constructed (no I/O: the lifecycle enters it)."""
     body = body_named(config.body)
     assert body is not None  # a body config's class names a declared body

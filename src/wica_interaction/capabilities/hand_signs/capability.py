@@ -13,7 +13,7 @@ import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import Any, ClassVar
 
 from wica import Content, TextPart
 
@@ -32,7 +32,7 @@ from wica_interaction.capability import (
     InputEntry,
     ParseContext,
 )
-from wica_interaction.device import CameraFeed
+from wica_interaction.device import CameraDevice, Device
 
 # One-shot (specs/app.md, "Inputs are transient"): a sign is what the person *did*, not ambient
 # state, so the World clears it a second after it lands.
@@ -148,23 +148,24 @@ class HandSignsCapability(Capability):
     end here. ``gesture`` is the ``GestureInput`` (its status, the last sign of each hand)."""
 
     type_name = "hand_signs"
+    needs: ClassVar[Mapping[str, type[Device]]] = {"camera": CameraDevice}
 
     def __init__(
         self,
-        camera: CameraFeed,
+        camera: CameraDevice,
         settings: HandSignsConfig | None = None,
         *,
         models: GestureModels | None = None,
         name: str = "hand_signs",
     ) -> None:
-        """A ``GestureInput`` over *camera* (a body's ``camera(fps=…)``), with *settings* (the
+        """A ``GestureInput`` over the feed of *camera* (a body's camera device), with *settings* (the
         defaults when ``None``). It loads no model and opens no camera, both happen on start;
         calling ``prepare`` first, before a body is entered, is the caller's
         (specs/gesture-input.md, "App integration")."""
         settings = settings if settings is not None else HandSignsConfig()
         producer = _HandSigns()
         self.gesture = GestureInput(
-            camera,
+            camera.feed(fps=settings.fps),
             on_gesture=producer.on_gesture,
             threshold=settings.threshold,
             fps=settings.fps,
@@ -218,4 +219,4 @@ class HandSignsCapability(Capability):
     ) -> HandSignsCapability:
         """Over the body's camera. A raise is a programming or config error: it costs
         ``hand_signs`` only."""
-        return cls(context.embodiment.camera(fps=settings.fps), settings, name=name)
+        return cls(context.device("camera", CameraDevice), settings, name=name)

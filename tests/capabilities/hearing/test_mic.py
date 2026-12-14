@@ -90,31 +90,23 @@ def test_the_declared_format_is_the_wrapped_sources() -> None:
     assert MutableMic().audio_format is None
 
 
-def test_a_mic_over_no_source_opens_the_one_it_was_given_at_each_start() -> None:
+def test_a_mic_built_empty_reads_the_source_it_is_given_before_it_starts() -> None:
+    """The source is asked of the microphone device once the recognizer's format is known, so the
+    mic is built first and given it after: it declares that source's format, and reads it."""
+
     async def scenario() -> None:
-        opened: list[FakeAudioSource] = []
-
-        def open_source() -> FakeAudioSource:
-            opened.append(FakeAudioSource(_LINEAR16))
-            return opened[-1]
-
         mic = MutableMic()
-        assert not mic.wraps_a_source
-        mic.use(open_source, _LINEAR16)
-        assert mic.audio_format == _LINEAR16  # declared before anything is opened
+        assert mic.audio_format is None  # nothing given yet
+        source = FakeAudioSource(_LINEAR16)
+        mic.wrap(source)
+        assert mic.audio_format == _LINEAR16
 
         queue = mic.start()
         mic.muted = True
-        opened[0].feed(b"\x01\x02")
+        source.feed(b"\x01\x02")
         assert await _read(queue) == b"\x00\x00"
         mic.stop()
-        assert opened[0].stops == 1
-
-        mic.start()
-        assert (
-            len(opened) == 2
-        )  # a fresh capture per start, as the engine's own would be
-        mic.stop()
+        assert source.stops == 1
 
     asyncio.run(scenario())
 

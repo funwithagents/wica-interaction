@@ -1,15 +1,96 @@
-"""What a body's camera gives whoever reads it (specs/gesture-input.md, "Frames come from the
-embodiment"): the feed's shape, and its adapter over a frame source.
+"""Devices: the hardware a capability reads or drives, behind a class of a declared kind
+(specs/device.md).
 
-In the core because two areas meet on it: each body hands a feed over, and the hand-sign input
-samples it (specs/project.md, "Layout").
+A body fills named slots with its devices (``microphone``, ``camera``, ``speaker``, or a name of
+its own), and a capability is given the device in each slot it needs: it never reads the body. A
+kind is a class named ``…Device``; a client adds one by subclassing ``Device``, and nothing is
+registered, since what provides it and what needs it import the same class.
+
+The camera feed's shape and its adapter over a frame source live here too: each body's camera
+device hands a feed over, and the hand-sign input samples it (specs/project.md, "Layout").
 """
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
+import numpy as np
+import numpy.typing as npt
+from asr_engine.audio import AudioFormat, AudioSource
 from vision_modules import FrameLike, FrameSource, StreamProvider
+
+if TYPE_CHECKING:
+    from tts_engine.audio import AudioSink
+
+
+class Device:
+    """One piece of hardware a capability reads or drives.
+
+    ``open`` and ``close`` run on the app loop, when the device's body is entered and when it
+    exits; both do nothing by default, and a device may leave its hardware to first use (a webcam
+    is opened by its feed, when something reads it). An ``open`` that raises costs that device
+    only: its slot is left empty, with one line in the body's ``missing``."""
+
+    async def open(self) -> None:
+        """Bring the device up (or nothing to do)."""
+
+    async def close(self) -> None:
+        """Release the device (or nothing to do)."""
+
+    @property
+    def error(self) -> str | None:
+        """Why the device stopped working on its own; ``None`` while healthy."""
+        return None
+
+
+class MicrophoneDevice(Device):
+    """A microphone: what a recognizer reads."""
+
+    def source(self, preferred: AudioFormat) -> AudioSource:
+        """The asr-engine ``AudioSource`` a recognizer reads. *preferred* is the recognizer's own
+        format: a device that can open at any format honours it; one with a format of its own
+        ignores it and declares its ``audio_format``, which the engine converts from."""
+        raise NotImplementedError
+
+
+class CameraDevice(Device):
+    """A camera: what the hand-sign input samples, and what a page shows."""
+
+    def feed(self, *, fps: float) -> CameraFeed:
+        """The latest-value frame slot to sample. *fps* is the rate to deliver frames at if the
+        camera can pace itself; one running at its own rate ignores it."""
+        raise NotImplementedError
+
+    def latest(self) -> npt.NDArray[np.uint8] | None:
+        """The newest BGR image the camera published, ``None`` before the first."""
+        return None
+
+
+class SpeakerDevice(Device):
+    """A speaker: where a voice plays.
+
+    Without a ``sink``, a TTS engine plays through its own player on ``output_device``. With one,
+    it plays through the sink (how a body's echo canceller takes its reference), and ``bind_rate``
+    gives the sink the engine's sample rate once it is known."""
+
+    # Where a voice comes out, for the model: "through the computer's speakers".
+    played: str = "through the speaker"
+    # What a voice's own player opens when there is no sink; None: the default output.
+    output_device: int | str | None = None
+
+    @property
+    def sink(self) -> AudioSink | None:
+        """What a voice plays through, when the body plays it itself; ``None`` otherwise."""
+        return None
+
+    def bind_rate(self, sample_rate: int) -> None:
+        """The sample rate of what the sink will be fed (nothing to do without a sink)."""
+
+    @property
+    def output_latency(self) -> float | None:
+        """With a sink: the delay from audio queued on it to the sound, when the body knows it
+        (for the latency view); ``None`` otherwise."""
+        return None
 
 
 class CameraFeed(Protocol):

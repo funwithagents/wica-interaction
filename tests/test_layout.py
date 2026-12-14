@@ -15,14 +15,7 @@ _PKG = Path(__file__).resolve().parent.parent / "src" / "wica_interaction"
 # Imports still crossing an area while the devices plan is being built
 # (plans/202612141552_devices.md): each goes with the step named. An entry that is no longer
 # needed fails the test, so the list only shrinks.
-_PENDING: dict[str, set[tuple[str, ...]]] = {
-    # The bodies' config classes named in type hints: gone with bodies by entry point.
-    "config.py": {("embodiments", "computer"), ("embodiments", "reachy")},
-    # Each body builds its voice over the shared class: gone with `speech` as a capability a
-    # config defines, the robot keeping a class of its own.
-    "embodiments/computer/embodiment.py": {("capabilities", "speech")},
-    "embodiments/reachy/embodiment.py": {("capabilities", "speech")},
-}
+_PENDING: dict[str, set[tuple[str, ...]]] = {}
 
 
 def _area(module: Path) -> tuple[str, ...]:
