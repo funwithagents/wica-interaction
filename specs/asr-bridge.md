@@ -67,7 +67,10 @@ The engine, the bridge and the delivery to `speech_input` are the same muted or 
 
 ```python
 class MutableMic:  # an asr-engine AudioSource
-    def __init__(self, inner: AudioSource) -> None: ...
+    def __init__(self, inner: AudioSource | None = None) -> None: ...
+    def wrap(
+        self, source: AudioSource
+    ) -> None: ...  # the source to read, before start()
 
     muted: bool  # False at construction
     encoding: str  # of the chunks, when the wrapped source declares no format
@@ -78,7 +81,7 @@ class MutableMic:  # an asr-engine AudioSource
     def stop(self) -> None: ...
 ```
 
-**What it wraps.** The microphone device's source: the robot's, the computer's processed one or its plain capture. The mute then sits after the echo cancellation, which keeps hearing the real room and stays adapted while muted. Every microphone is muted the same way, a file a test reads included: the page offers the mute whenever `hearing` is there.
+**What it wraps.** The microphone device's source: the robot's, the computer's processed one or its plain capture. The source is asked of the device at the recognizer module's own format, which is known only once the engine exists; so the mic is built empty, the engine built over it, and the mic then given the source (`wrap`). A source that declares another format than the engine took (a microphone with a format of its own, a file) has the engine built once more over it, so that it converts. The mute then sits after the echo cancellation, which keeps hearing the real room and stays adapted while muted. Every microphone is muted the same way, a file a test reads included: the page offers the mute whenever `hearing` is there.
 
 **The format is the wrapped source's.** `audio_format` forwards what the wrapped source declares, so the engine converts as before. A source that declares nothing produces the engine's format, and its silence follows `encoding`, set to the engine's by whoever builds the engine.
 
@@ -175,7 +178,7 @@ Semantics (a thin wrapper over the ASR engine's dictation — `asr-engine/specs/
 
 - **`needs`**: `{"microphone": MicrophoneDevice}`, checked against the body's slots when the file loads ([device.md](device.md), "Needs").
 - **`parse(settings, context)`**: refuses an `audio_source` key (it is the body's, named in the message) and hands the block to `ASREngineConfig.from_dict`. Errors are asr-engine's `ValueError`s, unchanged.
-- **The constructor, `HearingCapability(engine_config, *, microphone, latency=None, engine_factory=…, name="hearing")`**: asks the `MicrophoneDevice` for its source at the module's format, wraps it in a `MutableMic`, builds the engine over it through `engine_factory` (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with the device's `error` as `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`; it keeps the bridge as `bridge` and the mutable mic as `mic`. `from_definition(name, settings, context)` calls it with `context.device("microphone", MicrophoneDevice)` and the context's collector; the engine is the real one (a test fakes it with a subclass whose constructor passes its own `engine_factory`). An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
+- **The constructor, `HearingCapability(engine_config, *, microphone, latency=None, engine_factory=…, name="hearing")`**: builds the engine through `engine_factory` over an empty `MutableMic`, asks the `MicrophoneDevice` for its source at the module's format and gives it to the mic, building the engine again when that source declares another format (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with the device's `error` as `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`; it keeps the bridge as `bridge` and the mutable mic as `mic`. `from_definition(name, settings, context)` calls it with `context.device("microphone", MicrophoneDevice)` and the context's collector; the engine is the real one (a test fakes it with a subclass whose constructor passes its own `engine_factory`). An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
 - **The capability**:
   - `entries`: `speech_input`, `str`, triggering, `ttl` `SPEECH_INPUT_TTL` (2 s), rendered `You hear someone say: "<text>"`, or the dictated-passage wording for a `DictatedPassage`, and nothing for `None` ([app.md](app.md), "Inputs are transient"); shown in the transcript as `🗣️ "<text>"`;
   - `commands`: `start_dictation`, `stop_dictation`;

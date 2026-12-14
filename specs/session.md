@@ -142,8 +142,8 @@ class Registry:
     def __init__(
         self,
         *,
-        embodiments: Mapping[str, type[Embodiment]] | None = None,
-        capabilities: Mapping[str, type[Capability]] | None = None,
+        embodiments: Iterable[EntryPoint] = (),  # what packages declare
+        capabilities: Iterable[EntryPoint] = (),
     ) -> None: ...
 
     @classmethod
@@ -173,7 +173,7 @@ class Registry:
   - **a name declared by two packages**: `capability type 'hearing' is declared by two installed packages: wica-interaction (…:HearingCapability) and acme-audio (…:AcmeHearing)`. Two entries naming the same class are one.
 - **A name nobody looks up harms nothing**: an ambiguous or broken entry a config does not use does not stop the app.
 - **`add_embodiment` and `add_capability`** put a class in from code, under `name` or its `type_name`. A class added from code wins over the entry points, which is how an ambiguity is settled and how a built-in is replaced on purpose. It is also how a class that no package declares (an app's own, in its own code) becomes a type a config can name.
-- **`Registry()` is empty**; a test builds one holding its scripted classes.
+- **`Registry()` is empty**; a test fills one with `add_capability` and `add_embodiment`, or hands it entry points it made up. The constructor takes entry points, never classes: a class is given with the two `add` methods.
 - **A third-party name starts with its package's** (`acme_lidar`). The short names are this package's.
 - **The config's loaders take one** (`registry=None`: the installed one), in place of the scripted classes they took ([configuration.md](configuration.md), "Loading"). `load_types()` is gone.
 
@@ -194,7 +194,7 @@ class Session:
 What a config describes, built: the steps the app's build took, without its page. In order:
 
 1. **Prepare**: each activated definition's class `prepare`s it, on the calling thread ([capability.md](capability.md), "Capabilities a config can define").
-2. **The body**: `embodiment` when given, else `config.body_type.from_config(config.body)`; then `enter` it. A body is given when the app changed it first, its devices added or removed ([device.md](device.md), "The embodiment").
+2. **The body**: `embodiment` when given, else `config.embodiment()`, the body the config describes constructed through its class; then `enter` it. A body is given when the app changed it first, its devices added or removed ([device.md](device.md), "The embodiment").
 3. **The capabilities**, built: the body's activated ones from `capabilities()`, then each activated definition through its class's `from_definition`. One that raises is its banner line.
 4. **The agent**: the persona file read (`config.persona_file`; an unreadable one is an `Agent: …` line and no agent), then `init_agent`.
 5. **Each capability added**, in that order, the body's under `<body>.<capability>`.

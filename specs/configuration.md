@@ -202,7 +202,9 @@ A file breaking one is refused by the loader, with a message naming what is wron
 | a `type` that no installed capability class or body class provides | refused, naming the installed ones |
 | a `type` that two installed packages declare | refused, naming both, unless the registry was given one from code ([session.md](session.md), "The registry") |
 
-`config_problems(data) -> list[str]` returns every broken rule of the file's shape in plain words (empty when none), for a caller that wants to show them all; the loader raises on the first. The rules that read a body's own config are its package's, raised when it parses it.
+`config_problems(data, registry=None) -> list[str]` returns every broken rule of the file's shape in plain words (empty when none), for a caller that wants to show them all; the loader raises on the first. The body's catalogue is its class's, found in the registry (the installed one by default). The rules that read a body's own config are its class's, raised when it parses it.
+
+`WicaInteractionConfig.embodiment()` constructs the body the config describes, through `body_type.from_config(body)`, with no I/O: whoever runs it enters it.
 
 ## Loading
 
@@ -215,8 +217,8 @@ class WicaInteractionConfig:
     # The activated body; `body.capabilities` the activated ones of its catalogue,
     # `body.slots` the slots it fills.
     body: BodyConfig
-    # The class its `type` names: `body_type.from_config(body)` constructs it.
-    body_type: type[Embodiment]
+    # The class its `type` names; `embodiment()` constructs the body through it.
+    body_type: type[Embodiment] | None = None
     # The activated definitions, in `activated` order, without those set aside.
     capabilities: Sequence[CapabilityDefinition]
     base_dir: str
@@ -244,7 +246,7 @@ class CapabilityDefinition:
 
 
 def read_config_file(path: str) -> dict[str, Any]: ...
-def config_problems(data: Mapping[str, Any]) -> list[str]: ...
+def config_problems(data: Mapping[str, Any], *, registry=None) -> list[str]: ...
 ```
 
 **Three loaders, as in every config of the family.** WICA, tts-engine, asr-engine and the bridge each load their config with `from_dict` (a parsed document), `from_json` (a JSON string) and `from_json_file` (a file); this config does the same:

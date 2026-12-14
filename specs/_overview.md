@@ -6,10 +6,10 @@
 
 One **interaction application** on the **WICA** agentic framework, in which a person **speaks** to an AI agent and the agent **speaks — and, given a body, acts — back**. One command, `wica-interaction`, runs it in different **embodiments**, chosen by the config it is given ([configuration.md](configuration.md), "`embodiments`"):
 
-- **The computer** (a `computer` definition) — the agent on the machine it runs on: a local microphone, the speakers (a [`tts-engine`](https://github.com/funwithagents/tts-engine) voice), optionally a webcam. A plain voice assistant; formerly the sibling `vocal-interaction-wica` repo.
+- **The computer** (a `computer` definition) — the agent on the machine it runs on: a body of devices only, a local microphone, the speakers and a webcam, each of which can be turned off. A plain voice assistant, its voice a `speech` capability over the speakers (a [`tts-engine`](https://github.com/funwithagents/tts-engine) voice); formerly the sibling `vocal-interaction-wica` repo.
 - **The Reachy Mini** (a `reachy` definition) — the agent in a [Reachy Mini](https://github.com/pollen-robotics/reachy_mini): it speaks out of the robot's speaker, listens through the robot's echo-cancelled mic, sees through the robot's camera, plays emotions and manages its motors, all through [`reachy-mini-bridge`](https://github.com/funwithagents/reachy-mini-bridge)'s `ReachyMiniBridge`.
 
-Everything WICA-side is shared — the capabilities that are not a body's (`hearing` with its dictation Commands, `hand_signs`, the page's typed text), the transcript and observability panels, the lifecycle. What varies is captured by one small protocol, the **[Embodiment](embodiment.md)**: where audio comes in and goes out, what it sees through, and the **[capabilities](capability.md)** it provides (its voice, what the agent can act with, what it perceives). A future body (a Nao) is one more subpackage implementing it.
+Everything WICA-side is shared — the capabilities that are not a body's (`speech`, `hearing` with its dictation Commands, `hand_signs`, the page's typed text), the transcript and observability panels, the lifecycle. What varies is captured by one small class, the **[Embodiment](embodiment.md)**: the **[devices](device.md)** it has (a microphone, a camera, a speaker, or a kind of its own), which the capabilities are built over, and the **[capabilities](capability.md)** only it can provide (what the agent can act with, what it perceives, the robot's own voice). A future body (a Nao) is one more package subclassing it, found by entry point.
 
 The building blocks are **first-party sibling packages**, each a git dependency on its GitHub repo ([project.md](project.md), "Sibling sources"), consumed **in-process** as libraries (no MCP servers), selected by extras ([project.md](project.md)): [**WICA**](https://github.com/funwithagents/wica-framework) (the agent), the [**ASR engine**](https://github.com/funwithagents/asr-engine) (speech in), the [**TTS engine**](https://github.com/funwithagents/tts-engine) (the computer's voice, and the voice the bridge builds for the robot), [**`vision-modules`**](https://github.com/funwithagents/vision-modules) (the hand pipeline), and [**`reachy-mini-bridge`**](https://github.com/funwithagents/reachy-mini-bridge) (the robot). Compared with WICA's conversation demo (`wica-framework/specs/conversation-demo.md`; a text box faking speech), speech in is a live mic, speech out real audio, the robot really moves — while the same observability panels (WICA's `wica.contrib.gradio`) let you watch the framework work.
 
@@ -20,12 +20,12 @@ WICA's model is that you don't thread a conversation — you maintain **World st
 ## End-to-end data flow
 
 ```
- embodiment.camera ─▶ GestureInput (vision-modules: hand stage → gesture classifier)
+ camera device ────▶ GestureInput (vision-modules: hand stage → gesture classifier)
                         └─ (hand, sign/None) on change ─▶ world.update("hand_gesture_<n>") ──▶ WICA Agent  [triggered when a sign is shown]
- embodiment.mic ─▶ AsrBridge (asr-engine)
+ microphone device ▶ AsrBridge (asr-engine)
                         │  interim segment ─▶ ASR panel (live partial text)   [agent NOT triggered]
                         └─ final segment ───▶ world.update("speech_input") ──▶ WICA Agent
-                                                                                ├─ <say>…</say> ─▶ embodiment.voice ─▶ speakers / robot speaker
+                                                                                ├─ <say>…</say> ─▶ speech ─▶ speaker device / robot speaker
                                                                                 ├─ embodiment.commands() ─▶ e.g. play_emotion ─▶ robot
                                                                                 └─ text outside the tag ─▶ private (💭 thought, in the transcript)
 ```
@@ -45,26 +45,29 @@ Dictation is entered by the **agent**, on request, via a `start_dictation` Comma
 
 ## The modules
 
-Shared concepts are top-level modules of `src/wica_interaction/`; each embodiment is a subpackage holding only its own code:
+The package is laid out in four areas ([project.md](project.md), "Layout"): the core is the top-level modules of `src/wica_interaction/`, each embodiment is a package under `embodiments/`, each capability one under `capabilities/`, and the Gradio app is `app/`. The core imports none of the three:
 
 | Module | Role | Spec |
 |---|---|---|
 | `config.py` | The one config file: its shape (`wica`, `embodiments`, `capabilities`, `activated`), the rules across it, and the one loader, which hands the body's definition to its package and each capability's settings to its type | [configuration.md](configuration.md) |
 | `capability.py` | The capability: `Capability`, the package of entries, Commands, output, instructions and producer, a class each capability with parts of its own subclasses; one a config can define implements `parse` and `from_definition` and is found by entry point | [capability.md](capability.md) |
-| `embodiment.py` | The `Embodiment` protocol: the body as hardware (mic, camera, view) and as a provider of capabilities | [embodiment.md](embodiment.md) |
+| `embodiment.py` | `Embodiment`, the body: its devices by slot, `enter`/`exit`, its page view, and the capabilities only it provides; usable as an empty body or subclassed | [embodiment.md](embodiment.md), [device.md](device.md) |
+| `device.py` | Devices: `Device` and its kinds (`MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`), and the camera feed's shape | [device.md](device.md) |
+| `registry.py` | The registry: what is installed, by name; a config's `type` to its class, from the entry points | [session.md](session.md) |
+| `voice.py` | What every voice shares: the `say` Command's shape, "How you speak", and the cleaning of what the model wrote into sayable text | [embodiment.md](embodiment.md) |
 | `capabilities/hearing/asr_bridge.py` | Speech-in: the `ASREngine`'s segments → finals (one `speech_input` each) + the live view, the dictation Commands | [asr-bridge.md](asr-bridge.md) |
-| `capabilities/hearing/capability.py` | `HearingCapability`: the recognizer over a mic, `speech_input`, the dictation Commands and section | [asr-bridge.md](asr-bridge.md), [session.md](session.md) |
+| `capabilities/hearing/capability.py` | `HearingCapability`: the recognizer over a microphone device, `speech_input`, the dictation Commands and section | [asr-bridge.md](asr-bridge.md), [session.md](session.md) |
 | `capabilities/hearing/mic.py` | The mic the person can mute: the source the engine reads, silence while muted | [asr-bridge.md](asr-bridge.md) |
 | `capabilities/hand_signs/gesture_input.py` | Vision-in: the body's camera through the hand + gesture pipeline → one sign per hand, delivered on change; the "Hand signs" persona section | [gesture-input.md](gesture-input.md) |
-| `capabilities/hand_signs/capability.py` | `HandSignsCapability`: its settings, the gesture input over a camera, one `hand_gesture_<n>` entry per hand | [gesture-input.md](gesture-input.md), [session.md](session.md) |
+| `capabilities/hand_signs/capability.py` | `HandSignsCapability`: its settings, the gesture input over a camera device, one `hand_gesture_<n>` entry per hand | [gesture-input.md](gesture-input.md), [session.md](session.md) |
 | `capabilities/page/capability.py` | `PageCapability`: typed text as `typed_input`, and the text-only `say` when no other capability has a voice | [capability.md](capability.md) |
-| `capabilities/speech/capability.py` | `SpeechCapability`: a body's voice, its "How you speak" section and its effect; each body builds its own | [capability.md](capability.md) |
-| `session.py` | The library's assembly, Gradio-free: `Session`, a body, the capabilities added to it (each wired as it is added) and a WICA agent on one loop; what any app builds on | [session.md](session.md) |
-| `app/system.py` | The app's lifecycle on a `Session`: `build_system(config, embodiment)` over the capabilities, start/teardown, `run_app` | [app.md](app.md) |
+| `capabilities/speech/capability.py` | `SpeechCapability`: a voice a config defines, a TTS engine over a speaker device, its "How you speak" section and its effect | [device.md](device.md), [capability.md](capability.md) |
+| `session.py` | The library's assembly, Gradio-free: `Session`, a body, the capabilities added to it (each wired as it is added) and a WICA agent on one loop, built from code or from a config (`Session.from_config`); what any app builds on | [session.md](session.md) |
+| `app/system.py` | The app's lifecycle on a `Session`: `build_system(config, embodiment)`, which is `Session.from_config` plus the page, start/teardown, `run_app` | [app.md](app.md) |
 | `app/main.py` | The `wica-interaction` entry point, one for every body: load the config, construct the embodiment it describes, `run_app` | [app.md](app.md) |
 | `app/ui.py` | The Gradio presentation layer: the `display_entry` hook, the page (WICA's contrib panels next to the app's ASR panel + Vision line) | [app.md](app.md) |
-| `embodiments/computer/` | `ComputerEmbodiment` (its `speech`, processed or raw mic, webcam), its definition, `audio_processing.py` | [computer-embodiment.md](computer-embodiment.md), [audio-processing.md](audio-processing.md) |
-| `embodiments/reachy/` | `ReachyEmbodiment` (one `ReachyMiniBridge` behind its four capabilities, the mic and the camera), `robot_control.py`, its definition | [reachy-embodiment.md](reachy-embodiment.md) |
+| `embodiments/computer/` | `ComputerEmbodiment` (its three devices: the processed or raw microphone, the speaker, the webcam), its definition, `audio_processing.py` | [computer-embodiment.md](computer-embodiment.md), [audio-processing.md](audio-processing.md) |
+| `embodiments/reachy/` | `ReachyEmbodiment` (one `ReachyMiniBridge` behind its four capabilities and its two devices, the microphone and the camera), `robot_control.py`, its definition | [reachy-embodiment.md](reachy-embodiment.md) |
 
 Plus two cross-cutting specs: [project.md](project.md) (tooling/layout/extras) and [testing.md](testing.md) (the two-tier test strategy).
 

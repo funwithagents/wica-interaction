@@ -84,17 +84,17 @@ class SpeakerDevice(Device):
     output_device: int | str | None  # what a voice's own player opens, without a sink
     sink: AudioSink | None  # set: a voice plays through it
 
-    def bind_rate(
-        self, sample_rate: int
-    ) -> None: ...  # the rate of what the sink is fed
-    def first_sound(self) -> EffectStart: ...  # when what a voice plays is first heard
+    def bind_rate(self, sample_rate: int) -> None: ...  # what the sink will be fed
+
+    @property
+    def output_latency(self) -> float | None: ...  # with a sink: from queued to heard
 ```
 
 - **`open` and `close` do nothing by default.** A device may leave its hardware to first use: a webcam is opened by its feed's `open()`, when `hand_signs` starts, so a camera nobody reads is never opened. A device whose `open()` raises costs that device only: its slot is left empty, with one line in the body's `missing`, `<slot>: <why>`.
 - **`error` is capture health.** It is what `mic_error` and a feed's `capture_error` were: why the device went silent while the app still runs. The ASR line and the Vision line show it.
 - **`MicrophoneDevice.source(preferred)`** returns the asr-engine `AudioSource` the recognizer reads. `preferred` is the recognizer's own format. A device that can open at any format honours it (a plain input device); one with a format of its own ignores it and declares its `audio_format`, which the engine converts from (the computer's processed microphone, the robot's). The recognizer never opens a microphone itself: the "no microphone object" case of the computer is gone ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
 - **`CameraDevice.feed(fps=…)`** returns the latest-value frame slot the hand stage samples ([gesture-input.md](gesture-input.md), "Frames come from the embodiment"), `fps` being the rate to deliver at if the camera can pace itself. `latest()` is the newest frame it published, `None` before the first: what a page shows.
-- **`SpeakerDevice`** is where a voice plays. Without a `sink`, a TTS engine plays through its own player on `output_device`. With one, it plays through the sink, which is how the computer's echo canceller takes its reference ([audio-processing.md](audio-processing.md), "Far-end path"); `bind_rate` gives the sink the engine's sample rate once it is known. `first_sound()` is the effect a voice declares for the latency view ([latency-view.md](latency-view.md), "`EffectStart`"), which only the speaker knows.
+- **`SpeakerDevice`** is where a voice plays. Without a `sink`, a TTS engine plays through its own player on `output_device`. With one, it plays through the sink, which is how the computer's echo canceller takes its reference ([audio-processing.md](audio-processing.md), "Far-end path"); `bind_rate` gives the sink the engine's sample rate once it is known. `output_latency` is, with a sink, the delay from audio queued on it to the sound, when the body knows it: what the voice adds to its first audio for the latency view ([latency-view.md](latency-view.md), "`EffectStart`"). The speaker names no span or event of a TTS engine: the voice, which owns its engine, declares the effect.
 
 The three kinds ship with WICA Interaction, in the core, because its capabilities use them; `CameraFeed` and its adapter over a frame source, `StreamFeed`, live with them, since the camera devices of both bodies give one and `hand_signs` reads it ([project.md](project.md), "Layout"). A kind two packages must agree on has to live in a package both import.
 
@@ -147,7 +147,7 @@ class Embodiment:
 A definition's `type` under `embodiments` names an `Embodiment` subclass that sets `type_name` and implements two classmethods, found by entry point: `[project.entry-points."wica_interaction.embodiments"]`, each entry naming its class. The app declares its own two there, and the registry is where a name finds its class ([session.md](session.md), "The registry").
 
 - **`parse(name, config, *, capabilities, path)` runs when the file loads** and returns the body's config: an object with its `name`, its activated `capabilities`, and `slots`, the slots this body will fill and their kinds (`{"microphone": MicrophoneDevice, …}`), read from the config so that a device turned off is not listed. It refuses an activated capability its config cannot serve, as today.
-- **`from_config(config)`** constructs the body, with no I/O. The entry point of the app calls it ([app.md](app.md), "Wiring and lifecycle").
+- **`from_config(config)`** constructs the body, with no I/O. `WicaInteractionConfig.embodiment()` calls it for the body a loaded config describes, which is what the app's entry point and `Session.from_config` use ([app.md](app.md), "Wiring and lifecycle"; [session.md](session.md)).
 - **Required of a class that sets `type_name`**, checked where the class is defined, as for a capability class.
 - **The catalogue is `provides`**, and `requires` says which of its capabilities needs another (the robot's `tracking` needs `people`).
 - **A body whose package cannot be imported** refuses the file, naming the extra to install when its entry gives one (`reachy = "wica_interaction.embodiments.reachy:ReachyEmbodiment [reachy]"`).
@@ -180,7 +180,7 @@ A definition's `type` under `embodiments` names an `Embodiment` subclass that se
 ```
 
 - **Three devices, each on by default**: an absent section is the device at its defaults. A section with `"enabled": false` turns it off: the body does not fill that slot.
-- **`microphone`** is asr-engine's `audio_source` document, as `mic` was, plus `enabled`. **`speaker`** holds `device`, the output device, which was `tts.player.device`. **`camera`** is unchanged, plus `enabled`.
+- **`microphone`** is asr-engine's `audio_source` document, as `mic` was, plus `enabled`, checked when the file loads by asr-engine's own rules; a `custom` source is refused, since this body has to open something. **`speaker`** holds `device`, the output device, which was `tts.player.device`. **`camera`** is unchanged, plus `enabled`.
 - **`audio_processing` stays the computer's**: it couples this body's microphone and speaker. With a feature on, the microphone device's source is the coordinator's and the speaker device's `sink` is its far-end tap. It is no longer tied to a voice being configured: with nothing played, the sink is never bound, no stream is opened, and the canceller subtracts silence. The rule that it needs `hearing` activated goes: a microphone nobody reads is never started.
 - **`mic` and `tts` are refused**, each with a message naming the new place (`microphone`; a `speech` definition).
 - **Its catalogue is empty.**
@@ -233,7 +233,7 @@ class BuildContext:
 ```
 
 - **Its `config` is tts-engine's `engine` block, verbatim, without `player`**, which is refused there: the speaker is the body's, as the microphone is for `hearing`.
-- **`SpeechCapability(engine_config, *, speaker, name="speech")`** builds the `TTSEngine` over the speaker: with `speaker.sink` when the device has one, then `speaker.bind_rate(engine.sample_rate)`; else on `speaker.output_device`. Its `output` is its `say`, which streams the `<say>` tag's cleaned body to the engine ([embodiment.md](embodiment.md), "The voice is the `speech` capability's `output`", unchanged). Its instructions are "How you speak", saying `speaker.played`. Its effects are `speaker.first_sound()`. It keeps the engine as `engine`.
+- **`SpeechCapability(engine_config, *, speaker, name="speech")`** builds the `TTSEngine` over the speaker: with `speaker.sink` when the device has one, then `speaker.bind_rate(engine.sample_rate)`; else on `speaker.output_device`. Its `output` is its `say`, which streams the `<say>` tag's cleaned body to the engine ([embodiment.md](embodiment.md), "The voice is the `speech` capability's `output`", unchanged). Its instructions are "How you speak", saying `speaker.played`. Its effect is its first sound: through the engine's own player, the moment it started the device plus the latency the device reports; through the speaker's sink, the first audio queued there plus `speaker.output_latency`. It keeps the engine as `engine` and takes an `engine_factory`, which a test replaces.
 - **An engine that cannot be built costs `speech` only**, like any definition: one banner line, `speech: <why>`. The page then provides its text-only `say`, so the tag is still taught and the replies are read on the page ([capability.md](capability.md), "`page`"). The rule that a voice that failed to build stays wired now holds for the robot's own `speech` alone.
 - **The robot's `speech` is `RobotSpeechCapability`**, in the `reachy` package, over the bridge's `say`. Both share `speaking_prompt_section(played)`.
 - **Declared by entry point** next to `hearing` and `hand_signs`.
@@ -301,8 +301,8 @@ Recorded so that nothing here has to be undone.
 
 ## Testing
 
-- **`tests/test_device.py`**: a body's slots filled, added and removed; a filled slot refused, an empty one a `KeyError`, both refused once entered; `device(slot, kind)` returning the device, and saying what is missing for an empty slot and for another kind; a client's own kind added to the computer and read back by a capability built from a definition.
-- **`tests/test_embodiment.py`**: `enter` connects, then opens the devices in order; `exit` closes them in reverse, then disconnects; a device whose `open` raises empties its slot with a `missing` line, the rest up; a `connect` that raises is "no embodiment" and opens nothing; an empty `Embodiment` enters and exits; the default `view()` is the camera's newest frame, mirrored, and empty without a camera.
+- **`tests/test_device.py`**: what a kind gives by default (a device opens and closes to nothing and is healthy, a speaker has no sink, a camera has shown nothing), and the feed's adapter over a frame source.
+- **`tests/test_embodiment.py`**: a body's slots filled, added and removed; a filled slot refused, an empty one a `KeyError`, both refused once entered; `device(slot, kind)` returning the device, and saying what is missing for an empty slot and for another kind; a client's own kind added and read back; `enter` connects, then opens the devices in order; `exit` closes them in reverse, then disconnects; a device whose `open` raises empties its slot with a `missing` line, the rest up; a `connect` that raises is "no embodiment" and opens nothing; an empty `Embodiment` enters and exits; the default `view()` is the camera's newest frame, mirrored, and empty without a camera.
 - **`tests/test_config.py`**: body types found by entry point, an unknown one refused with the installed ones, one that fails to import refused naming its extra; a need the body does not fill refused, a device turned off included; a definition of the type of an activated body capability set aside and not checked for its needs; the computer's old `mic` and `tts` keys refused, each naming the new place.
 - **`tests/app/test_system.py`, `tests/test_session.py`**: the lifecycle over a `FakeEmbodiment` subclass with fake devices: `hearing` reads the microphone device's source, `hand_signs` the camera device's feed, `speech` plays through the speaker device and is the output; a device that failed to open costs the capability that needs it, with its line, and the page's text-only `say` takes over from a `speech` that could not be built.
 - Each body's own tests pin its devices against its fakes; each capability's tests build it over a fake device, from code and from a definition.

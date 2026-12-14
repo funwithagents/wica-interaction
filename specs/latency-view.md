@@ -320,7 +320,7 @@ Under the stage rates, the Vision panel shows, for the newest classifier result,
 - **`app/system.py`**: the collector and `install_tracing` before `Wica.init`, `attach` after it; each capability's `effects` handed over as the session adds it ([session.md](session.md)); `AppSystem.latency`.
 - **`capabilities/hearing/asr_bridge.py`**: `on_speech`, the person's speech for the `You` row ([asr-bridge.md](asr-bridge.md)).
 - **`capabilities/hand_signs/gesture_input.py`**, **`embodiments/reachy/people.py`**: the perception span when they deliver.
-- **`embodiments/computer/embodiment.py`**, **`embodiments/reachy/embodiment.py`**: `effects()`; **`embodiments/computer/audio_processing.py`**: the stream's output latency.
+- **`capabilities/speech/capability.py`**, **`embodiments/reachy/embodiment.py`**: each capability's `effects`; **`embodiments/computer/audio_processing.py`**: the stream's output latency, which the computer's speaker device reports.
 
 ## Open questions
 
