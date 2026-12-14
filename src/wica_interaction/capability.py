@@ -153,8 +153,8 @@ class Capability:
 
 class BodyConfig(Protocol):
     """A body's parsed config, as the rest of the app reads it: the definition's name, the
-    activated capabilities of its catalogue, and the slots the body will fill, with their kinds (a
-    device turned off is not listed)."""
+    activated capabilities of its catalogue, and the slots the body will fill, with their kinds:
+    its activated devices."""
 
     @property
     def name(self) -> str: ...

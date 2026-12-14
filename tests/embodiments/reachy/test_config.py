@@ -39,7 +39,13 @@ def _config(**changes: Any) -> dict[str, Any]:
 
 
 def _parse(config: dict, capabilities: tuple[str, ...] = ("speech",)) -> ReachyConfig:
-    return from_definition("reachy", config, capabilities=capabilities, path=PATH)
+    return from_definition(
+        "reachy",
+        config,
+        devices=("microphone", "camera"),
+        capabilities=capabilities,
+        path=PATH,
+    )
 
 
 def test_the_config_is_the_bridges_config_untouched() -> None:

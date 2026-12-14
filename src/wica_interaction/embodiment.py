@@ -90,6 +90,8 @@ class Embodiment:
     loads, ``from_config`` constructs the body from what it returned."""
 
     type_name: ClassVar[str | None] = None
+    # The devices it has, by slot, with their kinds: a config activates the ones to fill.
+    fills: ClassVar[Mapping[str, type[Device]]] = {}
     # Its catalogue: the capabilities it can provide, and which of them need another.
     provides: ClassVar[Sequence[str]] = ()
     requires: ClassVar[Mapping[str, Sequence[str]]] = {}
@@ -220,10 +222,12 @@ class Embodiment:
         name: str,
         config: Mapping[str, Any],
         *,
+        devices: tuple[str, ...],
         capabilities: tuple[str, ...],
         path: str,
     ) -> Any:
-        """A definition's config, checked when the file loads; ``ValueError`` on a bad one."""
+        """A definition's config, checked when the file loads, with the *devices* and the
+        *capabilities* of the body the file activates; ``ValueError`` on a bad one."""
         raise NotImplementedError(f"{cls.__name__} cannot be defined in a config")
 
     @classmethod

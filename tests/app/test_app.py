@@ -34,7 +34,10 @@ def _file(body: dict, name: str = "body") -> dict:
                 "config": {"module": {"type": "deepgram-v2"}},
             }
         },
-        "activated": {"embodiment": {"name": name}, "capabilities": ["hearing"]},
+        "activated": {
+            "embodiment": {"name": name, "devices": ["microphone"]},
+            "capabilities": ["hearing"],
+        },
     }
 
 

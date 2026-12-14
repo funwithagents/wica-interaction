@@ -19,6 +19,13 @@ from reachy_mini_bridge.config import ReachyMiniConfig
 
 from wica_interaction.device import CameraDevice, Device, MicrophoneDevice
 
+# The devices a Reachy Mini has, by slot: its own microphone and camera. No speaker: its bridge
+# speaks through its own synthesizer (specs/device.md, "``speech``").
+DEVICES: Mapping[str, type[Device]] = {
+    "microphone": MicrophoneDevice,
+    "camera": CameraDevice,
+}
+
 
 @dataclass
 class ReachyConfig:
@@ -31,18 +38,20 @@ class ReachyConfig:
     reachy: ReachyMiniConfig
     # The activated capabilities of its catalogue, in order.
     capabilities: tuple[str, ...]
+    # The activated devices, in the order the file lists them.
+    devices: tuple[str, ...] = ()
 
     @property
     def slots(self) -> Mapping[str, type[Device]]:
-        """The slots the robot fills, and their kinds: its own microphone and camera. No
-        speaker: its bridge speaks through its own synthesizer (specs/device.md, "``speech``")."""
-        return {"microphone": MicrophoneDevice, "camera": CameraDevice}
+        """The slots the robot fills, and their kinds: its activated devices."""
+        return {name: DEVICES[name] for name in self.devices}
 
 
 def from_definition(
     name: str,
     config: Mapping[str, Any],
     *,
+    devices: tuple[str, ...],
     capabilities: tuple[str, ...],
     path: str,
 ) -> ReachyConfig:
@@ -70,4 +79,9 @@ def from_definition(
             "face detection: set 'face_detection.detector' and 'face_detection.enabled' in "
             "its config"
         )
-    return ReachyConfig(name=name, reachy=bridge, capabilities=tuple(capabilities))
+    return ReachyConfig(
+        name=name,
+        reachy=bridge,
+        capabilities=tuple(capabilities),
+        devices=tuple(devices),
+    )

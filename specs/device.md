@@ -46,12 +46,13 @@ It also fixes, ahead of the body switch, what happens to a capability whose hard
 - **A slot is a named place for one device**: `microphone`, `camera`, `speaker`, or a client's own name. One device per slot. A capability and a body from different packages meet on the slot's name and the kind.
 - **A capability binds to a slot, never to a body.** `hearing` needs the `microphone` slot. Which body fills it is not its concern, so the same capability follows the agent into another body ("Later").
 - **`Embodiment` is an ordinary class**, usable directly as an empty body or subclassed, as `Capability` is. It holds what every body shares: its devices, adding and removing one, opening and closing them. It replaces the `Protocol`: bodies now come from other packages and have behaviour in common.
-- **The computer stays an embodiment.** It is the group of devices the agent leaves together when it moves to a robot. It provides devices only: `microphone`, `speaker`, `camera`, each on by default.
+- **The computer stays an embodiment.** It is the group of devices the agent leaves together when it moves to a robot. It provides devices only: `microphone`, `speaker`, `camera`.
 - **`speech` is a capability a config defines**, of type `speech`, with a TTS engine's settings, needing the `speaker` slot. It is no longer in the computer's catalogue.
 - **The robot keeps its own `speech`** and fills no `speaker` slot: its bridge speaks through its own synthesizer and cannot yet play audio handed to it.
 - **Two rules decide what is active**, for `speech` and for any later case:
   1. a capability whose needed slot is empty is not active;
   2. one capability of a type is active at a time, and the active body's own wins over a definition.
+- **A body's devices are activated like its capabilities**, under `activated.embodiment.devices`: no `enabled` flag in a device's block. A list left out is empty.
 - **A body type is found by entry point**, group `wica_interaction.embodiments`.
 - **One activated body** stays the rule ([configuration.md](configuration.md), "Rules").
 - **The `computer` extra is removed.** It pulled `tts-engine`, which the computer no longer uses: the body runs on the base install. A voice's provider extra (`tts-phonon`, `tts-elevenlabs`, …) is what installs `tts-engine`, so `speech` needs no extra of its own ([project.md](project.md), "Extras"). How a capability or a body declares what it needs installed is not designed here.
@@ -104,6 +105,7 @@ The three kinds ship with WICA Interaction, in the core, because its capabilitie
 # src/wica_interaction/embodiment.py
 class Embodiment:
     type_name: ClassVar[str | None] = None  # set by a body a config can define
+    fills: ClassVar[Mapping[str, type[Device]]] = {}  # the devices it has, by slot
     provides: ClassVar[Sequence[str]] = ()  # its catalogue of capabilities
     requires: ClassVar[Mapping[str, Sequence[str]]] = {}  # within the catalogue
 
@@ -135,7 +137,7 @@ class Embodiment:
 ```
 
 - **`Embodiment("workbench")` is an empty body**: no device, no capability. A client assembles a rig on it in code.
-- **A body declares its devices when it is constructed, unopened.** Construction still does no I/O. `ComputerEmbodiment(config)` holds its microphone, its speaker and its camera from then on.
+- **A body declares its devices when it is constructed, unopened.** Construction still does no I/O. `ComputerEmbodiment(config)` holds, from then on, the devices its config activates.
 - **`add_device(slot, device)`** fills a slot. A slot already filled is refused with a `ValueError` naming it: replacing a device is `remove_device` then `add_device`, so it is never done by accident. **`remove_device(slot)`** empties one and returns the device; an empty slot is a `KeyError`. Both are refused once the body is entered: changing the devices of a running body comes with the body switch ("Later").
 - **`device(slot, kind)`** returns the slot's device when it is an instance of `kind`. Otherwise it raises a `LookupError` saying what is missing: `no microphone` for an empty slot, the kind found and the kind asked for when they differ.
 - **`enter()` is the base class's**: `connect()`, then each device's `open()` in the order the slots were filled. **`exit()`** closes the devices in reverse, then `disconnect()`. A subclass writes `connect` and `disconnect` (the robot's bridge started and stopped) and builds its capabilities there. `enter()` still raises only when the body itself is unavailable ([embodiment.md](embodiment.md), "Degradation is per component").
@@ -146,7 +148,8 @@ class Embodiment:
 
 A definition's `type` under `embodiments` names an `Embodiment` subclass that sets `type_name` and implements two classmethods, found by entry point: `[project.entry-points."wica_interaction.embodiments"]`, each entry naming its class. The app declares its own two there, and the registry is where a name finds its class ([session.md](session.md), "The registry").
 
-- **`parse(name, config, *, capabilities, path)` runs when the file loads** and returns the body's config: an object with its `name`, its activated `capabilities`, and `slots`, the slots this body will fill and their kinds (`{"microphone": MicrophoneDevice, …}`), read from the config so that a device turned off is not listed. It refuses an activated capability its config cannot serve, as today.
+- **`parse(name, config, *, devices, capabilities, path)` runs when the file loads**, with the devices and the capabilities of the body the file activates, and returns the body's config: an object with its `name`, its activated `capabilities`, and `slots`, the slots this body will fill and their kinds (`{"microphone": MicrophoneDevice, …}`): its activated devices. It refuses an activated capability its config cannot serve, as today.
+- **`fills` is the devices the body type has**, by slot, with their kinds: what `activated.embodiment.devices` may name, as `provides` is what `activated.embodiment.capabilities` may. A name outside it refuses the file, listing the ones the type has.
 - **`from_config(config)`** constructs the body, with no I/O. `WicaInteractionConfig.embodiment()` calls it for the body a loaded config describes, which is what the app's entry point and `Session.from_config` use ([app.md](app.md), "Wiring and lifecycle"; [session.md](session.md)).
 - **Required of a class that sets `type_name`**, checked where the class is defined, as for a capability class.
 - **The catalogue is `provides`**, and `requires` says which of its capabilities needs another (the robot's `tracking` needs `people`).
@@ -179,15 +182,15 @@ A definition's `type` under `embodiments` names an `Embodiment` subclass that se
 }
 ```
 
-- **Three devices, each on by default**: an absent section is the device at its defaults. A section with `"enabled": false` turns it off: the body does not fill that slot.
-- **`microphone`** is asr-engine's `audio_source` document, as `mic` was, plus `enabled`, checked when the file loads by asr-engine's own rules; a `custom` source is refused, since this body has to open something. **`speaker`** holds `device`, the output device, which was `tts.player.device`. **`camera`** is unchanged, plus `enabled`.
+- **Three devices**, each described by its block, an absent block being the device at its defaults, and each on when `activated.embodiment.devices` lists it.
+- **`microphone`** is asr-engine's `audio_source` document, as `mic` was, checked when the file loads by asr-engine's own rules; a `custom` source is refused, since this body has to open something. **`speaker`** holds `device`, the output device, which was `tts.player.device`. **`camera`** is unchanged.
 - **`audio_processing` stays the computer's**: it couples this body's microphone and speaker. With a feature on, the microphone device's source is the coordinator's and the speaker device's `sink` is its far-end tap. It is no longer tied to a voice being configured: with nothing played, the sink is never bound, no stream is opened, and the canceller subtracts silence. The rule that it needs `hearing` activated goes: a microphone nobody reads is never started.
 - **`mic` and `tts` are refused**, each with a message naming the new place (`microphone`; a `speech` definition).
 - **Its catalogue is empty.**
 
 ### The robot
 
-`ReachyEmbodiment` fills `microphone` (a device over `RobotMicSource`) and `camera` (one over `RobotCameraFeed`), both constructed over the bridge and opened once it is started. Its config stays the bridge's, untouched, and its catalogue is unchanged: `speech`, `robot_control`, `people`, `tracking`.
+`ReachyEmbodiment` has `microphone` (a device over `RobotMicSource`) and `camera` (one over `RobotCameraFeed`), each filled when the file activates it, constructed over the bridge and opened once it is started. Its config stays the bridge's, untouched, and its catalogue is unchanged: `speech`, `robot_control`, `people`, `tracking`.
 
 ## Needs
 
@@ -212,7 +215,7 @@ class BuildContext:
 | `hand_signs` | `{"camera": CameraDevice}` |
 | `speech` | `{"speaker": SpeakerDevice}` |
 
-- **Checked when the file loads.** For each activated definition, each needed slot must be among the body's `slots`, with a kind that is a subclass of the one needed. Otherwise the file is refused: `hand_signs needs a camera; body 'laptop' fills none (its camera is off)`.
+- **Checked when the file loads.** For each activated definition, each needed slot must be among the body's `slots`, with a kind that is a subclass of the one needed. Otherwise the file is refused: `capability 'hand_signs' needs a camera; embodiment 'laptop' fills no such slot`.
 - **Given at build.** `from_definition` asks `context.device("microphone", MicrophoneDevice)` and passes the device to the constructor. A slot left empty by a device that failed to open raises there, which costs that capability only, with its banner line.
 - **From code, the constructor takes the device**: `HearingCapability(engine_config, microphone=body.device("microphone", MicrophoneDevice))`, `HandSignsCapability(camera_device, settings)`. `mic_error` is no longer an argument: it is the device's `error`.
 - **`ParseContext.body` keeps `name` and gains `slots`; `audio_source` goes.** `hearing`'s settings are still asr-engine's block without `audio_source`, refused there since the microphone is the body's; nothing is added to them at load.
@@ -244,6 +247,11 @@ A computer that speaks then activates nothing of its body and three definitions:
 "activated": {
   "embodiment": {
     "name": "laptop",
+    "devices": [
+      "microphone",
+      "speaker",
+      "camera"
+    ],
     "capabilities": []
   },
   "capabilities": [
@@ -254,7 +262,7 @@ A computer that speaks then activates nothing of its body and three definitions:
 }
 ```
 
-A file with `wica` alone is still the computer at its defaults with no capability.
+A file with `wica` alone is still the computer with nothing activated: no device, no capability.
 
 ## What is active
 
@@ -303,7 +311,7 @@ Recorded so that nothing here has to be undone.
 
 - **`tests/test_device.py`**: what a kind gives by default (a device opens and closes to nothing and is healthy, a speaker has no sink, a camera has shown nothing), and the feed's adapter over a frame source.
 - **`tests/test_embodiment.py`**: a body's slots filled, added and removed; a filled slot refused, an empty one a `KeyError`, both refused once entered; `device(slot, kind)` returning the device, and saying what is missing for an empty slot and for another kind; a client's own kind added and read back; `enter` connects, then opens the devices in order; `exit` closes them in reverse, then disconnects; a device whose `open` raises empties its slot with a `missing` line, the rest up; a `connect` that raises is "no embodiment" and opens nothing; an empty `Embodiment` enters and exits; the default `view()` is the camera's newest frame, mirrored, and empty without a camera.
-- **`tests/test_config.py`**: body types found by entry point, an unknown one refused with the installed ones, one that fails to import refused naming its extra; a need the body does not fill refused, a device turned off included; a definition of the type of an activated body capability set aside and not checked for its needs; the computer's old `mic` and `tts` keys refused, each naming the new place.
+- **`tests/test_config.py`**: body types found by entry point, an unknown one refused with the installed ones, one that fails to import refused naming its extra; a need the body does not fill refused, a device not activated included; a device the body type does not have, or named twice, refused; a definition of the type of an activated body capability set aside and not checked for its needs; the computer's old `mic` and `tts` keys refused, each naming the new place.
 - **`tests/app/test_system.py`, `tests/test_session.py`**: the lifecycle over a `FakeEmbodiment` subclass with fake devices: `hearing` reads the microphone device's source, `hand_signs` the camera device's feed, `speech` plays through the speaker device and is the output; a device that failed to open costs the capability that needs it, with its line, and the page's text-only `say` takes over from a `speech` that could not be built.
 - Each body's own tests pin its devices against its fakes; each capability's tests build it over a fake device, from code and from a definition.
 

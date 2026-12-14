@@ -29,7 +29,11 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
     "hand_signs": { "type": "hand_signs", "config": { "…": "…" } }
   },
   "activated": {
-    "embodiment": { "name": "computer", "capabilities": [] },
+    "embodiment": {
+      "name": "computer",
+      "devices": ["microphone", "speaker", "camera"],
+      "capabilities": []
+    },
     "capabilities": ["speech", "hearing", "hand_signs"]
   }
 }
@@ -38,18 +42,18 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 (The templates write every field on its own line; this outline is compressed.)
 
 - **Every body and every capability is a definition**: a name you choose, holding a `type` and a `config`, the type's own settings. `type` is required; `config` may be left out when the type needs none. Nothing else goes next to them.
-- **A body comes with its devices.** The computer has a microphone, a speaker and a camera; the robot its own microphone and camera. A capability is built over the device it needs (`hearing` the microphone, `hand_signs` the camera, `speech` the speaker), and a file that activates one the body cannot serve is refused.
+- **A body comes with its devices.** The computer has a microphone, a speaker and a camera; the robot its own microphone and camera. You say which are on, under `activated.embodiment.devices`. A capability is built over the device it needs (`hearing` the microphone, `hand_signs` the camera, `speech` the speaker), and a file that activates one whose device is not on is refused.
 - **A body may come with capabilities too.** Its type has a fixed list of them, its catalogue (the robot's `speech`, `people`…; the computer has none): you never define them, you say which are on, under `activated.embodiment`. They take no settings of their own: what they need is in the body's `config`.
 - **The other capabilities are defined under `capabilities`**: `speech` (a voice), `hearing` (speech in) and `hand_signs`, or one another package installs. You may keep several definitions of one type (a local and a hosted recognizer) and activate one of them.
-- **`wica` alone is a valid file**: the computer with its devices at their defaults, nothing activated, no persona, an agent you type to that answers in text.
+- **`wica` alone is a valid file**: the computer with nothing activated (no device, no capability), no persona, an agent you type to that answers in text.
 - **Any other top-level key is refused**, and so is a key written twice in one object, so a misspelt or duplicated key never loads as "off". A file in the flat shape this one replaced (`asr`, `tts`, `vision`, `reachy` at the top) is refused with a message saying where each part now goes.
 
 ## One file, one body
 
 | Body | Template | Its `config` holds | Its devices | Its catalogue |
 |---|---|---|---|---|
-| the computer | [config.computer.example.json](../../config.computer.example.json) | `microphone`, `speaker`, `camera`, `audio_processing` | a microphone, a speaker, a camera, each unless turned off | none |
-| the Reachy Mini | [config.reachy.example.json](../../config.reachy.example.json) | the bridge's config | its own microphone and camera | `speech`, `robot_control`, `people`, `tracking` |
+| the computer | [config.computer.example.json](../../config.computer.example.json) | `microphone`, `speaker`, `camera`, `audio_processing` | `microphone`, `speaker`, `camera` | none |
+| the Reachy Mini | [config.reachy.example.json](../../config.reachy.example.json) | the bridge's config | `microphone`, `camera` (its own) | `speech`, `robot_control`, `people`, `tracking` |
 
 One command runs every body: `uv run wica-interaction --config <file>`. `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`persona_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
 
@@ -112,7 +116,7 @@ Every field, the providers and their notes (Gemini thinks by default, Mistral's 
 
 One definition. Its `type` is `computer` or `reachy`, and its `config` is that body's own config: the computer's four blocks below, or the robot's bridge config.
 
-**The computer's three devices are each on by default.** An absent block is the device at its defaults. `"enabled": false` in a block turns that device off: a computer with no camera, or a silent one with no speaker. A capability that needs a device turned off cannot be activated.
+**A block describes a device; `activated` says whether it is on.** Each of the computer's three blocks is optional: absent, the device is described by its defaults. A device is on when `activated.embodiment.devices` lists it ([below](#activated-what-runs)): leave `camera` out for a computer with no camera, `speaker` for a silent one. A capability that needs a device that is not on cannot be activated.
 
 ### `microphone`: the computer's microphone
 
@@ -123,7 +127,7 @@ One definition. Its `type` is `computer` or `reachy`, and its `config` is that b
 }
 ```
 
-Computer only, optional: absent means the system's default input device. asr-engine's `audio_source` document, verbatim: `{"type": "input-device", "device": …}` names the microphone (a name, or `null` for the default). It sits with the body, not with the recognizer, because which microphone is read changes with the body: the robot listens through its own. With `audio_processing` on, leave its `audio_format` unset: the echo canceller opens the device itself, at 16 kHz. `"enabled": false` turns it off.
+Computer only, optional: absent means the system's default input device. asr-engine's `audio_source` document, verbatim: `{"type": "input-device", "device": …}` names the microphone (a name, or `null` for the default). It sits with the body, not with the recognizer, because which microphone is read changes with the body: the robot listens through its own. With `audio_processing` on, leave its `audio_format` unset: the echo canceller opens the device itself, at 16 kHz.
 
 ### `speaker`: the computer's speaker
 
@@ -138,7 +142,6 @@ Computer only, optional: absent means the system's default output device. Where 
 | Field | Default | What it does |
 |---|---|---|
 | `device` | `null` | the output device: a name, an index, or `null` for the system default |
-| `enabled` | `true` | `false`: this computer has no speaker, and `speech` cannot be activated |
 
 ### `audio_processing`: the computer's mic processing
 
@@ -155,7 +158,7 @@ Computer only, optional: absent means the system's default output device. Where 
 }
 ```
 
-Computer only, optional: absent means both features off; the template turns echo cancellation on and spells out noise suppression, off. One WebRTC processor cleans the microphone before the speech recognizer hears it ([guides/computer.md](../guides/computer.md#echo-cancellation)); the `audio-processing` extra. Echo cancellation needs both the microphone and the speaker on; with either off it does nothing. The app owns this schema.
+Computer only, optional: absent means both features off; the template turns echo cancellation on and spells out noise suppression, off. One WebRTC processor cleans the microphone before the speech recognizer hears it ([guides/computer.md](../guides/computer.md#echo-cancellation)); the `audio-processing` extra. Echo cancellation needs both the microphone and the speaker activated; without either it does nothing. The app owns this schema.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -179,7 +182,6 @@ Computer only, optional: absent means device `0`. What `hand_signs` reads when i
 | Field | Default | What it does |
 |---|---|---|
 | `device` | `0` | what OpenCV opens: a device index, or a path or URL |
-| `enabled` | `true` | `false`: this computer has no camera, and `hand_signs` cannot be activated |
 
 ### `reachy`: the robot
 
@@ -259,6 +261,10 @@ Absent, the `config` means the `real` backend with the bridge's defaults. It has
 "activated": {
   "embodiment": {
     "name": "reachy",
+    "devices": [
+      "microphone",
+      "camera"
+    ],
     "capabilities": [
       "speech",
       "robot_control",
@@ -269,7 +275,7 @@ Absent, the `config` means the `real` backend with the bridge's defaults. It has
 }
 ```
 
-The robot's catalogue. Each is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the bridge's config sets ([guides/reachy-mini.md](../guides/reachy-mini.md)):
+The robot's devices are its own microphone and camera, on when `activated.embodiment.devices` lists them. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the bridge's config sets ([guides/reachy-mini.md](../guides/reachy-mini.md)):
 
 | Capability | Needs in the bridge's config | What the agent gets |
 |---|---|---|
@@ -367,6 +373,11 @@ The camera itself is the body's: the computer's `camera`, the robot's own camera
 "activated": {
   "embodiment": {
     "name": "computer",
+    "devices": [
+      "microphone",
+      "speaker",
+      "camera"
+    ],
     "capabilities": []
   },
   "capabilities": [
@@ -377,7 +388,7 @@ The camera itself is the body's: the computer's `camera`, the robot's own camera
 }
 ```
 
-`embodiment` names the body and, under its `capabilities`, the ones of its catalogue that are on; `capabilities` names the definitions that are on. **The order is the order of the persona's sections** ([agent.md](agent.md#the-persona-what-is-appended-at-startup)): the body's first, in their order, then the definitions, in theirs.
+`embodiment` names the body and, under it, what of the body is on: its `devices` and the `capabilities` of its catalogue. The top-level `capabilities` names the definitions that are on. **A list left out is empty**: nothing of that kind is on. **The order is the order of the persona's sections** ([agent.md](agent.md#the-persona-what-is-appended-at-startup)): the body's first, in their order, then the definitions, in theirs.
 
 A definition left out of `activated` stays in the file and is not loaded: that is how you keep a second recognizer at hand. At most one definition of a type is activated at a time. To run without one of the body's capabilities, remove it from `activated.embodiment.capabilities`. A definition of the type of a capability the body activates itself (a defined `speech` next to the robot's own) is set aside: the body's own is the one that runs.
 
@@ -395,7 +406,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - a missing `wica`; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the five (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
 - a shape that does not hold: not exactly one body under `embodiments`, a definition without a `type` or with a key beside `type` and `config`, an `activated` missing or naming another body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated, `page` defined (the app builds it);
 - capabilities that do not go together: `tracking` without `people`;
-- a capability whose device the body does not have: `hand_signs` with the computer's camera turned off, a defined `speech` in the robot without the robot's own;
+- a device the body does not have (`speaker` on the robot), or a capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own;
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;
 - a body capability its config cannot serve: the robot's `speech` with no `tts`, its `people` with no detector or with detection off;
 - a `type` no installed body or capability type provides, the message naming the installed ones;

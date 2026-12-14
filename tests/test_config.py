@@ -70,7 +70,11 @@ def _computer_file() -> dict:
             "hand_signs": {"type": "hand_signs", "config": {"fps": 20}},
         },
         "activated": {
-            "embodiment": {"name": "laptop", "capabilities": []},
+            "embodiment": {
+                "name": "laptop",
+                "devices": ["microphone", "speaker", "camera"],
+                "capabilities": [],
+            },
             "capabilities": ["speech", "hearing", "hand_signs"],
         },
     }
@@ -87,7 +91,11 @@ def _robot_file() -> dict:
         },
         "capabilities": {"hearing": {"type": "hearing", "config": _hearing()}},
         "activated": {
-            "embodiment": {"name": "reachy", "capabilities": ["speech"]},
+            "embodiment": {
+                "name": "reachy",
+                "devices": ["microphone", "camera"],
+                "capabilities": ["speech"],
+            },
             "capabilities": ["hearing"],
         },
     }
@@ -215,8 +223,9 @@ def test_a_robot_file_loads_its_body_and_its_slots(tmp_path: Path) -> None:
 def test_wica_alone_is_the_computer_with_nothing_activated(tmp_path: Path) -> None:
     cfg = _load(tmp_path, {"wica": _agent()})
     assert isinstance(cfg.body, ComputerConfig)
-    # Its three devices at their defaults, and no capability: the page shows the replies.
-    assert list(cfg.body.slots) == ["microphone", "speaker", "camera"]
+    # Nothing activated: no device, no capability. The page shows the replies of an agent you
+    # type to.
+    assert list(cfg.body.slots) == []
     assert cfg.body.capabilities == () and cfg.capabilities == ()
 
 
@@ -454,7 +463,7 @@ def test_a_capability_needs_its_slot_filled(tmp_path: Path) -> None:
     """A capability cannot run without its hardware: a need the body does not fill refuses the
     file, a device turned off included (specs/device.md, "Needs")."""
     config = _computer_file()
-    config["embodiments"]["laptop"]["config"]["camera"] = {"enabled": False}
+    config["activated"]["embodiment"]["devices"] = ["microphone", "speaker"]
     with pytest.raises(
         ValueError,
         match="capability 'hand_signs' needs a camera; embodiment 'laptop' fills no such slot",
@@ -468,11 +477,41 @@ def test_a_capability_needs_its_slot_filled(tmp_path: Path) -> None:
         "config": {"module": {"type": "phonon"}},
     }
     robot["activated"] = {
-        "embodiment": {"name": "reachy", "capabilities": []},
+        "embodiment": {
+            "name": "reachy",
+            "devices": ["microphone", "camera"],
+            "capabilities": [],
+        },
         "capabilities": ["speech", "hearing"],
     }
     with pytest.raises(ValueError, match="capability 'speech' needs a speaker"):
         _load(tmp_path, robot)
+
+
+def test_a_device_the_body_does_not_have_or_named_twice_is_refused() -> None:
+    """The body's devices are activated like its capabilities: from what its type has, once."""
+    config = _robot_file()
+    config["activated"]["embodiment"]["devices"] = ["microphone", "speaker"]
+    assert any(
+        "embodiment 'reachy' has no 'speaker' device (a reachy has 'microphone', 'camera')"
+        in p
+        for p in config_problems(config)
+    )
+    config["activated"]["embodiment"]["devices"] = ["camera", "camera"]
+    assert any(
+        "'activated.embodiment.devices' names 'camera' twice" in p
+        for p in config_problems(config)
+    )
+
+
+def test_a_device_not_activated_fills_no_slot(tmp_path: Path) -> None:
+    """Absent means none, as for the capabilities."""
+    config = _computer_file()
+    del config["activated"]["embodiment"]["devices"]
+    config["activated"]["capabilities"] = []
+    cfg = _load(tmp_path, config)
+    assert list(cfg.body.slots) == []
+    assert cfg.embodiment().devices == {}
 
 
 def test_a_body_capability_named_twice_is_refused() -> None:

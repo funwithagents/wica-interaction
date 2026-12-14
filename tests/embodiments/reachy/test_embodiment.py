@@ -61,6 +61,7 @@ def _config(
         name="reachy",
         reachy=ReachyMiniConfig(backend="fake", **reachy),
         capabilities=tuple(capabilities),
+        devices=("microphone", "camera"),
     )
 
 

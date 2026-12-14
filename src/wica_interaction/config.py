@@ -49,7 +49,7 @@ _OLD_SECTIONS = {
 DEFINITION_KEYS = frozenset({"type", "config"})
 # The keys of `activated`, and of its `embodiment`.
 _ACTIVATED_KEYS = frozenset({"embodiment", "capabilities"})
-_ACTIVATED_BODY_KEYS = frozenset({"name", "capabilities"})
+_ACTIVATED_BODY_KEYS = frozenset({"name", "devices", "capabilities"})
 
 # The capability the app builds always, which a file cannot define.
 PAGE = "page"
@@ -329,6 +329,13 @@ def config_problems(
         problems.append(
             f"'activated.embodiment.name' must name the embodiment, {body_name!r}"
         )
+    for name in _names(chosen.get("devices"), "activated.embodiment.devices", problems):
+        if name not in body.fills:
+            problems.append(
+                f"embodiment {body_name!r} has no {name!r} device "
+                f"(a {body.type_name} has "
+                f"{', '.join(repr(d) for d in body.fills) or 'none'})"
+            )
     of_body = _names(
         chosen.get("capabilities"), "activated.embodiment.capabilities", problems
     )
@@ -397,12 +404,12 @@ def _from_document(
     except ValueError as exc:
         raise ValueError(f"config file {path!r}: {exc}") from exc
     activated = data.get("activated") or {}
+    chosen = activated.get("embodiment") or {}
     body_config = body_type.parse(
         body_name,
         definition.get("config") or {},
-        capabilities=tuple(
-            (activated.get("embodiment") or {}).get("capabilities") or ()
-        ),
+        devices=tuple(chosen.get("devices") or ()),
+        capabilities=tuple(chosen.get("capabilities") or ()),
         path=path,
     )
 

@@ -38,13 +38,22 @@ from reachy_mini_bridge.tracing import (
 from wica import OutputStream
 
 from wica_interaction.capability import Capability
-from wica_interaction.device import CameraDevice, CameraFeed, MicrophoneDevice
+from wica_interaction.device import (
+    CameraDevice,
+    CameraFeed,
+    Device,
+    MicrophoneDevice,
+)
 from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
     Embodiment,
     EmbodimentView,
 )
-from wica_interaction.embodiments.reachy.config import ReachyConfig, from_definition
+from wica_interaction.embodiments.reachy.config import (
+    DEVICES,
+    ReachyConfig,
+    from_definition,
+)
 from wica_interaction.embodiments.reachy.people import PeopleCapability, PeopleInput
 from wica_interaction.embodiments.reachy.robot_control import (
     RobotControl,
@@ -262,6 +271,7 @@ class ReachyEmbodiment(Embodiment):
     """
 
     type_name = "reachy"
+    fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
     provides: ClassVar[Sequence[str]] = (
         "speech",
         "robot_control",
@@ -281,8 +291,13 @@ class ReachyEmbodiment(Embodiment):
         self._emotions: tuple[str, ...] | None = None
         self._people: PeopleInput | None = None
         self._capabilities: tuple[Capability, ...] = ()
-        self.add_device("microphone", RobotMicrophoneDevice(self._connected))
-        self.add_device("camera", RobotCameraDevice(self._connected))
+        built: dict[str, Device] = {
+            "microphone": RobotMicrophoneDevice(self._connected),
+            "camera": RobotCameraDevice(self._connected),
+        }
+        # Only the devices the file activates fill their slot.
+        for slot in config.devices:
+            self.add_device(slot, built[slot])
 
     def _connected(self) -> ReachyMiniBridge | None:
         """The bridge once it runs, for the devices: ``None`` before ``connect()``."""
@@ -415,12 +430,15 @@ class ReachyEmbodiment(Embodiment):
         name: str,
         config: Mapping[str, Any],
         *,
+        devices: tuple[str, ...],
         capabilities: tuple[str, ...],
         path: str,
     ) -> ReachyConfig:
         """Its definition's *config*, the bridge's, checked when the file loads
         (``reachy/config.py``)."""
-        return from_definition(name, config, capabilities=capabilities, path=path)
+        return from_definition(
+            name, config, devices=devices, capabilities=capabilities, path=path
+        )
 
     @classmethod
     def from_config(cls, config: ReachyConfig) -> ReachyEmbodiment:

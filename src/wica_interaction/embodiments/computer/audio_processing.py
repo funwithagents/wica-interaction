@@ -519,11 +519,10 @@ def build_coordinator(config: ComputerConfig) -> AudioProcessingCoordinator:
     """
     ap = config.audio_processing
     mic = config.microphone
-    if mic is None or mic.type != "input-device":
-        found = "off" if mic is None else f"'{mic.type}'"
+    if mic.type != "input-device":
         raise RuntimeError(
             f"audio processing needs the computer's microphone.type 'input-device' (the "
-            f"microphone it opens and cleans), got {found}"
+            f"microphone it opens and cleans), got '{mic.type}'"
         )
     # The processor captures at its working format, whatever the module is fed (the engine
     # converts). A format asked for the device is one it cannot honour: say so, not ignore it.

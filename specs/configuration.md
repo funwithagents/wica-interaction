@@ -103,6 +103,11 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
   "activated": {
     "embodiment": {
       "name": "laptop",
+      "devices": [
+        "microphone",
+        "speaker",
+        "camera"
+      ],
       "capabilities": []
     },
     "capabilities": [
@@ -123,7 +128,7 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
 
 - **A definition is a name and an object holding a `type` and a `config`**, for an embodiment and a capability alike: `{"type": …, "config": {…}}`. The app reads `type`; the `config` is the type's own document, which the app never reads into. `type` is required; `config` may be left out, which is `{}`. Any other key is refused.
 - **`embodiments` and `capabilities` are maps keyed by name**, not lists: a name is unique by construction, `activated` refers to definitions by it, and a dotted path (`embodiments.laptop.config.mic.device`) reaches any field. A key written twice in one object is refused when the file is read, since `json` would keep the last silently.
-- **`wica` alone is a valid file**: the computer with its three devices at their defaults and no capability, an agent you type to that answers in text (the page's own capability, [capability.md](capability.md), "`page`").
+- **`wica` alone is a valid file**: the computer with nothing activated, no device and no capability, an agent you type to that answers in text (the page's own capability, [capability.md](capability.md), "`page`").
 - **`persona_file`** names the persona, one per body (`prompts/computer.md`, `prompts/reachy.md`), resolved relative to the config file's directory and kept on `WicaInteractionConfig.persona_file` (absolute); the app reads it when it builds the agent and sets it with `set_persona_prompt`, and each activated capability's instructions follow it as prompt sections ([capability.md](capability.md), "Lifecycle"). Optional: absent, the agent has no persona. It is at the top level, not in `wica`: the persona is the app's, WICA refuses it in its block, and the loader refuses `wica.agent.system_prompt` and `wica.agent.system_prompt_file` with a message pointing here.
 - **An absent key and one set to `null` are the same**: absent.
 - **Any other top-level key is refused**, so a misspelt key never loads as "off". A key of the flat shape this one replaced (`asr`, `tts`, `vision`, `audio_processing`, `camera`, `reachy`) is refused with a message saying the file is in the old shape and naming where each part now goes.
@@ -136,11 +141,11 @@ One definition, the body. Its `type` names an **embodiment type**: an `Embodimen
 - **The `config` is the body's own config**: its devices and, for the robot, its driver's document, whole. Everything a capability of the catalogue needs is in it (the robot's voice in the bridge's `tts`), so the body's capabilities take no settings of their own.
 - **One field question places a field: does it change when the agent changes body?** If yes, it is in the body's config: the microphone, the speaker, the camera, the echo canceller. The voice's engine does not, so it is a capability's.
 - **A body's class is loaded only for a file that defines that body.** `embodiments/reachy/embodiment.py` imports `reachy_mini_bridge`; `config.py` imports neither body. When loading the class fails, the loader raises a `ValueError` saying which extra to install when the entry names one (`the reachy body needs the 'reachy' extra (install wica-interaction[reachy])`, then the import error).
-- **The body's class parses its config**: `parse(name, config, *, capabilities, path)`, with `capabilities` the activated ones of its catalogue, in order. It refuses an activated capability its config cannot serve (the robot's `speech` with no `tts`), and the body config carries the activated names (`body.capabilities`) and the slots the body will fill, with their kinds (`body.slots`).
+- **The body's class parses its config**: `parse(name, config, *, devices, capabilities, path)`, with `devices` and `capabilities` the activated ones, in order. It refuses an activated capability its config cannot serve (the robot's `speech` with no `tts`), and the body config carries the activated names (`body.capabilities`) and the slots the body will fill, with their kinds (`body.slots`).
 
-| Body type | Its `config` | Its slots | Its catalogue | Spec |
+| Body type | Its `config` | Its devices | Its catalogue | Spec |
 |---|---|---|---|---|
-| `computer` | `microphone`, `speaker`, `camera`, `audio_processing` | `microphone`, `speaker`, `camera`, each unless turned off | none | [computer-embodiment.md](computer-embodiment.md) |
+| `computer` | `microphone`, `speaker`, `camera`, `audio_processing` | `microphone`, `speaker`, `camera` | none | [computer-embodiment.md](computer-embodiment.md) |
 | `reachy` | the bridge's config, untouched | `microphone`, `camera` | `speech`, `robot_control`, `people`, `tracking` | [reachy-embodiment.md](reachy-embodiment.md) |
 
 ### `capabilities`
@@ -166,6 +171,11 @@ The app's own capabilities, the ones no body provides. Each definition's `type` 
 "activated": {
   "embodiment": {
     "name": "laptop",
+    "devices": [
+      "microphone",
+      "speaker",
+      "camera"
+    ],
     "capabilities": []
   },
   "capabilities": [
@@ -176,10 +186,11 @@ The app's own capabilities, the ones no body provides. Each definition's `type` 
 }
 ```
 
-- `embodiment` is an object: `name`, the body's definition, and `capabilities`, the names of its catalogue that are on.
+- `embodiment` is an object: `name`, the body's definition, `devices`, the ones of the body that are on, and `capabilities`, the names of its catalogue that are on.
+- **A list left out is empty**, for the devices as for the capabilities: nothing of that kind is on.
 - `capabilities` names capability definitions.
 - **The order is the order of the persona sections and of the producers' start**: the body's capabilities first, in their order, then the definitions, in theirs ([capability.md](capability.md), "Lifecycle"). The body always comes first.
-- **Activated replaces every on/off flag of the agent's side**: a capability is on when it is activated. The bridge's own switches stay in its config (`face_detection.enabled`, `motion.tracking.enabled`: whether the robot detects faces, whether the head follows someone from the start); the rules below refuse an activated capability whose switch is off.
+- **Activated replaces every on/off flag of the agent's side**: a capability is on when it is activated, and so is a device of the body; a device's block has no `enabled`. The bridge's own switches stay in its config (`face_detection.enabled`, `motion.tracking.enabled`: whether the robot detects faces, whether the head follows someone from the start); the rules below refuse an activated capability whose switch is off.
 
 ### Rules
 
@@ -191,6 +202,7 @@ A file breaking one is refused by the loader, with a message naming what is wron
 | no key appears twice in one object | `json` would keep the last silently |
 | `embodiments` holds exactly one definition | One body; switching body is not built yet |
 | `activated` is present with `embodiments`; its `embodiment` is an object naming that body | What runs is said in one place |
+| every name in `activated.embodiment.devices` is a device the body type has, once | The body fills only the slots its type declares |
 | every name in `activated.embodiment.capabilities` is in the body's catalogue, once | The body provides only what its type declares |
 | every name in `activated.capabilities` is defined, once | Nothing is activated that the file does not describe |
 | at most one activated definition per type | Two would write the same World entries and host the same Commands |
@@ -259,7 +271,7 @@ def config_problems(data: Mapping[str, Any], *, registry=None) -> list[str]: ...
 
 1. **The shape** (`config_problems`): an unknown or old-shape key, and every rule above that needs no library, raise a `ValueError` carrying the first.
 2. **`wica`** → `WicaConfig.from_dict(data["wica"], base_dir=base_dir)`.
-3. **The body**: its class looked up in the registry, which loads it **then**, and its `parse(name, config, capabilities=…, path=…)` returns the body's config.
+3. **The body**: its class looked up in the registry, which loads it **then**, and its `parse(name, config, devices=…, capabilities=…, path=…)` returns the body's config.
 4. **Each activated definition**: its class looked up in the registry, then `parse(config, ParseContext(path, body))`. One whose type the body's own list activates is set aside after that. For the others, each needed slot is checked against `body.slots`.
 
 `read_config_file(path)` reads and JSON-parses a file; it raises `ValueError` if the file is missing, unreadable, not valid JSON (a key twice in one object included), or not a JSON object.

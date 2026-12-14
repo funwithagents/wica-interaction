@@ -53,22 +53,19 @@ The `config` of the body's definition, under `embodiments`, parsed by `ComputerE
 @dataclass(frozen=True)
 class SpeakerConfig:
     device: int | str | None = None  # the output device; None: the default
-    enabled: bool = True
 
 
 @dataclass(frozen=True)
 class CameraConfig:
     device: int | str = 0  # an OpenCV index or path
-    enabled: bool = True
 
 
 @dataclass
 class ComputerConfig:
     name: str  # the definition's name
+    devices: tuple[str, ...]  # the activated ones, in the order the file lists them
     capabilities: tuple[str, ...]  # always empty: its catalogue is
-    microphone: (
-        Mapping[str, Any] | None
-    )  # asr-engine's `audio_source` document; None: off
+    microphone: AudioSourceConfig  # asr-engine's `audio_source` block
     speaker: SpeakerConfig
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
@@ -79,12 +76,12 @@ class ComputerConfig:
     ) -> Mapping[str, type[Device]]: ...  # the slots it fills, and their kinds
 ```
 
-- **Three devices, each on by default.** An absent section is the device at its defaults; a section holding `"enabled": false` turns it off, and the body does not fill that slot. `slots` lists what is on, which the loader checks the activated capabilities' needs against ([device.md](device.md), "Needs").
-- **`microphone` (optional)**: where the microphone is, as asr-engine's `audio_source` document, verbatim (`{"type": "input-device", "device": …}`, or a file for a test), plus `enabled`. Absent: the default input device. It is here, not in the recognizer's settings, because it changes with the body.
-- **`speaker` (optional)**: `device`, the output device a voice plays on (what `sounddevice` takes; `null`, the default one), plus `enabled`.
-- **`camera` (optional)**: the webcam; `device` is what `cv2.VideoCapture` takes (an index, default `0`, or a path or URL), plus `enabled`.
+- **A block describes a device; the file activates it.** The computer has three, `microphone`, `speaker` and `camera` (`ComputerEmbodiment.fills`). Which are on is not said here but under `activated.embodiment.devices`, like the body's capabilities ([configuration.md](configuration.md), "`activated`"): `parse` is given the activated ones, and `slots` is them. None listed is none filled. A block is checked whether or not its device is activated, and an absent block is the device at its defaults.
+- **`microphone` (optional)**: where the microphone is, as asr-engine's `audio_source` document, verbatim (`{"type": "input-device", "device": …}`, or a file for a test), checked by asr-engine's own rules. Absent: the default input device. It is here, not in the recognizer's settings, because it changes with the body. A `custom` source is refused: this body has to open something.
+- **`speaker` (optional)**: `device`, the output device a voice plays on (what `sounddevice` takes; `null`, the default one).
+- **`camera` (optional)**: the webcam; `device` is what `cv2.VideoCapture` takes (an index, default `0`, or a path or URL).
 - **`audio_processing` (optional)**: absent ⇒ every feature off; the schema and semantics are in [audio-processing.md](audio-processing.md). It is this body's, since it couples its microphone and its speaker.
-- A section that is not an object, an unknown key in one, a `device` of the wrong type, an `enabled` that is not a boolean: each raises `ValueError`, naming the file and the field.
+- A section that is not an object, an unknown key in one (`enabled` among them: a device is turned on in `activated`), a `device` of the wrong type: each raises `ValueError`, naming the file and the field.
 - **`mic` and `tts` are refused**, each with a message naming the new place: `microphone`; a `speech` definition under `capabilities` ([device.md](device.md), "`speech`"). Any other key of the config is refused as unknown.
 - **The catalogue is empty**, so a name under `activated.embodiment.capabilities` is refused.
 
@@ -102,7 +99,7 @@ class ComputerEmbodiment(Embodiment):
     ) -> None: ...
 ```
 
-Construction does no I/O and opens no device. It fills its slots with the three devices below, each unless its section turns it off, and names itself `"computer"`. An app in code may then add or remove one ([device.md](device.md), "The embodiment").
+Construction does no I/O and opens no device. It fills a slot with each of the three devices below that the file activates, and names itself `"computer"`. An app in code may then add or remove one ([device.md](device.md), "The embodiment").
 
 **`connect()`**, on the app loop: when a processing feature is enabled, it builds the `AudioProcessingCoordinator` through `coordinator_factory` (the module's `build_coordinator`, [audio-processing.md](audio-processing.md), "Building the coordinator"). **Whatever** the factory raises is caught into `missing` as `Audio processing: …` — `ImportError` (the WebRTC binding or the resampler absent), `RuntimeError` (the microphone is not an input device at the processor's 16 kHz mono linear16), or anything else a native audio dependency raises ([embodiment.md](embodiment.md), "Degradation is per component") — and the body carries on with no coordinator: the microphone goes straight to the recognizer, a voice straight to its own player. It never raises: the computer is always there.
 
@@ -155,8 +152,8 @@ The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecyc
 
 `tests/embodiments/computer/` — deterministic, no audio device, no camera, no provider ([testing.md](testing.md)):
 
-- **Config:** `ComputerEmbodiment.parse` and `WicaInteractionConfig.from_json_file` on a file with a `computer` definition yield its `ComputerConfig`: `microphone`, `speaker`, `audio_processing`, `camera`; absent sections are the devices at their defaults, and `slots` names the three; a section with `enabled` false leaves its slot out of `slots`; `mic` and `tts` are refused, each naming the new place; a section that is not an object, an unknown key in one, an unknown key in the config: each raises `ValueError` naming the file; a capability named under the body is refused; the `audio_processing` cases are in [audio-processing.md](audio-processing.md).
-- **Devices:** the body is constructed with its three devices and without the ones turned off; with processing off the microphone's source is a capture of the configured device at the preferred format, a field the config sets winning, and its `error` is `None`; a `coordinator_factory` returning a fake coordinator makes the source its `source` and `error` its `capture_error`; with echo cancellation on the speaker's `sink` is the coordinator's, `bind_rate` reaches `bind_far_rate` and `output_latency` is the coordinator's, and with it off the speaker has no sink and no latency to report; a factory raising `ImportError`, or an exception nobody foresaw, degrades to `Audio processing: …` in `missing` with the plain microphone and a speaker without a sink; `disconnect` closes the coordinator.
+- **Config:** `ComputerEmbodiment.parse` and `WicaInteractionConfig.from_json_file` on a file with a `computer` definition yield its `ComputerConfig`: `microphone`, `speaker`, `audio_processing`, `camera`; absent sections are the devices at their defaults; `slots` names the devices the file activates, none when it lists none; `enabled` in a device's block is refused; `mic` and `tts` are refused, each naming the new place; a section that is not an object, an unknown key in one, an unknown key in the config: each raises `ValueError` naming the file; a capability named under the body is refused; the `audio_processing` cases are in [audio-processing.md](audio-processing.md).
+- **Devices:** the body is constructed with the devices the file activates, and no other; with processing off the microphone's source is a capture of the configured device at the preferred format, a field the config sets winning, and its `error` is `None`; a `coordinator_factory` returning a fake coordinator makes the source its `source` and `error` its `capture_error`; with echo cancellation on the speaker's `sink` is the coordinator's, `bind_rate` reaches `bind_far_rate` and `output_latency` is the coordinator's, and with it off the speaker has no sink and no latency to report; a factory raising `ImportError`, or an exception nobody foresaw, degrades to `Audio processing: …` in `missing` with the plain microphone and a speaker without a sink; `disconnect` closes the coordinator.
 - **Webcam:** `WebcamSource` over an injected fake `OpenCVSource`-like object: `read()` paces to `fps`, the first read returning at once and a later one returning what the device holds when its interval ends (not a frame held back from its start); an `open()` that raises sets `capture_error` and a later success clears it; `close()` makes `read()` return `None` promptly; an open that completes after `close()` is released; a device whose stream ends after each frame (as an image file's does) is reopened in the same poll, delivering every poll with no `capture_error`, while a device that has delivered nothing yet is not reopened; a stream that ends and whose reopen fails sets `capture_error` (`camera open failed`), and the source heals once the device opens again. The camera device's `feed(fps=…)` returns a `StreamFeed` whose `capture_error` is that webcam's (an unopenable device shows through it, and through the device's `error`) and whose `open()` / `close()` open and close the device.
 
 - **View:** with the camera off, or before a feed was built, `view()` has no frame; once the camera device built a feed over the fake device and it opened, `view()`'s frame is the device's frame, RGB and mirrored.

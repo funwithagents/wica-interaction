@@ -319,7 +319,9 @@ def test_from_config_constructs_the_body_the_config_describes() -> None:
         type_name = "rig"
 
         @classmethod
-        def parse(cls, name: str, config: Any, *, capabilities: Any, path: str) -> Any:
+        def parse(
+            cls, name: str, config: Any, *, devices: Any, capabilities: Any, path: str
+        ) -> Any:
             return config
 
         @classmethod

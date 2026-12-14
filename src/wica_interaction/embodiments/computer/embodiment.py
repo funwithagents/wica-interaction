@@ -2,7 +2,7 @@
 
 The local microphone — optionally cleaned by [audio processing](audio_processing.py) (WebRTC echo
 cancellation and noise suppression) — the local speakers and a webcam, each a device in its slot
-(specs/device.md), each unless its section of the config turns it off. What the agent hears, sees
+(specs/device.md), each when the file activates it. What the agent hears, sees
 and says through them are the app's capabilities, built over these devices; the body provides none
 of its own and imports no TTS engine. See specs/computer-embodiment.md.
 
@@ -18,7 +18,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
@@ -35,6 +35,7 @@ from vision_modules import FrameSource, OpenCVSource
 from wica_interaction.device import (
     CameraDevice,
     CameraFeed,
+    Device,
     MicrophoneDevice,
     SpeakerDevice,
     StreamFeed,
@@ -45,6 +46,7 @@ from wica_interaction.embodiments.computer.audio_processing import (
     build_coordinator,
 )
 from wica_interaction.embodiments.computer.config import (
+    DEVICES,
     CameraConfig,
     ComputerConfig,
     SpeakerConfig,
@@ -360,10 +362,11 @@ class ComputerCameraDevice(CameraDevice):
 
 class ComputerEmbodiment(Embodiment):
     """The agent embodied in the machine the app runs on (specs/computer-embodiment.md): a body of
-    devices only, its microphone, its speakers and its webcam, each unless its section turns it
-    off. It provides no capability of its own."""
+    devices only, its microphone, its speakers and its webcam, each when the file activates it.
+    It provides no capability of its own."""
 
     type_name = "computer"
+    fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
 
     def __init__(
         self,
@@ -377,22 +380,18 @@ class ComputerEmbodiment(Embodiment):
         self._config = config
         self._factory = coordinator_factory
         self._coordinator: AudioProcessingCoordinator | None = None
-        if config.microphone is not None:
-            self.add_device(
-                "microphone",
-                ComputerMicrophoneDevice(config.microphone, self._processing),
-            )
-        if config.speaker.enabled:
-            self.add_device(
-                "speaker",
-                ComputerSpeakerDevice(
-                    config.speaker,
-                    self._processing,
-                    echo_cancellation=config.echo_cancellation_on,
-                ),
-            )
-        if config.camera.enabled:
-            self.add_device("camera", ComputerCameraDevice(config.camera))
+        built: dict[str, Device] = {
+            "microphone": ComputerMicrophoneDevice(config.microphone, self._processing),
+            "speaker": ComputerSpeakerDevice(
+                config.speaker,
+                self._processing,
+                echo_cancellation=config.echo_cancellation_on,
+            ),
+            "camera": ComputerCameraDevice(config.camera),
+        }
+        # Only the devices the file activates fill their slot.
+        for slot in config.devices:
+            self.add_device(slot, built[slot])
 
     def _processing(self) -> AudioProcessingCoordinator | None:
         """The coordinator, for the devices: read at use, since it exists only once connected."""
@@ -430,11 +429,14 @@ class ComputerEmbodiment(Embodiment):
         name: str,
         config: Mapping[str, Any],
         *,
+        devices: tuple[str, ...],
         capabilities: tuple[str, ...],
         path: str,
     ) -> ComputerConfig:
         """Its definition's *config*, checked when the file loads (``computer/config.py``)."""
-        return from_definition(name, config, capabilities=capabilities, path=path)
+        return from_definition(
+            name, config, devices=devices, capabilities=capabilities, path=path
+        )
 
     @classmethod
     def from_config(cls, config: ComputerConfig) -> ComputerEmbodiment:

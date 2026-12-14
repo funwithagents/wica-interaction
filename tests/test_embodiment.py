@@ -221,6 +221,7 @@ def test_a_body_that_sets_a_type_name_must_implement_the_config_path() -> None:
             name: str,
             config: Mapping[str, Any],
             *,
+            devices: tuple[str, ...],
             capabilities: tuple[str, ...],
             path: str,
         ) -> Any:
@@ -235,4 +236,4 @@ def test_a_body_that_sets_a_type_name_must_implement_the_config_path() -> None:
 
 def test_a_body_from_code_needs_no_config_path() -> None:
     with pytest.raises(NotImplementedError, match="cannot be defined in a config"):
-        Embodiment.parse("x", {}, capabilities=(), path="app.json")
+        Embodiment.parse("x", {}, devices=(), capabilities=(), path="app.json")

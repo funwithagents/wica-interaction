@@ -27,8 +27,13 @@ from wica_interaction.embodiments.computer.config import (
 PATH = "app.json"
 
 
-def _parse(config: dict, capabilities: tuple[str, ...] = ()) -> ComputerConfig:
-    return from_definition("laptop", config, capabilities=capabilities, path=PATH)
+ALL = ("microphone", "speaker", "camera")
+
+
+def _parse(config: dict, devices: tuple[str, ...] = ALL) -> ComputerConfig:
+    return from_definition(
+        "laptop", config, devices=devices, capabilities=(), path=PATH
+    )
 
 
 def test_an_empty_config_is_the_three_devices_at_their_defaults() -> None:
@@ -37,8 +42,8 @@ def test_an_empty_config_is_the_three_devices_at_their_defaults() -> None:
     assert cfg.name == "laptop" and cfg.capabilities == ()
     # Absent `microphone`: the default input device.
     assert cfg.microphone == AudioSourceConfig()
-    assert cfg.speaker == SpeakerConfig(device=None, enabled=True)
-    assert cfg.camera == CameraConfig(device=0, enabled=True)
+    assert cfg.speaker == SpeakerConfig(device=None)
+    assert cfg.camera == CameraConfig(device=0)
     assert not cfg.audio_processing.any_enabled  # absent ⇒ every feature off
     assert dict(cfg.slots) == {
         "microphone": MicrophoneDevice,
@@ -76,22 +81,22 @@ def test_a_custom_microphone_is_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    ("section", "left"),
-    [
-        ("microphone", ["speaker", "camera"]),
-        ("speaker", ["microphone", "camera"]),
-        ("camera", ["microphone", "speaker"]),
-    ],
+    "devices",
+    [(), ("microphone",), ("camera", "speaker"), ALL],
 )
-def test_a_device_turned_off_fills_no_slot(section: str, left: list[str]) -> None:
-    cfg = _parse({section: {"enabled": False}})
-    assert list(cfg.slots) == left
+def test_the_slots_are_the_devices_the_file_activates(devices: tuple[str, ...]) -> None:
+    """Which devices are on is said by the file's `activated` block, not here: none listed is
+    none filled. A device's block is checked all the same."""
+    cfg = _parse({"camera": {"device": 2}}, devices)
+    assert cfg.devices == devices and list(cfg.slots) == list(devices)
+    assert cfg.camera == CameraConfig(device=2)
 
 
-@pytest.mark.parametrize("section", ["microphone", "speaker", "camera"])
-def test_enabled_must_be_a_boolean(section: str) -> None:
-    with pytest.raises(ValueError, match=f"{section}.enabled must be true or false"):
-        _parse({section: {"enabled": "no"}})
+@pytest.mark.parametrize("section", ["speaker", "camera"])
+def test_enabled_is_not_a_key_of_a_device(section: str) -> None:
+    """A device is turned on in `activated`, like a capability."""
+    with pytest.raises(ValueError, match="'enabled'"):
+        _parse({section: {"enabled": False}})
 
 
 @pytest.mark.parametrize(
@@ -111,22 +116,22 @@ def test_an_unknown_key_of_the_config_is_named() -> None:
 
 
 def test_echo_cancellation_needs_the_microphone_and_the_speaker() -> None:
-    """Asked for with one of the two devices off, echo cancellation is off rather than an error;
-    noise suppression still turns the processing on, as long as there is a microphone. Whether a
-    voice is configured plays no part."""
+    """Asked for with one of the two devices not activated, echo cancellation is off rather than
+    an error; noise suppression still turns the processing on, as long as there is a microphone.
+    Whether a voice is configured plays no part."""
     processing: dict[str, Any] = {"echo_cancellation": {"enabled": True}}
     cfg = _parse({"audio_processing": processing})
     assert cfg.echo_cancellation_on and cfg.processing_on
 
-    cfg = _parse({"audio_processing": processing, "speaker": {"enabled": False}})
+    cfg = _parse({"audio_processing": processing}, ("microphone", "camera"))
     assert cfg.audio_processing.echo_cancellation.enabled  # the file, as written
     assert not cfg.echo_cancellation_on and not cfg.processing_on
 
     processing["noise_suppression"] = {"enabled": True}
-    cfg = _parse({"audio_processing": processing, "speaker": {"enabled": False}})
+    cfg = _parse({"audio_processing": processing}, ("microphone", "camera"))
     assert not cfg.echo_cancellation_on and cfg.processing_on
 
-    cfg = _parse({"audio_processing": processing, "microphone": {"enabled": False}})
+    cfg = _parse({"audio_processing": processing}, ("speaker", "camera"))
     assert not cfg.echo_cancellation_on and not cfg.processing_on
 
 

@@ -47,31 +47,30 @@ def run[T](coro: Coroutine[Any, Any, T]) -> T:
     return asyncio.run(coro)
 
 
+ALL = ("microphone", "speaker", "camera")
+
+
 def _config(
     *,
     aec: bool = False,
     ns: bool = False,
     camera: int | str = 0,
     microphone: AudioSourceConfig | None = None,
-    microphone_on: bool = True,
-    speaker_on: bool = True,
-    camera_on: bool = True,
+    devices: tuple[str, ...] = ALL,
 ) -> ComputerConfig:
-    """A ComputerConfig whose microphone is an input device, the one the processor opens."""
+    """A ComputerConfig whose microphone is an input device, the one the processor opens, with
+    *devices* the ones the file activates."""
     return ComputerConfig(
         name="computer",
+        devices=devices,
         capabilities=(),
-        microphone=(
-            (microphone if microphone is not None else AudioSourceConfig())
-            if microphone_on
-            else None
-        ),
-        speaker=SpeakerConfig(device="Desk Speakers", enabled=speaker_on),
+        microphone=microphone if microphone is not None else AudioSourceConfig(),
+        speaker=SpeakerConfig(device="Desk Speakers"),
         audio_processing=AudioProcessingConfig(
             echo_cancellation=EchoCancellationConfig(enabled=aec),
             noise_suppression=NoiseSuppressionConfig(enabled=ns),
         ),
-        camera=CameraConfig(device=camera, enabled=camera_on),
+        camera=CameraConfig(device=camera),
     )
 
 
@@ -112,20 +111,15 @@ def test_the_computer_is_its_three_devices_and_no_capability() -> None:
 
 
 @pytest.mark.parametrize(
-    ("off", "left"),
-    [
-        ({"microphone_on": False}, ["speaker", "camera"]),
-        ({"speaker_on": False}, ["microphone", "camera"]),
-        ({"camera_on": False}, ["microphone", "speaker"]),
-        ({"microphone_on": False, "speaker_on": False, "camera_on": False}, []),
-    ],
+    "devices", [(), ("speaker", "camera"), ("microphone", "camera"), ("camera",)]
 )
-def test_a_device_turned_off_is_not_in_its_slot(
-    off: dict[str, Any], left: list[str]
+def test_only_the_devices_the_file_activates_fill_their_slot(
+    devices: tuple[str, ...],
 ) -> None:
-    config = _config(**off)
-    assert list(ComputerEmbodiment(config).devices) == left
-    assert list(config.slots) == left
+    config = _config(devices=devices)
+    assert list(ComputerEmbodiment(config).devices) == list(devices)
+    assert list(config.slots) == list(devices)
+    assert set(ComputerEmbodiment.fills) == set(ALL)
 
 
 def test_with_processing_off_the_microphone_is_a_capture_at_the_preferred_format() -> (
@@ -222,7 +216,7 @@ def test_echo_cancellation_runs_whether_or_not_a_voice_is_configured() -> None:
     assert embodiment.missing == []
 
 
-def test_with_the_speaker_off_echo_cancellation_is_off_and_noise_suppression_runs() -> (
+def test_without_the_speaker_echo_cancellation_is_off_and_noise_suppression_runs() -> (
     None
 ):
     """Nothing to take a reference from: echo cancellation alone builds no coordinator, and with
@@ -233,18 +227,21 @@ def test_with_the_speaker_off_echo_cancellation_is_off_and_noise_suppression_run
         built.append(config)
         return cast(AudioProcessingCoordinator, FakeCoordinator())
 
-    alone = _entered(_config(aec=True, speaker_on=False), factory=factory)
+    alone = _entered(
+        _config(aec=True, devices=("microphone", "camera")), factory=factory
+    )
     assert built == [] and alone.missing == []
 
     coordinator = FakeCoordinator()
     both = _entered(
-        _config(aec=True, ns=True, speaker_on=False), factory=_with(coordinator)
+        _config(aec=True, ns=True, devices=("microphone", "camera")),
+        factory=_with(coordinator),
     )
     assert _microphone(both).source(_MODULE_FORMAT) is coordinator.source
     assert not both._config.echo_cancellation_on
 
 
-def test_with_the_microphone_off_nothing_is_processed() -> None:
+def test_without_the_microphone_nothing_is_processed() -> None:
     built: list[ComputerConfig] = []
 
     def factory(config: ComputerConfig) -> AudioProcessingCoordinator:
@@ -252,7 +249,7 @@ def test_with_the_microphone_off_nothing_is_processed() -> None:
         return cast(AudioProcessingCoordinator, FakeCoordinator())
 
     embodiment = _entered(
-        _config(aec=True, ns=True, microphone_on=False), factory=factory
+        _config(aec=True, ns=True, devices=("speaker", "camera")), factory=factory
     )
 
     assert built == [] and embodiment.missing == []
@@ -417,8 +414,8 @@ def test_the_page_sees_the_webcam_the_gesture_input_opened(
         feed.close()
 
 
-def test_with_the_camera_off_the_page_shows_nothing() -> None:
-    assert _entered(_config(camera_on=False)).view().frame is None
+def test_without_the_camera_the_page_shows_nothing() -> None:
+    assert _entered(_config(devices=("microphone", "speaker"))).view().frame is None
 
 
 # --- WebcamSource ---------------------------------------------------------------------------------

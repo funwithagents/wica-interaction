@@ -2,8 +2,9 @@
 
 The computer is a body of devices only (specs/computer-embodiment.md): ``microphone`` (asr-engine's
 ``audio_source`` document, verbatim), ``speaker`` (the output device a voice plays on) and
-``camera`` (the webcam), each on by default and turned off with ``"enabled": false``, plus
-``audio_processing`` (app-owned: it couples this body's microphone and speaker). Its catalogue is
+``camera`` (the webcam), plus ``audio_processing`` (app-owned: it couples this body's microphone
+and speaker). Which of the three devices are on is not said here: the file activates them, under
+``activated.embodiment.devices``. Its catalogue is
 empty: what the agent hears, sees and says through it are the app's capabilities. See
 specs/audio-processing.md for the processing section.
 """
@@ -33,8 +34,8 @@ _MOVED_KEYS = {
         "with this block as its config, and name the output device in 'speaker'"
     ),
 }
-_SPEAKER_KEYS = frozenset({"device", "enabled"})
-_CAMERA_KEYS = frozenset({"device", "enabled"})
+_SPEAKER_KEYS = frozenset({"device"})
+_CAMERA_KEYS = frozenset({"device"})
 _AUDIO_PROCESSING_KEYS = frozenset({"echo_cancellation", "noise_suppression"})
 _ECHO_CANCELLATION_KEYS = frozenset({"enabled", "stream_delay_ms"})
 _NOISE_SUPPRESSION_KEYS = frozenset({"enabled", "level"})
@@ -85,11 +86,10 @@ class CameraConfig:
     """The optional `camera` block: the webcam.
 
     `device` is whatever `cv2.VideoCapture` takes — an index (default `0`) or a path/URL. Absent ⇒
-    device `0`. `enabled` false: this body has no camera.
+    device `0`.
     """
 
     device: int | str = 0
-    enabled: bool = True
 
     @classmethod
     def from_dict(cls, data: Any, *, path: str) -> CameraConfig:
@@ -110,7 +110,7 @@ class CameraConfig:
                 f"config file {path!r}: camera.device must be an integer or a string"
             )
             raise ValueError(message)  # noqa: TRY004
-        return cls(device=device, enabled=_enabled(data, "camera", path=path))
+        return cls(device=device)
 
 
 @dataclass(frozen=True)
@@ -118,11 +118,10 @@ class SpeakerConfig:
     """The optional `speaker` block: where a voice plays.
 
     `device` is the output device, as `sounddevice` takes it (a name or an index); `None`, the
-    default one. `enabled` false: this body has no speaker.
+    default one.
     """
 
     device: int | str | None = None
-    enabled: bool = True
 
     @classmethod
     def from_dict(cls, data: Any, *, path: str) -> SpeakerConfig:
@@ -141,44 +140,39 @@ class SpeakerConfig:
         ):
             message = f"config file {path!r}: speaker.device must be an integer, a string or null"
             raise ValueError(message)
-        return cls(device=device, enabled=_enabled(data, "speaker", path=path))
+        return cls(device=device)
 
 
-def _enabled(data: Mapping[str, Any], section: str, *, path: str) -> bool:
-    """A device section's `enabled` (default on), which must be a boolean."""
-    enabled = data.get("enabled", True)
-    if not isinstance(enabled, bool):
-        message = f"config file {path!r}: {section}.enabled must be true or false"
-        raise ValueError(message)  # noqa: TRY004
-    return enabled
+# The devices a computer has, by slot: a file activates the ones to fill.
+DEVICES: Mapping[str, type[Device]] = {
+    "microphone": MicrophoneDevice,
+    "speaker": SpeakerDevice,
+    "camera": CameraDevice,
+}
 
 
 @dataclass
 class ComputerConfig:
-    """This embodiment's whole config: its microphone, speaker, webcam and processing."""
+    """This embodiment's whole config: its microphone, speaker, webcam and processing, and which
+    of its devices are activated."""
 
     body: ClassVar[Literal["computer"]] = "computer"
 
     name: str
+    # The activated devices, in the order the file lists them.
+    devices: tuple[str, ...]
     # The activated capabilities of its catalogue: always empty, the catalogue is.
     capabilities: tuple[str, ...]
-    # asr-engine's `audio_source` block for the microphone; `None`: the microphone is off.
-    microphone: AudioSourceConfig | None
+    # asr-engine's `audio_source` block for the microphone.
+    microphone: AudioSourceConfig
     speaker: SpeakerConfig
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
 
     @property
     def slots(self) -> Mapping[str, type[Device]]:
-        """The slots this body fills, and their kinds: each device unless turned off."""
-        slots: dict[str, type[Device]] = {}
-        if self.microphone is not None:
-            slots["microphone"] = MicrophoneDevice
-        if self.speaker.enabled:
-            slots["speaker"] = SpeakerDevice
-        if self.camera.enabled:
-            slots["camera"] = CameraDevice
-        return slots
+        """The slots this body fills, and their kinds: its activated devices."""
+        return {name: DEVICES[name] for name in self.devices}
 
     @property
     def echo_cancellation_on(self) -> bool:
@@ -187,15 +181,15 @@ class ComputerConfig:
         played, the canceller subtracts silence."""
         return (
             self.audio_processing.echo_cancellation.enabled
-            and self.microphone is not None
-            and self.speaker.enabled
+            and "microphone" in self.devices
+            and "speaker" in self.devices
         )
 
     @property
     def processing_on(self) -> bool:
         """Whether the processing coordinator should be built: a feature that runs is on, and
         there is a microphone to process."""
-        return self.microphone is not None and (
+        return "microphone" in self.devices and (
             self.echo_cancellation_on or self.audio_processing.noise_suppression.enabled
         )
 
@@ -204,12 +198,14 @@ def from_definition(
     name: str,
     config: Mapping[str, Any],
     *,
+    devices: tuple[str, ...],
     capabilities: tuple[str, ...],
     path: str,
 ) -> ComputerConfig:
-    """This body's config from its definition's *config* (specs/computer-embodiment.md,
-    "Configuration"). Its catalogue is empty, so *capabilities* is. Field-level errors of the
-    microphone document are asr-engine's, unchanged."""
+    """This body's config from its definition's *config*, with *devices* the ones the file
+    activates (specs/computer-embodiment.md, "Configuration"). Its catalogue is empty, so
+    *capabilities* is. A device's block is checked whether or not the device is activated.
+    Field-level errors of the microphone document are asr-engine's, unchanged."""
     for key, where in _MOVED_KEYS.items():
         if key in config:
             raise ValueError(
@@ -218,6 +214,7 @@ def from_definition(
     config_keys(config, _CONFIG_KEYS, name=name, path=path)
     return ComputerConfig(
         name=name,
+        devices=tuple(devices),
         capabilities=tuple(capabilities),
         microphone=_microphone(config.get("microphone"), name=name, path=path),
         speaker=(
@@ -236,10 +233,9 @@ def from_definition(
     )
 
 
-def _microphone(document: Any, *, name: str, path: str) -> AudioSourceConfig | None:
-    """The `microphone` section: asr-engine's `audio_source` document plus `enabled`. Absent: the
-    default input device. `None` when turned off. A `custom` source is refused: this body has to
-    open something."""
+def _microphone(document: Any, *, name: str, path: str) -> AudioSourceConfig:
+    """The `microphone` section: asr-engine's `audio_source` document. Absent: the default input
+    device. A `custom` source is refused: this body has to open something."""
     if document is None:
         return AudioSourceConfig()
     if not isinstance(document, Mapping):
@@ -247,14 +243,10 @@ def _microphone(document: Any, *, name: str, path: str) -> AudioSourceConfig | N
             f"config file {path!r}: 'microphone' of embodiment {name!r} must be an object "
             "(asr-engine's audio_source document)"
         )
-    block = dict(document)
-    if not _enabled(block, "microphone", path=path):
-        return None
-    block.pop("enabled", None)
     # asr-engine checks this block as part of an engine block, and offers no loader for it alone:
     # it is handed over next to the library's built-in stand-in module, which needs nothing.
     source = ASREngineConfig.from_dict(
-        {"module": {"type": "fake"}, "audio_source": block}
+        {"module": {"type": "fake"}, "audio_source": dict(document)}
     ).audio_source
     if source.type == "custom":
         raise ValueError(

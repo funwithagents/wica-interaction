@@ -650,7 +650,11 @@ def _load_with(tmp_path: Path, section: object | None) -> ComputerConfig:
             }
         },
         "activated": {
-            "embodiment": {"name": "computer", "capabilities": []},
+            "embodiment": {
+                "name": "computer",
+                "devices": ["microphone", "speaker"],
+                "capabilities": [],
+            },
             "capabilities": ["hearing"],
         },
     }

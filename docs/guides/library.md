@@ -61,7 +61,13 @@ from wica_interaction.capabilities.speech import SpeechCapability
 from wica_interaction.embodiments.computer import ComputerEmbodiment
 
 body = ComputerEmbodiment.from_config(
-    ComputerEmbodiment.parse("laptop", {}, capabilities=(), path="my-app")
+    ComputerEmbodiment.parse(
+        "laptop",
+        {},
+        devices=("microphone", "speaker"),
+        capabilities=(),
+        path="my-app",
+    )
 )
 session = Session()
 session.enter(body)  # False, and a line in session.missing, when it cannot be entered
@@ -120,7 +126,7 @@ body.add_device("lidar", MyLidarDevice())  # a subclass of LidarDevice
 session.add(MappingCapability(body.device("lidar", LidarDevice)))
 ```
 
-**A body of your own.** Subclass `Embodiment`: fill its slots in the constructor (no I/O there), write `connect` and `disconnect` (your SDK started and stopped; a raise from `connect` means "no body"), and return what only your body can give the agent from `capabilities()`. `Embodiment("my rig")`, with devices added, is enough when the body has nothing of its own to connect. For a config to name it, set `type_name` and implement `parse` and `from_config`.
+**A body of your own.** Subclass `Embodiment`: fill its slots in the constructor (no I/O there), write `connect` and `disconnect` (your SDK started and stopped; a raise from `connect` means "no body"), and return what only your body can give the agent from `capabilities()`. `Embodiment("my rig")`, with devices added, is enough when the body has nothing of its own to connect. For a config to name it, set `type_name`, list the devices it has in `fills` (a config activates the ones to fill), and implement `parse` and `from_config`.
 
 A device belongs to its body: it is opened when the body is entered and closed when it is left.
 

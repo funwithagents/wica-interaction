@@ -39,7 +39,9 @@ class _Arm(Embodiment):
     type_name = "arm"
 
     @classmethod
-    def parse(cls, name: str, config: Any, *, capabilities: Any, path: str) -> Any:
+    def parse(
+        cls, name: str, config: Any, *, devices: Any, capabilities: Any, path: str
+    ) -> Any:
         return config
 
     @classmethod
