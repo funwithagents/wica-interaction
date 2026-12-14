@@ -14,15 +14,15 @@
     "computer": {
       "type": "computer",
       "config": {
-        "mic": {
+        "microphone": {
           "type": "input-device",
           "device": null
         },
-        "tts": {
-          "module": {
-            "type": "phonon",
-            "voice": "Miles"
-          }
+        "speaker": {
+          "device": null
+        },
+        "camera": {
+          "device": 0
         },
         "audio_processing": {
           "echo_cancellation": {
@@ -33,14 +33,20 @@
             "enabled": false,
             "level": 2
           }
-        },
-        "camera": {
-          "device": 0
         }
       }
     }
   },
   "capabilities": {
+    "speech": {
+      "type": "speech",
+      "config": {
+        "module": {
+          "type": "phonon",
+          "voice": "Miles"
+        }
+      }
+    },
     "hearing": {
       "type": "hearing",
       "config": {
@@ -70,11 +76,15 @@
   "activated": {
     "embodiment": {
       "name": "computer",
-      "capabilities": [
-        "speech"
-      ]
+      "devices": [
+        "microphone",
+        "speaker",
+        "camera"
+      ],
+      "capabilities": []
     },
     "capabilities": [
+      "speech",
       "hearing",
       "hand_signs"
     ]
