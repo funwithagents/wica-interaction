@@ -11,11 +11,11 @@ tests:
 
 # ASR bridge
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
-The **speech-in** half of the app: it owns the live `ASREngine` (`asr-engine/specs/engine.md`) — fed whatever audio source the embodiment provides (the robot's echo-cancelled stream, the computer's processed or raw mic) — turns its stream of speech *segments* into WICA World updates, and exposes the **dictation** control the agent can invoke. It is the one place that knows how ASR segmentation maps onto "a thing the user said", so the rest of the app (the WICA agent, the UI) never touches the ASR engine directly. It is built as the **`hearing` capability** ([capability.md](capability.md)), which owns `speech_input`, the dictation Commands and the "Dictation" section of the persona ("The `hearing` capability", below).
+The **speech-in** half of the app: it owns the live `ASREngine` (`asr-engine/specs/engine.md`) — fed the source of the body's microphone device (the robot's echo-cancelled stream, the computer's processed or raw mic) — turns its stream of speech *segments* into WICA World updates, and exposes the **dictation** control the agent can invoke. It is the one place that knows how ASR segmentation maps onto "a thing the user said", so the rest of the app (the WICA agent, the UI) never touches the ASR engine directly. It is built as the **`hearing` capability** ([capability.md](capability.md)), which owns `speech_input`, the dictation Commands and the "Dictation" section of the persona ("The `hearing` capability", below).
 
 Two consumers read from it:
 
@@ -43,16 +43,16 @@ The `on_final_segment` callback is **injected**, not the World itself, so the br
 
 ## The mic is the embodiment's
 
-The `ASREngine` reads from an injected **`audio_source`** (`AudioSource`, `asr-engine/specs/audio-source.md`: a synchronous `start() -> asyncio.Queue[bytes]` / `stop()` the engine drives). Which source — and whether there is one at all — is the embodiment's choice, not this module's ([embodiment.md](embodiment.md), `mic`):
+The `ASREngine` reads from an injected **`audio_source`** (`AudioSource`, `asr-engine/specs/audio-source.md`: a synchronous `start() -> asyncio.Queue[bytes]` / `stop()` the engine drives). The source is the one the body's **microphone device** gives ([device.md](device.md), "Devices"): `hearing` needs the `microphone` slot and asks its `MicrophoneDevice` for `source(preferred)`, `preferred` being the recognizer module's own format.
 
-- the Reachy Mini embodiment supplies a `RobotMicSource` pumping the robot's echo-cancelled 16 kHz stream ([reachy-embodiment.md](reachy-embodiment.md));
-- the computer embodiment supplies the audio-processing coordinator's `source` when a feature is on ([audio-processing.md](audio-processing.md)), or `None`, in which case the device its `mic` document names is captured directly.
+- the Reachy Mini's device gives a `RobotMicSource` pumping the robot's echo-cancelled 16 kHz stream ([reachy-embodiment.md](reachy-embodiment.md));
+- the computer's gives the audio-processing coordinator's `source` when a feature is on ([audio-processing.md](audio-processing.md)), else a capture of the configured input device at `preferred`, a field its `microphone` document sets winning ([computer-embodiment.md](computer-embodiment.md), "The devices").
 
-**A supplied source declares its format.** Both sources carry an `audio_format` attribute (16 kHz mono linear16), which the engine takes as its source format and **converts** for an ASR module fed another one (`asr-engine/specs/format-conversion.md`): a 24 kHz module (`openai-realtime-compatible`) runs on either body, and no module has to "match the mic".
+**A source declares its format.** Each carries an `audio_format` attribute, which the engine takes as its source format and **converts** for an ASR module fed another one (`asr-engine/specs/format-conversion.md`): a 24 kHz module (`openai-realtime-compatible`) runs on either body, and no module has to "match the mic". A plain device is opened at the module's format, so nothing is converted there.
 
-**The source is the body's, not the recognizer's.** The `hearing` settings are asr-engine's `engine` block without `audio_source`, which is refused there, since which microphone is read changes with the body. `hearing`'s `parse` adds it from the body's config (`ParseContext.body.audio_source`, [configuration.md](configuration.md), "`capabilities`"): the robot's is `{"type": "custom"}`; the computer's is its `mic` document. **The source type follows the body.** The engine checks `audio_source.type` against how it is built — a source handed to it needs `"custom"`, and `"custom"` with none is an error. On the robot that is static. On the computer it is not: its `mic` names an input device (`{"type": "input-device", "device": …}`), and whether the engine opens it or the audio processing opens it and hands over the cleaned capture is decided at `enter()`, by the body's `audio_processing` and by whether its extra is installed. So `hearing.asr_config_for(config, mic)` gives the engine the config it must see: with a mic supplied, an `"input-device"` block becomes `"custom"`; with none, or with any other type, the config is passed as written — `"custom"` already fits, and a `"file"` next to a supplied mic is the engine's own `ValueError` (an `ASR:` banner line), never silently overridden. Since the engine reads every microphone through the mutable mic (next section), an `"input-device"` block always reaches it as `"custom"`.
+**The source is the body's, not the recognizer's.** The `hearing` settings are asr-engine's `engine` block without `audio_source`, which is refused there, since which microphone is read changes with the body. Nothing is added to them at load: the recognizer never opens a microphone itself, it is always handed the device's source, so the engine is always built with `audio_source.type` `"custom"`. The "no microphone object" case, in which the engine opened the computer's device itself, is gone, and with it `asr_config_for`'s choice between `"input-device"` and `"custom"`.
 
-The `hearing` capability builds the engine over a `MutableMic` wrapping `embodiment.mic` (next section) and hands the engine to `AsrBridge`. The bridge never sees the source; what it gets is a way to report the source's **capture health** — `mic_error`, a callable returning the embodiment's `mic_error` (`None` while healthy) — because the engine can keep reporting `running` while its stream has died, and the ASR panel must show that.
+The `hearing` capability builds the engine over a `MutableMic` wrapping the device's source (next section) and hands the engine to `AsrBridge`. The bridge never sees the source; what it gets is a way to report the source's **capture health** — `mic_error`, a callable returning the microphone device's `error` (`None` while healthy) — because the engine can keep reporting `running` while its stream has died, and the ASR panel must show that.
 
 ## Muting the microphone
 
@@ -67,29 +67,20 @@ The engine, the bridge and the delivery to `speech_input` are the same muted or 
 
 ```python
 class MutableMic:  # an asr-engine AudioSource
-    def __init__(self, inner: AudioSource | None = None) -> None: ...
+    def __init__(self, inner: AudioSource) -> None: ...
 
     muted: bool  # False at construction
     encoding: str  # of the chunks, when the wrapped source declares no format
 
     @property
-    def wraps_a_source(self) -> bool: ...
-    def use(
-        self,
-        open_source: Callable[[], AudioSource],
-        audio_format: AudioFormat | None = None,
-    ) -> None: ...
-    @property
-    def audio_format(
-        self,
-    ) -> AudioFormat | None: ...  # the wrapped source's, or use()'s
+    def audio_format(self) -> AudioFormat | None: ...  # the wrapped source's
     def start(self) -> asyncio.Queue[bytes]: ...
     def stop(self) -> None: ...
 ```
 
-**What it wraps.** The embodiment's `mic` when it supplies one: the robot's, the computer's processed one. The mute then sits after the echo cancellation, which keeps hearing the real room and stays adapted while muted. When the embodiment supplies none, the engine would open the input device itself, out of the app's reach; so the mutable mic opens that capture instead, at each `start()`, through the factory `use` was given: an `AudioCapture` on the device the ASR config names, at the format the engine would have opened it at: each field of `audio_source.audio_format` the config sets, else the module's. That is the call the engine would have made; the mic declares that format, and the engine converts it for the module as before. The one exception is an ASR config that reads a file with no mic supplied: the engine reads it itself, there is nothing to mute, and the page offers no mute.
+**What it wraps.** The microphone device's source: the robot's, the computer's processed one or its plain capture. The mute then sits after the echo cancellation, which keeps hearing the real room and stays adapted while muted. Every microphone is muted the same way, a file a test reads included: the page offers the mute whenever `hearing` is there.
 
-**The format is the wrapped source's.** `audio_format` forwards what the wrapped source declares, or the format `use` was given for the capture it opens, so the engine converts as before. A source that declares nothing produces the engine's format, and its silence follows `encoding`, set to the engine's by whoever builds the engine.
+**The format is the wrapped source's.** `audio_format` forwards what the wrapped source declares, so the engine converts as before. A source that declares nothing produces the engine's format, and its silence follows `encoding`, set to the engine's by whoever builds the engine.
 
 **What the mute means:**
 
@@ -182,15 +173,16 @@ Semantics (a thin wrapper over the ASR engine's dictation — `asr-engine/specs/
 
 `capabilities/hearing.py` holds `HearingCapability`, the capability a config defines with type `hearing` ([capability.md](capability.md), "Capabilities a config can define"), declared under the `wica_interaction.capabilities` entry point. It is what turns this module's pieces into one capability.
 
-- **`parse(settings, context)`**: refuses an `audio_source` key (it is the body's, named in the message), adds the body's `audio_source`, and hands the block to `ASREngineConfig.from_dict`. Errors are asr-engine's `ValueError`s, unchanged.
-- **The constructor, `HearingCapability(engine_config, *, mic, mic_error=None, latency=None, engine_factory=…, name="hearing")`**: wraps `mic` in a `MutableMic`, builds the engine over it through `engine_factory` (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`; it keeps the bridge as `bridge` and the mutable mic as `mic` (`None` when the engine reads a file). `from_definition(name, settings, context)` calls it with the body's `mic` and `mic_error` and the context's collector; the engine is the real one (a test fakes it with a subclass whose constructor passes its own `engine_factory`). An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
+- **`needs`**: `{"microphone": MicrophoneDevice}`, checked against the body's slots when the file loads ([device.md](device.md), "Needs").
+- **`parse(settings, context)`**: refuses an `audio_source` key (it is the body's, named in the message) and hands the block to `ASREngineConfig.from_dict`. Errors are asr-engine's `ValueError`s, unchanged.
+- **The constructor, `HearingCapability(engine_config, *, microphone, latency=None, engine_factory=…, name="hearing")`**: asks the `MicrophoneDevice` for its source at the module's format, wraps it in a `MutableMic`, builds the engine over it through `engine_factory` (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with the device's `error` as `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`; it keeps the bridge as `bridge` and the mutable mic as `mic`. `from_definition(name, settings, context)` calls it with `context.device("microphone", MicrophoneDevice)` and the context's collector; the engine is the real one (a test fakes it with a subclass whose constructor passes its own `engine_factory`). An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
 - **The capability**:
   - `entries`: `speech_input`, `str`, triggering, `ttl` `SPEECH_INPUT_TTL` (2 s), rendered `You hear someone say: "<text>"`, or the dictated-passage wording for a `DictatedPassage`, and nothing for `None` ([app.md](app.md), "Inputs are transient"); shown in the transcript as `🗣️ "<text>"`;
   - `commands`: `start_dictation`, `stop_dictation`;
   - `instructions`: the "Dictation" section, moved verbatim from the two persona files;
   - `producer`: starts the bridge, whose finals are delivered as `speech_input`, and stops it;
   - its `bridge` and `mic`, which the page's ASR panel and mute button read ([app.md](app.md), "What the user sees").
-- **Without a body** there is no mic, so `hearing` is not built, and nothing else is said: the banner already names the body's failure.
+- **Without a body** there is no microphone, so `hearing` is not built, and nothing else is said: the banner already names the body's failure. A microphone device that failed to open leaves its slot empty: `hearing` is not built either, with its own banner line.
 
 ## Status for the UI
 
@@ -208,9 +200,9 @@ Drive `AsrBridge` against a fake `ASREngine` (no audio, no network) that lets a 
 - The reply per mode: `timeout` speaks of the person stopping and asks for no word; `trigger_word` names the injected words and rules out a pause; with no mode passed it describes the mode the engine resolved.
 - `status()["capture_error"]` is whatever the injected `mic_error` returns at that moment, and `None` without one.
 
-`MutableMic` is driven over a fake source fed chunk by chunk (`tests/test_mic.py`): chunks pass through unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`; unmuting passes the next chunk through; a stop then a start feeds again; the wrapped source's declared format is forwarded; a mic built over no source opens the one `use` gave it, and raises with none given.
+`MutableMic` is driven over a fake source fed chunk by chunk (`tests/test_mic.py`): chunks pass through unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`; unmuting passes the next chunk through; a stop then a start feeds again; the wrapped source's declared format is forwarded; a file's source is muted like a device's.
 
-The `hearing` type (`tests/test_hearing.py`): `parse` refuses an `audio_source` and takes the body's (`custom` for a body that supplies a mic, the computer's `mic` document otherwise); `build` over a `FakeEmbodiment` hands the engine factory a `MutableMic` over the body's mic; a final reaches `speech_input` once the producer started, with the dictated-passage wording when dictation closed it; the instructions are the "Dictation" section; an engine factory that raises raises from `build`.
+The `hearing` type (`tests/test_hearing.py`): `parse` refuses an `audio_source`; `from_definition` over a `FakeEmbodiment` asks its microphone device for a source at the module's format and hands the engine factory a `MutableMic` over it, the engine told `custom`; an empty `microphone` slot raises; a final reaches `speech_input` once the producer started, with the dictated-passage wording when dictation closed it; the instructions are the "Dictation" section; an engine factory that raises raises from `build`.
 
 The mic sources themselves are tested with their embodiments ([reachy-embodiment.md](reachy-embodiment.md), [audio-processing.md](audio-processing.md)).
 

@@ -8,7 +8,7 @@ tests:
 
 # Audio processing
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -21,12 +21,12 @@ The Reachy Mini embodiment needs none of this: its XVF3800 does it in firmware (
 
 ## Where it plugs in (the seams already exist)
 
-Both engines expose a public injection seam, and `ComputerEmbodiment.enter()` builds both in one place — a pure composition, no engine edits:
+Both engines expose a public injection seam, and the computer's coordinator sits behind both, reached through the body's two devices ([computer-embodiment.md](computer-embodiment.md), "The devices") — a pure composition, no engine edits:
 
-- **TTS far-end reference** — `TTSEngine(cfg, sink=<AudioSink>)`: the engine calls `sink.feed(chunk)` with every synthesized PCM chunk and `sink.drain()` at the end (`tts-engine/specs/audio-sink.md`). Our sink is the reference tap — wired **only when echo cancellation is on**.
-- **ASR cleaned input** — `ASREngine(cfg, audio_source=<AudioSource>)`: `source.start()` returns the `asyncio.Queue[bytes]` the engine drains (`asr-engine/specs/audio-source.md`). Our source runs each mic frame through the processor — it is the embodiment's `mic` whenever **any** feature is enabled.
+- **TTS far-end reference** — `TTSEngine(cfg, sink=<AudioSink>)`: the engine calls `sink.feed(chunk)` with every synthesized PCM chunk and `sink.drain()` at the end (`tts-engine/specs/audio-sink.md`). Our sink is the reference tap: the speaker device's `sink`, which the `speech` capability builds its engine with — set **only when echo cancellation is on**.
+- **ASR cleaned input** — `ASREngine(cfg, audio_source=<AudioSource>)`: `source.start()` returns the `asyncio.Queue[bytes]` the engine drains (`asr-engine/specs/audio-source.md`). Our source runs each mic frame through the processor — it is the microphone device's source whenever **any** feature is enabled.
 
-With every feature **disabled** (the default), the embodiment's `mic` is `None` and the TTS engine gets no sink: the engines run exactly as before, zero overhead, no new failure modes.
+With every feature **disabled** (the default), the microphone device's source is a plain capture of the device and the speaker device has no sink: the engines run exactly as before, zero overhead, no new failure modes.
 
 ## Signal facts that shape the design
 
@@ -69,16 +69,16 @@ class AudioProcessingCoordinator:
     @property
     def sink(self) -> AudioSink: ...     # → TTSEngine(sink=…), echo cancellation only
     @property
-    def source(self) -> AudioSource: ... # → the embodiment's mic, any feature
+    def source(self) -> AudioSource: ... # → the microphone device's source, any feature
     def bind_far_rate(self, far_rate: int) -> None: ...  # echo cancellation only; opens the player's stream
-    def close(self) -> None: ...  # closes it (the embodiment's exit)
+    def close(self) -> None: ...  # closes it (the body's disconnect)
     @property
     def capture_error(self) -> str | None: ...  # why the pump died; None while healthy
 ```
 
 **Far-end path (`sink`)** — the voice plays through the coordinator's own **`ContinuousPlayer`**, and the reference is taken from it as it plays:
 
-- **One output stream for the app's lifetime.** The player opens its stream at `bind_far_rate` and keeps it running until `close()` (at the embodiment's `exit()`), playing what `feed` queued and silence between utterances. The echo's delay — output buffering, the room, input buffering — then stays where the canceller learned it. A stream per utterance (tts-engine's `AudioPlayer` opens one at the first `feed` and closes it at `drain`) moved that delay by tens of milliseconds at each reply, measured in the end-to-end tier ([e2e.md](e2e.md)); the canceller treated it as a new echo path and let the echo through for about two seconds while it relearned, and the app heard its own first words. That is what voice frameworks with echo cancellation do: the layer that owns the device keeps one stream (Pipecat's local transport, WebRTC's audio device module), while a TTS library's player opens one per call.
+- **One output stream for the app's lifetime.** The player opens its stream at `bind_far_rate` and keeps it running until `close()` (at the body's `disconnect()`), playing what `feed` queued and silence between utterances. The echo's delay — output buffering, the room, input buffering — then stays where the canceller learned it. A stream per utterance (tts-engine's `AudioPlayer` opens one at the first `feed` and closes it at `drain`) moved that delay by tens of milliseconds at each reply, measured in the end-to-end tier ([e2e.md](e2e.md)); the canceller treated it as a new echo path and let the echo through for about two seconds while it relearned, and the app heard its own first words. That is what voice frameworks with echo cancellation do: the layer that owns the device keeps one stream (Pipecat's local transport, WebRTC's audio device module), while a TTS library's player opens one per call.
 - **The reference is what went out.** The stream's callback hands each block of an utterance to the coordinator — from its first `feed` until its `drain` returns — which resamples it to 16 kHz and appends it to the far buffer under the lock (capping a pathological backlog by dropping the oldest). So the reference is on time by construction, whatever the size of the TTS module's chunks.
 - **A gap inside an utterance is reference too.** When the TTS stream runs late mid-utterance the queue empties and the stream plays silence; that silence is handed over like the voice. Handing over only the blocks that carried audio dropped each such gap from the reference, so everything after it paired with the mic that much early: the canceller re-tracked a delay that crept by a few milliseconds at each gap and let the echo through meanwhile, and the app heard its own words in the end-to-end tier, in about half the CI runs, as the runner's load made the voice stutter. The silence *between* utterances is not handed over: the far buffer empties then, and each utterance starts close to the mic. (Handing over every block, between utterances too, held the reference a fixed distance ahead of the mic from the moment the mic started — its stream's opening time included, 200 ms and more — and the canceller did worse than with the gaps dropped, measured in CI.) (Taken when a chunk was fed, it ran up to a chunk late: `AudioPlayer.feed` blocks until the whole chunk is in the output buffer, and with phonon's second-long chunks the reference reached the canceller 1.1 s after its echo, which no canceller can remove.)
 - **Pacing.** `feed(chunk)` queues the samples and returns once the queue is within 100 ms of the device, as a blocking write would, so a cancelled utterance stops within that much audio rather than playing all it was fed. `drain()` returns once the queue has gone out, leaving the stream open. A stream that stopped on its own (the device gone) unblocks both, dropping the queue, rather than hanging the TTS worker.
@@ -86,17 +86,17 @@ class AudioProcessingCoordinator:
 
 **Near-end path (`source`)** — the `AudioSource` handed to ASR, pumped on the app loop: `start()` starts the real `AudioCapture`, spawns a pump task and returns the owned output queue; the pump buffers raw mic samples and, per complete 160-sample frame, pops 160 far samples (silence when the buffer is empty — no playback), runs `processor.process(near, far)`, and re-batches to the input chunk size (preserving ASR's cadence); `stop()` stops the capture and cancels the pump. NS-only setups always see silence references, so `process` denoises the mic alone.
 
-**The pump's health is visible, and its queue bounded** — the robot mic's two rules ([reachy-embodiment.md](reachy-embodiment.md), "`RobotMicSource`"). A pump that fails — the processor raising, a chunk that is not int16 audio — would leave the engine reporting `running` over a queue nothing fills: the failure is logged and kept as the coordinator's `capture_error` (`mic processing failed: <cause>`), which the embodiment returns as `mic_error`, so the ASR line shows it; `start()` clears it. The output queue holds at most 20 chunks (2 s at the capture's 100 ms): when the engine falls behind, the oldest is dropped rather than PCM piling up.
+**The pump's health is visible, and its queue bounded** — the robot mic's two rules ([reachy-embodiment.md](reachy-embodiment.md), "`RobotMicSource`"). A pump that fails — the processor raising, a chunk that is not int16 audio — would leave the engine reporting `running` over a queue nothing fills: the failure is logged and kept as the coordinator's `capture_error` (`mic processing failed: <cause>`), which the microphone device returns as its `error`, so the ASR line shows it; `start()` clears it. The output queue holds at most 20 chunks (2 s at the capture's 100 ms): when the engine falls behind, the oldest is dropped rather than PCM piling up.
 
-**The construction two-step** (AEC only): `TTSEngine(sink=…)` needs the sink before the engine exists, but the sink's player/resampler need the module's `sample_rate`, known only after. So the embodiment builds the coordinator, injects `coordinator.sink`, then calls `coordinator.bind_far_rate(engine.sample_rate)`. `feed` only runs during `say`, well after binding. NS-only setups never wire the sink and never bind.
+**The construction two-step** (AEC only): `TTSEngine(sink=…)` needs the sink before the engine exists, but the sink's player/resampler need the module's `sample_rate`, known only after. So the body builds the coordinator, its speaker device exposes `coordinator.sink`, and the `speech` capability, once its engine is built, calls the device's `bind_rate(engine.sample_rate)`, which is `coordinator.bind_far_rate`. `feed` only runs during `say`, well after binding. NS-only setups expose no sink and never bind.
 
 ### Building the coordinator: `build_coordinator(config)`
 
-The one caught build point, called from `ComputerEmbodiment.enter()` ([computer-embodiment.md](computer-embodiment.md)) through its `coordinator_factory` seam. It checks the body's microphone first — the computer's `mic` document ([computer-embodiment.md](computer-embodiment.md), "Configuration") must be an `"input-device"` (the microphone the coordinator opens and cleans) with no `audio_format` other than the working one, 16 kHz mono linear16, else `RuntimeError`: a file or a custom source leaves it nothing to open, and a format asked for the device is one it cannot honour and does not ignore. The ASR *module's* format is not its concern: the coordinator's `source` declares the working format (`NEAR_FORMAT`) and the engine converts ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's"). It then builds `WebRtcAudioProcessor(…)` from `config.audio_processing` (`ImportError` if the binding is absent), and — **only when echo cancellation is on** — also imports `samplerate` there, so a partial install (binding present, resampler absent) degrades at this point instead of failing later inside `bind_far_rate`. The embodiment catches `ImportError` / `RuntimeError` / `ValueError` into `missing` (`Audio processing: …`) and runs with no processing.
+The one caught build point, called from `ComputerEmbodiment.connect()` ([computer-embodiment.md](computer-embodiment.md)) through its `coordinator_factory` seam. It checks the body's microphone first — the computer's `microphone` document ([computer-embodiment.md](computer-embodiment.md), "Configuration") must be an `"input-device"` (the microphone the coordinator opens and cleans) with no `audio_format` other than the working one, 16 kHz mono linear16, else `RuntimeError`: a file or a custom source leaves it nothing to open, and a format asked for the device is one it cannot honour and does not ignore. The ASR *module's* format is not its concern: the coordinator's `source` declares the working format (`NEAR_FORMAT`) and the engine converts ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's"). It then builds `WebRtcAudioProcessor(…)` from `config.audio_processing` (`ImportError` if the binding is absent), and — **only when echo cancellation is on** — also imports `samplerate` there, so a partial install (binding present, resampler absent) degrades at this point instead of failing later inside `bind_far_rate`. The embodiment catches `ImportError` / `RuntimeError` / `ValueError` into `missing` (`Audio processing: …`) and runs with no processing.
 
 ## Configuration
 
-An **optional** top-level `audio_processing` section of the computer config — app-owned (a bridge between two engines, not an engine), so it is parsed in `computer/config.py`, not delegated to a sibling loader:
+An **optional** `audio_processing` section of the computer's config — app-owned (a bridge between two engines, not an engine), so it is parsed in `computer/config.py`, not delegated to a sibling loader:
 
 ```json
 "audio_processing": {
@@ -127,13 +127,13 @@ class AudioProcessingConfig:
     def any_enabled(self) -> bool: ...
 ```
 
-**Without a voice.** A computer whose `speech` is not activated plays nothing ([computer-embodiment.md](computer-embodiment.md), "Without a voice"), so echo cancellation has nothing to cancel: it is **off whatever the section asks**, logged at info level and not an error, so that leaving `speech` out of the template is enough. What runs is `ComputerConfig.echo_cancellation_on` (enabled, and a voice configured) and `processing_on` (that, or noise suppression enabled): the embodiment builds the coordinator on `processing_on`, and `build_coordinator` builds the processor, checks the resampler and reads the speaker device from them, so with no voice the coordinator is built for noise suppression alone, with no sink wired and no far rate bound.
+**Without a voice.** Echo cancellation runs as the section asks, whether or not a `speech` capability is activated: the body does not know what will play through its speaker. With nothing played, the sink is never bound, so no output stream is opened and no resampler built, the far buffer stays empty, and the canceller subtracts silence from the microphone. `build_coordinator` reads the output device from the body's `speaker` section. With the speaker turned off, echo cancellation has nothing to tap: it is off, logged at info level, and noise suppression still runs.
 
 Absent ⇒ all defaults ⇒ disabled. **Strict, like every other app-owned section:** an unknown key — in the section or in either feature — is a `ValueError` naming it, because the costly typo here is silent (`echo_cancelation` would otherwise load as "echo cancellation off", and the assistant would answer its own voice with nothing on screen to say why); a feature that is present but not an object (`"echo_cancellation": false`) is an error too, while `null`/absent means its defaults. Field types are validated (a string where an int belongs, a bool for an int field, or an out-of-range `level` raises a clear `ValueError`). The committed `config.computer.example.json` turns echo cancellation on with `stream_delay_ms: 50` and leaves noise suppression off (it can hurt as often as help; enable per environment). Grouping AEC and NS under one object matches the reality that both are features of the one WebRTC processor.
 
 ## Teardown
 
-`ASREngine.stop()` stops the injected source (capture + pump), and `ComputerEmbodiment.exit()` calls `coordinator.close()`, which stops and closes the player's stream — so stopping the ASR bridge and exiting the body at app teardown ([app.md](app.md), "Wiring and lifecycle") is what releases the audio devices.
+`ASREngine.stop()` stops the injected source (capture + pump), and `ComputerEmbodiment.disconnect()` calls `coordinator.close()`, which stops and closes the player's stream — so stopping the ASR bridge and exiting the body at app teardown ([app.md](app.md), "Wiring and lifecycle") is what releases the audio devices.
 
 ## Dependencies
 
@@ -148,7 +148,7 @@ Absent ⇒ all defaults ⇒ disabled. **Strict, like every other app-owned secti
 - **The whole path over the real canceller (skips likewise):** a `ContinuousPlayer` whose voice runs dry five times mid-utterance, a mic that hears the delayed echo of what went out and delivers it later than the reference, as a device does: the echo is removed in every half second after the gaps as well as before them.
 - **Coordinator (fakes, no devices):** `sink.feed` forwards to the player, and the reference is what the player reports played, not what was fed; `close()` closes the player; the source re-chunks a 1600-sample mic chunk into ten 160-sample `process` calls paired with the buffered far frames (silence when empty); output preserves the input chunk length; a processor that raises, or a malformed chunk, ends the pump with a `capture_error` that the next `start()` clears; an undrained output queue stays at its bound, keeping the newest chunks.
 - **`ContinuousPlayer` (a fake stream):** it plays what was fed and silence between, reporting the blocks of an utterance (a gap inside it included) and not the silence after its `drain`; `feed` blocks beyond its 100 ms lead; `drain` waits for the queue and keeps the stream open; `close` stops it; a stream that stopped on its own does not hang `drain`.
-- **Wiring** — in `tests/computer/test_embodiment.py` ([computer-embodiment.md](computer-embodiment.md)): echo cancellation on wires sink + source and binds the far rate; NS-only wires the source but not the sink and never binds; with no `tts` section, echo cancellation alone builds no coordinator and noise suppression still processes the mic; a forced `ImportError` degrades to direct wiring with a `missing` line.
+- **Wiring** — in `tests/computer/test_embodiment.py` ([computer-embodiment.md](computer-embodiment.md)): echo cancellation on gives the speaker device the coordinator's sink and the microphone device its source, and `bind_rate` binds the far rate; NS-only gives the source but no sink; with the speaker off, echo cancellation is off and noise suppression still processes the mic; a forced `ImportError` degrades to the plain devices with a `missing` line.
 
 ## Open questions
 

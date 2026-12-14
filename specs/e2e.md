@@ -15,7 +15,7 @@ tests:
 
 # End-to-end tier
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -54,7 +54,7 @@ The production providers (the example configs' providers) are not this tier's co
 - **One committed config per embodiment**: `tests-e2e/configs/computer.json` and `tests-e2e/configs/reachy.json`. Each holds the providers above, with keys read from the environment, and the template's persona (`prompts/computer.md`, `prompts/reachy.md`). The computer's echo cancellation follows the room (below): on when the room puts the app's voice back on the cable, off when it does not — no echo is a headset's case, where the guide says to turn it off.
 - **The fixture fills in what the run controls**: the device names (below), the computer's echo cancellation, the computer's camera file, and the robot's connection block (`robot_options(host, port)` from the bridge's harness, with `daemon.spawn: "never"`).
 - **Each config is loaded through the app's `WicaInteractionConfig.from_json_file`**, so a config the app would reject fails the tier at its first step, and each fixture asserts the body it got.
-- **Each is in the config's one shape** ([configuration.md](configuration.md)): one body, every capability of its catalogue activated (on the robot `speech`, `robot_control`, `people` and `tracking`, its bridge config carrying the voice and face detection they need), and the `hearing` and `hand_signs` definitions activated. The fixture writes the run's values into the body's `config` by dotted path (`embodiments.computer.config.mic.device`).
+- **Each is in the config's one shape** ([configuration.md](configuration.md)): one body, every capability of its catalogue activated (on the robot `speech`, `robot_control`, `people` and `tracking`, its bridge config carrying the voice and face detection they need; the computer has none), and the `hearing` and `hand_signs` definitions activated, with `speech` on the computer. The fixture writes the run's values into the body's `config` by dotted path (`embodiments.computer.config.microphone.device`).
 
 ### Replacing the devices
 
@@ -96,8 +96,8 @@ So the computer's echo is on whenever the run gives it a virtual speaker: always
 
 | Device | Replacement | Set through |
 |---|---|---|
-| Mic | the cable | the body's `mic.device` = `WICA_E2E_MIC_DEVICE` |
-| Speakers | `WICA_E2E_SPEAKER_DEVICE` | the body's `capabilities.speech.player.device` |
+| Mic | the cable | the body's `microphone.device` = `WICA_E2E_MIC_DEVICE` |
+| Speakers | `WICA_E2E_SPEAKER_DEVICE` | the body's `speaker.device` |
 | The speaker-to-mic echo | the room, when there is an echo device | the body's `audio_processing.echo_cancellation.enabled` = whether there is |
 | Webcam | one image file, rewritten to change what the camera sees | the body's `camera.device` = the file's path |
 

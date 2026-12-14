@@ -17,7 +17,7 @@ tests:
 
 # Session
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -112,7 +112,9 @@ session.enter(body)
 session.init_agent(wica_config, persona=persona_text)
 for capability in body.capabilities():
     session.add(capability, section=f"reachy.{capability.name}")
-hearing = HearingCapability(engine_config, mic=body.mic)
+hearing = HearingCapability(
+    engine_config, microphone=body.device("microphone", MicrophoneDevice)
+)
 session.add(hearing)
 session.add(GameCapability(session.wica.world, categories=…))  # an app's own, once the World exists
 session.add(PageCapability(has_output=session.output is not None))
@@ -121,18 +123,21 @@ session.start()
 session.close()
 ```
 
+A body's devices are its own to change before it is entered: `body.add_device("lidar", MyLidarDevice(...))`, `body.remove_device("camera")` ([device.md](device.md), "The embodiment"). `Embodiment("workbench")` is an empty body to assemble a rig on.
+
 A capability that needs the World, the agent or another capability's Command is built once the session holds them: it is the app's code, not a config's.
 
 ## Capabilities from code
 
-Each capability is built by its class's constructor, with typed arguments: the capability's own settings as a typed object, and the live objects a file cannot hold. `from_definition` gets the same arguments from the config and the body, then calls it.
+Each capability is built by its class's constructor, with typed arguments: the capability's own settings as a typed object, and the live objects a file cannot hold, a device of the body among them ([device.md](device.md), "Needs"). `from_definition` gets the same arguments from the config and the body, then calls it.
 
 | Class | Constructor | Attributes a UI reads |
 |---|---|---|
-| `HearingCapability` (`capabilities/hearing.py`) | the recognizer's `ASREngineConfig`; `mic`, the audio source to read (a body's mic, or `None` to open the configured device); optionally `mic_error` (why capture died), the latency collector, an engine factory, a name | `bridge`, the `AsrBridge` (partial text, status, dictation); `mic`, the `MutableMic` (the mute; `None` when the engine reads a file) |
-| `HandSignsCapability` (`capabilities/hand_signs.py`) | a camera feed (a body's `camera(fps=…)`); a `HandSignsConfig` (its defaults when left out); optionally the gesture models and a name | `gesture`, the `GestureInput` (its status, the last sign of each hand) |
+| `HearingCapability` (`capabilities/hearing.py`) | the recognizer's `ASREngineConfig`; `microphone`, a `MicrophoneDevice`; optionally the latency collector, an engine factory, a name | `bridge`, the `AsrBridge` (partial text, status, dictation); `mic`, the `MutableMic` (the mute) |
+| `HandSignsCapability` (`capabilities/hand_signs.py`) | a `CameraDevice`; a `HandSignsConfig` (its defaults when left out); optionally the gesture models and a name | `gesture`, the `GestureInput` (its status, the last sign of each hand) |
 | `PageCapability` (`capabilities/page.py`) | `has_output`: whether another capability has the voice | `submit(text)`, the typed line; `typed`, its producer |
-| `SpeechCapability` (`capabilities/speech.py`) | a body's `say`, where the voice comes out, its effects | `voice` |
+| `SpeechCapability` (`capabilities/speech.py`) | a TTS engine's `TTSEngineConfig`; `speaker`, a `SpeakerDevice`; optionally a name | `engine`, the `TTSEngine` |
+| `RobotSpeechCapability` (`reachy/embodiment.py`) | the robot's `say` | — |
 | `RobotControlCapability`, `TrackingCapability` (`reachy/robot_control.py`) | the robot's `RobotControl`; the emotion names | `control` |
 | `PeopleCapability` (`reachy/people.py`) | the robot's `PeopleInput` | `people` (the people present, the person followed) |
 

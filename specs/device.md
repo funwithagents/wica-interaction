@@ -23,7 +23,7 @@ tests:
 
 # Device
 
-**Status:** Draft
+**Status:** Stable
 
 ## Purpose
 
@@ -54,6 +54,7 @@ It also fixes, ahead of the body switch, what happens to a capability whose hard
   2. one capability of a type is active at a time, and the active body's own wins over a definition.
 - **A body type is found by entry point**, group `wica_interaction.embodiments`.
 - **One activated body** stays the rule ([configuration.md](configuration.md), "Rules").
+- **The `computer` extra is removed.** It pulled `tts-engine`, which the computer no longer uses: the body runs on the base install. A voice's provider extra (`tts-phonon`, `tts-elevenlabs`, …) is what installs `tts-engine`, so `speech` needs no extra of its own ([project.md](project.md), "Extras"). How a capability or a body declares what it needs installed is not designed here.
 
 ## Devices
 
@@ -268,7 +269,7 @@ Why both now, with one body per run: they are what makes a body switch free of c
 
 ## What changes in the other specs
 
-Once this spec is validated, each of these is edited and set to `Updated`, and one plan builds them all.
+Each of these is edited with this spec and set to `Updated`; one plan builds them all.
 
 | Spec | Change |
 |---|---|
@@ -281,7 +282,7 @@ Once this spec is validated, each of these is edited and set to `Updated`, and o
 | [asr-bridge.md](asr-bridge.md) | `hearing` over a `MicrophoneDevice`; the microphone opened by its device at the recognizer's format |
 | [gesture-input.md](gesture-input.md) | `hand_signs` over a `CameraDevice` |
 | [session.md](session.md) | The table of constructors; the example of an app on the session |
-| [app.md](app.md), [project.md](project.md), [testing.md](testing.md), [e2e.md](e2e.md) | The entry point building the body through its class; the embodiments entry-point group and the `speech` entry; `FakeEmbodiment` as a subclass with fake devices; the end-to-end configs in the new shape |
+| [app.md](app.md), [project.md](project.md), [testing.md](testing.md), [e2e.md](e2e.md) | The entry point building the body through its class; the embodiments entry-point group, the `speech` entry and the `computer` extra removed; `FakeEmbodiment` as a subclass with fake devices; the end-to-end configs in the new shape |
 
 The docs follow the specs: the configuration reference, the computer guide, and the library guide, which gains "your own device kind" and "your own body".
 
@@ -293,6 +294,7 @@ Recorded so that nothing here has to be undone.
 - **Devices on a running body**: `add_device` and `remove_device` after `enter()`, with the same rebind.
 - **Standalone devices**: a `devices` section in the config, each a `{type, config}` definition of a device type found by entry point, filling a slot of its own name and kept across a body switch. A capability's definition then names the slot a need binds to when it is not the default (`"devices": {"camera": "desk_webcam"}`), which also serves a body with two devices of a kind.
 - **`speech` on the robot**, once its bridge plays audio handed to it: the robot fills `speaker`, and a file chooses between the robot's own voice and a defined one by listing the robot's `speech` or not.
+- **Devices of two bodies together**: the robot's microphone with the laptop's speaker, say. The computer's echo canceller subtracts what the computer's own speaker plays from the computer's own microphone, and leaves with that body; a mix across bodies has no reference to cancel with. To settle with standalone devices and the switch.
 - **Several bodies at once.** One device per slot is the precise form of "one activated body": two bodies filling different slots would not conflict. Not planned.
 - **A slot as a World stream.** When capabilities run in their own process, a slot's name becomes the key of a stream and its kind the stream's type; a capability written against a slot changes only where its context gets the device from.
 
@@ -306,5 +308,4 @@ Recorded so that nothing here has to be undone.
 
 ## Open questions
 
-1. **The `computer` extra.** It pulls `tts-engine`, which is now `speech`'s and no longer the computer's. Renaming it `speech` is cleaner and breaks an install command; the project keeps no alias for a renamed extra ([project.md](project.md)). To decide before the plan.
-2. **Muting a microphone that reads a file.** The mute applied only to a live device, since the recognizer read a file itself. With every microphone a device, the mute applies to all of them. Harmless; said here because it changes the page for a file.
+1. **Muting a microphone that reads a file.** The mute applied only to a live device, since the recognizer read a file itself. With every microphone a device, the mute applies to all of them. Harmless; said here because it changes the page for a file.

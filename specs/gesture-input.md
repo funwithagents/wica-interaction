@@ -12,7 +12,7 @@ tests:
 
 # Gesture input
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -29,7 +29,7 @@ Two consumers read from it, as for speech ([asr-bridge.md](asr-bridge.md)):
 
 ### Frames come from the embodiment
 
-The video source is whatever camera the embodiment looks through ([embodiment.md](embodiment.md), `camera(fps=…)`): the robot's camera through the bridge's camera feed, `bridge.camera`, on the Reachy Mini ([reachy-embodiment.md](reachy-embodiment.md), `RobotCameraFeed`), a local webcam through `vision-modules`' `OpenCVSource` on the computer ([computer-embodiment.md](computer-embodiment.md), `WebcamSource` behind a `StreamFeed`). `GestureInput` takes the feed, it never builds one. What it requires of a feed is a **latest-value frame slot** — the shape the library's stages sample (`Upstream[FrameLike]`: a `latest()` returning items carrying `frame_id`, `ts` and a BGR `image`) — plus its lifecycle and its health, the module's `CameraFeed`:
+The video source is whatever camera the embodiment looks through: its **camera device**, in the `camera` slot ([device.md](device.md), "Devices"), whose `feed(fps=…)` gives the feed — the robot's camera through the bridge's camera feed, `bridge.camera`, on the Reachy Mini ([reachy-embodiment.md](reachy-embodiment.md), `RobotCameraFeed`), a local webcam through `vision-modules`' `OpenCVSource` on the computer ([computer-embodiment.md](computer-embodiment.md), `WebcamSource` behind a `StreamFeed`). `GestureInput` takes the feed, it never builds one. What it requires of a feed is a **latest-value frame slot** — the shape the library's stages sample (`Upstream[FrameLike]`: a `latest()` returning items carrying `frame_id`, `ts` and a BGR `image`) — plus its lifecycle and its health, the module's `CameraFeed`:
 
 ```python
 class CameraFeed(Protocol):
@@ -265,7 +265,8 @@ class GestureInput:
   - `device`: the classifier's torch device (`"mps"`, `"cuda"`, `"cpu"`); `null` or absent lets the library pick.
 
   There is no `enabled`: the capability is on when it is activated ([configuration.md](configuration.md), "`activated`"). Activation is opt-in because its first run downloads about 340 MB of models.
-- **The constructor, `HandSignsCapability(camera, settings=None, *, models=None, name="hand_signs")`**, builds a `GestureInput` over `camera` with the settings above (their defaults when `None`) and keeps it as `gesture`; `from_definition(name, settings, context)` calls it with `embodiment.camera(fps=settings.fps)` and the context's gesture models. Construction never loads a model or opens the camera (both happen on `start()`); a build failure raises, which costs `hand_signs` only, as a `hand_signs: …` banner line.
+- **`needs`**: `{"camera": CameraDevice}`, checked against the body's slots when the file loads ([device.md](device.md), "Needs").
+- **The constructor, `HandSignsCapability(camera, settings=None, *, models=None, name="hand_signs")`**, takes a `CameraDevice`, builds a `GestureInput` over its `feed(fps=settings.fps)` with the settings above (their defaults when `None`) and keeps it as `gesture`; `from_definition(name, settings, context)` calls it with `context.device("camera", CameraDevice)`. Construction never loads a model or opens the camera (both happen on `start()`); a build failure raises, which costs `hand_signs` only, as a `hand_signs: …` banner line.
 - **The capability**:
   - `entries`: `hand_gesture_1` … `hand_gesture_<max_hands>`, `str`, triggering with `sign_shown` as the condition, `ttl` `HAND_GESTURE_TTL` (1 s), rendered `Hand gesture detected on hand <n>: "<sign>".` and nothing for `None`; shown in the transcript as `✋ hand <n>: <sign>`;
   - `instructions`: `hand_signs_prompt_section()`;
