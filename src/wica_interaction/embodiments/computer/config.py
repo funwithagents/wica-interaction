@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal
 
-from asr_engine.config import AudioSourceConfig, _parse_audio_source
+from asr_engine.config import ASREngineConfig, AudioSourceConfig
 
 from wica_interaction.config import config_keys
 from wica_interaction.device import (
@@ -251,8 +251,11 @@ def _microphone(document: Any, *, name: str, path: str) -> AudioSourceConfig | N
     if not _enabled(block, "microphone", path=path):
         return None
     block.pop("enabled", None)
-    # asr-engine has no public parser for this one block; its engine loader calls this.
-    source = _parse_audio_source({"audio_source": block})
+    # asr-engine checks this block as part of an engine block, and offers no loader for it alone:
+    # it is handed over next to the library's built-in stand-in module, which needs nothing.
+    source = ASREngineConfig.from_dict(
+        {"module": {"type": "fake"}, "audio_source": block}
+    ).audio_source
     if source.type == "custom":
         raise ValueError(
             f"config file {path!r}: 'microphone' of embodiment {name!r} cannot be of type "

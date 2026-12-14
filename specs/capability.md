@@ -21,7 +21,7 @@ tests:
 
 # Capability
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

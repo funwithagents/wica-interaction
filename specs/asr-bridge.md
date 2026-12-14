@@ -11,7 +11,7 @@ tests:
 
 # ASR bridge
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 
