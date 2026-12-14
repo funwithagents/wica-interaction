@@ -18,6 +18,7 @@ from tests.fakes import (
     FakeBodyConfig,
     FakeEmbodiment,
     asr_factory,
+    fake_hearing,
 )
 from wica_interaction.capabilities.hearing import (
     DICTATION_SECTION,
@@ -54,17 +55,16 @@ def test_parse_refuses_settings_that_are_not_an_object() -> None:
         _parse("deepgram")  # type: ignore[arg-type]
 
 
-def _build(body: FakeEmbodiment, engine: FakeASREngine) -> Any:
-    loop = asyncio.new_event_loop()
-    context = BuildContext(
-        embodiment=body,
-        loop=loop,
-        latency=None,
-        base_dir=".",
-        asr_engine_factory=asr_factory(engine),
+def _context(body: FakeEmbodiment) -> BuildContext:
+    return BuildContext(
+        embodiment=body, loop=asyncio.new_event_loop(), latency=None, base_dir="."
     )
-    return HearingCapability.from_definition(
-        "hearing", _parse({"module": {"type": "deepgram-v2"}}), context
+
+
+def _build(body: FakeEmbodiment, engine: FakeASREngine) -> Any:
+    """The type's own ``from_definition``, over a fake recognizer (``fake_hearing``)."""
+    return fake_hearing(engine).from_definition(
+        "hearing", _parse({"module": {"type": "deepgram-v2"}}), _context(body)
     )
 
 
@@ -114,19 +114,13 @@ def test_speech_input_renders_what_was_heard() -> None:
 
 
 def test_an_engine_that_cannot_be_built_raises_from_build() -> None:
-    def broken(_config: Any, _mic: Any) -> Any:
-        raise ValueError("DEEPGRAM_API_KEY is not set")
-
-    context = BuildContext(
-        embodiment=FakeEmbodiment(),
-        loop=asyncio.new_event_loop(),
-        latency=None,
-        base_dir=".",
-        asr_engine_factory=broken,
+    """The real recognizer, its key unset: the type's ``from_definition`` raises."""
+    settings = _parse(
+        {"module": {"type": "deepgram-v2", "api_key_env": "WICA_TEST_UNSET_ASR_KEY"}}
     )
-    with pytest.raises(ValueError, match="DEEPGRAM_API_KEY"):
+    with pytest.raises(ValueError, match="WICA_TEST_UNSET_ASR_KEY"):
         HearingCapability.from_definition(
-            "hearing", _parse({"module": {"type": "deepgram-v2"}}), context
+            "hearing", settings, _context(FakeEmbodiment(mic=FakeAudioSource()))
         )
 
 

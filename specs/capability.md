@@ -104,7 +104,7 @@ class Producer(Protocol):
 
 ### Capabilities a config can define
 
-A definition's `type` names a **capability class**: a `Capability` subclass that sets `type_name` and implements the config path, two classmethods.
+A definition's `type` names a **capability class**: a `Capability` subclass that sets `type_name` and implements the config path, two classmethods, and may implement a third, `prepare`.
 
 ```python
 @dataclass(frozen=True)
@@ -119,12 +119,13 @@ class BuildContext:
     loop: asyncio.AbstractEventLoop  # the app loop
     latency: LatencyCollector | None  # the latency view's collector
     base_dir: str  # the config file's directory
-    asr_engine_factory: Any = None  # the app's test seams for its own two capabilities
-    gesture_models: Any = None
 ```
+
+The context holds what any capability may need and nothing that only one does: a test that fakes a capability's parts hands the build a subclass of its class, whose constructor passes the fakes on, as it would any scripted class ("Testing").
 
 - **`parse(settings, context)` runs when the file loads**, so a bad setting refuses the file before anything starts, as a bad section always has. It returns the capability's own settings object (an `ASREngineConfig`, a `HandSignsConfig`).
 - **`from_definition(name, settings, context)` runs after the body is entered.** It takes what `parse` returned, gets the live objects from the context (the body's mic or camera, the latency collector), and ends in the constructor. One that raises costs that capability only: one banner line, `<name>: <why>`, the rest of the app up.
+- **`prepare(settings)` runs before the body is entered**, on the main thread, before any worker thread starts, with what `parse` returned. It is for what cannot wait for the build: `hand_signs` imports MediaPipe and Transformers there ([gesture-input.md](gesture-input.md), "App integration"). It does nothing by default and never raises.
 - **The two are required of a class that sets `type_name`.** `Capability.__init_subclass__` refuses, with a `TypeError` where the class is defined, a class that sets `type_name` without overriding both. The constructor's arguments are each capability's own and are not checked: no generic code calls the constructor, the config path does.
 - **They are found by Python entry point**, group `wica_interaction.capabilities`, each naming its class. So a package installed next to the app adds one without the app naming it. The app declares its own two, `hearing = "wica_interaction.capabilities.hearing:HearingCapability"` and `hand_signs = "wica_interaction.capabilities.hand_signs:HandSignsCapability"`, in its `pyproject.toml` the same way. An entry that is not a `Capability` subclass with that `type_name` is refused, naming it.
 - **An unknown type** refuses the file, naming the definition and the installed types.
@@ -177,7 +178,7 @@ The page is the process's shell in this step: there is always one, so `page` is 
 
 `build_system` walks one list instead of naming each bundle, on a `Session` ([session.md](session.md)), which does the registering and the wiring as each capability is added:
 
-1. **Enter** the activated embodiment. A raise is "no embodiment": no body capability, and no `hearing` or `hand_signs` (they need its mic or camera), with the banner line as before.
+1. **Prepare**, then **enter** the activated embodiment: each activated definition's class `prepare`s it first, in order. A raise is "no embodiment": no body capability, and no `hearing` or `hand_signs` (they need its mic or camera), with the banner line as before.
 2. **Build** the activated capabilities, in order: each name of `activated.embodiment.capabilities` from `capabilities()`, then each definition of `activated.capabilities` through its class's `from_definition`. A name the body did not provide (it degraded) is skipped, its `missing` line already given.
 3. **The agent**, with the config's persona file.
 4. **Each capability added to the session**, in the order of step 2, then `page`. Adding checks `requires` against what is already added (a miss is `<name>: needs <required>`), drops a second `output` with a banner line (only a body's `speech` carries one today, so this guards against a third-party capability), registers the entries, the Commands and the guards, adds the instructions as a WICA prompt section of its own, sets the output and hands the effects to the latency view. A key, Command or section name already held drops that capability with a banner line, whatever it had registered undone. So the persona reads: the persona file, then each section in the order of step 2, `page` last. A body's capability's section is named `<body>.<capability>` (`reachy.speech`), a definition's after the definition, the page's `page`.
@@ -198,11 +199,12 @@ Not built here; recorded so that nothing here has to be undone.
 
 ## Testing
 
-`tests/test_capability.py`, `tests/test_system.py`, `tests/test_page.py` and `tests/test_config.py`, over a `FakeEmbodiment` and scripted capability classes handed to the build in place of the entry points:
+`tests/test_capability.py`, `tests/test_system.py`, `tests/test_page.py` and `tests/test_config.py`, over a `FakeEmbodiment` and scripted capability classes handed to the build in place of the entry points; the app's own two run as subclasses that only fake their recognizer and their hand models (`fake_hearing`, `fake_hand_signs` in `tests/fakes.py`), their `parse` and `from_definition` the real ones:
 
 - a capability's entries render in the prompt through their `serialize_fn`, its Commands route back to it, its instructions appear in the first step's prompt, its producer starts after the agent and stops before the body exits;
 - the order of `activated`, the body's capabilities first, is the order of the persona sections and of the producers' start, reversed at stop;
 - a `from_definition` that raises, an entry the World refuses, a `requires` not met: one banner line each, the other capabilities up;
+- each activated definition is prepared, with its settings, before the body is entered;
 - a class that sets `type_name` without `parse` and `from_definition` is refused where it is defined; an entry point that is not such a class is refused, naming it;
 - a body capability the body did not provide (degraded) is skipped without a second banner line;
 - no capability with an `output`: the page's text-only `say` is the output Command, its section in the prompt, and a scripted reply shows in the transcript; with `speech`, neither;

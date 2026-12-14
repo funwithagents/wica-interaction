@@ -36,21 +36,12 @@ from wica.config import ConfigError
 
 from wica_interaction.app_ui import build_ui
 from wica_interaction.capabilities.hand_signs import HandSignsCapability
-from wica_interaction.capabilities.hearing import (
-    AsrEngineFactory,
-    HearingCapability,
-    build_asr_engine,
-)
+from wica_interaction.capabilities.hearing import HearingCapability
 from wica_interaction.capabilities.page import PageCapability, TypedText
 from wica_interaction.capability import BuildContext, Capability
 from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiment import Embodiment
-from wica_interaction.gesture_input import (
-    GestureInput,
-    GestureModels,
-    preload_mediapipe,
-    preload_transformers,
-)
+from wica_interaction.gesture_input import GestureInput
 from wica_interaction.latency import LatencyCollector, install_tracing
 from wica_interaction.session import Added, Session
 
@@ -110,36 +101,26 @@ class AppSystem:
         return self.session.output if self.session is not None else None
 
 
-def build_system(
-    config: WicaInteractionConfig,
-    embodiment: Embodiment,
-    *,
-    asr_engine_factory: AsrEngineFactory = build_asr_engine,
-    gesture_models: GestureModels | None = None,
-) -> AppSystem:
+def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSystem:
     """Stand up the whole system from *config* and *embodiment* on a ``Session`` — the build step
     of ``run_app``, minus the UI and starting.
 
     The session owns a fresh event loop (run in a daemon thread) and injects it into ``Wica.init``.
-    The embodiment is **entered on the loop** here; **any** exception degrades to *no embodiment*
+    Each activated definition's class first ``prepare``s it, on this thread. The embodiment is **entered on the loop** here; **any** exception degrades to *no embodiment*
     (the banner gets ``<display_name>: <exc>``, and nothing that needs a body is built). Then the
     capabilities, in the order ``activated`` gives (specs/capability.md, "Lifecycle"): the body's
     from ``embodiment.capabilities()``, then each definition through its class's
     ``from_definition`` — a raise
     is a ``<name>: …`` banner line. Once the agent is built, each is added to the session, which
     wires it (specs/session.md); then the page.
-    ``asr_engine_factory`` / ``gesture_models`` are test seams for the app's own two types.
     """
     latency = LatencyCollector()
     session = Session(latency=latency)
 
-    # MediaPipe before the body, Transformers before any worker thread (specs/gesture-input.md,
-    # "The `hand_signs` capability"). Only for the shipped models — injected ones need none.
-    hand_signs_on = any(d.type.type_name == "hand_signs" for d in config.capabilities)
-    if hand_signs_on and (gesture_models is None or gesture_models.detector is None):
-        preload_mediapipe()
-    if hand_signs_on and (gesture_models is None or gesture_models.classifier is None):
-        preload_transformers()
+    # What a definition needs on this thread before the body and any worker thread: the hand
+    # models' imports for `hand_signs` (specs/capability.md, "Lifecycle").
+    for definition in config.capabilities:
+        definition.type.prepare(definition.settings)
 
     # --- The body: entered on the app loop. Any failure is "no embodiment". -----------------
     session.enter(embodiment)
@@ -148,12 +129,7 @@ def build_system(
     session.missing.extend(install_tracing(latency))
 
     # --- The capabilities: the body's, then the app's. ---------------------------------------
-    capabilities = _build_capabilities(
-        config,
-        session,
-        asr_engine_factory=asr_engine_factory,
-        gesture_models=gesture_models,
-    )
+    capabilities = _build_capabilities(config, session)
 
     # --- The agent: its persona, read here; then each capability added, which wires it. -----
     try:
@@ -189,11 +165,7 @@ def build_system(
 
 
 def _build_capabilities(
-    config: WicaInteractionConfig,
-    session: Session,
-    *,
-    asr_engine_factory: AsrEngineFactory,
-    gesture_models: GestureModels | None,
+    config: WicaInteractionConfig, session: Session
 ) -> list[tuple[str, Capability]]:
     """The activated capabilities, in order, each with the name of its prompt section: the body's
     (``config.body.capabilities``, taken from what it provides, their sections named after the
@@ -218,8 +190,6 @@ def _build_capabilities(
             loop=session.loop,
             latency=session.latency,
             base_dir=config.base_dir,
-            asr_engine_factory=asr_engine_factory,
-            gesture_models=gesture_models,
         )
         try:
             built.append(

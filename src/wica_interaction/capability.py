@@ -82,7 +82,7 @@ class Capability:
     ``from_definition`` (checked when the class is defined): ``parse`` checks a definition's
     settings when the file loads (``ValueError`` on bad ones), ``from_definition`` builds the
     capability once the body is entered, ending in the constructor (a raise costs that capability
-    only)."""
+    only). It may also override ``prepare``, run before the body is entered."""
 
     type_name: ClassVar[str | None] = None
 
@@ -135,6 +135,12 @@ class Capability:
         raise NotImplementedError(f"{cls.__name__} cannot be defined in a config")
 
     @classmethod
+    def prepare(cls, settings: Any) -> None:
+        """What a definition needs done on the main thread before the body is entered and before
+        any worker thread starts (a native library imported early, say), from what ``parse``
+        returned. Nothing by default; never raising."""
+
+    @classmethod
     def from_definition(cls, name: str, settings: Any, context: BuildContext) -> Self:
         """The capability a definition describes, built once the body is entered from what
         ``parse`` returned and what *context* holds; it ends in the constructor."""
@@ -163,17 +169,12 @@ class ParseContext:
 
 @dataclass(frozen=True)
 class BuildContext:
-    """What ``from_definition`` is given besides its settings, once the body is entered.
-
-    ``asr_engine_factory`` and ``gesture_models`` are the app's test seams for its own two
-    capabilities (``None``: the real engine and models); another capability ignores them."""
+    """What ``from_definition`` is given besides its settings, once the body is entered."""
 
     embodiment: Embodiment
     loop: asyncio.AbstractEventLoop
     latency: LatencyCollector | None
     base_dir: str
-    asr_engine_factory: Any = None
-    gesture_models: Any = None
 
 
 def load_types() -> dict[str, type[Capability]]:

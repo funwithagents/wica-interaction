@@ -238,6 +238,5 @@ class HearingCapability(Capability):
             mic=body.mic,
             mic_error=lambda: body.mic_error,
             latency=context.latency,
-            engine_factory=context.asr_engine_factory or build_asr_engine,
             name=name,
         )

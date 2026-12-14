@@ -31,7 +31,7 @@ from wica_interaction.capabilities.hearing import HearingCapability
 from wica_interaction.capability import Capability
 from wica_interaction.config import CapabilityDefinition, WicaInteractionConfig
 from wica_interaction.embodiment import Deliver, EmbodimentView, InputEntry
-from wica_interaction.gesture_input import CameraFeed
+from wica_interaction.gesture_input import CameraFeed, GestureModels
 from wica_interaction.latency import EffectStart
 
 
@@ -133,9 +133,9 @@ class FakeAudioSource:
 def asr_factory(
     engine: FakeASREngine, calls: list[AudioSource | None] | None = None
 ) -> Callable[[Any, AudioSource | None], Any]:
-    """The `asr_engine_factory` seam of `build_system`, handing back *engine*.
+    """An `engine_factory` for `HearingCapability`, handing back *engine*.
 
-    It records the source the lifecycle built the engine over — on `engine.audio_source`, and in
+    It records the source the capability built the engine over — on `engine.audio_source`, and in
     *calls* when given (so a test can also assert the factory was never called)."""
 
     def factory(_config: Any, audio_source: AudioSource | None) -> Any:
@@ -145,6 +145,40 @@ def asr_factory(
         return engine
 
     return factory
+
+
+def fake_hearing(
+    engine: FakeASREngine | None = None,
+    calls: list[AudioSource | None] | None = None,
+) -> type[HearingCapability]:
+    """The `hearing` type with *engine* (a fresh `FakeASREngine` when `None`) behind it: a subclass
+    whose constructor hands `asr_factory(engine, calls)` to the real one, so the real `parse` and
+    `from_definition` run and only the recognizer is faked."""
+    built = engine if engine is not None else FakeASREngine()
+
+    class FakeHearing(HearingCapability):
+        def __init__(self, engine_config: ASREngineConfig, **kwargs: Any) -> None:
+            super().__init__(
+                engine_config, engine_factory=asr_factory(built, calls), **kwargs
+            )
+
+    return FakeHearing
+
+
+def fake_hand_signs(models: GestureModels | None = None) -> type[HandSignsCapability]:
+    """The `hand_signs` type over *models* (scripted stages), preparing nothing: a subclass whose
+    constructor hands *models* to the real one, so the real `parse` and `from_definition` run and
+    no shipped model is imported."""
+
+    class FakeHandSigns(HandSignsCapability):
+        @classmethod
+        def prepare(cls, settings: HandSignsConfig | None = None) -> None:
+            pass
+
+        def __init__(self, camera: CameraFeed, *args: Any, **kwargs: Any) -> None:
+            super().__init__(camera, *args, models=models, **kwargs)
+
+    return FakeHandSigns
 
 
 class ScriptedCameraFeed:
@@ -472,20 +506,27 @@ def app_config(
     body: FakeEmbodiment | None = None,
     hearing: ASREngineConfig | None = None,
     hand_signs: HandSignsConfig | None = None,
+    asr: FakeASREngine | None = None,
+    asr_calls: list[AudioSource | None] | None = None,
+    models: GestureModels | None = None,
     extra: Sequence[tuple[str, type[Capability], Any]] = (),
     persona: str | None = "You are a test double.",
     persona_path: str | None = None,
 ) -> WicaInteractionConfig:
     """The `WicaInteractionConfig` a lifecycle test builds the system from: *wica*; *body*'s capabilities
     activated, in its order; then the app's, in order `hearing` (when given), `hand_signs` (when
-    given), and any *extra* definition as (name, type, settings). The persona is *persona_path*,
-    else a file holding *persona* (none with ``None``)."""
+    given), and any *extra* definition as (name, type, settings). `hearing` runs over *asr* (a
+    fresh `FakeASREngine` when `None`, *asr_calls* recording each build) and `hand_signs` over
+    *models* (`fake_hearing`, `fake_hand_signs`). The persona is *persona_path*, else a file
+    holding *persona* (none with ``None``)."""
     definitions: list[CapabilityDefinition] = []
     if hearing is not None:
-        definitions.append(CapabilityDefinition("hearing", HearingCapability, hearing))
+        definitions.append(
+            CapabilityDefinition("hearing", fake_hearing(asr, asr_calls), hearing)
+        )
     if hand_signs is not None:
         definitions.append(
-            CapabilityDefinition("hand_signs", HandSignsCapability, hand_signs)
+            CapabilityDefinition("hand_signs", fake_hand_signs(models), hand_signs)
         )
     for name, kind, settings in extra:
         definitions.append(CapabilityDefinition(name, kind, settings))

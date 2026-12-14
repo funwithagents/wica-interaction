@@ -29,6 +29,8 @@ from wica_interaction.gesture_input import (
     GestureInput,
     GestureModels,
     hand_signs_prompt_section,
+    preload_mediapipe,
+    preload_transformers,
     sign_shown,
 )
 
@@ -157,7 +159,7 @@ class HandSignsCapability(Capability):
     ) -> None:
         """A ``GestureInput`` over *camera* (a body's ``camera(fps=…)``), with *settings* (the
         defaults when ``None``). It loads no model and opens no camera, both happen on start;
-        calling ``preload_mediapipe`` and ``preload_transformers`` first is the caller's
+        calling ``prepare`` first, before a body is entered, is the caller's
         (specs/gesture-input.md, "App integration")."""
         settings = settings if settings is not None else HandSignsConfig()
         producer = _HandSigns()
@@ -203,14 +205,17 @@ class HandSignsCapability(Capability):
         return HandSignsConfig.from_dict(settings, path=context.path)
 
     @classmethod
+    def prepare(cls, settings: HandSignsConfig | None = None) -> None:
+        """The two imports the shipped models need on the main thread: MediaPipe before a body is
+        entered, Transformers before any worker thread starts (specs/gesture-input.md, "App
+        integration"). A missing one is left to its stage, which reports it."""
+        preload_mediapipe()
+        preload_transformers()
+
+    @classmethod
     def from_definition(
         cls, name: str, settings: HandSignsConfig, context: BuildContext
     ) -> HandSignsCapability:
         """Over the body's camera. A raise is a programming or config error: it costs
         ``hand_signs`` only."""
-        return cls(
-            context.embodiment.camera(fps=settings.fps),
-            settings,
-            models=context.gesture_models,
-            name=name,
-        )
+        return cls(context.embodiment.camera(fps=settings.fps), settings, name=name)

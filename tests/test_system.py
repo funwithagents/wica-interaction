@@ -41,7 +41,6 @@ from tests.fakes import (
     FakeEmbodiment,
     ScriptedInput,
     app_config,
-    asr_factory,
     scripted_wica_config,
 )
 from wica_interaction import session as session_module
@@ -55,6 +54,7 @@ from wica_interaction.capabilities.hand_signs import (
 )
 from wica_interaction.capabilities.hearing import (
     SPEECH_INPUT_TTL,
+    HearingCapability,
     _speech_input,
     asr_config_for,
     build_asr_engine,
@@ -65,6 +65,7 @@ from wica_interaction.capabilities.page import (
     TYPED_INPUT_TTL,
     TYPED_TEXT_SECTION,
 )
+from wica_interaction.capability import BuildContext, Capability, ParseContext
 from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiment import Embodiment, InputEntry
 from wica_interaction.gesture_input import GestureModels
@@ -87,9 +88,13 @@ def _config(
     vision: HandSignsConfig | None = None,
     persona: str = "You are a test double.",
     body: FakeEmbodiment | None = None,
+    asr: FakeASREngine | None = None,
+    asr_calls: list[Any] | None = None,
+    models: GestureModels | None = None,
 ) -> WicaInteractionConfig:
     """An `WicaInteractionConfig` whose WICA section is the `fake` provider running *script*, activating
-    `hearing`, then *body*'s capabilities, then `hand_signs` when *vision* is given.
+    `hearing` over *asr*, then *body*'s capabilities, then `hand_signs` over *models* when *vision*
+    is given.
 
     The `hearing` settings are a real ASR config the fake engine never reads (loading it needs no
     key); the capability reads its trigger words for the bridge."""
@@ -99,6 +104,9 @@ def _config(
         body=body,
         hearing=_asr_config(),
         hand_signs=vision,
+        asr=asr,
+        asr_calls=asr_calls,
+        models=models,
     )
 
 
@@ -134,10 +142,15 @@ def _build(
 ) -> AppSystem:
     """`build_system` over the fake body and a fake ASR engine — what every test below starts from."""
     return build_system(
-        _config(script=script, vision=vision, persona=persona, body=embodiment),
+        _config(
+            script=script,
+            vision=vision,
+            persona=persona,
+            body=embodiment,
+            asr=asr,
+            models=models,
+        ),
         embodiment,
-        asr_engine_factory=asr_factory(asr if asr is not None else FakeASREngine()),
-        gesture_models=models,
     )
 
 
@@ -192,14 +205,11 @@ def test_without_an_asr_section_the_person_types_and_nothing_is_reported() -> No
     """No `asr` section is a choice, not a failure: no recognizer is built, the banner says nothing
     about ASR, and a typed turn still gets its spoken reply."""
     embodiment = FakeEmbodiment()
-    built: list[Any] = []
     system = build_system(
         app_config(scripted_wica_config(_say_once("hello there")), body=embodiment),
         embodiment,
-        asr_engine_factory=asr_factory(FakeASREngine(), built),
     )
     try:
-        assert built == []  # the recognizer's factory was never called
         assert system.bridge is None and system.mic is None
         assert not any(m.startswith("hearing:") for m in system.missing)
         assert system.wica is not None
@@ -696,9 +706,8 @@ def test_a_body_that_fails_to_enter_degrades_but_the_agent_still_reasons() -> No
     embodiment = FakeEmbodiment(raise_on_enter="no daemon reachable")
     built_over: list[Any] = []
     system = build_system(
-        _config(script=[{"text": "<noop/>"}], body=embodiment),
+        _config(script=[{"text": "<noop/>"}], body=embodiment, asr_calls=built_over),
         embodiment,
-        asr_engine_factory=asr_factory(FakeASREngine(), built_over),
     )
     try:
         assert system.embodiment is None  # the failed enter degraded it to None
@@ -847,8 +856,12 @@ def _asr_degrade_config(body: FakeEmbodiment) -> WicaInteractionConfig:
     asr = ASREngineConfig.from_dict(
         {"module": {"type": "deepgram-v2", "api_key_env": "WICA_TEST_UNSET_ASR_KEY"}}
     )
+    # The real type, not `app_config`'s fake: its recognizer is what fails.
     return app_config(
-        scripted_wica_config([]), body=body, hearing=asr, persona="double"
+        scripted_wica_config([]),
+        body=body,
+        extra=(("hearing", HearingCapability, asr),),
+        persona="double",
     )
 
 
@@ -856,7 +869,7 @@ def test_missing_asr_key_degrades_but_the_body_survives(monkeypatch: Any) -> Non
     """With the body up but the ASR key unset, ASR degrades (bridge None) while the voice survives."""
     monkeypatch.delenv("WICA_TEST_UNSET_ASR_KEY", raising=False)
     embodiment = FakeEmbodiment()
-    # No asr_engine injected: build_system builds a real ASREngine over the mic, which raises.
+    # The real `hearing`: it builds a real ASREngine over the mic, which raises.
     system = build_system(_asr_degrade_config(embodiment), embodiment)
     try:
         assert embodiment.entered
@@ -879,9 +892,7 @@ def test_bad_persona_file_degrades(tmp_path: Path) -> None:
     config = app_config(
         wica, body=embodiment, hearing=_asr_config(), persona_path=missing_persona
     )
-    system = build_system(
-        config, embodiment, asr_engine_factory=asr_factory(FakeASREngine())
-    )
+    system = build_system(config, embodiment)
     try:
         assert system.wica is None
         assert any(
@@ -1288,7 +1299,6 @@ def test_vision_needs_a_body() -> None:
     system = build_system(
         _config(script=[], vision=HandSignsConfig(), body=no_body),
         no_body,
-        asr_engine_factory=asr_factory(FakeASREngine()),
     )
     try:
         assert system.gesture is None
@@ -1482,7 +1492,6 @@ def test_no_inputs_without_a_body_or_without_an_agent(tmp_path: Path) -> None:
             wica, body=embodiment, hearing=_asr_config(), persona_path=missing_persona
         ),
         embodiment,
-        asr_engine_factory=asr_factory(FakeASREngine()),
     )
     try:
         assert system.wica is None
@@ -1578,6 +1587,43 @@ def test_an_exporter_that_cannot_be_had_is_a_banner_line(
         _shutdown(system)
 
 
+def test_each_definition_is_prepared_before_the_body_is_entered() -> None:
+    """A capability type's ``prepare`` runs with its parsed settings before the body is entered
+    (where the hand models' imports must happen), and only for what is activated."""
+    embodiment = FakeEmbodiment()
+    prepared: list[tuple[Any, bool]] = []
+
+    class Prepared(Capability):
+        type_name = "prepared"
+
+        @classmethod
+        def parse(cls, settings: Any, context: ParseContext) -> Any:
+            return settings
+
+        @classmethod
+        def prepare(cls, settings: Any) -> None:
+            prepared.append((settings, embodiment.entered))
+
+        @classmethod
+        def from_definition(
+            cls, name: str, settings: Any, context: BuildContext
+        ) -> Prepared:
+            return cls(name, "prepared")
+
+    config = app_config(
+        scripted_wica_config([]),
+        body=embodiment,
+        extra=(("first", Prepared, {"n": 1}), ("second", Prepared, {"n": 2})),
+    )
+    system = build_system(config, embodiment)
+    try:
+        assert prepared == [({"n": 1}, False), ({"n": 2}, False)]
+        assert embodiment.entered
+        assert {"first", "second"} <= {a.capability.name for a in system.capabilities}
+    finally:
+        _shutdown(system)
+
+
 def test_with_no_agent_there_is_nothing_to_measure(tmp_path: Path) -> None:
     wica = scripted_wica_config([])
     missing_persona = str(tmp_path / "no-such-prompt.md")
@@ -1587,7 +1633,6 @@ def test_with_no_agent_there_is_nothing_to_measure(tmp_path: Path) -> None:
             wica, body=body, hearing=_asr_config(), persona_path=missing_persona
         ),
         body,
-        asr_engine_factory=asr_factory(FakeASREngine()),
     )
     try:
         assert system.wica is None and system.latency is None
@@ -1623,18 +1668,14 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
         hand_signs=next(
             d.settings for d in loaded.capabilities if d.name == "hand_signs"
         ),
+        models=GestureModels(
+            detector=_ScriptedDetector(), classifier=_ScriptedClassifier(fist=0.1)
+        ),
     )
     assert [d.name for d in config.capabilities] == [
         d.name for d in loaded.capabilities
     ]
-    system = build_system(
-        config,
-        embodiment,
-        asr_engine_factory=asr_factory(FakeASREngine()),
-        gesture_models=GestureModels(
-            detector=_ScriptedDetector(), classifier=_ScriptedClassifier(fist=0.1)
-        ),
-    )
+    system = build_system(config, embodiment)
     try:
         assert system.wica is not None
         sections = dict(system.wica.prompt_sections)
