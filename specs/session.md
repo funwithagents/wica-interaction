@@ -2,17 +2,17 @@
 code:
   - src/wica_interaction/session.py
   - src/wica_interaction/capability.py
-  - src/wica_interaction/capabilities/hearing.py
-  - src/wica_interaction/capabilities/hand_signs.py
-  - src/wica_interaction/capabilities/page.py
-  - src/wica_interaction/capabilities/speech.py
-  - src/wica_interaction/system.py
-  - src/wica_interaction/reachy/embodiment.py
+  - src/wica_interaction/capabilities/hearing/capability.py
+  - src/wica_interaction/capabilities/hand_signs/capability.py
+  - src/wica_interaction/capabilities/page/capability.py
+  - src/wica_interaction/capabilities/speech/capability.py
+  - src/wica_interaction/app/system.py
+  - src/wica_interaction/embodiments/reachy/embodiment.py
 tests:
   - tests/test_session.py
-  - tests/test_hearing.py
-  - tests/test_hand_signs.py
-  - tests/test_system.py
+  - tests/capabilities/hearing/test_hearing.py
+  - tests/capabilities/hand_signs/test_hand_signs.py
+  - tests/app/test_system.py
 ---
 
 # Session
@@ -21,7 +21,7 @@ tests:
 
 ## Purpose
 
-WICA Interaction's bodies and capabilities are meant to be reused by other apps, each with its own UI: a game, a demo, an assistant with a page of its own. Before this spec, only the building blocks could be reused. The embodiments were classes, and so were the capabilities' parts (`AsrBridge`, `MutableMic`, `GestureInput`). But the capabilities were built from config JSON, and what puts them around a WICA agent was private to the app's `system.py`, tied to its `WicaInteractionConfig`, and imported its Gradio page. That covers registering the entries, adding the prompt sections, wiring the output and the Commands, running the producers and owning the loop. An app had to copy it.
+WICA Interaction's bodies and capabilities are meant to be reused by other apps, each with its own UI: a game, a demo, an assistant with a page of its own. Before this spec, only the building blocks could be reused. The embodiments were classes, and so were the capabilities' parts (`AsrBridge`, `MutableMic`, `GestureInput`). But the capabilities were built from config JSON, and what puts them around a WICA agent was private to the app's `app/system.py`, tied to its `WicaInteractionConfig`, and imported its Gradio page. That covers registering the entries, adding the prompt sections, wiring the output and the Commands, running the producers and owning the loop. An app had to copy it.
 
 This spec makes WICA Interaction a **library first**:
 
@@ -45,7 +45,7 @@ WICA Interaction's own app ([app.md](app.md)) is one consumer: it reads the conf
 - **The registry translates a name into a class, and nothing else.** A config holds type names; the class behind each is declared by the package that provides it, as an entry point. The registry is what is installed, read once.
 - **A name two packages declare is refused when it is used**, never resolved by install order.
 - **Building from a config is the library's.** The app's page aside, what `build_system` did is what any app with a config needs: it is `Session.from_config`. What a config cannot hold is added in code, on top.
-- **No Gradio pieces are shared yet.** The app's ASR panel, camera view and latency view stay in `app_ui.py`. Offering them as functions an app can place is left for later.
+- **No Gradio pieces are shared yet.** The app's ASR panel, camera view and latency view stay in `app/ui.py`. Offering them as functions an app can place is left for later.
 
 ## The session
 
@@ -221,13 +221,13 @@ Each capability is built by its class's constructor, with typed arguments: the c
 
 | Class | Constructor | Attributes a UI reads |
 |---|---|---|
-| `HearingCapability` (`capabilities/hearing.py`) | the recognizer's `ASREngineConfig`; `microphone`, a `MicrophoneDevice`; optionally the latency collector, an engine factory, a name | `bridge`, the `AsrBridge` (partial text, status, dictation); `mic`, the `MutableMic` (the mute) |
-| `HandSignsCapability` (`capabilities/hand_signs.py`) | a `CameraDevice`; a `HandSignsConfig` (its defaults when left out); optionally the gesture models and a name | `gesture`, the `GestureInput` (its status, the last sign of each hand) |
-| `PageCapability` (`capabilities/page.py`) | `has_output`: whether another capability has the voice | `submit(text)`, the typed line; `typed`, its producer |
-| `SpeechCapability` (`capabilities/speech.py`) | a TTS engine's `TTSEngineConfig`; `speaker`, a `SpeakerDevice`; optionally a name | `engine`, the `TTSEngine` |
-| `RobotSpeechCapability` (`reachy/embodiment.py`) | the robot's `say` | — |
-| `RobotControlCapability`, `TrackingCapability` (`reachy/robot_control.py`) | the robot's `RobotControl`; the emotion names | `control` |
-| `PeopleCapability` (`reachy/people.py`) | the robot's `PeopleInput` | `people` (the people present, the person followed) |
+| `HearingCapability` (`capabilities/hearing/capability.py`) | the recognizer's `ASREngineConfig`; `microphone`, a `MicrophoneDevice`; optionally the latency collector, an engine factory, a name | `bridge`, the `AsrBridge` (partial text, status, dictation); `mic`, the `MutableMic` (the mute) |
+| `HandSignsCapability` (`capabilities/hand_signs/capability.py`) | a `CameraDevice`; a `HandSignsConfig` (its defaults when left out); optionally the gesture models and a name | `gesture`, the `GestureInput` (its status, the last sign of each hand) |
+| `PageCapability` (`capabilities/page/capability.py`) | `has_output`: whether another capability has the voice | `submit(text)`, the typed line; `typed`, its producer |
+| `SpeechCapability` (`capabilities/speech/capability.py`) | a TTS engine's `TTSEngineConfig`; `speaker`, a `SpeakerDevice`; optionally a name | `engine`, the `TTSEngine` |
+| `RobotSpeechCapability` (`embodiments/reachy/embodiment.py`) | the robot's `say` | — |
+| `RobotControlCapability`, `TrackingCapability` (`embodiments/reachy/robot_control.py`) | the robot's `RobotControl`; the emotion names | `control` |
+| `PeopleCapability` (`embodiments/reachy/people.py`) | the robot's `PeopleInput` | `people` (the people present, the person followed) |
 
 The body's capabilities are built by the body in `enter()` and returned by `capabilities()` ([embodiment.md](embodiment.md)): an app takes them from there, since they are built over the body's internals (the robot's bridge).
 
@@ -257,7 +257,7 @@ The body's capabilities are built by the body in `enter()` and returned by `capa
 
 `Session.from_config`, in `tests/test_session.py`: a config over the fakes gives a session entered and wired, the body's capabilities first, then the definitions, not started; nothing the config does not name is added; a body handed over is the one entered, its added device given to the capability that needs it; a definition that fails to build, a persona file that cannot be read: one line each, the rest up.
 
-`tests/test_hearing.py` and `tests/test_hand_signs.py` build their capability through its constructor as well as through `from_definition`; `tests/test_capability.py` checks the config path is required of a class that sets `type_name`. `tests/test_system.py` keeps driving the app through `build_system`, and its wiring-failure test becomes the capability dropped with a banner line.
+`tests/capabilities/hearing/test_hearing.py` and `tests/capabilities/hand_signs/test_hand_signs.py` build their capability through its constructor as well as through `from_definition`; `tests/test_capability.py` checks the config path is required of a class that sets `type_name`. `tests/app/test_system.py` keeps driving the app through `build_system`, and its wiring-failure test becomes the capability dropped with a banner line.
 
 ## Open questions
 

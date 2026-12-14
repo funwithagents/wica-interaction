@@ -1,12 +1,12 @@
 ---
 code:
-  - src/wica_interaction/asr_bridge.py
-  - src/wica_interaction/mic.py
-  - src/wica_interaction/capabilities/hearing.py
+  - src/wica_interaction/capabilities/hearing/asr_bridge.py
+  - src/wica_interaction/capabilities/hearing/mic.py
+  - src/wica_interaction/capabilities/hearing/capability.py
 tests:
-  - tests/test_asr_bridge.py
-  - tests/test_mic.py
-  - tests/test_hearing.py
+  - tests/capabilities/hearing/test_asr_bridge.py
+  - tests/capabilities/hearing/test_mic.py
+  - tests/capabilities/hearing/test_hearing.py
 ---
 
 # ASR bridge
@@ -58,7 +58,7 @@ The `hearing` capability builds the engine over a `MutableMic` wrapping the devi
 
 The person can mute the microphone from the page, talk to someone else in the room, and unmute: nothing said in between reaches the agent ([app.md](app.md), "What the user sees").
 
-Muting acts on the audio, upstream of the recognizer, and touches nothing else. `mic.py` holds a `MutableMic`: an `AudioSource` that wraps another one, and the source the engine is given whenever it listens to a microphone.
+Muting acts on the audio, upstream of the recognizer, and touches nothing else. `capabilities/hearing/mic.py` holds a `MutableMic`: an `AudioSource` that wraps another one, and the source the engine is given whenever it listens to a microphone.
 
 - **Unmuted**, each chunk of the wrapped source passes through unchanged.
 - **Muted**, each chunk is replaced by silence of the same length, in the same format and at the same rhythm: zero bytes for `linear16`, `0xFF` for `mulaw`. The recognizer keeps receiving a continuous stream, so its connection stays up and unmuting is immediate; it hears a silent room.
@@ -171,7 +171,7 @@ Semantics (a thin wrapper over the ASR engine's dictation — `asr-engine/specs/
 
 ## The `hearing` capability
 
-`capabilities/hearing.py` holds `HearingCapability`, the capability a config defines with type `hearing` ([capability.md](capability.md), "Capabilities a config can define"), declared under the `wica_interaction.capabilities` entry point. It is what turns this module's pieces into one capability.
+`capabilities/hearing/capability.py` holds `HearingCapability`, the capability a config defines with type `hearing` ([capability.md](capability.md), "Capabilities a config can define"), declared under the `wica_interaction.capabilities` entry point. It is what turns this module's pieces into one capability.
 
 - **`needs`**: `{"microphone": MicrophoneDevice}`, checked against the body's slots when the file loads ([device.md](device.md), "Needs").
 - **`parse(settings, context)`**: refuses an `audio_source` key (it is the body's, named in the message) and hands the block to `ASREngineConfig.from_dict`. Errors are asr-engine's `ValueError`s, unchanged.
@@ -200,9 +200,9 @@ Drive `AsrBridge` against a fake `ASREngine` (no audio, no network) that lets a 
 - The reply per mode: `timeout` speaks of the person stopping and asks for no word; `trigger_word` names the injected words and rules out a pause; with no mode passed it describes the mode the engine resolved.
 - `status()["capture_error"]` is whatever the injected `mic_error` returns at that moment, and `None` without one.
 
-`MutableMic` is driven over a fake source fed chunk by chunk (`tests/test_mic.py`): chunks pass through unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`; unmuting passes the next chunk through; a stop then a start feeds again; the wrapped source's declared format is forwarded; a file's source is muted like a device's.
+`MutableMic` is driven over a fake source fed chunk by chunk (`tests/capabilities/hearing/test_mic.py`): chunks pass through unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`; unmuting passes the next chunk through; a stop then a start feeds again; the wrapped source's declared format is forwarded; a file's source is muted like a device's.
 
-The `hearing` type (`tests/test_hearing.py`): `parse` refuses an `audio_source`; `from_definition` over a `FakeEmbodiment` asks its microphone device for a source at the module's format and hands the engine factory a `MutableMic` over it, the engine told `custom`; an empty `microphone` slot raises; a final reaches `speech_input` once the producer started, with the dictated-passage wording when dictation closed it; the instructions are the "Dictation" section; an engine factory that raises raises from `build`.
+The `hearing` type (`tests/capabilities/hearing/test_hearing.py`): `parse` refuses an `audio_source`; `from_definition` over a `FakeEmbodiment` asks its microphone device for a source at the module's format and hands the engine factory a `MutableMic` over it, the engine told `custom`; an empty `microphone` slot raises; a final reaches `speech_input` once the producer started, with the dictated-passage wording when dictation closed it; the instructions are the "Dictation" section; an engine factory that raises raises from `build`.
 
 The mic sources themselves are tested with their embodiments ([reachy-embodiment.md](reachy-embodiment.md), [audio-processing.md](audio-processing.md)).
 

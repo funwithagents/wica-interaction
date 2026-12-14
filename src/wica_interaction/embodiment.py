@@ -15,18 +15,18 @@ imports neither. See specs/embodiment.md for who calls each member and when.
 from __future__ import annotations
 
 import math
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 import numpy.typing as npt
 from asr_engine.audio import AudioSource
-from wica import OutputStream
 
 # Re-exported for the bodies: a body's capability declares its entries and delivers through these.
 from wica_interaction.capability import Deliver, InputEntry
-from wica_interaction.gesture_input import CameraFeed
+from wica_interaction.device import CameraFeed
+from wica_interaction.voice import EMPTY_UTTERANCE, Voice
 
 if TYPE_CHECKING:
     from wica_interaction.capability import Capability
@@ -41,17 +41,6 @@ __all__ = [
     "Voice",
     "display_frame",
 ]
-
-# The `say` output Command: the model speaks by writing `<say>…</say>` in its text, and WICA calls
-# this at the tag's first words with an `OutputStream` of its body, so the voice starts speaking
-# while the model is still writing. Non-raising, "OK" on success, "TTS error: …" otherwise,
-# awaiting real playback so the output stays `running` for the duration of the speech. Its name is
-# the tag's and its docstring is what the primer teaches about the voice.
-Voice = Callable[[OutputStream], Awaitable[str]]
-
-# What a voice answers for a tag with nothing to say in it (empty, or only whitespace).
-EMPTY_UTTERANCE = "TTS error: text must not be empty"
-
 
 # The widest frame the page is sent: a camera's full frame is subsampled down to this, so a tick
 # encodes a few hundred kilobytes, not a sensor's worth.

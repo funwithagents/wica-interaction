@@ -1,17 +1,17 @@
 ---
 code:
-  - src/wica_interaction/reachy/embodiment.py
-  - src/wica_interaction/reachy/robot_control.py
-  - src/wica_interaction/reachy/people.py
-  - src/wica_interaction/reachy/view.py
-  - src/wica_interaction/reachy/config.py
+  - src/wica_interaction/embodiments/reachy/embodiment.py
+  - src/wica_interaction/embodiments/reachy/robot_control.py
+  - src/wica_interaction/embodiments/reachy/people.py
+  - src/wica_interaction/embodiments/reachy/view.py
+  - src/wica_interaction/embodiments/reachy/config.py
   - prompts/reachy.md
 tests:
-  - tests/reachy/test_embodiment.py
-  - tests/reachy/test_robot_control.py
-  - tests/reachy/test_people.py
-  - tests/reachy/test_view.py
-  - tests/reachy/test_config.py
+  - tests/embodiments/reachy/test_embodiment.py
+  - tests/embodiments/reachy/test_robot_control.py
+  - tests/embodiments/reachy/test_people.py
+  - tests/embodiments/reachy/test_view.py
+  - tests/embodiments/reachy/test_config.py
 ---
 
 # Reachy Mini embodiment
@@ -20,7 +20,7 @@ tests:
 
 ## Purpose
 
-The agent embodied in a **[Reachy Mini](https://github.com/pollen-robotics/reachy_mini)**: it speaks out of the robot's speaker, listens through the robot's echo-cancelled microphone, sees through the robot's camera, and acts — plays emotions, manages its motors, follows a person with its head — through `reachy-mini-bridge`'s `ReachyMiniBridge`. With a face detector configured it also **perceives the people in front of it** — who arrives, who leaves, who is present, who is inside its personal space, whom it follows — and tells the agent through an input of its own ("People: `PeopleInput`"). One [Embodiment](embodiment.md), gathering what used to be spread over `tts_output.py`, `robot_control.py`, the `RobotMicSource` in `asr_bridge.py` and the `RobotCameraSource` in `gesture_input.py`. Its persona is the robot, [prompts/reachy.md](../prompts/reachy.md). It fills two slots with its own devices, `microphone` and `camera` ([device.md](device.md)), and provides four capabilities ([capability.md](capability.md)): `speech`, `robot_control`, `people` and `tracking`. It is the body of a definition whose `type` is `reachy` ([configuration.md](configuration.md), "`embodiments`"): `wica-interaction --config <file>`.
+The agent embodied in a **[Reachy Mini](https://github.com/pollen-robotics/reachy_mini)**: it speaks out of the robot's speaker, listens through the robot's echo-cancelled microphone, sees through the robot's camera, and acts — plays emotions, manages its motors, follows a person with its head — through `reachy-mini-bridge`'s `ReachyMiniBridge`. With a face detector configured it also **perceives the people in front of it** — who arrives, who leaves, who is present, who is inside its personal space, whom it follows — and tells the agent through an input of its own ("People: `PeopleInput`"). One [Embodiment](embodiment.md), gathering what used to be spread over `tts_output.py`, `robot_control.py`, the `RobotMicSource` in `capabilities/hearing/asr_bridge.py` and the `RobotCameraSource` in `capabilities/hand_signs/gesture_input.py`. Its persona is the robot, [prompts/reachy.md](../prompts/reachy.md). It fills two slots with its own devices, `microphone` and `camera` ([device.md](device.md)), and provides four capabilities ([capability.md](capability.md)): `speech`, `robot_control`, `people` and `tracking`. It is the body of a definition whose `type` is `reachy` ([configuration.md](configuration.md), "`embodiments`"): `wica-interaction --config <file>`.
 
 ## Why the robot owns audio
 
@@ -136,7 +136,7 @@ Construction keeps the config (and the injected fake, if any), names the body `"
 The members:
 
 - **`capabilities()`**: each activated capability that came up:
-  - `speech`, a `RobotSpeechCapability` ([capability.md](capability.md)): `output` the bound `say` below, always once the robot came up; `effects` its first push to the speaker ("Effects"); `instructions` "How you speak" (`speaking_prompt_section`, in `capabilities/speech.py`, [embodiment.md](embodiment.md), "Member by member"), the voice played out of the robot's speaker.
+  - `speech`, a `RobotSpeechCapability` ([capability.md](capability.md)): `output` the bound `say` below, always once the robot came up; `effects` its first push to the speaker ("Effects"); `instructions` "How you speak" (`speaking_prompt_section`, in `capabilities/speech/capability.py`, [embodiment.md](embodiment.md), "Member by member"), the voice played out of the robot's speaker.
   - `robot_control`, a `RobotControlCapability` holding its `control`: `commands` `play_emotion`, `get_motors_state`, `set_motors_state` ("`RobotControl`"); `instructions` `moving_prompt_section(names)`: "How you move" (the emotions kept for a real moment, the motors assumed on, no narrating), then "Your emotions" naming every emotion when the names were fetched; `effects` an emotion's first motion.
   - `people`, a `PeopleCapability` holding its `PeopleInput` as `people` (for a UI to read who is present): `entries` and `producer` the `PeopleInput`; `instructions` `people_prompt_section()`.
   - `tracking`, a `TrackingCapability`: `commands` `start_tracking`, `stop_tracking`; `instructions` `tracking_prompt_section()`, "Following a person"; `requires` `("people",)`.
@@ -308,7 +308,7 @@ The standing entries — `people_in_view`, `tracked_person` and `personal_space`
 
 ## The page view
 
-What the page's camera and Vision section show of the robot ([app.md](app.md), "What the user sees"), from `reachy/view.py`. One read of the bridge's published reports per tick, no round trip to the robot:
+What the page's camera and Vision section show of the robot ([app.md](app.md), "What the user sees"), from `embodiments/reachy/view.py`. One read of the bridge's published reports per tick, no round trip to the robot:
 
 ```python
 def robot_view(bridge: ReachyMiniBridge) -> EmbodimentView: ...
@@ -400,7 +400,7 @@ Like the computer persona, it says nothing about hands: the "Hand signs" section
 
 ## Testing
 
-`tests/reachy/` — the bridge's `fake` backend or a fake `ReachyMiniBridge` (no daemon, no hardware, no cloud):
+`tests/embodiments/reachy/` — the bridge's `fake` backend or a fake `ReachyMiniBridge` (no daemon, no hardware, no cloud):
 
 - **Config:** `WicaInteractionConfig.from_json_file` on a file with a `reachy` definition yields its `ReachyConfig`; its `reachy` is `ReachyMiniConfig.from_dict` of the `config` as written; an empty `config` ⇒ the bridge's defaults; a bridge validation error (`daemon.spawn` on `fake`, an unknown key, a `score_threshold` outside (0, 1)) surfaces as `ValueError`; what is configured but not activated stays in the bridge's config; `speech` activated with no `tts`, `people` activated with no detector or detection off: each refused naming the field; a `microphone`, `speaker`, `audio_processing` or `camera` key is refused; `slots` names the microphone and the camera, and a `speech` definition activated without the robot's own is refused for want of a speaker; `tracking` without `people` is refused; **the committed reachy template loads**.
 - **Enter / members:** with a fake bridge, `enter()` starts it once (`running` reads `True`), `speech`'s output is the `say`, the microphone device's source is a `RobotMicSource` over it, `robot_control` has the three actions with `play_emotion` described by the fetched names and instructions "How you move" naming every emotion and the `play_emotion` command; a `start()` that raises propagates out of `enter()`, carrying the offline hint on a non-`fake` backend and untouched on `fake`; a failing `list_emotions` degrades to `Robot: emotions unavailable` with the plain docstring and "How you move" naming no emotion; `synthesizer_error` yields the `TTS:` line while `speech` stays returned; a capability not activated is not returned, and without `robot_control` no emotion fetch is made; `exit()` stops the bridge (`running` reads `False`).

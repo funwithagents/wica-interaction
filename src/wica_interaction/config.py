@@ -26,8 +26,8 @@ from wica.config import WicaConfig
 from wica_interaction.capability import Capability, ParseContext, load_types
 
 if TYPE_CHECKING:
-    from wica_interaction.computer.config import ComputerConfig
-    from wica_interaction.reachy.config import ReachyConfig
+    from wica_interaction.embodiments.computer.config import ComputerConfig
+    from wica_interaction.embodiments.reachy.config import ReachyConfig
 
 # The top-level keys a config may carry.
 SECTIONS = frozenset(
@@ -78,8 +78,8 @@ class Body:
 COMPUTER = Body(
     type_name="computer",
     extra="computer",
-    config_module="wica_interaction.computer.config",
-    embodiment_module="wica_interaction.computer.embodiment",
+    config_module="wica_interaction.embodiments.computer.config",
+    embodiment_module="wica_interaction.embodiments.computer.embodiment",
     embodiment_class="ComputerEmbodiment",
     provides=("speech",),
     requires={},
@@ -87,8 +87,8 @@ COMPUTER = Body(
 REACHY = Body(
     type_name="reachy",
     extra="reachy",
-    config_module="wica_interaction.reachy.config",
-    embodiment_module="wica_interaction.reachy.embodiment",
+    config_module="wica_interaction.embodiments.reachy.config",
+    embodiment_module="wica_interaction.embodiments.reachy.embodiment",
     embodiment_class="ReachyEmbodiment",
     provides=("speech", "robot_control", "people", "tracking"),
     requires={"tracking": ("people",)},

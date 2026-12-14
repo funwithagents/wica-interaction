@@ -23,15 +23,16 @@ from vision_modules import Frame
 from wica import Command, Content, OutputStream, TextPart
 from wica.config import WicaConfig
 
-from wica_interaction.capabilities.hand_signs import (
+from wica_interaction.capabilities.hand_signs.capability import (
     HandSignsCapability,
     HandSignsConfig,
 )
-from wica_interaction.capabilities.hearing import HearingCapability
+from wica_interaction.capabilities.hand_signs.gesture_input import GestureModels
+from wica_interaction.capabilities.hearing.capability import HearingCapability
 from wica_interaction.capability import Capability
 from wica_interaction.config import CapabilityDefinition, WicaInteractionConfig
+from wica_interaction.device import CameraFeed
 from wica_interaction.embodiment import Deliver, EmbodimentView, InputEntry
-from wica_interaction.gesture_input import CameraFeed, GestureModels
 from wica_interaction.latency import EffectStart
 
 

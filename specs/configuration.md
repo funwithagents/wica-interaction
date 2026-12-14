@@ -1,12 +1,12 @@
 ---
 code:
   - src/wica_interaction/config.py
-  - src/wica_interaction/computer/config.py
-  - src/wica_interaction/reachy/config.py
+  - src/wica_interaction/embodiments/computer/config.py
+  - src/wica_interaction/embodiments/reachy/config.py
 tests:
   - tests/test_config.py
-  - tests/computer/test_config.py
-  - tests/reachy/test_config.py
+  - tests/embodiments/computer/test_config.py
+  - tests/embodiments/reachy/test_config.py
 ---
 
 # Configuration
@@ -135,7 +135,7 @@ One definition, the body. Its `type` names an **embodiment type**: an `Embodimen
 - **An embodiment type is a fixed object with a catalogue of capabilities** (`provides`): what the body can give the agent. The file never defines them; it says which are on, in `activated`. A future tool lists the catalogue as soon as a type is picked; today the templates activate it whole, and an error naming a capability the body does not provide lists the ones it does.
 - **The `config` is the body's own config**: its devices and, for the robot, its driver's document, whole. Everything a capability of the catalogue needs is in it (the robot's voice in the bridge's `tts`), so the body's capabilities take no settings of their own.
 - **One field question places a field: does it change when the agent changes body?** If yes, it is in the body's config: the microphone, the speaker, the camera, the echo canceller. The voice's engine does not, so it is a capability's.
-- **A body's class is loaded only for a file that defines that body.** `reachy/embodiment.py` imports `reachy_mini_bridge`; `config.py` imports neither body. When loading the class fails, the loader raises a `ValueError` saying which extra to install when the entry names one (`the reachy body needs the 'reachy' extra (install wica-interaction[reachy])`, then the import error).
+- **A body's class is loaded only for a file that defines that body.** `embodiments/reachy/embodiment.py` imports `reachy_mini_bridge`; `config.py` imports neither body. When loading the class fails, the loader raises a `ValueError` saying which extra to install when the entry names one (`the reachy body needs the 'reachy' extra (install wica-interaction[reachy])`, then the import error).
 - **The body's class parses its config**: `parse(name, config, *, capabilities, path)`, with `capabilities` the activated ones of its catalogue, in order. It refuses an activated capability its config cannot serve (the robot's `speech` with no `tts`), and the body config carries the activated names (`body.capabilities`) and the slots the body will fill, with their kinds (`body.slots`).
 
 | Body type | Its `config` | Its slots | Its catalogue | Spec |

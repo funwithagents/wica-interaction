@@ -22,8 +22,8 @@ from tests.fakes import (
     asr_factory,
     scripted_wica_config,
 )
-from wica_interaction.capabilities.hearing import HearingCapability
-from wica_interaction.capabilities.page import PageCapability
+from wica_interaction.capabilities.hearing.capability import HearingCapability
+from wica_interaction.capabilities.page.capability import PageCapability
 from wica_interaction.capability import Capability, InputEntry
 from wica_interaction.session import Session
 

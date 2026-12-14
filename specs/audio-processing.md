@@ -1,9 +1,9 @@
 ---
 code:
-  - src/wica_interaction/computer/audio_processing.py
-  - src/wica_interaction/computer/config.py
+  - src/wica_interaction/embodiments/computer/audio_processing.py
+  - src/wica_interaction/embodiments/computer/config.py
 tests:
-  - tests/computer/test_audio_processing.py
+  - tests/embodiments/computer/test_audio_processing.py
 ---
 
 # Audio processing
@@ -40,7 +40,7 @@ With every feature **disabled** (the default), the microphone device's source is
 2. **Re-chunk to 10 ms frames.** A 100 ms mic chunk is ten 160-sample frames; the coordinator buffers near-end samples and processes complete frames only.
 3. **Alignment from what plays (AEC).** The reference is taken as the voice's stream sends each block to the device — ahead of what the mic hears by the output buffering and the acoustic path, and by a constant amount, since the stream stays open; AEC3's own delay estimator finds and absorbs that — the reason for a WebRTC-class processor over a bare adaptive filter. `stream_delay_ms` is passed through to the module, but AEC3 on its default settings all but ignores it (it uses an external delay only with `delay.use_external_delay_estimator`, which the binding does not expose): replaying the same audio with the hint at 0 to 500 ms changes the residual by 0.1 dB. The field stays, harmless, for a backend that uses it.
 
-## The module: `computer/audio_processing.py`
+## The module: `embodiments/computer/audio_processing.py`
 
 ### `FrameProcessor` — the swappable backend interface
 
@@ -96,7 +96,7 @@ The one caught build point, called from `ComputerEmbodiment.connect()` ([compute
 
 ## Configuration
 
-An **optional** `audio_processing` section of the computer's config — app-owned (a bridge between two engines, not an engine), so it is parsed in `computer/config.py`, not delegated to a sibling loader:
+An **optional** `audio_processing` section of the computer's config — app-owned (a bridge between two engines, not an engine), so it is parsed in `embodiments/computer/config.py`, not delegated to a sibling loader:
 
 ```json
 "audio_processing": {
@@ -141,14 +141,14 @@ Absent ⇒ all defaults ⇒ disabled. **Strict, like every other app-owned secti
 
 ## Testing
 
-`tests/computer/test_audio_processing.py` — deterministic, no hardware ([testing.md](testing.md)):
+`tests/embodiments/computer/test_audio_processing.py` — deterministic, no hardware ([testing.md](testing.md)):
 
 - **Config:** an `audio_processing` block parses into `AudioProcessingConfig` (both features, partial sections, ns-level range, type errors); absent ⇒ disabled default; a misspelt feature, an unknown key inside a feature, and a non-object feature each raise, while a `null` feature keeps its defaults.
 - **Processor (skips if the dependency is absent):** with echo cancellation, a delayed/attenuated copy of the far-end is cancelled from the near-end (steady-state ERLE materially positive) and near-end speech with a silent reference passes through; with noise suppression only, stationary noise is attenuated.
 - **The whole path over the real canceller (skips likewise):** a `ContinuousPlayer` whose voice runs dry five times mid-utterance, a mic that hears the delayed echo of what went out and delivers it later than the reference, as a device does: the echo is removed in every half second after the gaps as well as before them.
 - **Coordinator (fakes, no devices):** `sink.feed` forwards to the player, and the reference is what the player reports played, not what was fed; `close()` closes the player; the source re-chunks a 1600-sample mic chunk into ten 160-sample `process` calls paired with the buffered far frames (silence when empty); output preserves the input chunk length; a processor that raises, or a malformed chunk, ends the pump with a `capture_error` that the next `start()` clears; an undrained output queue stays at its bound, keeping the newest chunks.
 - **`ContinuousPlayer` (a fake stream):** it plays what was fed and silence between, reporting the blocks of an utterance (a gap inside it included) and not the silence after its `drain`; `feed` blocks beyond its 100 ms lead; `drain` waits for the queue and keeps the stream open; `close` stops it; a stream that stopped on its own does not hang `drain`.
-- **Wiring** — in `tests/computer/test_embodiment.py` ([computer-embodiment.md](computer-embodiment.md)): echo cancellation on gives the speaker device the coordinator's sink and the microphone device its source, and `bind_rate` binds the far rate; NS-only gives the source but no sink; with the speaker off, echo cancellation is off and noise suppression still processes the mic; a forced `ImportError` degrades to the plain devices with a `missing` line.
+- **Wiring** — in `tests/embodiments/computer/test_embodiment.py` ([computer-embodiment.md](computer-embodiment.md)): echo cancellation on gives the speaker device the coordinator's sink and the microphone device its source, and `bind_rate` binds the far rate; NS-only gives the source but no sink; with the speaker off, echo cancellation is off and noise suppression still processes the mic; a forced `ImportError` degrades to the plain devices with a `missing` line.
 
 ## Open questions
 

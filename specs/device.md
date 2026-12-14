@@ -5,19 +5,19 @@ code:
   - src/wica_interaction/capability.py
   - src/wica_interaction/config.py
   - src/wica_interaction/session.py
-  - src/wica_interaction/system.py
-  - src/wica_interaction/capabilities/hearing.py
-  - src/wica_interaction/capabilities/hand_signs.py
-  - src/wica_interaction/capabilities/speech.py
-  - src/wica_interaction/computer/embodiment.py
-  - src/wica_interaction/computer/config.py
-  - src/wica_interaction/reachy/embodiment.py
-  - src/wica_interaction/reachy/config.py
+  - src/wica_interaction/app/system.py
+  - src/wica_interaction/capabilities/hearing/capability.py
+  - src/wica_interaction/capabilities/hand_signs/capability.py
+  - src/wica_interaction/capabilities/speech/capability.py
+  - src/wica_interaction/embodiments/computer/embodiment.py
+  - src/wica_interaction/embodiments/computer/config.py
+  - src/wica_interaction/embodiments/reachy/embodiment.py
+  - src/wica_interaction/embodiments/reachy/config.py
 tests:
   - tests/test_device.py
   - tests/test_embodiment.py
   - tests/test_config.py
-  - tests/test_system.py
+  - tests/app/test_system.py
   - tests/test_session.py
 ---
 
@@ -304,7 +304,7 @@ Recorded so that nothing here has to be undone.
 - **`tests/test_device.py`**: a body's slots filled, added and removed; a filled slot refused, an empty one a `KeyError`, both refused once entered; `device(slot, kind)` returning the device, and saying what is missing for an empty slot and for another kind; a client's own kind added to the computer and read back by a capability built from a definition.
 - **`tests/test_embodiment.py`**: `enter` connects, then opens the devices in order; `exit` closes them in reverse, then disconnects; a device whose `open` raises empties its slot with a `missing` line, the rest up; a `connect` that raises is "no embodiment" and opens nothing; an empty `Embodiment` enters and exits; the default `view()` is the camera's newest frame, mirrored, and empty without a camera.
 - **`tests/test_config.py`**: body types found by entry point, an unknown one refused with the installed ones, one that fails to import refused naming its extra; a need the body does not fill refused, a device turned off included; a definition of the type of an activated body capability set aside and not checked for its needs; the computer's old `mic` and `tts` keys refused, each naming the new place.
-- **`tests/test_system.py`, `tests/test_session.py`**: the lifecycle over a `FakeEmbodiment` subclass with fake devices: `hearing` reads the microphone device's source, `hand_signs` the camera device's feed, `speech` plays through the speaker device and is the output; a device that failed to open costs the capability that needs it, with its line, and the page's text-only `say` takes over from a `speech` that could not be built.
+- **`tests/app/test_system.py`, `tests/test_session.py`**: the lifecycle over a `FakeEmbodiment` subclass with fake devices: `hearing` reads the microphone device's source, `hand_signs` the camera device's feed, `speech` plays through the speaker device and is the output; a device that failed to open costs the capability that needs it, with its line, and the page's text-only `say` takes over from a `speech` that could not be built.
 - Each body's own tests pin its devices against its fakes; each capability's tests build it over a fake device, from code and from a definition.
 
 ## Open questions

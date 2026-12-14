@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, Self
 import pytest
 from wica.testing import CHECKS, CheckContext, CheckSpec, Finding, TestRun, run_check
 
-from wica_interaction.system import AppSystem
+from wica_interaction.app.system import AppSystem
 
 if TYPE_CHECKING:
     from person import Person
@@ -302,7 +302,7 @@ class EchoRecorder:
     )
 
     def __init__(self) -> None:
-        from wica_interaction.computer import audio_processing
+        from wica_interaction.embodiments.computer import audio_processing
 
         self._cls = audio_processing.AudioProcessingCoordinator
         self._process = self._cls._process_chunk

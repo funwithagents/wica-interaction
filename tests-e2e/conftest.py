@@ -35,14 +35,14 @@ from support import (
 from wica.contrib.gradio import TranscriptLog
 from wica.testing import TestRun
 
-from wica_interaction.app_ui import entry_display
-from wica_interaction.computer.config import ComputerConfig
-from wica_interaction.computer.embodiment import ComputerEmbodiment
+from wica_interaction.app.system import AppSystem, _shutdown, _start, build_system
+from wica_interaction.app.ui import entry_display
+from wica_interaction.capabilities.hand_signs.gesture_input import preload_mediapipe
 from wica_interaction.config import WicaInteractionConfig
-from wica_interaction.gesture_input import preload_mediapipe
-from wica_interaction.reachy.config import ReachyConfig
-from wica_interaction.reachy.embodiment import ReachyEmbodiment
-from wica_interaction.system import AppSystem, _shutdown, _start, build_system
+from wica_interaction.embodiments.computer.config import ComputerConfig
+from wica_interaction.embodiments.computer.embodiment import ComputerEmbodiment
+from wica_interaction.embodiments.reachy.config import ReachyConfig
+from wica_interaction.embodiments.reachy.embodiment import ReachyEmbodiment
 
 CONFIGS = Path(__file__).resolve().parent / "configs"
 

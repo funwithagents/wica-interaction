@@ -94,7 +94,7 @@ all = [
 ]
 
 [project.scripts]
-wica-interaction = "wica_interaction.app:main"
+wica-interaction = "wica_interaction.app.main:main"
 
 # The capabilities a config can define, found by type name when a config lists them
 # (specs/capability.md): each a `Capability` subclass. Another package adds one by declaring it in

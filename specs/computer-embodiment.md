@@ -1,12 +1,12 @@
 ---
 code:
-  - src/wica_interaction/computer/embodiment.py
-  - src/wica_interaction/computer/config.py
+  - src/wica_interaction/embodiments/computer/embodiment.py
+  - src/wica_interaction/embodiments/computer/config.py
   - src/wica_interaction/device.py
   - prompts/computer.md
 tests:
-  - tests/computer/test_embodiment.py
-  - tests/computer/test_config.py
+  - tests/embodiments/computer/test_embodiment.py
+  - tests/embodiments/computer/test_config.py
 ---
 
 # Computer embodiment
@@ -153,7 +153,7 @@ The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecyc
 
 ## Testing
 
-`tests/computer/` — deterministic, no audio device, no camera, no provider ([testing.md](testing.md)):
+`tests/embodiments/computer/` — deterministic, no audio device, no camera, no provider ([testing.md](testing.md)):
 
 - **Config:** `ComputerEmbodiment.parse` and `WicaInteractionConfig.from_json_file` on a file with a `computer` definition yield its `ComputerConfig`: `microphone`, `speaker`, `audio_processing`, `camera`; absent sections are the devices at their defaults, and `slots` names the three; a section with `enabled` false leaves its slot out of `slots`; `mic` and `tts` are refused, each naming the new place; a section that is not an object, an unknown key in one, an unknown key in the config: each raises `ValueError` naming the file; a capability named under the body is refused; the `audio_processing` cases are in [audio-processing.md](audio-processing.md).
 - **Devices:** the body is constructed with its three devices and without the ones turned off; with processing off the microphone's source is a capture of the configured device at the preferred format, a field the config sets winning, and its `error` is `None`; a `coordinator_factory` returning a fake coordinator makes the source its `source` and `error` its `capture_error`; with echo cancellation on the speaker's `sink` is the coordinator's and `bind_rate` reaches `bind_far_rate`, and with it off the speaker has no sink; `first_sound()` is the engine's own event without a sink and the first audio plus the stream's latency with one; a factory raising `ImportError`, or an exception nobody foresaw, degrades to `Audio processing: …` in `missing` with the plain microphone and a speaker without a sink; `disconnect` closes the coordinator.

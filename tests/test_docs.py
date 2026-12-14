@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from wica_interaction.capabilities.hand_signs import HandSignsConfig
-from wica_interaction.computer.config import (
+from wica_interaction.capabilities.hand_signs.capability import HandSignsConfig
+from wica_interaction.embodiments.computer.config import (
     CameraConfig,
     EchoCancellationConfig,
     NoiseSuppressionConfig,

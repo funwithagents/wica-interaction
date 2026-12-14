@@ -1,23 +1,23 @@
 ---
 code:
-  - src/wica_interaction/system.py
-  - src/wica_interaction/app.py
-  - src/wica_interaction/app_ui.py
-  - src/wica_interaction/capabilities/page.py
+  - src/wica_interaction/app/system.py
+  - src/wica_interaction/app/main.py
+  - src/wica_interaction/app/ui.py
+  - src/wica_interaction/capabilities/page/capability.py
   - prompts/computer.md
   - prompts/reachy.md
 tests:
-  - tests/test_system.py
-  - tests/test_app.py
-  - tests/test_app_ui.py
-  - tests/test_page.py
+  - tests/app/test_system.py
+  - tests/app/test_app.py
+  - tests/app/test_app_ui.py
+  - tests/capabilities/page/test_page.py
 ---
 
 # App
 
 **Status:** Updated
 
-> **Code layout.** [system.py](../src/wica_interaction/system.py) holds the **wiring + lifecycle** (`build_system`, the `AppSystem` snapshot, `_start`, `_shutdown`, `run_app`), on a [Session](../src/wica_interaction/session.py), the library's assembly that any app builds on ([session.md](session.md)); [app_ui.py](../src/wica_interaction/app_ui.py) the **Gradio presentation layer** (the `display_entry` hook, `build_ui` returning an `AppUi` handle, the ASR/Vision live views its timer polls); each embodiment's `app.py` is a `main()` of a few lines that loads its config, constructs its embodiment, and calls `run_app`. The three framework-observability panels — Conversation, World state, Reaction — are WICA's reusable `wica.contrib.gradio` components (the `wica[gradio]` extra — `wica-framework/specs/gradio-contrib.md`), which `build_ui` places. `system` imports `build_ui` from `app_ui`; `app_ui` depends on `system` only for the `AppSystem` type, so there is no import cycle.
+> **Code layout.** [app/system.py](../src/wica_interaction/app/system.py) holds the **wiring + lifecycle** (`build_system`, the `AppSystem` snapshot, `_start`, `_shutdown`, `run_app`), on a [Session](../src/wica_interaction/session.py), the library's assembly that any app builds on ([session.md](session.md)); [app/ui.py](../src/wica_interaction/app/ui.py) the **Gradio presentation layer** (the `display_entry` hook, `build_ui` returning an `AppUi` handle, the ASR/Vision live views its timer polls); each embodiment's `app/main.py` is a `main()` of a few lines that loads its config, constructs its embodiment, and calls `run_app`. The three framework-observability panels — Conversation, World state, Reaction — are WICA's reusable `wica.contrib.gradio` components (the `wica[gradio]` extra — `wica-framework/specs/gradio-contrib.md`), which `build_ui` places. `system` imports `build_ui` from `app_ui`; `app_ui` depends on `system` only for the `AppSystem` type, so there is no import cycle.
 
 ## Purpose
 
@@ -98,7 +98,7 @@ Debug surface (behind the toggle, at the bottom):
 4. **World state (live)** — `world_state_panel(wica.world)`. With no agent there is no World; the panel's place holds a one-line note.
 5. **Reaction** — `reaction_panel(ReactionLog(wica, display_entry))`: every reasoning step, auto-snapping to the newest, with **Prompt** and **Instrumentation** tabs.
 
-**The `display_entry` hook** is the one place the app injects persona knowledge into the generic panels: `hand_gesture_<n>` → `✋ hand <n>: <sign>` / `✋ hand <n>: no sign`; a `say` execution → title `🗣️ say`, body the spoken `text`; anything else → `None` (the contrib's generic default). It is the person-facing counterpart of the `speech_input` `serialize_fn` in `system.py`, and the *same* hook goes to both presenters so transcript items and reaction labels agree. Nothing in it is embodiment-specific: a capability's entries are labelled by the `display_fn` each `InputEntry` carries, which `entry_display(system)` composes in front of `display_entry` — the hook `build_ui` hands the presenters (`speech_input` → `🗣️ "<text>"`, `typed_input` → `⌨️ "<text>"`; on the robot, `👤` the event, `👥` who is present, `📏` the personal space, `🎯` whom the head follows).
+**The `display_entry` hook** is the one place the app injects persona knowledge into the generic panels: `hand_gesture_<n>` → `✋ hand <n>: <sign>` / `✋ hand <n>: no sign`; a `say` execution → title `🗣️ say`, body the spoken `text`; anything else → `None` (the contrib's generic default). It is the person-facing counterpart of the `speech_input` `serialize_fn` in `app/system.py`, and the *same* hook goes to both presenters so transcript items and reaction labels agree. Nothing in it is embodiment-specific: a capability's entries are labelled by the `display_fn` each `InputEntry` carries, which `entry_display(system)` composes in front of `display_entry` — the hook `build_ui` hands the presenters (`speech_input` → `🗣️ "<text>"`, `typed_input` → `⌨️ "<text>"`; on the robot, `👤` the event, `👥` who is present, `📏` the personal space, `🎯` whom the head follows).
 
 **Refresh cost.** Each contrib panel owns its own `gr.Timer` (0.2 s) and pushes only what changed (the transcript on a change signature, the Reaction panel on a new step, the World table whole each tick). The app owns three timers: the latency view's (it sends a part only when it changed, and reads its tab's parts only while that tab is open), the ASR panel's (it reads the bridge and the gesture input) and the camera's (`view()`, a frame encoded per tick — kept apart so an image never delays the live text). The debug toggle is **visibility only** — a hidden World panel keeps ticking; a shared/injectable timer is the contrib's deferral, not this app's.
 
@@ -159,7 +159,7 @@ Like the WICA demo, the app **opens even when something could not be built** and
 
 ## Testing
 
-Fast, deterministic, no browser/mic/camera/network/robot ([testing.md](testing.md)). The lifecycle tests in `tests/test_system.py` stand the real app up through the same Gradio-free steps `run_app` uses — `build_system(config, FakeEmbodiment(...))`, the config's `hearing` and `hand_signs` of the subclasses that fake only the recognizer and the hand models (`fake_hearing`, `fake_hand_signs`), with scripted capability types where a test needs one ([capability.md](capability.md), "Testing"), then a `TranscriptLog` (and, where a test reads prompts, a `ReactionLog`) the test builds itself, playing the UI's role, then `_start` — against WICA's scripted `fake` provider, and assert on the embodiment's recorded side effects (a `<say>` tag's body reaching its voice, a registered command routing back to it), on the presenters' `snapshot()`s (the transcript's input items, a typed line as `typed_input`, the 💭 item carrying the text outside the tag, a step's prompt carrying each capability's instructions in order, a capability's delivery reaching the prompt and waking the agent as its entry says), and on the degrade and teardown paths ([embodiment.md](embodiment.md), "Testing") — `_serve` included, with `build_ui` stubbed: a raise while building the page or while starting each still exits the body and stops the loop, and a Command name taken twice drops that capability with a banner line. The session itself is driven from code in `tests/test_session.py` ([session.md](session.md), "Testing"). `build_ui` itself is not driven (no browser); `tests/test_app_ui.py` covers `display_entry` and its composition with the capabilities' `display_fn`s (`entry_display`), the ASR status line (the muted status and both button labels included, a capture error ahead of the mute), the Vision line and the page's name (a live body, a body that failed to enter, no config) over a system with a fake embodiment. The three contrib panels are tested in WICA's own suite.
+Fast, deterministic, no browser/mic/camera/network/robot ([testing.md](testing.md)). The lifecycle tests in `tests/app/test_system.py` stand the real app up through the same Gradio-free steps `run_app` uses — `build_system(config, FakeEmbodiment(...))`, the config's `hearing` and `hand_signs` of the subclasses that fake only the recognizer and the hand models (`fake_hearing`, `fake_hand_signs`), with scripted capability types where a test needs one ([capability.md](capability.md), "Testing"), then a `TranscriptLog` (and, where a test reads prompts, a `ReactionLog`) the test builds itself, playing the UI's role, then `_start` — against WICA's scripted `fake` provider, and assert on the embodiment's recorded side effects (a `<say>` tag's body reaching its voice, a registered command routing back to it), on the presenters' `snapshot()`s (the transcript's input items, a typed line as `typed_input`, the 💭 item carrying the text outside the tag, a step's prompt carrying each capability's instructions in order, a capability's delivery reaching the prompt and waking the agent as its entry says), and on the degrade and teardown paths ([embodiment.md](embodiment.md), "Testing") — `_serve` included, with `build_ui` stubbed: a raise while building the page or while starting each still exits the body and stops the loop, and a Command name taken twice drops that capability with a banner line. The session itself is driven from code in `tests/test_session.py` ([session.md](session.md), "Testing"). `build_ui` itself is not driven (no browser); `tests/app/test_app_ui.py` covers `display_entry` and its composition with the capabilities' `display_fn`s (`entry_display`), the ASR status line (the muted status and both button labels included, a capture error ahead of the mute), the Vision line and the page's name (a live body, a body that failed to enter, no config) over a system with a fake embodiment. The three contrib panels are tested in WICA's own suite.
 
 ## Out of scope (v1)
 

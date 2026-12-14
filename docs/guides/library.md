@@ -6,11 +6,11 @@ WICA Interaction is an app, and also a library: another program can take its bod
 
 | Piece | What it is | Import |
 |---|---|---|
-| A body | `ComputerEmbodiment` or `ReachyEmbodiment`, built from its config: the mic, the camera, what the page shows of it, and the capabilities it provides (its voice; on the robot, its emotions, the people it sees, following them), returned by `capabilities()` | `wica_interaction.computer.embodiment`, `wica_interaction.reachy.embodiment` |
+| A body | `ComputerEmbodiment` or `ReachyEmbodiment`, built from its config: the mic, the camera, what the page shows of it, and the capabilities it provides (its voice; on the robot, its emotions, the people it sees, following them), returned by `capabilities()` | `wica_interaction.embodiments.computer.embodiment`, `wica_interaction.embodiments.reachy.embodiment` |
 | `Capability` | One package of what the agent needs for one thing: World entries, Commands, the instructions that teach them, a producer that feeds the entries. Use it directly for a simple one, or subclass it | `wica_interaction.capability` |
-| `HearingCapability` | Speech in: the recognizer over a mic, `speech_input`, the dictation Commands; its `bridge` and `mic` for your page | `wica_interaction.capabilities.hearing` |
-| `HandSignsCapability` | The hand signs a camera sees, one entry per hand; its `gesture` for your page | `wica_interaction.capabilities.hand_signs` |
-| `PageCapability` | Typed text as `typed_input` (`submit`), and a text-only `say` when nothing else has a voice | `wica_interaction.capabilities.page` |
+| `HearingCapability` | Speech in: the recognizer over a mic, `speech_input`, the dictation Commands; its `bridge` and `mic` for your page | `wica_interaction.capabilities.hearing.capability` |
+| `HandSignsCapability` | The hand signs a camera sees, one entry per hand; its `gesture` for your page | `wica_interaction.capabilities.hand_signs.capability` |
+| `PageCapability` | Typed text as `typed_input` (`submit`), and a text-only `say` when nothing else has a voice | `wica_interaction.capabilities.page.capability` |
 | `Session` | The assembly: a body, the capabilities added to it and the agent, on one loop it owns | `wica_interaction.session` |
 
 Every capability is an object of a `Capability` class: you build one with its constructor, keep it, and read its attributes. The session imports no UI. Your program builds its own page and reads what it needs from the capabilities it holds.
@@ -21,10 +21,10 @@ Every capability is an object of a `Capability` class: you build one with its co
 from asr_engine.config import ASREngineConfig
 from wica.config import WicaConfig
 
-from wica_interaction.capabilities.hearing import HearingCapability
-from wica_interaction.capabilities.page import PageCapability
-from wica_interaction.computer.config import from_definition
-from wica_interaction.computer.embodiment import ComputerEmbodiment
+from wica_interaction.capabilities.hearing.capability import HearingCapability
+from wica_interaction.capabilities.page.capability import PageCapability
+from wica_interaction.embodiments.computer.config import from_definition
+from wica_interaction.embodiments.computer.embodiment import ComputerEmbodiment
 from wica_interaction.session import Session
 
 body_config = from_definition(

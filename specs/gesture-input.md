@@ -1,12 +1,12 @@
 ---
 code:
-  - src/wica_interaction/gesture_input.py
-  - src/wica_interaction/capabilities/hand_signs.py
-  - src/wica_interaction/system.py
+  - src/wica_interaction/capabilities/hand_signs/gesture_input.py
+  - src/wica_interaction/capabilities/hand_signs/capability.py
+  - src/wica_interaction/app/system.py
 tests:
-  - tests/test_gesture_input.py
-  - tests/test_hand_signs.py
-  - tests/test_system.py
+  - tests/capabilities/hand_signs/test_gesture_input.py
+  - tests/capabilities/hand_signs/test_hand_signs.py
+  - tests/app/test_system.py
   - tests-e2e/test_computer.py
 ---
 
@@ -254,7 +254,7 @@ class GestureInput:
 
 ### The `hand_signs` capability
 
-`capabilities/hand_signs.py` holds `HandSignsCapability`, the capability a config defines with type `hand_signs` ([capability.md](capability.md), "Capabilities a config can define"), declared under the `wica_interaction.capabilities` entry point.
+`capabilities/hand_signs/capability.py` holds `HandSignsCapability`, the capability a config defines with type `hand_signs` ([capability.md](capability.md), "Capabilities a config can define"), declared under the `wica_interaction.capabilities` entry point.
 
 - **Its settings** are the app's own schema, a frozen `HandSignsConfig(threshold, fps, max_hands, hold_s, release_hold_s, device)` that `parse` validates; not an object, an unknown key, or an out-of-range value raises `ValueError` naming the file, the definition and the field:
   - `threshold`: the gesture classifier's validation threshold; a number in `[0, 1]`, default **`0.55`**.
@@ -295,8 +295,8 @@ Drive `GestureInput` end-to-end through the real `vision-modules` pipeline with 
 - **`StreamFeed`** over a scripted `CameraSource`: `open()` opens the source and starts publishing (`latest()` a `Frame` of the source's image, `published_count` counting); `close()` closes the source and stops the thread; `capture_error` is the source's; a source returning nothing yet never ends the provider.
 - The embodiments' feeds are tested with them: `RobotCameraFeed` in [reachy-embodiment.md](reachy-embodiment.md), `WebcamSource` in [computer-embodiment.md](computer-embodiment.md).
 - `stop()` joins the threads and the callback is not called afterwards.
-- `HandSignsConfig` (`tests/test_hand_signs.py`): `{}` ⇒ the defaults (`fps` 10, `hold_s` 0.3 and `release_hold_s` 0.5 among them); each field's type and range rule (a negative or non-numeric `hold_s` or `release_hold_s` included); an unknown key, `enabled` included.
-- In `tests/test_system.py`, with a `FakeEmbodiment` whose camera is a scripted feed of synthetic frames + `GestureModels`, `hand_signs` activated: `max_hands` entries `hand_gesture_1…n` are registered, `hold_s` and `release_hold_s` reach the gesture input, and the hand-signs section is in the first prompt; a `None → two` update on `hand_gesture_2` triggers a reasoning step whose prompt renders the hand-2 sign line and no line for the sign-less hand 1; `HAND_GESTURE_TTL` later the World has cleared the sign with no step and renders no hand entry; `two → None` does not trigger; the serializer renders `None` as an empty `Content`; with no embodiment no `GestureInput` is built; `hand_signs` not activated builds none either (registers no entry, seeds no section); teardown stops vision before the embodiment exits.
+- `HandSignsConfig` (`tests/capabilities/hand_signs/test_hand_signs.py`): `{}` ⇒ the defaults (`fps` 10, `hold_s` 0.3 and `release_hold_s` 0.5 among them); each field's type and range rule (a negative or non-numeric `hold_s` or `release_hold_s` included); an unknown key, `enabled` included.
+- In `tests/app/test_system.py`, with a `FakeEmbodiment` whose camera is a scripted feed of synthetic frames + `GestureModels`, `hand_signs` activated: `max_hands` entries `hand_gesture_1…n` are registered, `hold_s` and `release_hold_s` reach the gesture input, and the hand-signs section is in the first prompt; a `None → two` update on `hand_gesture_2` triggers a reasoning step whose prompt renders the hand-2 sign line and no line for the sign-less hand 1; `HAND_GESTURE_TTL` later the World has cleared the sign with no step and renders no hand entry; `two → None` does not trigger; the serializer renders `None` as an empty `Content`; with no embodiment no `GestureInput` is built; `hand_signs` not activated builds none either (registers no entry, seeds no section); teardown stops vision before the embodiment exits.
 - The **real** models are exercised by the end-to-end tier's hand scenario ([e2e.md](e2e.md), scenario 3), through the real camera path, at the default holds: with `no_hand.jpg` in view nothing is delivered; then `hand_fist.jpg` and `hand_stop.jpg` deliver `"stop"` on hand 1, `hand_palm.jpg` `"five"`, `hand_one.jpg` `"one"`, `hand_three2.jpg` `"three"`. Until 2026-11-10 a live test (`tests-e2e/test_gesture_input_live.py`) fed the same photos to `GestureInput` through a scripted source.
 
 ## Open questions

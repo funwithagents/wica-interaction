@@ -17,15 +17,15 @@ from typing import Any
 import pytest
 from asr_engine.config import ASREngineConfig
 
-from wica_interaction.capabilities.hand_signs import HandSignsConfig
+from wica_interaction.capabilities.hand_signs.capability import HandSignsConfig
 from wica_interaction.capability import BuildContext, Capability, ParseContext
-from wica_interaction.computer.config import ComputerConfig
 from wica_interaction.config import (
     WicaInteractionConfig,
     config_problems,
     read_config_file,
 )
-from wica_interaction.reachy.config import ReachyConfig
+from wica_interaction.embodiments.computer.config import ComputerConfig
+from wica_interaction.embodiments.reachy.config import ReachyConfig
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -551,7 +551,7 @@ def test_the_apps_own_types_are_found_by_entry_point() -> None:
 def test_a_body_whose_extra_is_missing_is_a_value_error_naming_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(sys.modules, "wica_interaction.reachy.config", None)
+    monkeypatch.setitem(sys.modules, "wica_interaction.embodiments.reachy.config", None)
     with pytest.raises(ValueError, match=r"install wica-interaction\[reachy\]"):
         _load(tmp_path, _robot_file())
     # A computer file never touches it.
