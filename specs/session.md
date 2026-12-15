@@ -141,6 +141,8 @@ A capability written for the body is added to the body, with `add_capability`, o
 
 ## The registry
 
+A third group, `wica_interaction.agents`, holds the external agent types, with `agent_names`, `agent(name)` and `add_agent` ([external-agent.md](external-agent.md), "The registry").
+
 ```python
 # src/wica_interaction/registry.py
 class Registry:
@@ -201,8 +203,8 @@ What a config describes, built: the steps the app's build took, without its page
 1. **Prepare**: each activated definition's class `prepare`s it, on the calling thread ([capability.md](capability.md), "Capabilities a config can define").
 2. **The body**: `embodiment` when given, else `config.embodiment()`, the body the config describes constructed through its class. A body is given when the app changed it first, its devices added or removed ([device.md](device.md), "The embodiment"). Then each activated definition's `before_enter(settings, body)`, on the loop, in order: one that raises is `<name>: <why>`, and that capability is not built. Then `enter` the body.
 3. **The capabilities**, built: the body's activated ones from `capabilities()`, then each activated definition through its class's `from_definition`. One that raises is its banner line. A definition whose class is written for the body's type (`embodiment`) is added to the body with `add_capability`; a refusal there (a name the body already holds) is its banner line too.
-4. **The agent**: the persona file read (`config.persona_file`; an unreadable one is an `Agent: …` line and no agent), then `init_agent`.
-5. **Each capability added**, in that order, the body's under `<body>.<capability>`, a definition added to the body included.
+4. **The agent**: the persona file read (`config.persona_file`; an unreadable one is an `Agent: …` line and no agent), then `init_agent`, or `init_external_agent` when the config names an external agent ([external-agent.md](external-agent.md), "The session").
+5. **Each capability added**, in that order, the body's under `<body>.<capability>`, a definition added to the body included; an external agent's own capabilities first, under `agent.<name>`.
 
 The session comes back entered and wired, **not started**, with its `missing` lines. Nothing is added that the config does not name: the page's capability, an app's own, are added by the app, before `start()`.
 

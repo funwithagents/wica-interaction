@@ -1,6 +1,7 @@
 """The one config file the app is stood up from (specs/configuration.md).
 
-A JSON object with four keys: the agent (``wica``), the body as one named definition
+A JSON object with five keys: WICA's (``wica``), an external agent when one is named
+(``agent``, specs/external-agent.md), the body as one named definition
 (``embodiments``), the app's capabilities as named definitions (``capabilities``), and what is
 activated at start (``activated``: the embodiment with the capabilities of its catalogue that are
 on, and the capability definitions that are). A definition is a ``type`` and its ``config``. Each
@@ -29,11 +30,12 @@ from wica_interaction.capability import (
     written_for,
 )
 from wica_interaction.embodiment import Embodiment
+from wica_interaction.external_agent import ExternalAgent
 from wica_interaction.registry import Registry
 
 # The top-level keys a config may carry.
 SECTIONS = frozenset(
-    {"persona_file", "wica", "embodiments", "capabilities", "activated"}
+    {"persona_file", "wica", "agent", "embodiments", "capabilities", "activated"}
 )
 # The persona's keys in WICA's block, before the persona became the app's: refused with where it went.
 _PERSONA_KEYS = ("system_prompt", "system_prompt_file")
@@ -74,6 +76,16 @@ class CapabilityDefinition:
     settings: Any
 
 
+@dataclass(frozen=True)
+class AgentDefinition:
+    """The file's external agent (specs/external-agent.md, "The config"): its type's name, its class, and
+    what the class's ``parse`` returned of its ``config``."""
+
+    name: str
+    type: type[ExternalAgent]
+    settings: Any
+
+
 @dataclass
 class WicaInteractionConfig:
     """A WICA Interaction config: the agent, the body and the capabilities the lifecycle
@@ -95,6 +107,8 @@ class WicaInteractionConfig:
     # The activated definitions the body's own capability of their type replaces: checked, not
     # built (specs/device.md, "What is active").
     set_aside: tuple[str, ...] = ()
+    # The external agent the file names (``None``: WICA's own, configured by ``wica.agent``).
+    agent: AgentDefinition | None = None
 
     def embodiment(self) -> Embodiment:
         """The body this config describes, constructed through its class (no I/O: whoever runs
@@ -249,8 +263,14 @@ def config_problems(
     unknown = sorted(set(data) - SECTIONS - set(_OLD_SECTIONS))
     if unknown:
         problems.append(f"unknown key(s): {', '.join(repr(k) for k in unknown)}")
-    if data.get("wica") is None:
+    named_agent = data.get("agent")
+    if data.get("wica") is None and named_agent is None:
         problems.append("'wica' is required")
+    if named_agent is not None:
+        problems.extend(
+            problem.replace("agent 'agent'", "'agent'")
+            for problem in _definition_problems("agent", "agent", named_agent)
+        )
     persona = data.get("persona_file")
     if persona is not None and (not isinstance(persona, str) or not persona.strip()):
         problems.append(
@@ -261,6 +281,12 @@ def config_problems(
         if isinstance(data.get("wica"), Mapping)
         else None
     )
+    if agent is not None and isinstance(named_agent, Mapping):
+        kind = named_agent.get("type")
+        problems.append(
+            f"two agents: 'wica.agent' configures WICA's own and 'agent' names a {kind!r} "
+            "one; keep one"
+        )
     if isinstance(agent, Mapping):
         for key in _PERSONA_KEYS:
             if key in agent:
@@ -270,6 +296,17 @@ def config_problems(
                 )
     if problems:
         return problems
+    if named_agent is not None:
+        kind = named_agent["type"]
+        if kind not in registry.agent_names:
+            known = ", ".join(repr(n) for n in registry.agent_names) or "none"
+            problems.append(f"agent has an unknown type {kind!r} (installed: {known})")
+            return problems
+        try:
+            registry.agent(kind)
+        except ValueError as exc:
+            problems.append(str(exc))
+            return problems
 
     embodiments = data.get("embodiments")
     capabilities = data.get("capabilities")
@@ -392,7 +429,8 @@ def _from_document(
     problems = config_problems(data, registry=registry)
     if problems:
         raise ValueError(f"config file {path!r}: {problems[0]}")
-    wica = WicaConfig.from_dict(dict(data["wica"]), base_dir=base_dir)
+    # With an external agent, WICA's block may be left out: a Wica with no agent of its own.
+    wica = WicaConfig.from_dict(dict(data.get("wica") or {}), base_dir=base_dir)
     persona = data.get("persona_file")
     persona_file = (
         os.path.abspath(os.path.join(base_dir, persona))
@@ -420,6 +458,13 @@ def _from_document(
 
     defined = data.get("capabilities") or {}
     names = activated.get("capabilities") or []
+    agent = _parse_agent(
+        data.get("agent"),
+        registry=registry,
+        context=ParseContext(path=path, body=body_config),
+        activated={name: defined[name]["type"] for name in names},
+        path=path,
+    )
     definitions: list[CapabilityDefinition] = []
     set_aside: list[str] = []
     if names:
@@ -473,7 +518,52 @@ def _from_document(
         persona_file=persona_file,
         body_type=body_type,
         set_aside=tuple(set_aside),
+        agent=agent,
     )
+
+
+def _parse_agent(
+    definition: Mapping[str, Any] | None,
+    *,
+    registry: Registry,
+    context: ParseContext,
+    activated: Mapping[str, str],
+    path: str,
+) -> AgentDefinition | None:
+    """The file's external agent, parsed through its class, or ``None`` (specs/external-agent.md, "The
+    config"). Refused: a slot it needs that the body does not fill with an activated device of that
+    kind, and an activated capability (the body's own, or a definition: *activated* maps a name to
+    its type) of a type it stands for."""
+    if definition is None:
+        return None
+    name = definition["type"]
+    agent_type = registry.agent(name)
+    try:
+        settings = agent_type.parse(dict(definition.get("config") or {}), context)
+    except ValueError as exc:
+        raise ValueError(f"config file {path!r}: agent {name!r}: {exc}") from exc
+    body = context.body
+    for slot, kind in agent_type.needs(settings).items():
+        filled = body.slots.get(slot)
+        if filled is None:
+            raise ValueError(
+                f"config file {path!r}: agent {name!r} needs a {slot}; embodiment "
+                f"{body.name!r} has none activated"
+            )
+        if not issubclass(filled, kind):
+            raise ValueError(  # noqa: TRY004 - one error type for a bad file
+                f"config file {path!r}: agent {name!r} needs a {kind.__name__} in the {slot} "
+                f"slot; embodiment {body.name!r} fills it with a {filled.__name__}"
+            )
+    for kind in agent_type.stands_for(settings):
+        clashing = [f"{body.name}.{kind}"] if kind in body.capabilities else []
+        clashing += [n for n, k in activated.items() if k == kind]
+        for other in clashing:
+            raise ValueError(
+                f"config file {path!r}: agent {name!r} does the job of {kind!r} itself; "
+                f"{other!r} cannot be activated with it"
+            )
+    return AgentDefinition(name, agent_type, settings)
 
 
 def _check_needs(

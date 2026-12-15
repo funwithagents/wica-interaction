@@ -8,7 +8,8 @@ A ``Session`` owns the event loop (WICA exposes no accessor for a loop it create
 creates one and hands it to ``Wica.init``) and runs it in a daemon thread from construction. Then:
 
 - ``enter(embodiment)`` enters the body on the loop;
-- ``init_agent(config, persona=…)`` builds the agent;
+- ``init_agent(config, persona=…)`` builds WICA's agent, or ``init_external_agent(definition, …)``
+  an external one over a ``Wica`` with no agent of its own (specs/external-agent.md);
 - ``add(capability)`` wires one capability at once: its entries, Commands, guards, prompt section,
   output and effects. One that fails to be added costs only itself, everything it had registered
   undone;
@@ -29,16 +30,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from wica import Wica
-from wica.config import ConfigError, MissingSecretError
+from wica.config import ConfigError, MissingSecretError, WicaConfig
 
 from wica_interaction.capability import BuildContext
+from wica_interaction.embodiment import Embodiment
+from wica_interaction.external_agent import ExternalAgentContext
 
 if TYPE_CHECKING:
-    from wica.config import WicaConfig
-
     from wica_interaction.capability import Capability, Deliver
-    from wica_interaction.config import WicaInteractionConfig
-    from wica_interaction.embodiment import Embodiment, Voice
+    from wica_interaction.config import AgentDefinition, WicaInteractionConfig
+    from wica_interaction.embodiment import Voice
+    from wica_interaction.external_agent import AgentSetup, ExternalAgent
     from wica_interaction.latency import EffectStart, LatencyCollector
 
 logger = logging.getLogger(__name__)
@@ -72,6 +74,11 @@ class Session:
         self._thread.start()
         self.embodiment: Embodiment | None = None
         self.wica: Wica | None = None
+        # The external agent, when the config names one (specs/external-agent.md); `wica` then holds the
+        # World and the agent Events, with no agent of its own.
+        self.external_agent: ExternalAgent | None = None
+        # The capability types the external agent does the job of: held, for `requires`.
+        self._stands_for: tuple[str, ...] = ()
         self.latency = latency
         self.missing: list[str] = []
         self._added: list[Added] = []
@@ -117,13 +124,23 @@ class Session:
         session.enter(body)
         built = session._build(config, skip=failed)
 
-        # The agent: its persona, read here; then each capability added, which wires it.
+        # The agent: its persona, read here; then each capability added, which wires it. An external
+        # agent's own capabilities come first (specs/external-agent.md, "The session").
         try:
             persona = _read_persona(config.persona_file)
         except ConfigError as exc:
             session.missing.append(f"Agent: {exc}")
         else:
-            session.init_agent(config.wica, persona=persona)
+            if config.agent is not None:
+                session.init_external_agent(
+                    config.agent, persona=persona, base_dir=config.base_dir
+                )
+            else:
+                session.init_agent(config.wica, persona=persona)
+        if session.external_agent is not None:
+            built = [
+                (f"agent.{c.name}", c) for c in session.external_agent.capabilities()
+            ] + built
         for section, capability in built:
             session.add(capability, section=section)
         return session
@@ -219,6 +236,59 @@ class Session:
             self.latency.attach(wica)
         return True
 
+    def init_external_agent(
+        self, definition: AgentDefinition, *, persona: str = "", base_dir: str = ""
+    ) -> bool:
+        """Build the external agent *definition* names (specs/external-agent.md, "The session"): a ``Wica``
+        with no agent of its own on the session's loop (the World, the agent Events), then the
+        agent over it through its class's ``from_definition``, its persona set, the latency
+        collector attached to the ``Wica``. Any failure is one ``Agent: …`` line and no agent;
+        returns whether the agent was built."""
+        try:
+            wica = Wica.init(WicaConfig(), loop=self.loop)
+        except (ConfigError, ImportError) as exc:
+            self.missing.append(f"Agent: {exc}")
+            return False
+        context = ExternalAgentContext(
+            wica=wica,
+            embodiment=self.embodiment
+            if self.embodiment is not None
+            else Embodiment("no body"),
+            loop=self.loop,
+            latency=self.latency,
+            base_dir=base_dir,
+        )
+        try:
+            agent = definition.type.from_definition(definition.settings, context)
+            if persona:
+                agent.set_persona_prompt(persona)
+        except Exception as exc:  # noqa: BLE001 - an agent that cannot be built degrades
+            wica.close()
+            self.missing.append(f"Agent: {exc}")
+            return False
+        self.wica = wica
+        self.external_agent = agent
+        self._stands_for = definition.type.stands_for(definition.settings)
+        if self.latency is not None:
+            self.latency.attach(wica)
+        return True
+
+    def _setup(self) -> AgentSetup:
+        """What `add` wires a capability into: the external agent, else WICA's."""
+        if self.external_agent is not None:
+            return self.external_agent
+        assert self.wica is not None
+        return self.wica
+
+    @property
+    def output_command_name(self) -> str | None:
+        """The name of the output Command the agent was given, ``None`` without one."""
+        if self.external_agent is not None:
+            return self.external_agent.output_command_name
+        if self.wica is not None and self.wica.agent is not None:
+            return self.wica.agent.output_command_name
+        return None
+
     def add(self, capability: Capability, *, section: str | None = None) -> bool:
         """Add *capability*, wired at once (specs/session.md, "The session"): its entries, its
         Commands, its guards, its prompt section (named *section*, else after the capability), its
@@ -243,6 +313,7 @@ class Session:
             return True
 
         world = wica.world
+        setup = self._setup()
         keys: list[str] = []
         commands: list[str] = []
         guards: list[str] = []
@@ -259,29 +330,29 @@ class Session:
                 )
                 keys.append(entry.key)
             for command in capability.commands:
-                wica.register_command(command)
+                setup.register_command(command)
                 commands.append(_command_name(command))
             for index, guard in enumerate(capability.guards):
                 guard_name = f"{name}:{index}"
-                wica.add_response_guard(guard, name=guard_name)
+                setup.add_response_guard(guard, name=guard_name)
                 guards.append(guard_name)
             # Its instructions are a prompt section of its own, added only once the rest is in: a
             # capability refused teaches the model nothing.
             # It is the last step that can raise, so nothing undoes it.
             if capability.instructions.strip():
-                wica.add_prompt_section(section or name, capability.instructions)
+                setup.add_prompt_section(section or name, capability.instructions)
         except ValueError as exc:
             for guard_name in guards:
-                wica.remove_response_guard(guard_name)
+                setup.remove_response_guard(guard_name)
             for command_name in commands:
-                wica.unregister_command(command_name)
+                setup.unregister_command(command_name)
             for key in keys:
                 world.unregister(key)
             self.missing.append(f"{name}: {exc}")
             return False
 
         if voice is not None:
-            wica.set_output_command(voice)
+            setup.set_output_command(voice)
         self._take_output(voice, name)
         self._added.append(
             Added(capability, self._deliver(wica, name, frozenset(keys)))
@@ -292,7 +363,7 @@ class Session:
         self._effects.update(capability.effects)
         if self.latency is not None:
             self.latency.set_effects(
-                self._effects, output_command=wica.agent.output_command_name
+                self._effects, output_command=self.output_command_name
             )
         if self._started:
             # Added to a running session: its producer starts now, as `start()` would have.
@@ -325,7 +396,9 @@ class Session:
     # --- What the session holds ------------------------------------------------------------------
 
     def _names(self) -> set[str]:
-        return {a.capability.name for a in self._added}
+        """What the session holds, for `requires`: the capabilities added, and the types the
+        external agent does the job of (specs/external-agent.md, "The config")."""
+        return {a.capability.name for a in self._added} | set(self._stands_for)
 
     @property
     def capabilities(self) -> tuple[Added, ...]:
@@ -364,6 +437,14 @@ class Session:
         if self.wica is None or self._closed:
             return
         self.wica.start()
+        agent = self.external_agent
+        if agent is not None:
+            try:
+                asyncio.run_coroutine_threadsafe(agent.start(), self.loop).result()
+            except Exception as exc:  # noqa: BLE001 - the session runs on, without an agent
+                self.missing.append(f"Agent: {exc}")
+                self.wica.stop()
+                return
         self._started = True
         for added in self._added:
             self._start_producer(added)
@@ -389,6 +470,8 @@ class Session:
         if self._closed:
             return
         self._closed = True
+        if self.external_agent is not None and self._started:
+            self._run_bounded(self.external_agent.stop(), step="agent.stop")
         if self.wica is not None:
             try:
                 self.wica.close()

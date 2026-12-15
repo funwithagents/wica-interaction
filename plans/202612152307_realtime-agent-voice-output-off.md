@@ -4,12 +4,12 @@
 
 Implements `specs/realtime-agent.md` up to step 1 of its "Order of building", and step 2 as a run: the `realtime` agent type with voice output **off**, on the computer body, then on the Reachy Mini in its simulator. It leaves out voice output on (raw audio on a body's speaker), Commands taken while running, reconnection and dictation.
 
-**Not to start before** `specs/realtime-agent.md` is `Stable` and the plan `202612152306_agent-of-another-type.md` is `Done`.
+**Not to start before** `specs/realtime-agent.md` is `Stable` and the plan `202612152306_external-agent.md` is `Done`.
 
 ## Scope
 
 - `src/wica_interaction/agents/__init__.py`, `agents/realtime/` — new: `agent.py`, `config.py`, `engine.py`, `connection.py`, `huggingface.py`, `playback.py`, `judge.py`, `audio.py`
-- The `speech_input` entry's definition — moved from `capabilities/hearing/capability.py` to the core, shared by `hearing` and the agent (`speech_input.py`; settled in `specs/agent.md`)
+- The `speech_input` entry's definition — moved from `capabilities/hearing/capability.py` to the core, shared by `hearing` and the agent (`speech_input.py`; settled in `specs/external-agent.md`)
 - `pyproject.toml` — the `realtime` extra (`websockets`, `httpx`), the `realtime` entry in `wica_interaction.agents`
 - `config.computer-realtime.example.json` — a computer with a `realtime` agent and `speech`; one field per line
 - `tests/agents/realtime/` — the scripted server and one test module per source module

@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 import scenarios
 from person import NAOQI_PERSON
-from support import E2E
+from support import E2E, agent_of
 
 
 def test_startup(naoqi: E2E, naoqi_target: Any) -> None:
@@ -23,7 +23,7 @@ def test_startup(naoqi: E2E, naoqi_target: Any) -> None:
     # The body is the robot the sim runs, as the robot itself reports it.
     robot = naoqi_target.robot
     assert naoqi.system.wica is not None
-    names = set(naoqi.system.wica.agent.commands)
+    names = set(agent_of(naoqi.system.wica).commands)
     assert naoqi.system.display_name == {"nao": "Nao", "pepper": "Pepper"}[robot]
     assert ("sit_down" in names) == (robot == "nao"), sorted(names)
 

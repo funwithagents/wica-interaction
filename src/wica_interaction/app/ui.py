@@ -56,6 +56,7 @@ if TYPE_CHECKING:
 
     from wica_interaction.app.system import AppSystem
     from wica_interaction.latency import LatencyCollector, ReactionRecord
+    from wica_interaction.session import Session
 
 logger = logging.getLogger(__name__)
 
@@ -435,6 +436,13 @@ _PARTS = ("glance", "timeline", "summary", "table", "waterfall")
 # --- Layout ------------------------------------------------------------------------------------
 
 
+def agent_line(session: Session | None) -> str:
+    """Which agent runs when it is not WICA's own, for the page (specs/external-agent.md, "The
+    page"); empty otherwise: the page looks as it did."""
+    external = session.external_agent if session is not None else None
+    return f"Agent: `{external.type_name}`" if external is not None else ""
+
+
 def build_ui(system: AppSystem) -> gr.Blocks:
     """Assemble the page over an already-built (not yet wired, not yet started) system: Conversation
     + ASR as the main surface, World + Reaction behind a debug toggle, a banner for any missing
@@ -448,8 +456,15 @@ def build_ui(system: AppSystem) -> gr.Blocks:
     # exist (it does: build_system ran first). One hook for both, so transcript items and reaction
     # labels read alike.
     display = entry_display(system)
-    transcript = TranscriptLog(wica, display)
-    reactions = ReactionLog(wica, display)
+    # The voice's name, read live from whichever agent runs: a `Wica` with an external agent has no
+    # agent of its own to read it from (specs/external-agent.md, "The page").
+    session = system.session
+
+    def voice_name() -> str | None:
+        return session.output_command_name if session is not None else None
+
+    transcript = TranscriptLog(wica, display, output_command_name=voice_name)
+    reactions = ReactionLog(wica, display, output_command_name=voice_name)
     if system.latency is not None:
         # The table's "heard / seen" reads like the transcript's labels.
         system.latency.describe = lambda entry: _label(display, entry)
@@ -485,6 +500,9 @@ def build_ui(system: AppSystem) -> gr.Blocks:
     )
     with gr.Blocks(title=title) as demo:
         gr.Markdown(heading)
+        runs = agent_line(session)
+        if runs:
+            gr.Markdown(runs)
         if system.missing:
             items = "\n".join(f"> - {html.escape(m)}" for m in system.missing)
             gr.Markdown(

@@ -27,7 +27,7 @@ tests:
 
 ## Purpose
 
-The realtime agent is an external agent ([agent.md](agent.md)), `RealtimeAgent`: the model does not run in this process. It lives in a session on a server that speaks the **OpenAI Realtime protocol**, which also recognises speech and may synthesise it. WICA keeps the World and the Commands. The agent is the adapter between the two:
+The realtime agent is an external agent ([external-agent.md](external-agent.md)), `RealtimeAgent`: the model does not run in this process. It lives in a session on a server that speaks the **OpenAI Realtime protocol**, which also recognises speech and may synthesise it. WICA keeps the World and the Commands. The agent is the adapter between the two:
 
 - it renders the World into the session;
 - it sends the microphone's audio, and writes what the person said into the World;
@@ -47,7 +47,7 @@ Most of this design was run as a prototype, against Hugging Face's speech-to-spe
 - **The agent hears by itself.** It needs the `microphone` slot and stands for `hearing` in both modes. With voice output on it also needs `speaker` and stands for `speech`.
 - **A World event can cut a reply that is still being generated**, through a second, short model call: the interrupt judge.
 - **The agent emits WICA's agent Events**, so the page's panels and the latency view show it as they show WICA's own agent.
-- **No response guards.** Nothing stands between the model and what is said; a capability carrying a guard is refused ([agent.md](agent.md), "The interface the session calls").
+- **No response guards.** Nothing stands between the model and what is said; a capability carrying a guard is refused ([external-agent.md](external-agent.md), "The interface the session calls").
 
 ## From the World to the session
 

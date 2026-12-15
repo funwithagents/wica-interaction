@@ -252,6 +252,10 @@ The page is the process's shell in this step: there is always one, so `page` is 
 
 **The fallback output.** When no activated capability has an `output`, `page` supplies one: a `say` that plays nothing, answers `"OK"` (or the empty-text error for a tag with nothing in it), and whose description says the replies are shown as text. The "Your replies are shown as text" section comes with it, saying how to write to be read; like "How you speak", it does not name the tag, which WICA's primer teaches. So the `<say>` tag is still taught and the replies show on the page, on any body. A body that has a voice but failed to build it is not this case: its `speech` is there and answers with the TTS error ([embodiment.md](embodiment.md), "A voice that failed to build stays wired").
 
+## With an external agent
+
+A capability is added the same way when the agent is an external one ([external-agent.md](external-agent.md)): its entries go to WICA's World, the rest to the agent. What the agent cannot take (a response guard, for one with none) refuses the capability, its line in `missing`. Its `requires` counts the capability types the agent does the job of.
+
 ## Lifecycle
 
 `build_system` walks one list instead of naming each bundle, on a `Session` ([session.md](session.md)), which does the registering and the wiring as each capability is added:

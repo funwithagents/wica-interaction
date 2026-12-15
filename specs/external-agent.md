@@ -1,19 +1,20 @@
 ---
 code:
-  - src/wica_interaction/agent.py
+  - src/wica_interaction/external_agent.py
   - src/wica_interaction/session.py
   - src/wica_interaction/registry.py
   - src/wica_interaction/config.py
+  - src/wica_interaction/app/ui.py
 tests:
-  - tests/test_agent.py
+  - tests/test_external_agent.py
   - tests/test_session.py
   - tests/test_registry.py
   - tests/test_config.py
 ---
 
-# Agent
+# External agent
 
-**Status:** Stable
+**Status:** Implemented
 
 ## Purpose
 
@@ -37,7 +38,7 @@ Nothing changes for a config that names no other agent.
 ## The interface the session calls
 
 ```python
-# src/wica_interaction/agent.py
+# src/wica_interaction/external_agent.py
 class AgentSetup(Protocol):
     """What the session calls on its agent. `Wica` satisfies it; so does `ExternalAgent`."""
 
@@ -47,7 +48,9 @@ class AgentSetup(Protocol):
     def add_prompt_section(self, name: str, text: str) -> None: ...
     def update_prompt_section(self, name: str, text: str) -> None: ...
     def remove_prompt_section(self, name: str) -> None: ...
-    def add_response_guard(self, guard: ResponseGuard, *, name: str | None = None) -> None: ...
+    def add_response_guard(
+        self, guard: ResponseGuard, *, name: str | None = None
+    ) -> None: ...
     def remove_response_guard(self, name: str) -> None: ...
     def set_output_command(self, fn: Callable[..., Any] | Command | None) -> None: ...
 ```
@@ -71,14 +74,18 @@ class ExternalAgent:
     @classmethod
     def stands_for(cls, settings: Any) -> tuple[str, ...]: ...  # capability type names
     @classmethod
-    def from_definition(cls, settings: Any, context: ExternalAgentContext) -> ExternalAgent: ...
+    def from_definition(
+        cls, settings: Any, context: ExternalAgentContext
+    ) -> ExternalAgent: ...
 
     # --- the AgentSetup calls, each raising ValueError unless overridden ---
 
     # --- what the session reads and drives ---
     @property
     def output_command_name(self) -> str | None: ...
-    def capabilities(self) -> Sequence[Capability]: ...  # what it brings; empty by default
+    def capabilities(
+        self,
+    ) -> Sequence[Capability]: ...  # what it brings; empty by default
     async def start(self) -> None: ...
     async def stop(self) -> None: ...
     def error(self) -> str | None: ...  # why it stopped by itself; None while healthy
@@ -101,7 +108,7 @@ class ExternalAgentContext:
 - **`capabilities()`** is what the agent brings for the session to add like any other: the realtime agent brings the `speech_input` entry it writes what it heard to. The session adds them first, before the body's, under `agent.<name>`.
 - **`start()` and `stop()`** run on the session's loop. `start()` raising is an `Agent: <why>` line, and the session then runs as it does without an agent.
 - **The agent Events are the agent's to emit**, on `context.wica` (`on_agent_trigger`, `on_agent_command`, `on_agent_reaction_ended` and the others), with WICA's records. What the page and the latency view read is then the same whichever agent runs. An agent emits those that mean something for it.
-- **`error()`** is how a session that ended by itself (the server closed it) is said on the page, as a device's `error` is.
+- **`error()`** says why an agent stopped by itself (the server closed its session), as a device's `error` does. The page shows it once an agent can stop by itself: the realtime agent's plan.
 
 ## The config
 
@@ -159,10 +166,12 @@ Rules added to [configuration.md](configuration.md), "Rules":
 
 ```python
 class Session:
-    wica: Wica | None       # always the World's owner, when the agent could be built
+    wica: Wica | None  # always the World's owner, when the agent could be built
     external_agent: ExternalAgent | None  # None with WICA's own
 
-    def init_agent(self, config: WicaConfig, *, persona: str = "") -> bool: ...  # unchanged
+    def init_agent(
+        self, config: WicaConfig, *, persona: str = ""
+    ) -> bool: ...  # unchanged
     def init_external_agent(
         self, definition: AgentDefinition, *, persona: str = "", base_dir: str = ""
     ) -> bool: ...
@@ -180,12 +189,12 @@ class Session:
 
 - **The World, conversation and reaction panels and the latency view keep reading `session.wica`.** They show what the agent emits on its Events.
 - **The panels are given the output Command's name** (`output_command_name=`, a callable reading the session's), since a `Wica` without an agent has none to read.
-- **The page says which agent runs**, next to the body's name: the type name, or WICA's provider and model.
+- **The page says when an external agent runs**, under its heading, by the agent's type. With WICA's own the page is unchanged.
 - An agent may expose parts for the page as attributes, as a capability does (the realtime agent's mutable microphone, for the mute button).
 
 ## What changes in the other specs
 
-Applied to each, with its status set to `Updated`, when this spec is `Stable`.
+Applied with the plan that built this spec (`202612152306_external-agent.md`).
 
 | Spec | Change |
 |---|---|
@@ -219,7 +228,7 @@ Fast tier, with a fake agent type added to a registry from code (`tests/fakes.py
   - the agent's own capabilities added first;
   - `start` and `close` in order; a `start()` that raises is one line and no producer starts;
   - a config with `wica.agent` builds what it built before, every existing test unchanged.
-- **Layout** (`tests/test_layout.py`): an agent package imports only the core.
+- **Layout** (`tests/test_layout.py`): an agent package imports only the core; added with the first one, the realtime agent.
 
 ## Open questions
 

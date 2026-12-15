@@ -226,6 +226,8 @@ class BuildContext:
 - **A capability that can do without a device** declares no need for it and looks it up itself, `context.embodiment.devices.get("plotter")`.
 - **A capability written for a body type needs the body, not a slot.** Its class declares `embodiment`, it takes the body with `context.embodiment_of(kind)`, and it is added to that body ([capability.md](capability.md), "Capabilities bound to a body"). It may declare slots as well.
 
+**An external agent needs slots too**, read from its settings (`needs`), and does the job of capability types (`stands_for`): checked when the file loads the same way ([external-agent.md](external-agent.md), "The config").
+
 ## `speech`
 
 ```json

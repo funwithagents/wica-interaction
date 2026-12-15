@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from asr_engine.config import ASREngineConfig
 
+from tests.fakes import agent_config_of
 from wica_interaction.capabilities.hand_signs.capability import HandSignsConfig
 from wica_interaction.capability import BuildContext, Capability, ParseContext
 from wica_interaction.config import (
@@ -193,7 +194,7 @@ def test_a_computer_file_loads_its_body_and_capabilities_in_activated_order(
 ) -> None:
     cfg = _load(tmp_path, _computer_file())
 
-    assert cfg.wica.agent.provider == "anthropic"
+    assert agent_config_of(cfg.wica).provider == "anthropic"
     assert isinstance(cfg.body, ComputerConfig) and cfg.body.name == "laptop"
     # The computer provides devices only: every capability is a definition.
     assert cfg.body.capabilities == () and cfg.set_aside == ()
@@ -262,7 +263,7 @@ def test_loads_with_credentials_unset(
     for var in ("WICA_ANTHROPIC_API_KEY", "DEEPGRAM_API_KEY"):
         monkeypatch.delenv(var, raising=False)
     cfg = _load(tmp_path, _computer_file())
-    assert cfg.wica.agent.api_key_env == "WICA_ANTHROPIC_API_KEY"
+    assert agent_config_of(cfg.wica).api_key_env == "WICA_ANTHROPIC_API_KEY"
 
 
 def test_a_librarys_field_error_propagates_unchanged(tmp_path: Path) -> None:

@@ -110,6 +110,10 @@ A button in the ASR panel mutes what the agent hears ([asr-bridge.md](asr-bridge
 
 While muted, the ASR status line reads **"🔇 Muted: the agent hears nothing until you unmute"** ahead of the voice-activity line, which then shows "no speech". A capture error is reported ahead of the mute: a dead microphone is the more urgent fact. The button is shown only when `AppSystem.mic` is set: not without `hearing`.
 
+### With an external agent
+
+The conversation and reaction panels are given the voice's name (`output_command_name=`), read from the session, since a `Wica` with an external agent has no agent of its own to read it from. The page says when an external agent runs, under its heading, by its type ([external-agent.md](external-agent.md), "The page").
+
 ## Typed-text input
 
 A text box under the camera, **always visible**, is the app's keyboard hatch into the agent: the `page` capability's input ([capability.md](capability.md), "`page`"). Submitting it writes the text to `typed_input` through the page's own `deliver`, guarded on a running agent: input before `start()` or after teardown, or with no agent, is dropped, not raised. It triggers one reasoning step like a closed ASR segment and shows in the transcript as `⌨️ "<text>"`. It needs neither the ASR engine nor an ASR key, so it is the path by which the app stays useful with only the agent key set, and the only way in without `hearing`. An **empty or whitespace line is ignored**. It shares the one-call-at-a-time limit with spoken input. `typed_input` is registered with `triggers_llm_call=True` and no trigger condition, so repeating the same text triggers again.

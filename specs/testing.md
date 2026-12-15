@@ -41,6 +41,8 @@ The `tests/` tier mirrors `src/wica_interaction/`: `test_<module>.py` for each s
 - **Drive the public API like a real caller.** Prefer exercising the public surface the way a consumer would over reaching into internals; assert on the observable result.
 - **In the e2e tier, assert on behavior, not exact output.** Real service responses vary run to run, so a live test asserts a robust property ("a non-empty result came back", "the side effect happened"), never a specific string.
 
+**An external agent** is tested over `FakeExternalAgent` (`tests/fakes.py`), a type added to a registry from code that records what the session gives it ([external-agent.md](external-agent.md), "Testing").
+
 ## Test isolation
 
 If the package holds process-global or singleton state, both tiers carry an identical autouse fixture (in each tier's `conftest.py`) that resets it before and after every test, so no state — or background timers/threads — leaks across tests. The fixture is duplicated rather than shared because `tests-e2e/` isn't a package that imports from `tests/`, and it's only a few lines.

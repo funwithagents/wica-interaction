@@ -16,14 +16,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+import wica.agent as wica_agent
 from asr_engine.audio import AudioFormat, AudioSource
 from asr_engine.config import ASREngineConfig
 from asr_engine.vad.gate import VadState
 from tts_engine.config import TTSEngineConfig
 from tts_engine.modules.base import TTSError
 from vision_modules import Frame
-from wica import Command, Content, OutputStream, TextPart
-from wica.config import WicaConfig
+from wica import AgentConfig, Command, Content, OutputStream, TextPart, Wica, WicaConfig
 
 from wica_interaction.capabilities.hand_signs.capability import (
     HandSignsCapability,
@@ -33,7 +33,11 @@ from wica_interaction.capabilities.hand_signs.gesture_input import GestureModels
 from wica_interaction.capabilities.hearing.capability import HearingCapability
 from wica_interaction.capabilities.speech.capability import SpeechCapability
 from wica_interaction.capability import Capability
-from wica_interaction.config import CapabilityDefinition, WicaInteractionConfig
+from wica_interaction.config import (
+    AgentDefinition,
+    CapabilityDefinition,
+    WicaInteractionConfig,
+)
 from wica_interaction.device import (
     CameraDevice,
     CameraFeed,
@@ -42,6 +46,7 @@ from wica_interaction.device import (
     SpeakerDevice,
 )
 from wica_interaction.embodiment import Deliver, Embodiment, EmbodimentView, InputEntry
+from wica_interaction.external_agent import ExternalAgent, ExternalAgentContext
 from wica_interaction.latency import EffectStart
 
 
@@ -662,6 +667,7 @@ def app_config(
     extra: Sequence[tuple[str, type[Capability], Any]] = (),
     persona: str | None = "You are a test double.",
     persona_path: str | None = None,
+    agent: AgentDefinition | None = None,
 ) -> WicaInteractionConfig:
     """The `WicaInteractionConfig` a lifecycle test builds the system from: *wica*; *body*'s capabilities
     activated, in its order; then the app's, in order `speech` (when given, over *tts*, a fresh
@@ -697,6 +703,7 @@ def app_config(
         persona_file=persona_path
         if persona_path is not None
         else (persona_file(persona) if persona is not None else None),
+        agent=agent,
     )
 
 
@@ -709,3 +716,149 @@ def utterance(*pieces: str, close: bool = True) -> OutputStream:
     if close:
         stream.close()
     return stream
+
+
+def agent_of(wica: Wica) -> wica_agent.Agent:
+    """The agent of a `Wica` built with one: narrowed, since a `Wica` may have none
+    (specs/external-agent.md)."""
+    assert wica.agent is not None, "this Wica was built without an agent"
+    return wica.agent
+
+
+def agent_config_of(config: WicaConfig) -> AgentConfig:
+    """The `agent` block of a WICA config that has one: narrowed, since the block is optional."""
+    assert config.agent is not None, "this WICA config has no agent block"
+    return config.agent
+
+
+# --- An external agent (specs/external-agent.md, "Testing") ---------------------------------------
+
+_KINDS: dict[str, type[Device]] = {
+    "microphone": MicrophoneDevice,
+    "camera": CameraDevice,
+    "speaker": SpeakerDevice,
+}
+FAKE_AGENT_SETTINGS = frozenset({"needs", "stands_for", "fail_start", "fail_build"})
+
+
+@dataclass(frozen=True)
+class FakeAgentSettings:
+    """What `FakeExternalAgent.parse` returns: the slots it needs, the capability types it does the
+    job of, and whether building or starting it fails."""
+
+    needs: tuple[str, ...] = ()
+    stands_for: tuple[str, ...] = ()
+    fail_start: bool = False
+    fail_build: bool = False
+
+
+class FakeExternalAgent(ExternalAgent):
+    """An external agent that records what the session gives it: its Commands, persona, prompt
+    sections and output Command, its devices, and `start`/`stop` in `log`. It has no response
+    guards, so the base class refuses one. It brings one capability, `heard`, holding the
+    `agent_heard` entry."""
+
+    type_name = "fake_agent"
+
+    def __init__(
+        self, settings: FakeAgentSettings, context: ExternalAgentContext
+    ) -> None:
+        self.settings = settings
+        self.wica = context.wica
+        self.devices = {
+            slot: context.device(slot, _KINDS[slot]) for slot in settings.needs
+        }
+        self.commands: dict[str, Any] = {}
+        self.persona = ""
+        self.sections: dict[str, str] = {}
+        self.output: Any = None
+        self.log: list[str] = []
+
+    @classmethod
+    def parse(cls, settings: Mapping[str, Any], context: Any) -> FakeAgentSettings:
+        unknown = sorted(set(settings) - FAKE_AGENT_SETTINGS)
+        if unknown:
+            raise ValueError(f"unknown key(s): {', '.join(unknown)}")
+        return FakeAgentSettings(
+            needs=tuple(settings.get("needs", ())),
+            stands_for=tuple(settings.get("stands_for", ())),
+            fail_start=bool(settings.get("fail_start", False)),
+            fail_build=bool(settings.get("fail_build", False)),
+        )
+
+    @classmethod
+    def needs(cls, settings: FakeAgentSettings) -> Mapping[str, type[Device]]:
+        return {slot: _KINDS[slot] for slot in settings.needs}
+
+    @classmethod
+    def stands_for(cls, settings: FakeAgentSettings) -> tuple[str, ...]:
+        return settings.stands_for
+
+    @classmethod
+    def from_definition(
+        cls, settings: FakeAgentSettings, context: ExternalAgentContext
+    ) -> FakeExternalAgent:
+        if settings.fail_build:
+            raise RuntimeError("no server to reach")
+        return cls(settings, context)
+
+    def register_command(self, fn: Callable[..., Any] | Command) -> None:
+        name = fn.name if isinstance(fn, Command) else fn.__name__
+        if name in self.commands:
+            raise ValueError(f"a Command named {name!r} is already registered")
+        self.commands[name] = fn
+
+    def unregister_command(self, name: str) -> None:
+        if self.commands.pop(name, None) is None:
+            raise ValueError(f"no Command named {name!r}")
+
+    def set_persona_prompt(self, text: str) -> None:
+        self.persona = text
+
+    def add_prompt_section(self, name: str, text: str) -> None:
+        if name in self.sections:
+            raise ValueError(f"a prompt section named {name!r} is already there")
+        self.sections[name] = text
+
+    def update_prompt_section(self, name: str, text: str) -> None:
+        self.sections[name] = text
+
+    def remove_prompt_section(self, name: str) -> None:
+        del self.sections[name]
+
+    def set_output_command(self, fn: Callable[..., Any] | Command | None) -> None:
+        self.output = fn
+
+    @property
+    def output_command_name(self) -> str | None:
+        if self.output is None:
+            return None
+        return (
+            self.output.name
+            if isinstance(self.output, Command)
+            else self.output.__name__
+        )
+
+    def capabilities(self) -> Sequence[Capability]:
+        return [
+            Capability(
+                "heard",
+                "What the fake agent heard",
+                entries=[InputEntry("agent_heard", str, _rendered)],
+            )
+        ]
+
+    async def start(self) -> None:
+        if self.settings.fail_start:
+            raise RuntimeError("the server refused the session")
+        self.log.append("start")
+
+    async def stop(self) -> None:
+        self.log.append("stop")
+
+
+def fake_agent(**settings: Any) -> AgentDefinition:
+    """The config's agent definition for a `FakeExternalAgent` with *settings*."""
+    return AgentDefinition(
+        "fake_agent", FakeExternalAgent, FakeExternalAgent.parse(settings, None)
+    )
