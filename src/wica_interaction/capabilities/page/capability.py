@@ -6,8 +6,8 @@ app always and is never listed in the config; another app with a page of its own
 - **Typed text**: the typed-text box writes ``typed_input``, the page's own one-shot input, so a
   typed line is never told to the model as heard.
 - **The fallback output**: when no activated capability carries an output Command (no ``speech``),
-  a ``say`` that plays nothing, so the ``<say>`` tag is still taught and the replies are read on the
-  page, whatever the body.
+  a ``say`` that plays nothing, so the model still has a way to address the person (WICA teaches
+  it) and the replies are read on the page, whatever the body.
 """
 
 from __future__ import annotations
@@ -38,10 +38,10 @@ out loud."""
 # are read.
 TEXT_ONLY_SECTION = """## Your replies are shown as text
 
-You have no voice here. The person still talks to you out loud, but what you write \
-inside a `<say>…</say>` tag is shown to them as text on their screen, not spoken. Write it to be \
-read: keep it short and plain, with no headings, bullet points or code blocks, and write numbers \
-and times the usual written way ("3:20 PM")."""
+You have no voice here. The person still talks to you out loud, but what you say to them is \
+shown as text on their screen, not spoken. Write it to be read: keep it short and plain, with no \
+headings, bullet points or code blocks, and write numbers and times the usual written way \
+("3:20 PM")."""
 
 
 def _typed_input(value: Any, previous: Any) -> Content:
@@ -55,8 +55,8 @@ def _typed_input(value: Any, previous: Any) -> Content:
 class TextVoice:
     """The output Command when no capability has a voice: a ``say`` that speaks nothing. The page
     already shows what the agent set out to say, from the Command's own text. Its own class because
-    the Command's name is the tag the model writes and its docstring is what the model is taught
-    about it, which must not say "spoken aloud"."""
+    its docstring is what WICA tells the model the output Command does, which must not say "spoken
+    aloud"."""
 
     async def say(self, text: OutputStream) -> str:
         """Your replies to the user: shown as text on their screen. Nothing is spoken aloud."""

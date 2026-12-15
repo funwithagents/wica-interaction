@@ -61,7 +61,7 @@ The system prompt the model reads is composed once, before the agent starts, in 
 
 1. **The persona file** named by `persona_file` ([configuration.md](configuration.md#persona_file-who-the-agent-is)), verbatim: `prompts/computer.md` or `prompts/reachy.md`.
 2. **Each activated capability's section**, the body's first, in the order of `activated` ([configuration.md](configuration.md#activated-what-runs)); the templates give, on the robot in this order, and on the computer with "How you speak" first since its `speech` is the first definition activated:
-   - **"How you speak"** (`speech`): everything the person hears goes through `say`, written as a `<say>` tag, played through the computer's speakers or out of the robot's speaker; text outside the tag is never heard; short replies made to be heard; the choice not to react.
+   - **"How you speak"** (`speech`): what is said is heard, not read, played through the computer's speakers or out of the robot's speaker; short replies in plain spoken language, numbers spelled out. It does not name the `<say>` tag: WICA's primer (4, below) teaches that.
    - **"How you move"** (the robot's `robot_control`): emotions kept for a real moment, the motors assumed on, no narrating; then **"Your emotions"**, every emotion the robot's library holds, read once from the bridge when the session opened. When the library could not be read, "Your emotions" is absent and the banner says `Robot: emotions unavailable`.
    - **"The people around you"** (`people`): what the four people entries say, that a number is never said aloud, that arrivals and departures may be met or let pass.
    - **"Following a person"** (`tracking`): how to follow someone with `start_tracking` and `stop_tracking`, whom, and when to stop.

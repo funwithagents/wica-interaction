@@ -64,14 +64,18 @@ def _say(capability: SpeechCapability, *pieces: str) -> str:
 # --- The capability -------------------------------------------------------------------------------
 
 
-def test_speech_is_the_voice_and_teaches_how_to_use_it() -> None:
+def test_speech_is_the_voice_and_says_how_to_speak_to_be_heard() -> None:
     capability = _speech()
 
     assert capability.name == "speech"
     assert capability.output is capability.voice
     assert capability.commands == () and capability.entries == ()
     assert capability.instructions.startswith("## How you speak")
-    assert "<say>…</say>" in capability.instructions
+    assert "spoken aloud" in capability.instructions
+    # The mechanism (a tag, or a tool call) is WICA's primer's: the section never names it, so it
+    # cannot contradict the primer whichever way the output Command is bound.
+    assert "<say>" not in capability.instructions
+    assert "tag" not in capability.instructions
     # Where the voice comes out is the speaker's to say, to the model as well.
     assert "through the fake speaker" in capability.instructions
     assert "through the fake speaker" in (capability.voice.__doc__ or "")

@@ -43,6 +43,7 @@ def test_without_another_output_the_page_is_the_voice_and_says_its_replies_are_r
     doc = voice.__doc__ or ""
     assert "text" in doc and "spoken aloud to the user" not in doc  # read, not heard
     assert TEXT_ONLY_SECTION in page.instructions
+    assert "<say>" not in TEXT_ONLY_SECTION and "tag" not in TEXT_ONLY_SECTION
     assert (
         asyncio.run(asyncio.wait_for(voice(utterance("hello", " there")), 2.0)) == "OK"
     )

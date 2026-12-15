@@ -4,7 +4,7 @@ what the model wrote into text a voice can say.
 In the core because two areas use it: the ``speech`` capability and a body with a voice of its own
 (specs/project.md, "Layout").
 
-What reaches a TTS is sayable: a ``<say>`` tag's body cleaned into text a voice can say.
+What reaches a TTS is sayable: what the model wrote for its voice, cleaned into text a voice can say.
 
 A model sometimes writes what no voice can say — ellipsis runs over blank lines, tag fragments,
 Markdown, emoji — and a TTS speaks it as noise (``tts-engine``'s sentence-by-sentence engines used to
@@ -173,11 +173,12 @@ def _log_cleaning(written: list[str], said: list[str]) -> None:
         logger.debug("say: cleaned %r into %r", before, after)
 
 
-# The `say` output Command: the model speaks by writing `<say>…</say>` in its text, and WICA calls
-# this at the tag's first words with an `OutputStream` of its body, so the voice starts speaking
-# while the model is still writing. Non-raising, "OK" on success, "TTS error: …" otherwise,
-# awaiting real playback so the output stays `running` for the duration of the speech. Its name is
-# the tag's and its docstring is what the primer teaches about the voice.
+# The `say` output Command. How the model issues it (a tag in its text, or a tool call) is WICA's
+# to teach, in its runtime primer, which also inserts this Command's docstring as what it does: so
+# the docstring says where the voice comes out, and nothing here restates the mechanism. WICA
+# calls it with an `OutputStream` of what the model wrote, from its first words, so the voice
+# starts speaking while the model is still writing. Non-raising, "OK" on success, "TTS error: …"
+# otherwise, awaiting real playback so the output stays `running` for the duration of the speech.
 Voice = Callable[[OutputStream], Awaitable[str]]
 
 # What a voice answers for a tag with nothing to say in it (empty, or only whitespace).
@@ -185,16 +186,14 @@ EMPTY_UTTERANCE = "TTS error: text must not be empty"
 
 
 def speaking_prompt_section(played: str) -> str:
-    """A body's ``speech`` instructions: how the agent speaks, *played* saying where its voice
-    comes out (``"out of the robot's speaker"``). Both bodies' voices share it
-    (specs/embodiment.md, "Member by member")."""
+    """A voice's instructions: how to speak to be heard, *played* saying where the voice comes out
+    (``"out of the robot's speaker"``). How the model addresses the person through its voice (a
+    tag, or a tool call) is not here: WICA's runtime primer teaches it, whichever way the output
+    Command is set (specs/embodiment.md, "The voice is the `speech` capability's `output`")."""
     return (
         "## How you speak\n\n"
-        f"Everything the person hears from you goes through your voice, `say`, played {played}: "
-        "**write what you want said inside a `<say>…</say>` tag in your response.** Any text "
-        "outside the tag is only private thinking; it is never heard. If you have nothing to add, "
-        "do not force a reply — you may choose not to react.\n\n"
-        "Keep replies short and natural to hear aloud: a sentence or two, plain spoken language, "
-        "no bullet points, headings, code blocks, or emoji. Spell things out the way you would "
-        'say them (say "twenty past three", not "3:20 PM").'
+        f"What you say to the person is spoken aloud, {played}: they hear it, they do not read "
+        "it. Keep replies short and natural to hear aloud: a sentence or two, plain spoken "
+        "language, no bullet points, headings, code blocks, or emoji. Spell things out the way "
+        'you would say them (say "twenty past three", not "3:20 PM").'
     )
