@@ -68,12 +68,15 @@ TRACES_ENV = "WICA_INTERACTION_TRACES"
 
 # --- The names this module reads -----------------------------------------------------------------
 
-# WICA's (wica.agent.*), the framework's own published spans.
-_WICA_REACTION = "wica.agent.reaction"
-_WICA_COMMAND = "wica.agent.command"
-_WICA_REACTION_ID = "wica.reaction_id"
-_WICA_CALL_ID = "wica.call_id"
-_WICA_COMMAND_NAME = "wica.command.name"
+# WICA's (wica.agent.*), the framework's own published spans. Public: an external agent opens the
+# same ones, under the same names and attributes, so this view reads either agent alike
+# (specs/realtime-agent.md, "What the page shows").
+WICA_TRACER = "wica"
+WICA_REACTION_SPAN = "wica.agent.reaction"
+WICA_COMMAND_SPAN = "wica.agent.command"
+WICA_REACTION_ID = "wica.reaction_id"
+WICA_CALL_ID = "wica.call_id"
+WICA_COMMAND_NAME = "wica.command.name"
 # The World entry holding a <next> note: a reaction it wakes is a follow-up of the one before.
 _NEXT_NOTE_KEY = "agent:next"
 # tts-engine's utterance (specs/utterance-timing.md there), for the `queued` flag. Not imported:
@@ -453,12 +456,12 @@ class LatencyCollector:
                 self._spans[context.span_id] = node
                 if node.parent_id is not None and node.parent_id in self._spans:
                     self._spans[node.parent_id].children.append(context.span_id)
-                if span.name == _WICA_REACTION:
-                    rid = node.attr(_WICA_REACTION_ID)
+                if span.name == WICA_REACTION_SPAN:
+                    rid = node.attr(WICA_REACTION_ID)
                     if isinstance(rid, int):
                         self._reaction_span[rid] = context.span_id
-                elif span.name == _WICA_COMMAND:
-                    call_id = node.attr(_WICA_CALL_ID)
+                elif span.name == WICA_COMMAND_SPAN:
+                    call_id = node.attr(WICA_CALL_ID)
                     if isinstance(call_id, str):
                         self._command_span[call_id] = context.span_id
                         if node.parent_id is not None:
@@ -597,7 +600,7 @@ class LatencyCollector:
             if node is None:
                 return None
             node = self._node(node.parent_id)
-            if node is None or node.name in (_WICA_REACTION, _WICA_COMMAND):
+            if node is None or node.name in (WICA_REACTION_SPAN, WICA_COMMAND_SPAN):
                 return None
             if node.name in (asr_names.SPAN_NAME, SPAN_PERCEPTION):
                 return node
@@ -927,7 +930,7 @@ class LatencyCollector:
         if trace_ is not None:
             name, started, ended = trace_.name, trace_.started_at, trace_.ended_at
         elif node is not None:
-            name = str(node.attr(_WICA_COMMAND_NAME) or "command")
+            name = str(node.attr(WICA_COMMAND_NAME) or "command")
             started, ended = _dt(node.start_ns), None
         else:
             return [], None, "", None, True

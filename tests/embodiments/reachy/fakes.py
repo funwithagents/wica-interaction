@@ -109,6 +109,11 @@ class FakeReachyMiniBridge:
     async def say(self, text: str) -> None:
         self.said.append(text)
 
+    async def play_audio_stream(self, chunks: Any, rate: int) -> None:
+        """Audio already made, played as it arrives: recorded as float32 samples, with its rate."""
+        self.audio_rate = rate
+        self.audio_played = [chunk async for chunk in chunks]
+
     async def say_stream(self, text_stream: Any) -> None:
         self.streaming = []
         async for piece in text_stream:

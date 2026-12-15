@@ -250,6 +250,10 @@ tests-e2e/
 - **Building it found a crash in the app.** On Linux, MediaPipe's first import, once the robot's GStreamer media ran, killed the process inside matplotlib's FreeType extension (a segmentation fault, or an abort). Importing it on the main thread but after the body was entered crashed the same way; importing it before the body does not. `build_system` now imports it first ([gesture-input.md](gesture-input.md), "App integration"). The tier's process imports it at session start as well: the harness's own bridge sessions (its capability probe) run GStreamer media there before any app is built.
 - **Each scenario and step is written once** (`scenarios.py`) and run by each embodiment's file on its own fixture; the emotion is the robot's alone.
 
+### The realtime agent
+
+The realtime agent's end-to-end tests ([realtime-agent.md](realtime-agent.md), "Testing") use the tier's devices with **no key**: by default each starts the fake realtime server the package ships, so they prove the wiring with no model. `tests-e2e/test_realtime.py` holds the computer's two (voice output off, the four points; on, one); `test_reachy.py` and `test_naoqi.py` hold the robots' (the Nao's on NAOqi 2.8 only). With `WICA_E2E_REALTIME_URL` set, the computer's run against that server instead. WICA's tester needs a `Wica` with an agent of its own, so these read the World and the agent Events directly (`conftest.realtime_config`, `run_realtime`). Their configs turn `mute_while_speaking` on: the fake server hears by loudness, and the room returns the app's voice.
+
 ### Skips and failures
 
 - **By default, a missing prerequisite skips**, as in the rest of the live tier: a missing key through `require_env`, a missing cable device when its first open fails, a missing sim capability through the bridge's `requires` gate. A local run with only part of the setup then passes on what it can run.

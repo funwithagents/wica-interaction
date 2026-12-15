@@ -1,6 +1,6 @@
 # The realtime agent
 
-**Status:** In progress
+**Status:** Done
 
 Implements `specs/realtime-agent.md`: the `realtime` agent type, an external agent in a package of its own, with voice output **off** (replies through the session's voice) and **on** (the server's audio through the agent's player); a speaker device on the Reachy Mini; the fake server; the end-to-end tests of both modes. It leaves out Commands taken while running, reconnection and dictation.
 
@@ -84,3 +84,10 @@ Configs, specs, docs:
 - **The Reachy's sink sits on the bridge's raw-audio playback**, whose exact call is read from the bridge when step 10 starts; if it does not fit a sink (a stream it wants whole, say), the device adapts it.
 - **Spans copied from WICA.** The agent opens spans under WICA's names. A change of those names in the framework breaks the latency view for both agents at the core's one list, where a test pins them.
 - **The size.** One package, a body device, five end-to-end tests and three templates in one pull request with the external agent's seam: large to review. The steps are ordered so that it can be cut after step 8 (voice output off, on the computer) if it has to be.
+
+## As built (16 December)
+
+- Steps 1 to 14 are built. Step 15, the runs by hand on a real speech-to-speech server, is not: no local server was at hand. A first run against OpenAI's own Realtime service follows as a spike (the spec's open question).
+- Speaker playback is a method of the core's `SpeakerDevice` (`play_stream`), which the Reachy Mini's speaker overrides, rather than the agent's own sink adapter: it is device behaviour, and any body can give it.
+- WICA's tester needs a `Wica` with an agent of its own, so the realtime end-to-end tests read the World and the agent Events directly.
+- The computer's end-to-end tests ran on a Mac with one BlackHole cable for microphone and speaker and the room's echo off; CI's runs, with the echo on and the robots' simulators, come with the pull request.

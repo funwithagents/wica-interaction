@@ -11,17 +11,20 @@ code:
   - src/wica_interaction/agents/realtime/fake_server.py
   - src/wica_interaction/speech_input.py
   - src/wica_interaction/embodiments/reachy/embodiment.py
+  - src/wica_interaction/device.py
+  - src/wica_interaction/app/system.py
+  - src/wica_interaction/app/ui.py
 tests:
   - tests/agents/realtime/test_agent.py
   - tests/agents/realtime/test_config.py
   - tests/agents/realtime/test_engine.py
-  - tests/agents/realtime/test_connection.py
   - tests/agents/realtime/test_huggingface.py
-  - tests/agents/realtime/test_playback.py
   - tests/agents/realtime/test_judge.py
   - tests/agents/realtime/test_audio.py
   - tests/agents/realtime/test_fake_server.py
   - tests/embodiments/reachy/test_embodiment.py
+  - tests/test_device.py
+  - tests/app/test_app_ui.py
   - tests-e2e/test_realtime.py
   - tests-e2e/test_reachy.py
   - tests-e2e/test_naoqi.py
@@ -29,7 +32,7 @@ tests:
 
 # Realtime agent
 
-**Status:** Stable
+**Status:** Implemented
 
 ## Purpose
 
@@ -136,9 +139,10 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 ### Voice output on: the server's voice
 
 - **Replies are audio**, 16 kHz PCM, by conversation item. **The server answers the person's speech by itself.**
-- **The agent plays them on the body's `speaker`**, with its own player:
-  - through the device's sink when it has one (`bind_rate(16000)` first). On the computer that is the echo canceller's, so the microphone's processing hears what is played; on the Reachy Mini it is the robot's own playback;
-  - else on the device's `output_device`, opened by the agent, as a voice engine does.
+- **The agent plays them on the body's `speaker`**, through the device's `play_stream` ([device.md](device.md), "A speaker plays a stream"), with its own player keeping the clock:
+  - by default through the device's sink when it has one (bound to the session's rate first). On the computer that is the echo canceller's, so the microphone's processing hears what is played;
+  - else on the device's `output_device`;
+  - on the Reachy Mini, through the robot's own playback.
 - **It plays in real time and keeps the clock.** Audio arrives faster than it is heard, so the agent queues it by reply and knows, at any moment, how many milliseconds of each were played.
 - **A reply has all been said** when all its audio has arrived and been played.
 - **A cut drops what has not been played** and reports each cut reply's heard position to the server (`conversation.item.truncate`), so the history holds only what was heard. Here the heard part is exact.
@@ -150,19 +154,19 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 
 The robot has a speaker and filled no `speaker` slot: its voice is its own capability, which hands text to the robot, so nothing outside the body ever had to send it sound. Voice output on is the first thing that does.
 
-- **`RobotSpeakerDevice`**, in the `speaker` slot of the `reachy` body: a `SpeakerDevice` whose sink feeds the robot's raw-audio playback. `played` is "through the robot's speaker".
+- **`RobotSpeakerDevice`**, in the `speaker` slot of the `reachy` body: a `SpeakerDevice` whose `play_stream` hands the audio to the bridge's `play_audio_stream`, as float32 samples. `played` is "through the robot's speaker".
 - What is played this way goes through the robot's own echo cancellation and moves its head as speech does; both are the robot's.
 - **`speaker` joins the devices a file may activate** for the robot. Existing files do not list it and do not change.
 - The robot's own `speech` and a realtime agent with voice output on are refused together, by the rule that already holds ([external-agent.md](external-agent.md), "The config").
 
-Specified in [reachy-embodiment.md](reachy-embodiment.md) when built.
+Specified in [reachy-embodiment.md](reachy-embodiment.md), "The speaker".
 
 ## Hearing
 
 - **The agent reads the body's microphone** (`MicrophoneDevice.source`, asked for 16 kHz mono) and sends each chunk to the session (`input_audio_buffer.append`). The server finds the turns itself.
 - **It converts what the device gives.** A body may ignore the format asked for (a robot's microphone has its own). The agent resamples with its own code: 16-bit PCM of any rate and channel count to 16 kHz mono, channels averaged, a whole-number rate ratio by averaging blocks, any other by linear interpolation. Another encoding fails the start, saying which. This is the agent's own on purpose ("Decided"); whether it is good enough for a server's recognition is checked on transcripts ("Open questions").
 - **It stands for `hearing`**: it brings a capability holding the `speech_input` entry and writes each completed transcript of the person to it. The entry's key, time-to-live and label are `hearing`'s, from a definition both share in the core (`speech_input.py`). Here it does **not trigger** and is **not in the prompt**: the server already holds what the person said, and the reply is the server's or the agent's own request. It is there for whatever reads the World: the page's transcript, a capability that listens to what was heard.
-- **The microphone can be muted.** The agent has its own switch, which feeds silence of the same length while muted, and exposes it as `mic` (a `muted` attribute, read and set) for the page's mute button, which drives `hearing`'s or the agent's, whichever is there ([app.md](app.md), "The mute button").
+- **The microphone can be muted.** The agent has its own switch, which feeds silence of the same length while muted, and exposes it as `mic` (a `muted` attribute, read and set) for the page's mute button, which drives `hearing`'s or the agent's, whichever is there ([app.md](app.md), "With an external agent"). The speech panel's status line says the agent hears through its server, and shows its `error()`.
 - **`mute_while_speaking`** (off by default) feeds silence while a reply is being said. It is the fallback when a body's echo cancellation lets the agent's own voice through, at the price of the person not being heard over it.
 - **Dictation is not available**: its Commands are `hearing`'s ("Open questions").
 - **Typed text** is the page's `typed_input`: the person's own words ("From the World to the session").
@@ -339,7 +343,7 @@ One plan, in this order:
 | Test | Microphone | Reply | Points |
 |---|---|---|---|
 | The computer, voice output off (`test_realtime.py`) | The computer's, through the tier's cable | The output Command, the `speech` capability | The four below |
-| The computer, voice output on (`test_realtime.py`) | The same | The server's audio, the agent's player, the speaker | Point 1: the tone is heard back |
+| The computer, voice output on (`test_realtime.py`) | The same | The server's audio, the agent's player, the speaker | Point 1: the tone played to its end, the player with no error |
 | The Reachy Mini, voice output off (`test_reachy.py`) | The robot's, in its own format: the resampler runs | The output Command, the robot's own voice | Point 1, and point 4 with one of the robot's Commands |
 | The Reachy Mini, voice output on (`test_reachy.py`) | The same | The server's audio, the robot's speaker device | Point 1 |
 | A Nao, voice output off (`test_naoqi.py`, one NAOqi version) | The robot's, silent while it speaks | The output Command, NAOqi's voice | Point 1 |
@@ -380,3 +384,12 @@ The hosted server is never the tier's target: its allocator limits sessions.
 - **The hosted server's limits**: one refusal was met after about 17 sessions in 15 minutes. The live tier stays off it except for a check.
 - **How late the server reports the end of speech.** The origin is the server's "speech stopped" message, which arrives after its own silence threshold: the measure starts that much late, by an amount the server's settings fix.
 - **The fake server in the end-to-end tier hears by loudness.** In the tier's room the app's own voice comes back on the microphone; the test's config has to keep it from being heard as a turn (the echo canceller, or `mute_while_speaking`).
+
+## As built
+
+Built on 16 December by `plans/202612152307_realtime-agent.md`.
+
+- **The session's audio rate** is 16 kHz, the Hugging Face server's own, sent as no rate in `session.update`. The engine and the microphone take another rate (`audio_rate`), for a server that wants one; the config does not offer it yet.
+- **The fast tier** runs the engine, the agent in a real session over a real websocket to the fake server (both voice modes), the latency view's record of a reply to speech, the resampler, the judge's client, the hosted allocation and the fake server itself.
+- **The computer's end-to-end tests** (both voice modes, on the fake server) were run on a Mac, with one BlackHole cable as both microphone and speaker and the room's echo off, since one cable would feed itself back. The robots' run in CI.
+- **Not run yet**: a local speech-to-speech server with a real model, the interrupt judge on one, and either voice mode with a real microphone and speaker.

@@ -206,6 +206,10 @@ The recognizer opens its own span. For what this app perceives itself, it opens 
 
 **Clocks.** Every stamp in a record is wall-clock UTC, the clock of WICA's records and of OpenTelemetry. `vision-modules` and the bridge stamp on `time.perf_counter()`; `wall_clock_ns` converts such a stamp by reading `time.perf_counter()` and the wall clock together, and the people input uses the bridge's own `tracing.wall_clock`. The hold filter's logic stays on `time.monotonic()`: it answers "has enough time passed?", not "when did this happen?".
 
+### An external agent's records
+
+An external agent opens the spans WICA's agent opens, under the same names and attributes (`WICA_REACTION_SPAN`, `WICA_COMMAND_SPAN` and their attributes, public in `latency.py`), and emits the same records on the session's `Wica`, so this view reads it unchanged. The realtime agent's reply to the person's speech descends from a perception span opened when its server reports that the person stopped speaking, with one step, the server transcribing ([realtime-agent.md](realtime-agent.md), "What the page shows").
+
 ### Installing the SDK
 
 - `opentelemetry-sdk` is a base dependency. `install_tracing(collector)` installs a `TracerProvider` once per process when none is, before `Wica.init`, and adds one forwarding span processor whose target is the newest system's collector: a second system in the same process (the tests) takes the forwarding over, and the provider is never replaced. Another implementation already installed is a banner line, and the view stays empty.

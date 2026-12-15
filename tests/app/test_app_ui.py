@@ -461,3 +461,47 @@ def test_the_page_has_an_interaction_tab_and_a_latency_tab() -> None:
         c["props"].get("label") for c in config["components"] if c["type"] == "tabitem"
     ]
     assert tabs[0] == "Interaction" and tabs[-1] == "Latency"
+
+
+class _AgentSession:
+    """A session holding an external agent that hears by itself, as the page reads it."""
+
+    def __init__(self, error: str | None = None) -> None:
+        self.external_agent = _HearingAgent(error)
+
+
+class _HearingAgent:
+    type_name = "realtime"
+
+    def __init__(self, error: str | None) -> None:
+        self._error = error
+
+    def error(self) -> str | None:
+        return self._error
+
+
+def test_an_agent_that_hears_by_itself_says_so_with_its_error_and_its_mute() -> None:
+    from wica_interaction.agents.realtime.audio import MuteSwitch
+
+    switch = MuteSwitch()
+    system = AppSystem(
+        loop=None,
+        display_name=None,
+        embodiment=None,
+        wica=None,
+        missing=[],
+        mic=switch,
+        session=cast(Any, _AgentSession()),
+    )
+    assert tick_asr(system)[1] == "**Hearing:** the realtime agent's server"
+    label, status = toggle_mute(system)
+    assert switch.muted and label == "Unmute microphone" and "Muted" in status
+    stopped = AppSystem(
+        loop=None,
+        display_name=None,
+        embodiment=None,
+        wica=None,
+        missing=[],
+        session=cast(Any, _AgentSession("the server closed the session")),
+    )
+    assert "⚠️ the server closed the session" in tick_asr(stopped)[1]

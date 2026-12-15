@@ -95,6 +95,10 @@ class MutableMic:  # an asr-engine AudioSource
 - **The agent is not told.** A muted person is, to the agent, a silent person: no World entry, no persona line.
 - **The voice activity reads "no speech" while muted**, since silence is what the VAD hears. The page says the mic is muted ahead of it, so a mute never reads as a dead microphone.
 
+### The entry is shared
+
+The `speech_input` entry's key, time-to-live and label live in the core (`speech_input.py`), not in `hearing`: an external agent that hears by itself writes the same entry ([realtime-agent.md](realtime-agent.md), "Hearing"). `hearing` keeps its serializer, which knows a dictated passage, and its triggering.
+
 ## `AsrBridge`
 
 ```python

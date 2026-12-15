@@ -1,0 +1,85 @@
+# The realtime agent
+
+The agent you talk to is usually WICA's own: a language model called from this app, with a recognizer (`hearing`) in front of it and a voice (`speech`) behind it. The **realtime agent** replaces all three with one session on a server that speaks the OpenAI Realtime protocol: the server hears you, thinks and, if you want, speaks. The app keeps the World, the commands and the page.
+
+It has been run against Hugging Face's speech-to-speech server, locally and hosted. Other servers speaking the same protocol should work; none has been tried yet.
+
+## Install
+
+```
+uv sync --extra realtime
+```
+
+The extra brings the websocket client and the HTTP client the interrupt judge uses ([../reference/install.md](../reference/install.md#extras)).
+
+## Choose who speaks
+
+| `voice_output` | Who speaks | What the file activates |
+|---|---|---|
+| `false` (default) | your voice: the `speech` capability on the computer, the robot's own voice on a robot | `speech` on the computer, or the robot's own `speech` |
+| `true` | the server's voice, played on the body's speaker | the body's `speaker` device, and no `speech` |
+
+With voice output off, the server replies in text and your voice reads it, on any body. With it on, the server's own audio plays, which needs a body with a speaker it can play audio on: the computer and the Reachy Mini have one, a Nao or a Pepper does not.
+
+## Start from a template
+
+| Template | Body | Voice |
+|---|---|---|
+| `config.computer-realtime.example.json` | the computer | the server's |
+| `config.reachy-realtime.example.json` | the Reachy Mini, in its simulator | the server's, on the robot's speaker |
+| `config.naoqi-realtime.example.json` | a Nao or a Pepper | the robot's own |
+
+Each names the server as `ws://127.0.0.1:8765/v1/realtime`, a speech-to-speech server running on this machine. For the computer with your own voice instead, take `config.computer-realtime.example.json`, set `voice_output` to `false`, add a `speech` definition as in `config.computer.example.json`, and activate it.
+
+The realtime agent hears for itself, so a file that uses it activates no `hearing`; the loader refuses one that does, and one that activates a `speech` with voice output on ([../reference/configuration.md](../reference/configuration.md#agent-an-external-agent)).
+
+## The settings
+
+```json
+"agent": {
+  "type": "realtime",
+  "config": {
+    "server": {
+      "url": "ws://127.0.0.1:8765/v1/realtime"
+    },
+    "voice_output": false,
+    "barge_in": false,
+    "mute_while_speaking": false
+  }
+}
+```
+
+| Field | What it does |
+|---|---|
+| `server` | `{"url": …}`, a websocket URL, with an optional `token_env` naming the variable whose value is sent as a bearer token; or `{"hosted": "huggingface", "token_env": "HF_TOKEN"}` for a session on Hugging Face's hosted server, which limits how often sessions are asked for |
+| `voice_output` | who speaks (above) |
+| `barge_in` | whether your voice cuts the agent while it speaks. Off by default: where the microphone hears the agent, it would cut itself |
+| `mute_while_speaking` | the microphone sends silence while the agent speaks: the fallback when its own voice comes back through the microphone |
+| `interrupt_judge` | `{"url": …, "model": …}` (an OpenAI-compatible Chat Completions base URL, an optional `api_key_env` and `timeout_s`): a second, short model call that decides whether something happening around the agent should stop a reply still being generated. A speech-to-speech server started with its model proxy offers one at `http://127.0.0.1:8765/v1` |
+| `person_entries` | the World entries that hold your own words, sent as a message from you rather than as something the agent noticed: `["typed_input"]` by default, the page's text box |
+| `reaction_deadlines` | how long, in seconds by entry, an event still deserves a reply once the agent is free |
+
+## Try it without a server
+
+The package ships a scripted server with no model, the one its tests use. It hears your turns by their loudness and answers from a script:
+
+```
+uv run python -m wica_interaction.agents.realtime.fake_server --port 8765 --script script.json
+```
+
+```json
+{
+  "transcripts": ["Hello"],
+  "responses": [{"text": "Hello! I am a scripted server."}]
+}
+```
+
+It proves the wiring, from the microphone to the reply, not what a model would say.
+
+## On the page
+
+The speech panel says the agent hears through its server, shows why the session stopped if it did, and its mute button mutes the agent's microphone. The conversation, the reaction history and the latency view read the realtime agent as they read WICA's own: the latency of a reply to your speech is measured from when the server heard you stop.
+
+## What it does not do yet
+
+Commands cannot be added once it has started, dictation is not available, and a session that drops is not reopened. Neither voice mode has been run with a real microphone and speaker yet, only on simulated robots.

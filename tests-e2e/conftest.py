@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import tempfile
@@ -40,6 +41,7 @@ from support import (
     missing,
     require_device,
     require_env,
+    wait_until,
 )
 from wica.contrib.gradio import TranscriptLog
 from wica.testing import TestRun
@@ -395,3 +397,161 @@ def _naoqi(target: Any, out: Path, scenario: str) -> Iterator[E2E]:
 @pytest.fixture
 def naoqi(keys: None, naoqi_target: Any, tmp_path: Path) -> Iterator[E2E]:
     yield from _naoqi(naoqi_target, tmp_path, "naoqi")
+
+
+# --- The realtime agent (specs/realtime-agent.md, "Testing") ----------------------------------------
+#
+# The real app with the realtime agent in place of WICA's own. By default each test starts the fake
+# realtime server the package ships, so it runs anywhere with no model and no key: it proves the
+# wiring. With `WICA_E2E_REALTIME_URL` set, the computer's tests run against that server instead.
+# WICA's tester needs a Wica with an agent of its own, so these tests read the World and the agent
+# Events themselves.
+
+REALTIME_URL_ENV = "WICA_E2E_REALTIME_URL"
+
+
+class FakeRealtime:
+    """The fake realtime server on a loop of its own, as a real server would be; `last` is the
+    session the app opened on it."""
+
+    def __init__(self, script: dict[str, Any]) -> None:
+        import asyncio
+        import threading
+
+        from wica_interaction.agents.realtime.fake_server import FakeServer, serve
+
+        self.sessions: list[FakeServer] = []
+        self._loop = asyncio.new_event_loop()
+        self._server = self._loop.run_until_complete(
+            serve("127.0.0.1", 0, script, on_server=self.sessions.append)
+        )
+        port = next(iter(self._server.sockets)).getsockname()[1]
+        self.url = f"ws://127.0.0.1:{port}/v1/realtime"
+        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def last(self) -> Any:
+        return self.sessions[-1] if self.sessions else None
+
+    def close(self) -> None:
+        async def closed() -> None:
+            self._server.close()
+            await self._server.wait_closed()
+
+        asyncio.run_coroutine_threadsafe(closed(), self._loop).result(5)
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(5)
+
+
+@dataclass
+class Realtime:
+    """A running app with the realtime agent: what the scenarios drive and read."""
+
+    system: AppSystem
+    inputs: InputLog
+    person: Person
+    # The fake server's session, None against a real server.
+    server: Any
+    # The agent's Commands as they end (name, state), in order: replies (`say`) included.
+    ended: list[tuple[str, str]]
+
+    def spoken(self, after: int, within: float) -> bool:
+        """Whether a reply beyond the first *after* was said to its end within *within* s."""
+        return wait_until(
+            lambda: (
+                sum(
+                    1
+                    for name, state in self.ended
+                    if name == "say" and state == "complete"
+                )
+                > after
+            ),
+            within,
+        )
+
+    def replies_said(self) -> int:
+        return sum(
+            1 for name, state in self.ended if name == "say" and state == "complete"
+        )
+
+
+def realtime_config(
+    name: str,
+    *,
+    url: str,
+    voice_output: bool,
+    values: dict[str, Any],
+    out: Path,
+) -> Path:
+    """The committed config *name* with the realtime agent in place of WICA's own and of `hearing`,
+    no hand signs, and, with *voice_output*, no voice but the server's (the robot's speaker
+    activated); then the run's *values* set, as `_fill` does."""
+    path = CONFIGS / name
+    data = json.loads(path.read_text())
+    data["persona_file"] = str((path.parent / data["persona_file"]).resolve())
+    data.pop("wica", None)
+    data["agent"] = {
+        "type": "realtime",
+        "config": {
+            "server": {"url": url},
+            "voice_output": voice_output,
+            # The room returns the app's voice to its microphone: the server hears only the person.
+            "mute_while_speaking": True,
+        },
+    }
+    dropped = {"hearing", "hand_signs"} | ({"speech"} if voice_output else set())
+    data["capabilities"] = {
+        k: v for k, v in data.get("capabilities", {}).items() if k not in dropped
+    }
+    activated = data["activated"]
+    activated["capabilities"] = [
+        c for c in activated.get("capabilities", []) if c not in dropped
+    ]
+    body = activated["embodiment"]
+    body["capabilities"] = [c for c in body.get("capabilities", []) if c not in dropped]
+    devices = [
+        d for d in body.get("devices", []) if d != "camera" or name != "computer.json"
+    ]
+    if voice_output and "speaker" not in devices:
+        devices.append("speaker")
+    body["devices"] = devices
+    if name == "computer.json":
+        # No hand signs, so no webcam: its block names a device the run would have to fill.
+        data["embodiments"]["computer"]["config"].pop("camera", None)
+    for dotted, value in values.items():
+        *parents, leaf = dotted.split(".")
+        node = data
+        for part in parents:
+            node = node[part]
+        node[leaf] = value
+    out.write_text(json.dumps(data, indent=2))
+    return out
+
+
+def run_realtime(
+    system: AppSystem,
+    person: Person,
+    server: Any,
+    *,
+    extra: Any = None,
+) -> Iterator[Realtime]:
+    """Add *extra* (a capability of the test's own), start *system*, yield it, tear it down."""
+    try:
+        assert system.session is not None
+        if extra is not None:
+            system.session.add(extra)
+        assert not system.missing, system.missing
+        assert system.wica is not None
+        ended: list[tuple[str, str]] = []
+        system.wica.on_agent_command_ended.subscribe(
+            lambda trace: ended.append((trace.name, trace.state))
+        )
+        world = system.wica.world
+        inputs = InputLog(world, [k for k in INPUT_KEYS if world.is_registered(k)])
+        _start(system)
+        assert not system.missing, system.missing
+        yield Realtime(system, inputs, person, server, ended)
+    finally:
+        person.close()
+        _shutdown(system)

@@ -176,7 +176,7 @@ def tick_asr(system: AppSystem) -> tuple[str, str, Any, str]:
     if bridge is None:
         return (
             _NO_LIVE_SPEECH,
-            "_ASR unavailable._",
+            agent_status(system),
             gr.update(interactive=False),
             "",
         )
@@ -434,6 +434,22 @@ _PARTS = ("glance", "timeline", "summary", "table", "waterfall")
 
 
 # --- Layout ------------------------------------------------------------------------------------
+
+
+def agent_status(system: AppSystem) -> str:
+    """The speech panel's status without ``hearing``: an external agent that hears by itself says
+    so, with why it stopped when it did, and the mute (specs/realtime-agent.md, "Hearing")."""
+    session = system.session
+    agent = session.external_agent if session is not None else None
+    if agent is None:
+        return "_ASR unavailable._"
+    status = f"**Hearing:** the {agent.type_name} agent's server"
+    error = agent.error()
+    if error:
+        status += f" · ⚠️ {error}"
+    elif system.mic is not None and system.mic.muted:
+        status += f"\n\n{_MUTED}"
+    return status
 
 
 def agent_line(session: Session | None) -> str:

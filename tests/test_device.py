@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 
 import numpy as np
 import pytest
 from asr_engine.audio import DEFAULT_AUDIO_FORMAT
 
-from tests.fakes import ScriptedCameraSource
+from tests.fakes import FakeSpeakerDevice, ScriptedCameraSource
 from wica_interaction.device import (
     CameraDevice,
     Device,
@@ -103,3 +103,31 @@ def test_stream_feed_forwards_the_sources_error_and_survives_no_frame_yet() -> N
         assert feed.capture_error is None
     finally:
         feed.close()
+
+
+class _Sink:
+    """A sink recording what it is fed, and whether it was drained."""
+
+    def __init__(self) -> None:
+        self.fed: list[bytes] = []
+        self.drained = False
+
+    def feed(self, chunk: bytes) -> None:
+        self.fed.append(chunk)
+
+    def drain(self) -> None:
+        self.drained = True
+
+
+def test_a_speaker_with_a_sink_plays_a_stream_through_it_at_its_rate() -> None:
+    sink = _Sink()
+    speaker = FakeSpeakerDevice(sink=sink)
+
+    async def chunks() -> AsyncIterator[bytes]:
+        yield b"\x01\x00\x02\x00"
+        yield b""
+        yield b"\x03\x00"
+
+    asyncio.run(speaker.play_stream(chunks(), 16000))
+    assert sink.fed == [b"\x01\x00\x02\x00", b"\x03\x00"]
+    assert sink.drained and speaker.bound == [16000]

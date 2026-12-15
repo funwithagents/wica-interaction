@@ -486,7 +486,7 @@ def _engine_side(system: AppSystem, fake_asr: FakeASREngine) -> asyncio.Queue[by
 def _stop_engine_side(system: AppSystem) -> None:
     """Stop the mic as the real engine does on its stop (the fake engine does not), so its pump is
     not left pending when the loop closes."""
-    if system.mic is not None and system.loop is not None:
+    if isinstance(system.mic, MutableMic) and system.loop is not None:
         system.loop.call_soon_threadsafe(system.mic.stop)
 
 

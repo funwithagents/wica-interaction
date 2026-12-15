@@ -200,6 +200,8 @@ The app's own capabilities, the ones no body provides. Each definition's `type` 
 
 An external agent, one definition (`{type, config}`) in place of `wica.agent`; `wica` may then be left out. Its rules (never both, an installed type, the slots it needs activated, no activated capability of a type it does the job of) are in [external-agent.md](external-agent.md), "The config"; `WicaInteractionConfig.agent` holds it parsed (`AgentDefinition`).
 
+The Reachy Mini's `speaker` is one of the devices a file may activate (`activated.embodiment.devices`), for the realtime agent with voice output on ([reachy-embodiment.md](reachy-embodiment.md), "The speaker").
+
 ### Rules
 
 A file breaking one is refused by the loader, with a message naming what is wrong and why.

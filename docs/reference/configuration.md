@@ -122,7 +122,7 @@ Every field, the providers and their notes (Gemini thinks by default, Mistral's 
 }
 ```
 
-In place of `wica.agent`, a config may name an agent that is not WICA's own by its `type`, with its own `config`; `wica` may then be left out. Never both: the loader refuses a file with `wica.agent` and `agent`. An external agent may need some of the body's devices, which must then be activated, and may do the job of a capability itself (hearing, for one that listens), which then cannot be activated with it. No external agent type ships yet.
+In place of `wica.agent`, a config may name an agent that is not WICA's own by its `type`, with its own `config`; `wica` may then be left out. Never both: the loader refuses a file with `wica.agent` and `agent`. An external agent may need some of the body's devices, which must then be activated, and may do the job of a capability itself (hearing, for one that listens), which then cannot be activated with it. The one that ships is `realtime`, a session on a server speaking the OpenAI Realtime protocol ([../guides/realtime-agent.md](../guides/realtime-agent.md)).
 
 ## `embodiments`: the body
 
@@ -519,7 +519,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the five (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
 - a shape that does not hold: not exactly one body under `embodiments`, a definition without a `type` or with a key beside `type` and `config`, an `activated` missing or naming another body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated, `page` defined (the app builds it);
 - capabilities that do not go together: `tracking` without `people`;
-- a device the body does not have (`speaker` on the robot), or a capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own;
+- a device the body does not have (`speaker` on a Nao), or a capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own;
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;
 - a capability written for another type of body than the activated one, the message naming both types;
 - a body capability its config cannot serve: the Reachy Mini's `speech` with no `tts`, its `people` with no detector or with detection off; a NAOqi robot's `microphone`, `camera` or `people` with the bridge's stream or perception off;

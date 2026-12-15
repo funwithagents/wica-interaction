@@ -108,7 +108,7 @@ class ExternalAgentContext:
 - **`capabilities()`** is what the agent brings for the session to add like any other: the realtime agent brings the `speech_input` entry it writes what it heard to. The session adds them first, before the body's, under `agent.<name>`.
 - **`start()` and `stop()`** run on the session's loop. `start()` raising is an `Agent: <why>` line, and the session then runs as it does without an agent.
 - **The agent Events are the agent's to emit**, on `context.wica` (`on_agent_trigger`, `on_agent_command`, `on_agent_reaction_ended` and the others), with WICA's records. What the page and the latency view read is then the same whichever agent runs. An agent emits those that mean something for it.
-- **`error()`** says why an agent stopped by itself (the server closed its session), as a device's `error` does. The page shows it once an agent can stop by itself: the realtime agent's plan.
+- **`error()`** says why an agent stopped by itself (the server closed its session), as a device's `error` does. The page shows it in the speech panel's status line ([app.md](app.md), "With an external agent").
 
 ## The config
 

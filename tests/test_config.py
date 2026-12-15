@@ -283,6 +283,37 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("template", "voice_output", "body_capabilities"),
+    [
+        ("config.computer-realtime.example.json", True, ()),
+        (
+            "config.reachy-realtime.example.json",
+            True,
+            ("robot_control", "people", "tracking"),
+        ),
+        (
+            "config.naoqi-realtime.example.json",
+            False,
+            ("speech", "robot_control", "people", "tracking", "touch"),
+        ),
+    ],
+)
+def test_each_realtime_template_loads(
+    template: str, voice_output: bool, body_capabilities: tuple[str, ...]
+) -> None:
+    """The realtime agent's templates (specs/realtime-agent.md, "Testing"): its voice output, the
+    body's own voice only when the agent's is off, no `hearing` (the agent hears), the speaker
+    activated when the agent speaks."""
+    cfg = WicaInteractionConfig.from_json_file(str(REPO / template))
+    assert cfg.agent is not None and cfg.agent.name == "realtime"
+    assert cfg.agent.settings.voice_output is voice_output
+    assert cfg.wica.agent is None
+    assert cfg.body.capabilities == body_capabilities
+    assert "hearing" not in {d.name for d in cfg.capabilities}
+    assert ("speaker" in cfg.body.slots) is voice_output
+
+
+@pytest.mark.parametrize(
     "template", ["config.computer.example.json", "config.reachy.example.json"]
 )
 def test_each_committed_template_loads(template: str) -> None:
@@ -492,10 +523,10 @@ def test_a_capability_needs_its_slot_filled(tmp_path: Path) -> None:
 def test_a_device_the_body_does_not_have_or_named_twice_is_refused() -> None:
     """The body's devices are activated like its capabilities: from what its type has, once."""
     config = _robot_file()
-    config["activated"]["embodiment"]["devices"] = ["microphone", "speaker"]
+    config["activated"]["embodiment"]["devices"] = ["microphone", "plotter"]
     assert any(
-        "embodiment 'reachy' has no 'speaker' device (a reachy has 'microphone', 'camera')"
-        in p
+        "embodiment 'reachy' has no 'plotter' device "
+        "(a reachy has 'microphone', 'camera', 'speaker')" in p
         for p in config_problems(config)
     )
     config["activated"]["embodiment"]["devices"] = ["camera", "camera"]

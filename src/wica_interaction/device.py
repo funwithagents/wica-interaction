@@ -12,6 +12,8 @@ device hands a feed over, and the hand-sign input samples it (specs/project.md, 
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterable
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
@@ -91,6 +93,29 @@ class SpeakerDevice(Device):
         """With a sink: the delay from audio queued on it to the sound, when the body knows it
         (for the latency view); ``None`` otherwise."""
         return None
+
+    async def play_stream(self, chunks: AsyncIterable[bytes], rate: int) -> None:
+        """Play audio as it arrives: 16-bit little-endian mono PCM at *rate*, until *chunks* ends
+        and it has been heard (specs/device.md, "Devices"). Cancelling the call stops feeding it.
+
+        By default through the sink when there is one (so a body's echo canceller hears it), else
+        on ``output_device``. Each chunk is fed off the loop: a sink paces itself in real time. A
+        body that plays sound its own way overrides this."""
+        sink = self.sink
+        if sink is not None:
+            self.bind_rate(rate)
+        else:
+            # Imported here: sounddevice is needed only by what plays without a sink.
+            from tts_engine.audio import AudioPlayer
+
+            sink = AudioPlayer(rate, self.output_device)
+        loop = asyncio.get_running_loop()
+        try:
+            async for chunk in chunks:
+                if chunk:
+                    await loop.run_in_executor(None, sink.feed, chunk)
+        finally:
+            await asyncio.shield(loop.run_in_executor(None, sink.drain))
 
 
 class CameraFeed(Protocol):

@@ -43,6 +43,8 @@ The `tests/` tier mirrors `src/wica_interaction/`: `test_<module>.py` for each s
 
 **An external agent** is tested over `FakeExternalAgent` (`tests/fakes.py`), a type added to a registry from code that records what the session gives it ([external-agent.md](external-agent.md), "Testing").
 
+**The realtime agent** is tested on the fake realtime server its package ships (`agents/realtime/fake_server.py`): in-process for the fast tier, as a websocket server for its end-to-end tests ([realtime-agent.md](realtime-agent.md), "Testing").
+
 ## Test isolation
 
 If the package holds process-global or singleton state, both tiers carry an identical autouse fixture (in each tier's `conftest.py`) that resets it before and after every test, so no state — or background timers/threads — leaks across tests. The fixture is duplicated rather than shared because `tests-e2e/` isn't a package that imports from `tests/`, and it's only a few lines.

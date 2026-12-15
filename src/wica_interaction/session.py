@@ -400,6 +400,11 @@ class Session:
         external agent does the job of (specs/external-agent.md, "The config")."""
         return {a.capability.name for a in self._added} | set(self._stands_for)
 
+    def holds(self, name: str) -> bool:
+        """Whether the session holds a capability of *name*: one added, or one the external agent
+        does the job of (specs/external-agent.md, "The config")."""
+        return name in self._names()
+
     @property
     def capabilities(self) -> tuple[Added, ...]:
         """The capabilities added, in order."""

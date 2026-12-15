@@ -1,0 +1,68 @@
+{
+  "persona_file": "prompts/computer.md",
+  "agent": {
+    "type": "realtime",
+    "config": {
+      "server": {
+        "url": "ws://127.0.0.1:8765/v1/realtime"
+      },
+      "voice_output": true,
+      "barge_in": false,
+      "mute_while_speaking": false
+    }
+  },
+  "embodiments": {
+    "computer": {
+      "type": "computer",
+      "config": {
+        "microphone": {
+          "type": "input-device",
+          "device": null
+        },
+        "speaker": {
+          "device": null
+        },
+        "camera": {
+          "device": 0
+        },
+        "audio_processing": {
+          "echo_cancellation": {
+            "enabled": true,
+            "stream_delay_ms": 50
+          },
+          "noise_suppression": {
+            "enabled": false,
+            "level": 2
+          }
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "hand_signs": {
+      "type": "hand_signs",
+      "config": {
+        "threshold": 0.65,
+        "fps": 10,
+        "max_hands": 2,
+        "hold_s": 0.3,
+        "release_hold_s": 0.5,
+        "device": null
+      }
+    }
+  },
+  "activated": {
+    "embodiment": {
+      "name": "computer",
+      "devices": [
+        "microphone",
+        "speaker",
+        "camera"
+      ],
+      "capabilities": []
+    },
+    "capabilities": [
+      "hand_signs"
+    ]
+  }
+}
