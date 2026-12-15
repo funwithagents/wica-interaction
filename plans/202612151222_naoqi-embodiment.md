@@ -1,6 +1,6 @@
 # The NAOqi embodiment: a Nao and a Pepper
 
-**Status:** In progress
+**Status:** Done
 
 Implements [specs/naoqi-embodiment.md](../specs/naoqi-embodiment.md), with the packaging it needs ([specs/project.md](../specs/project.md), "Two simulators, one at a time"), its end-to-end scenarios ([specs/e2e.md](../specs/e2e.md), "The NAOqi embodiment") and its CI job ([specs/ci.md](../specs/ci.md), "The Nao's job"): a third body over `naoqi-bridge`, a `naoqi` definition in the one config file, driving a Nao or a Pepper as the robot reports itself. Built on the library's devices and capabilities ([specs/device.md](../specs/device.md), [specs/capability.md](../specs/capability.md)): the body was first written against the earlier `Embodiment` protocol, with a command and a config section of its own, and is reshaped here. Left out: a conversation class in the end-to-end tier, the wheels, the tablet and the hand-to-hand gestures of a Pepper (the bridge has no verb for them), a wake-up of the app's own, a run on a physical robot.
 
