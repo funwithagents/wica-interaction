@@ -17,7 +17,7 @@ Implements [specs/naoqi-embodiment.md](../specs/naoqi-embodiment.md), with the p
 - `tests-e2e/` — `test_naoqi.py`, `configs/naoqi.json`, the fixtures in `conftest.py`, `SimStage` and `SimVoice` in `person.py`, the scenarios in `scenarios.py`
 - `.github/workflows/ci.yml` — the `e2e-naoqi` job, once per NAOqi version (2.1, 2.5, 2.8)
 - `tests/test_docs.py` — the naoqi template and the body's own fields join the checks
-- `AGENTS.md`, `README.md`, `docs/` (the guide `guides/nao.md`; the install, configuration and agent references; the index), `specs/` (the body's spec; `_index.md`, `_overview.md`, `embodiment.md`, `configuration.md`, `capability.md`, `device.md`, `app.md`, `project.md`, `e2e.md`, `ci.md`)
+- `AGENTS.md`, `README.md`, `docs/` (the guide `guides/naoqi-robot.md`; the install, configuration and agent references; the index), `specs/` (the body's spec; `_index.md`, `_overview.md`, `embodiment.md`, `configuration.md`, `capability.md`, `device.md`, `app.md`, `project.md`, `e2e.md`, `ci.md`)
 
 ## Steps
 

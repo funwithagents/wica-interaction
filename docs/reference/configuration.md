@@ -339,10 +339,10 @@ Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoq
 
 | Field | What it does here |
 |---|---|
-| `bridge.backend` | `"real"` (a Nao or a Pepper at `robot.ip`; which one is read from the robot), `"sim"` (naoqi-sim, with the `naoqi-sim` extra: [../guides/nao.md](../guides/nao.md#the-simulator)) or `"fake"` (the default: an offline stand-in, no robot) |
+| `bridge.backend` | `"real"` (a Nao or a Pepper at `robot.ip`; which one is read from the robot), `"sim"` (naoqi-sim, with the `naoqi-sim` extra: [../guides/naoqi-robot.md](../guides/naoqi-robot.md#the-simulator)) or `"fake"` (the default: an offline stand-in, no robot) |
 | `bridge.streams.audio` | the robot's microphone: `enabled` must be `true` for the `microphone` device to be activated; `channel` picks `front`, `rear`, `left` or `right` |
 | `bridge.streams.cameras.top` | the robot's top camera: `enabled` must be `true` for the `camera` device to be activated; `resolution` and `fps` are yours (`qvga` unless the robot is wired) |
-| `bridge.perception.people.enabled` | whether the robot sees people: must be `true` for `people` to be activated ([../guides/nao.md](../guides/nao.md#the-people-in-front-of-the-robot)) |
+| `bridge.perception.people.enabled` | whether the robot sees people: must be `true` for `people` to be activated ([../guides/naoqi-robot.md](../guides/naoqi-robot.md#the-people-in-front-of-the-robot)) |
 | `bridge.awareness` | how the head follows when the agent starts tracking: `engagement_mode` for "whoever draws your attention", `tracking_mode` for both. `enabled: true` starts it with the session instead of leaving it to the agent |
 
 The other two are the body's own:
@@ -376,7 +376,7 @@ Absent, the `config` means the offline `fake` backend with nothing streaming, so
 }
 ```
 
-The robot's devices are its own microphone and its top camera, on when `activated.embodiment.devices` lists them. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the body's config sets ([guides/nao.md](../guides/nao.md)):
+The robot's devices are its own microphone and its top camera, on when `activated.embodiment.devices` lists them. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the body's config sets ([guides/naoqi-robot.md](../guides/naoqi-robot.md)):
 
 | Capability | Needs in the body's config | What the agent gets |
 |---|---|---|
