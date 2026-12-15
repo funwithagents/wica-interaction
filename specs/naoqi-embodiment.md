@@ -20,7 +20,7 @@ tests:
 
 # NAOqi embodiment
 
-**Status:** Implemented
+**Status:** Stable
 
 ## Purpose
 
