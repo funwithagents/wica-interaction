@@ -201,7 +201,8 @@ class Embodiment:
 
     def add_capability(self, capability: Capability) -> None:
         """Bind *capability* to the body (specs/capability.md, "Capabilities bound to a body"):
-        the body's own way to add what it provides, in ``connect()``, and anyone's to add theirs.
+        the body's own way to add what it provides, in ``connect()``, and anyone's to add theirs. It
+        is held for the body's lifetime, across an exit and a new entry.
         ``ValueError`` for a name the body already holds, or a capability written for another
         body type."""
         name = capability.name
@@ -213,11 +214,6 @@ class Embodiment:
                 f"{self.display_name} is a {self.type_name or type(self).__name__}"
             )
         self._capabilities.append(capability)
-
-    def _drop_capabilities(self, dropped: Sequence[Capability]) -> None:
-        """Let go of *dropped*, for a body whose ``disconnect()`` undoes what its ``connect()``
-        added, so a body entered again does not hold them twice. What others added is kept."""
-        self._capabilities = [c for c in self._capabilities if c not in dropped]
 
     def capabilities(self) -> Sequence[Capability]:
         """What the body holds for the agent, in the order added: what it provides itself (its

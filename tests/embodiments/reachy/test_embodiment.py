@@ -294,10 +294,18 @@ def test_a_capability_from_another_package_gives_the_robot_its_detector_and_is_h
                     break
                 await asyncio.sleep(0.02)
             assert embodiment.bridge.people.value.people
+            held = embodiment.capabilities()
         finally:
             await embodiment.exit()
-        # Its own leave with the session they were built over; what was added to it stays.
-        assert [c.name for c in embodiment.capabilities()] == ["greeter"]
+        # Everything it holds stays with it, its own and the one added to it, across a new entry.
+        # The bridge forgets the detector when it stops: `before_enter` runs before each entry.
+        await _Greeter.before_enter(faces, embodiment)
+        await embodiment.enter()
+        try:
+            assert embodiment.capabilities() == held
+            assert embodiment.bridge.face_detection  # the people's detection back on
+        finally:
+            await embodiment.exit()
 
     run(scenario())
 

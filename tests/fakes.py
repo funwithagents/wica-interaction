@@ -551,7 +551,7 @@ class FakeEmbodiment(Embodiment):
         self._provides = provides
         # What the page is shown of this body; settable mid-test (the camera publishing a frame).
         self.shown = view if view is not None else EmbodimentView()
-        self._own: Sequence[Capability] = ()
+        self._built = False
 
     @property
     def cameras(self) -> list[ScriptedCameraFeed]:
@@ -575,16 +575,15 @@ class FakeEmbodiment(Embodiment):
         self.entered = True
         self.missing.extend(self._missing)
         # Its own, added with the call anyone else's is added with.
-        self._own = self._build_capabilities()
-        for capability in self._own:
-            self.add_capability(capability)
+        if not self._built:  # built once, held for the body's lifetime
+            for capability in self._build_capabilities():
+                self.add_capability(capability)
+            self._built = True
 
     async def disconnect(self) -> None:
         if self._log is not None:
             self._log.append("embodiment.exit")
         self.exited = True
-        self._drop_capabilities(self._own)
-        self._own = ()
 
     def _build_capabilities(self) -> list[Capability]:
         self.capabilities_built += 1

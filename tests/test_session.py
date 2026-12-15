@@ -482,15 +482,18 @@ def test_from_config_drops_a_bound_capability_whose_before_enter_or_name_fails()
         session.close()
 
 
-def test_a_body_entered_again_holds_its_own_once_and_keeps_what_was_added() -> None:
+def test_a_body_entered_again_holds_the_same_capabilities_its_own_and_others() -> None:
     body = FakeEmbodiment(commands=())
     asyncio.run(body.enter())
-    mine = Capability("mine", "Added by an app")
-    body.add_capability(mine)
+    body.add_capability(Capability("mine", "Added by an app"))
+    held = body.capabilities()
     asyncio.run(body.exit())
     asyncio.run(body.enter())
 
-    assert [c.name for c in body.capabilities()] == ["mine", "speech"]
+    assert [c.name for c in held] == ["speech", "mine"]
+    assert (
+        body.capabilities() == held
+    )  # the same objects: nothing rebuilt, nothing doubled
 
 
 def test_a_capability_added_to_a_started_session_has_its_producer_started(

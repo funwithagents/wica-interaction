@@ -292,8 +292,9 @@ class ReachyEmbodiment(Embodiment):
         self._running = False
         self._emotions: tuple[str, ...] | None = None
         self._people: PeopleInput | None = None
-        # What `connect()` added to the body, let go of in `disconnect()`.
-        self._own: tuple[Capability, ...] = ()
+        # Whether its own capabilities were built: once, on the first `connect()`, then held for
+        # the body's lifetime (specs/capability.md, "Capabilities bound to a body").
+        self._built = False
         built: dict[str, Device] = {
             "microphone": RobotMicrophoneDevice(self._connected),
             "camera": RobotCameraDevice(self._connected),
@@ -338,6 +339,15 @@ class ReachyEmbodiment(Embodiment):
                 raise
             raise RuntimeError(f"{exc} {_OFFLINE_HINT}") from exc
         self._running = True
+        if self._built:
+            # Entered again: it holds its own already, over the same bridge. The bridge resets the
+            # detection switch when it stops, so the people's detection is turned back on.
+            if (
+                self._people is not None
+                and not self._config.reachy.face_detection.enabled
+            ):
+                await bridge.set_face_detection(True)
+            return
         listed = self._config.capabilities
         # The voice degrades independently of the rest of the robot: the bridge records a failed
         # synthesizer build rather than raising. Skipped for an injected fake (it carries its own
@@ -360,9 +370,9 @@ class ReachyEmbodiment(Embodiment):
             await self._see_people(bridge)
         # Its own, added with the call anyone else's is added with (specs/capability.md,
         # "Capabilities bound to a body").
-        self._own = self._build_capabilities(bridge)
-        for capability in self._own:
+        for capability in self._build_capabilities(bridge):
             self.add_capability(capability)
+        self._built = True
 
     def _build_capabilities(self, bridge: ReachyMiniBridge) -> tuple[Capability, ...]:
         """Each activated capability that came up (specs/reachy-embodiment.md, "The members")."""
@@ -411,9 +421,6 @@ class ReachyEmbodiment(Embodiment):
         """Stop the bridge's session: the motion loop, the camera feed, the media session, the
         robot connection and the managed daemon (a no-op on a bridge that never started)."""
         self._running = False
-        # Its own leave with the session they were built over; what others added is kept.
-        self._drop_capabilities(self._own)
-        self._own = ()
         if self._bridge is not None:
             await self._bridge.stop()
 

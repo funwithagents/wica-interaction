@@ -63,7 +63,7 @@ class Embodiment:
     def view(self) -> EmbodimentView: ...  # the camera and the body's state
 ```
 
-An ordinary class, usable directly as an empty body or subclassed, as `Capability` is ([device.md](device.md), "The embodiment"). It holds what every body shares: its devices by slot, adding and removing one, opening and closing them around the body's own `connect` and `disconnect`. It was a `typing.Protocol` until bodies came from other packages and had this in common: a body found by entry point is checked when it is loaded, not by a type checker that never saw it. `InputEntry` and `Deliver` are the capability's ([capability.md](capability.md)). The body holds the capabilities bound to it: it adds its own with `add_capability`, the call anyone else uses to add theirs, and `capabilities()` lists them all ([capability.md](capability.md), "Capabilities bound to a body").
+An ordinary class, usable directly as an empty body or subclassed, as `Capability` is ([device.md](device.md), "The embodiment"). It holds what every body shares: its devices by slot, adding and removing one, opening and closing them around the body's own `connect` and `disconnect`. It was a `typing.Protocol` until bodies came from other packages and had this in common: a body found by entry point is checked when it is loaded, not by a type checker that never saw it. `InputEntry` and `Deliver` are the capability's ([capability.md](capability.md)). The body holds the capabilities bound to it, for its own lifetime: it adds its own with `add_capability`, the call anyone else uses to add theirs, and `capabilities()` lists them all ([capability.md](capability.md), "Capabilities bound to a body").
 
 ## Member by member: who calls what, and when
 
