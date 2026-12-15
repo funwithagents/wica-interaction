@@ -381,3 +381,142 @@ def test_from_config_degrades_one_part_at_a_time(tmp_path: Any) -> None:
         ]
     finally:
         session.close()
+
+
+# --- Capabilities bound to a body (specs/capability.md, "Capabilities bound to a body") ----------
+
+
+class _Workbench(FakeEmbodiment):
+    """A fake body of a type a capability can be written for."""
+
+    type_name = "workbench"
+
+    @classmethod
+    def parse(
+        cls, name: str, config: Any, *, devices: Any, capabilities: Any, path: str
+    ) -> Any:
+        return config
+
+    @classmethod
+    def from_config(cls, config: Any) -> _Workbench:
+        return cls()
+
+
+def _for_the_workbench(
+    log: list[str], *, fail_before: str | None = None
+) -> type[Capability]:
+    """A capability class written for the workbench, from another package: its `before_enter` records
+    whether the body was connected yet, and may raise."""
+
+    class _Wave(Capability):
+        type_name = "acme_wave"
+        embodiment = "workbench"
+
+        @classmethod
+        def parse(cls, settings: Any, context: Any) -> Any:
+            return settings
+
+        @classmethod
+        async def before_enter(cls, settings: Any, embodiment: Any) -> None:
+            if fail_before is not None:
+                raise RuntimeError(fail_before)
+            log.append(f"before_enter, connected={embodiment.entered}")
+
+        @classmethod
+        def from_definition(cls, name: str, settings: Any, context: Any) -> _Wave:
+            body = context.embodiment_of(_Workbench)
+            log.append(f"built over {body.display_name}")
+            return cls(name, "Wave", instructions="## Waving\n\nYou can wave.")
+
+    return _Wave
+
+
+def test_from_config_adds_a_capability_written_for_the_body_to_the_body() -> None:
+    """Given the body before it connects, built over it once entered, held by the body after its
+    own, and added to the agent with a section named after the body."""
+    log: list[str] = []
+    body = _Workbench(commands=())
+    config = app_config(
+        scripted_wica_config([]),
+        body=body,
+        extra=(("wave", _for_the_workbench(log), {}),),
+    )
+    session = Session.from_config(config, embodiment=body)
+    try:
+        assert log == ["before_enter, connected=False", "built over fake body"]
+        assert [c.name for c in body.capabilities()] == ["speech", "wave"]
+        assert [a.capability.name for a in session.capabilities] == ["speech", "wave"]
+        assert session.wica is not None
+        assert list(dict(session.wica.prompt_sections)) == ["fake.wave"]
+        assert session.missing == []
+    finally:
+        session.close()
+
+
+def test_from_config_drops_a_bound_capability_whose_before_enter_or_name_fails() -> (
+    None
+):
+    """A `before_enter` that raises, a name the body already holds: one line each, not added, the
+    body entered all the same."""
+    log: list[str] = []
+    body = _Workbench(commands=())
+    config = app_config(
+        scripted_wica_config([]),
+        body=body,
+        extra=(
+            ("wave", _for_the_workbench(log, fail_before="no arm"), {}),
+            ("speech", _for_the_workbench(log), {}),
+        ),
+    )
+    session = Session.from_config(config, embodiment=body)
+    try:
+        assert body.entered
+        assert "wave: no arm" in session.missing
+        assert any(
+            line.startswith("speech:") and "already holds" in line
+            for line in session.missing
+        )
+        assert [a.capability.name for a in session.capabilities] == ["speech"]
+        assert [c.name for c in body.capabilities()] == ["speech"]
+    finally:
+        session.close()
+
+
+def test_a_body_entered_again_holds_the_same_capabilities_its_own_and_others() -> None:
+    body = FakeEmbodiment(commands=())
+    asyncio.run(body.enter())
+    body.add_capability(Capability("mine", "Added by an app"))
+    held = body.capabilities()
+    asyncio.run(body.exit())
+    asyncio.run(body.enter())
+
+    assert [c.name for c in held] == ["speech", "mine"]
+    assert (
+        body.capabilities() == held
+    )  # the same objects: nothing rebuilt, nothing doubled
+
+
+def test_a_capability_added_to_a_started_session_has_its_producer_started(
+    session: Session,
+) -> None:
+    _with_body(session, [{"text": "<noop/>"}])
+    session.start()
+    late = ScriptedInput(entries=(InputEntry("late", str, serialize_fn=_text),))
+    broken = ScriptedInput(
+        entries=(InputEntry("broken", str, serialize_fn=_text),),
+        raise_on_start="no",
+    )
+
+    assert session.add(Capability("late", "Late", entries=late.entries, producer=late))
+    assert session.add(
+        Capability("broken", "Broken", entries=broken.entries, producer=broken)
+    )
+
+    assert (late.started, broken.started) == (1, 1)
+    deliver, loop = late.deliver, late.loop
+    assert deliver is not None and loop is not None
+    loop.call_soon_threadsafe(deliver, "late", "hello")
+    wica = session.wica
+    assert wica is not None
+    assert _wait_until(lambda: wica.world.get("late") == "hello")
+    assert [a.capability.name for a in session.capabilities][-1] == "broken"

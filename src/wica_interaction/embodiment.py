@@ -26,7 +26,7 @@ import numpy as np
 import numpy.typing as npt
 
 # Re-exported for the bodies: a body's capability declares its entries and delivers through these.
-from wica_interaction.capability import Deliver, InputEntry
+from wica_interaction.capability import Deliver, InputEntry, written_for
 from wica_interaction.device import CameraDevice, Device
 from wica_interaction.voice import EMPTY_UTTERANCE, Voice
 
@@ -102,6 +102,8 @@ class Embodiment:
         # Degrade lines gathered while entering, one per component; the banner shows them verbatim.
         self.missing: list[str] = []
         self._devices: dict[str, Device] = {}
+        # The capabilities bound to it, in the order added: its own and anyone else's.
+        self._capabilities: list[Capability] = []
         self._entered = False
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -197,12 +199,28 @@ class Embodiment:
 
     # --- What it provides and shows --------------------------------------------------------------
 
+    def add_capability(self, capability: Capability) -> None:
+        """Bind *capability* to the body (specs/capability.md, "Capabilities bound to a body"):
+        the body's own way to add what it provides, in ``connect()``, and anyone's to add theirs. It
+        is held for the body's lifetime, across an exit and a new entry.
+        ``ValueError`` for a name the body already holds, or a capability written for another
+        body type."""
+        name = capability.name
+        if any(held.name == name for held in self._capabilities):
+            raise ValueError(f"{self.display_name} already holds a capability {name!r}")
+        if not written_for(type(capability), type(self)):
+            raise ValueError(
+                f"{name!r} is for a {capability.embodiment} embodiment; "
+                f"{self.display_name} is a {self.type_name or type(self).__name__}"
+            )
+        self._capabilities.append(capability)
+
     def capabilities(self) -> Sequence[Capability]:
-        """What the body provides to the agent, built in ``connect()``: its Commands, its
-        perceptions, a voice of its own, their instructions and effects — each only when its
-        definition lists it and it came up. Called once, after ``enter()``; the order is not
-        significant (the lifecycle follows ``activated.embodiment.capabilities``)."""
-        return ()
+        """What the body holds for the agent, in the order added: what it provides itself (its
+        Commands, its perceptions, a voice of its own, their instructions and effects), then what
+        was added to it. Read after ``enter()``; the lifecycle orders the body's own by
+        ``activated.embodiment.capabilities``."""
+        return tuple(self._capabilities)
 
     def view(self) -> EmbodimentView:
         """What the page shows of the body, read on the page's timer from the Gradio thread —

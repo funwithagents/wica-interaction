@@ -1443,7 +1443,7 @@ def test_no_inputs_without_a_body_or_without_an_agent(tmp_path: Path) -> None:
     no_body = FakeEmbodiment(raise_on_enter="unplugged", inputs=(ScriptedInput(),))
     system = _build(no_body, script=_noop_script())
     try:
-        assert _producers(system) == [] and no_body.capabilities_asked == 0
+        assert _producers(system) == [] and no_body.capabilities_built == 0
     finally:
         _shutdown(system)
 

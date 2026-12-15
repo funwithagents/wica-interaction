@@ -409,6 +409,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - a device the body does not have (`speaker` on the robot), or a capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own;
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;
 - a body capability its config cannot serve: the robot's `speech` with no `tts`, its `people` with no detector or with detection off;
+- a capability written for another type of body than the activated one, the message naming both types;
 - a `type` no installed body or capability type provides, the message naming the installed ones;
 - a body whose extra is not installed: a `reachy` body without the `reachy` extra, the message naming it;
 - a block its owner rejects, with the owner's own message: an unknown `agent` key, a `daemon.spawn` on the `fake` backend, a `face_detection` enabled with no detector; `hearing` holding an `audio_source`, `speech` holding a `player`;

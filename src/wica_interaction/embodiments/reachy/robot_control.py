@@ -215,6 +215,8 @@ class RobotControlCapability(Capability):
     "How you move" with the emotion names when they were read. ``control`` is the ``RobotControl``
     behind them."""
 
+    embodiment = "reachy"
+
     def __init__(
         self,
         control: RobotControl,
@@ -240,6 +242,8 @@ class TrackingCapability(Capability):
     """The robot's ``tracking`` capability: ``start_tracking`` and ``stop_tracking``, taught by
     "Following a person"; it requires ``people``. *control* must have been built with
     ``tracking=True``."""
+
+    embodiment = "reachy"
 
     def __init__(self, control: RobotControl, *, name: str = "tracking") -> None:
         self.control = control

@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from wica_interaction.voice import Voice
 
 D = TypeVar("D", bound=Device)
+E = TypeVar("E", bound="Embodiment")
 
 # How a producer writes one of its capability's World entries: `deliver(key, value)`. The lifecycle
 # builds it (system.py): it accepts the capability's declared keys only and drops a write while the
@@ -89,6 +90,9 @@ class Capability:
     # The slots it needs, and the kind of device it needs in each: checked against the body's
     # when a file loads, and given at build (specs/device.md, "Needs").
     needs: ClassVar[Mapping[str, type[Device]]] = {}
+    # The body type it is written for, by type name: it reads that body, is added to it, and is
+    # refused in another (specs/capability.md, "Capabilities bound to a body"). None: any body.
+    embodiment: ClassVar[str | None] = None
 
     def __init__(
         self,
@@ -145,6 +149,12 @@ class Capability:
         returned. Nothing by default; never raising."""
 
     @classmethod
+    async def before_enter(cls, settings: Any, embodiment: Embodiment) -> None:
+        """What a definition gives the body before it is entered, on the app loop, from what
+        ``parse`` returned: what a body takes only before it connects (a face detector handed to the
+        robot's bridge). Nothing by default; a raise costs this capability only."""
+
+    @classmethod
     def from_definition(cls, name: str, settings: Any, context: BuildContext) -> Self:
         """The capability a definition describes, built once the body is entered from what
         ``parse`` returned and what *context* holds; it ends in the constructor."""
@@ -188,3 +198,24 @@ class BuildContext:
         slot is built over. ``LookupError`` when the slot is empty (its device failed to open) or
         holds another kind."""
         return self.embodiment.device(slot, kind)
+
+    def embodiment_of(self, kind: type[E]) -> E:
+        """The entered body, checked to be a *kind*: what a capability written for that body type
+        reads. ``LookupError`` when it is another."""
+        body = self.embodiment
+        if not isinstance(body, kind):
+            # One error type for "this body cannot serve", as for a device.
+            raise LookupError(  # noqa: TRY004
+                f"{body.display_name} is a {type(body).__name__}, not a {kind.__name__}"
+            )
+        return body
+
+
+def written_for(capability: type[Capability], body: type[Embodiment]) -> bool:
+    """Whether *capability* may run in a body of class *body*: it names no body type, or the type
+    name of *body* or of a class it subclasses (specs/capability.md, "Capabilities bound to a
+    body")."""
+    wanted = capability.embodiment
+    if wanted is None:
+        return True
+    return any(getattr(c, "type_name", None) == wanted for c in body.__mro__)

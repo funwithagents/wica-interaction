@@ -29,7 +29,7 @@ What the agent can perceive and do has been wired by hand in the lifecycle: `bui
 
 A **capability** is that bundle, named. It groups everything the agent needs for one thing. It is the unit the config lists and the lifecycle builds; later, the agent or the person will activate and deactivate it while the app runs ("Later").
 
-An **embodiment** stays what it is, the body that owns hardware ([embodiment.md](embodiment.md)), and becomes a **provider** of capabilities built on that hardware.
+An **embodiment** stays what it is, the body that owns hardware ([embodiment.md](embodiment.md)), and becomes a **provider** of capabilities built on that hardware. It also **holds** capabilities others add to it: a package adds something to a robot whose code it does not own ("Capabilities bound to a body").
 
 ## Decided
 
@@ -37,9 +37,11 @@ An **embodiment** stays what it is, the body that owns hardware ([embodiment.md]
 - **A capability is a package; a Command is a primitive.** A Command is one tool the model can call, which the WICA framework adds and removes like an entry or a prompt section. A capability is what is added to the agent, on top of an embodiment, as one piece. It brings everything its parts need to work: its Commands, its World entries and the producer that keeps them current, the instructions that teach them, the resource it runs on and its setup. Being able to switch something on and off does not tell the two apart, since a Command can be removed too; being self-contained does.
 - **A Command never comes alone.** It comes inside a capability, and adding or removing the capability adds or removes all its members together. So the question is never "a capability or a Command?" but "which capability does this belong to, or is it one of its own?":
   - **One of its own** when it is useful without the others, and they are useful without it: `speech`, `hearing`, `people`, `tracking`, a game.
-  - **Inside another** when it needs that capability's state or resource, or only makes sense with it: `start_dictation` is inside `hearing`. A game's Command that celebrates with the body's emotions is inside the game, which then depends on the capability that plays them.
+  - **Inside another** when it needs that capability's state or resource, or only makes sense with it: `start_dictation` is inside `hearing`.
+  - **Bound to a body** when it acts through that body, even when a game ships it: a game's Command that celebrates a right guess with the robot's emotions is a capability of its own, bound to the robot ("Capabilities bound to a body"), reading the robot's bridge. The game stays body-agnostic: it neither calls the body nor another capability's Command, and on a body with no such capability there is nothing to celebrate with. How to celebrate is that capability's instructions; the game's rules may still say "celebrate if you can", text about behaviour that applies to nothing when it is off.
   - **Size does not matter.** A capability may hold one Command, or none: `people` holds only entries.
-- **The embodiment is the base, and capabilities come from two places.** Some are provided by the body and built on its internals (the robot's `people`, its own `speech`). Others are added on top: they use the body's devices (`hearing` its microphone, `hand_signs` its camera, `speech` its speaker) or none (a game). A capability names the slots it needs and never reads the body ([device.md](device.md)).
+- **The embodiment is the base, and a capability relates to it in one of two ways.** A **generic** one is added on top: it names the slots it needs and never reads the body ([device.md](device.md)), `hearing` its microphone, `hand_signs` its camera, `speech` its speaker, a game none. A **bound** one is added to the body itself, is written for that body type and reads its public surface: the robot's `people`, its own `speech`, a package's face recognition over the robot's bridge ("Capabilities bound to a body").
+- **A body holds its bound capabilities, whoever wrote them.** The body adds its own with `add_capability`, the call anyone else uses, and `capabilities()` lists them all. What is added to a body belongs to it: it will leave with it when the agent changes body.
 - **The concept lives in this app.** The WICA framework keeps its primitives (entries, Commands, guards, the persona) unchanged.
 - **An embodiment is not a capability.** It owns hardware, provides several capabilities that come up and fail one by one, and others depend on the devices it supplies.
 - **Named definitions.** Every embodiment and every capability in the config is a definition: a name chosen by the person, holding a `type` and a `config`, the type's own document. Two capability definitions can share a type.
@@ -66,6 +68,8 @@ class Capability:
     needs: ClassVar[
         Mapping[str, type[Device]]
     ] = {}  # the slots it needs, and their kinds
+    # the body type it is bound to, by type name
+    embodiment: ClassVar[str | None] = None
 
     def __init__(
         self,
@@ -85,6 +89,10 @@ class Capability:
 
     @classmethod
     def parse(cls, settings: Mapping[str, Any], context: ParseContext) -> Any: ...
+    @classmethod
+    def prepare(cls, settings: Any) -> None: ...
+    @classmethod
+    async def before_enter(cls, settings: Any, embodiment: Embodiment) -> None: ...
     @classmethod
     def from_definition(
         cls, name: str, settings: Any, context: BuildContext
@@ -108,7 +116,7 @@ class Producer(Protocol):
 
 ### Capabilities a config can define
 
-A definition's `type` names a **capability class**: a `Capability` subclass that sets `type_name` and implements the config path, two classmethods, and may implement a third, `prepare`.
+A definition's `type` names a **capability class**: a `Capability` subclass that sets `type_name` and implements the config path, two classmethods, and may implement two more, `prepare` and `before_enter`.
 
 ```python
 @dataclass(frozen=True)
@@ -125,6 +133,7 @@ class BuildContext:
     base_dir: str  # the config file's directory
 
     def device(self, slot: str, kind: type[D]) -> D: ...  # the body's device, checked
+    def embodiment_of(self, kind: type[E]) -> E: ...  # the body, checked to be a `kind`
 ```
 
 The context holds what any capability may need and nothing that only one does: a test that fakes a capability's parts hands the build a subclass of its class, whose constructor passes the fakes on, as it would any scripted class ("Testing").
@@ -132,6 +141,7 @@ The context holds what any capability may need and nothing that only one does: a
 - **`parse(settings, context)` runs when the file loads**, so a bad setting refuses the file before anything starts, as a bad section always has. It returns the capability's own settings object (an `ASREngineConfig`, a `HandSignsConfig`).
 - **`from_definition(name, settings, context)` runs after the body is entered.** It takes what `parse` returned, gets the live objects from the context (the device in each slot it needs, with `context.device`, the latency collector), and ends in the constructor. One that raises costs that capability only: one banner line, `<name>: <why>`, the rest of the app up.
 - **`prepare(settings)` runs before the body is entered**, on the main thread, before any worker thread starts, with what `parse` returned. It is for what cannot wait for the build: `hand_signs` imports MediaPipe and Transformers there ([gesture-input.md](gesture-input.md), "App integration"). It does nothing by default and never raises.
+- **`before_enter(settings, embodiment)` runs on the app loop, once the body is constructed and before it is entered**, with what `parse` returned, and again before each later entry: a body may forget on exit what it was given (the robot's bridge resets a registered face detector when it stops). It is for what a body takes only before it connects: a bound capability hands the robot's bridge a face detector there ("Capabilities bound to a body"). It does nothing by default. One that raises costs that capability only: `<name>: <why>`, and it is not built.
 - **The two are required of a class that sets `type_name`.** `Capability.__init_subclass__` refuses, with a `TypeError` where the class is defined, a class that sets `type_name` without overriding both. The constructor's arguments are each capability's own and are not checked: no generic code calls the constructor, the config path does.
 - **They are found by Python entry point**, group `wica_interaction.capabilities`, each naming its class, through the registry ([session.md](session.md), "The registry"). So a package installed next to the app adds one without the app naming it. The app declares its own three, `hearing = "wica_interaction.capabilities.hearing.capability:HearingCapability"`, `hand_signs = "wica_interaction.capabilities.hand_signs.capability:HandSignsCapability"` and `speech = "wica_interaction.capabilities.speech.capability:SpeechCapability"`, in its `pyproject.toml` the same way. An entry that is not a `Capability` subclass with that `type_name` is refused, naming it.
 - **`needs` is checked when the file loads**, against the slots the body fills, and the devices are given at build ([device.md](device.md), "Needs").
@@ -152,9 +162,69 @@ The context holds what any capability may need and nothing that only one does: a
 
 The instructions are the persona text that was appended at startup or written in the persona files, moved: the "Dictation" section leaves the two persona files for `hearing`; "How you speak" leaves them for `speech`; the robot's "How you move" leaves its persona for `robot_control`, its emotion names after it; the paragraph on following a person leaves "The people around you" for `tracking`; the voiceless computer's "Your replies are shown as text" moves to `page`.
 
+## Capabilities bound to a body
+
+A capability is **bound** when it is added to a body: the body holds it, and it lives and leaves with that body.
+
+```python
+class Embodiment:
+    def add_capability(self, capability: Capability) -> None: ...
+    # all it holds, in the order added
+    def capabilities(self) -> Sequence[Capability]: ...
+```
+
+- **`add_capability` is one call for everyone.** The robot adds its own `speech`, `people`, `tracking` and `robot_control` with it, in its `connect()`. An app adds one of its own with it, once the body is entered. The session adds a config's bound definition with it. Nothing a body does for its own capabilities is closed to another's.
+- **`capabilities()` lists what the body holds**, in the order added: its own, then whatever was added to it.
+- **A name is held once.** A second capability of a name the body already holds is refused with a `ValueError` naming it.
+- **A body holds a capability for its own lifetime**, across an exit and a new entry: its own and others' alike. The body builds its own once, on its first `connect()`, and keeps them; nothing is dropped when it exits. Whether the agent has them is the session's: closing the session stops their producers, and the body switch will take them off the agent when the body is left and put them back when it is entered again ("Later").
+- **Adding to a body does not reach the agent by itself.** The session takes what the body holds when it builds ([session.md](session.md), "A session from a config"), and an app in code adds each to its session. Adding to a body whose capabilities a running session already took comes with activation at runtime ("Later").
+
+**A class says which body type it is written for** by setting `embodiment` to that type's name, the one a config's `type` uses:
+
+```python
+class FacesCapability(Capability):  # in a package of its own, not the robot's
+    type_name = "acme_faces"  # what a config names it by
+    embodiment = "reachy"  # the body type it is written for
+
+    @classmethod
+    # its settings; context.body is the robot's config
+    def parse(cls, settings, context): ...
+
+    @classmethod
+    async def before_enter(cls, settings, embodiment):
+        robot = cast(ReachyEmbodiment, embodiment)
+        await robot.bridge.set_face_detector(lambda: AcmeDetector(settings))
+
+    @classmethod
+    def from_definition(cls, name, settings, context):
+        robot = context.embodiment_of(ReachyEmbodiment)
+        return cls(robot.bridge, settings, name=name)  # requires=("people",) inside
+```
+
+- **`embodiment` is a declaration, read without building anything.** It does two things:
+  - `add_capability` refuses a capability whose class is written for another body type, with a `ValueError`: `'faces' is for a reachy embodiment; this body is a computer`. A body matches when its class, or a class it subclasses, has that `type_name`. A class that sets no `embodiment` may be added to any body.
+  - it tells the config path that a definition goes onto the body (below).
+- **A name and not the body's class**: the robot's own capabilities and the robot's class would otherwise import each other, and names are already what `type`, `requires` and "one capability of a type" compare.
+- **Getting the body is a separate step.** `context.embodiment_of(ReachyEmbodiment)` returns the entered body, checked to be an instance of that class (a `LookupError` otherwise). What a bound capability reads is the body's public surface, which the body's spec states: for the robot, its bridge ([reachy-embodiment.md](reachy-embodiment.md), "`ReachyEmbodiment`"). A generic capability never reads the body.
+- **The body's own capabilities set `embodiment` too**, so one check covers them and a third party's.
+
+**In a config**, a package's bound capability is a definition like any other, under `capabilities` and `activated.capabilities`, with its `{type, config}`:
+
+- **Checked when the file loads**, before `parse`: a definition whose class is written for another type than the activated body's refuses the file, `capability 'faces' is for a reachy embodiment; embodiment 'laptop' is a computer`. So `parse` may read `context.body` as that type's config.
+- **Before the body connects**, its `before_enter` is given the body ("Capabilities a config can define").
+- **Once built, it is added to the body**, with `add_capability`, and then to the agent like the body's own: its prompt section is named `<body>.<name>`. A refusal by the body (a name it already holds) is that capability's banner line.
+- **`activated.embodiment.capabilities` stays the body type's own catalogue**: what the body itself builds, with no settings.
+- **It may require a capability of the body's catalogue**, by name: the body's own are added first, so `requires=("people",)` is met when the file activates the robot's `people`, and is `<name>: needs people` otherwise.
+
+**In code**, an app does the same by hand: what `before_enter` does before `session.enter(body)`, then `body.add_capability(FacesCapability(body.bridge, settings))` once the body is entered, then each of `body.capabilities()` added to the session ([session.md](session.md), "An app on the session").
+
+**Its author carries the compatibility** with the body's public surface, as with any library it imports.
+
+**Bound, or a device kind?** A bound capability is the tool for what is one body's own: what runs through this robot's bridge, its emotions, its tracks. A device kind ([device.md](device.md)) is the tool for what could run on several bodies: the capability asks for a slot, and each body fills it its own way. The first costs nothing to the body's owner; the second needs a kind two packages agree on.
+
 ## The embodiment provides capabilities
 
-The class ([embodiment.md](embodiment.md)) keeps the body as hardware and has one member for what it provides:
+The class ([embodiment.md](embodiment.md)) keeps the body as hardware and has two members for the capabilities bound to it:
 
 | Member | Role |
 |---|---|
@@ -162,12 +232,14 @@ The class ([embodiment.md](embodiment.md)) keeps the body as hardware and has on
 | `enter()`, `exit()`, over the body's own `connect()`, `disconnect()` | connect and release |
 | `devices`, `device(slot, kind)`, `add_device`, `remove_device` | the hardware, by slot: what `hearing`, `hand_signs` and `speech` are built over ([device.md](device.md)) |
 | `view()` | what the page shows of the body |
-| `capabilities()` | what the body provides to the agent: its Commands, its perceptions, the robot's own voice, their instructions and effects |
+| `add_capability(capability)` | binds one to the body: the body's own way to add what it provides, and anyone's to add theirs ("Capabilities bound to a body") |
+| `capabilities()` | what the body holds for the agent: what it provides itself (its Commands, its perceptions, the robot's own voice, their instructions and effects) and what was added to it |
 
 `voice`, `commands()`, `inputs()`, `prompt_addendum` and `effects()` are gone; each is a field of one of the body's capabilities.
 
 - **The body is constructed from its config and the names of its activated capabilities**, so it builds only what is on: a robot not activating `robot_control` reads no emotion library, one not activating `people` builds no people input.
-- **`capabilities()` is called once, after `enter()`**, and returns what the body built, in no particular order: the lifecycle orders them by `activated.embodiment.capabilities`.
+- **The body adds what it built with `add_capability`**, in its `connect()`, each activated capability that came up.
+- **`capabilities()` is read after `enter()`**, and returns what the body holds, in the order added: the lifecycle orders the body's own by `activated.embodiment.capabilities`.
 - **Degradation stays per component.** A body whose face detector failed returns no `people` capability and one `missing` line; its `speech` and `robot_control` are there.
 - **A body's capability is named under `activated.embodiment`**, a definition under `activated.capabilities`, so the two may share a name: where it is listed says whose it is.
 - **A body's capabilities are its type's catalogue** (`provides`). The computer provides none; the robot `speech`, `robot_control`, `people` and `tracking`. They are not found by entry point and take no settings: the body's config parser refuses an activated one its config cannot serve ([computer-embodiment.md](computer-embodiment.md), [reachy-embodiment.md](reachy-embodiment.md)).
@@ -184,8 +256,8 @@ The page is the process's shell in this step: there is always one, so `page` is 
 
 `build_system` walks one list instead of naming each bundle, on a `Session` ([session.md](session.md)), which does the registering and the wiring as each capability is added:
 
-1. **Prepare**, then **enter** the activated embodiment: each activated definition's class `prepare`s it first, in order. A raise is "no embodiment": no body capability, and no `hearing`, `hand_signs` or `speech` (they need its devices), with the banner line as before.
-2. **Build** the activated capabilities, in order: each name of `activated.embodiment.capabilities` from `capabilities()`, then each definition of `activated.capabilities` through its class's `from_definition`, a definition set aside by the body's own capability of its type left out ([device.md](device.md), "What is active"). A name the body did not provide (it degraded) is skipped, its `missing` line already given.
+1. **Prepare**, then **enter** the activated embodiment: each activated definition's class `prepare`s it first, in order. Then, on the loop, each class's `before_enter` is given the constructed body, in the same order; one that raises is `<name>: <why>` and is not built. Then the body is entered. A raise there is "no embodiment": no body capability, and no `hearing`, `hand_signs` or `speech` (they need its devices), with the banner line as before.
+2. **Build** the activated capabilities, in order: each name of `activated.embodiment.capabilities` from `capabilities()`, then each definition of `activated.capabilities` through its class's `from_definition`, a definition set aside by the body's own capability of its type left out ([device.md](device.md), "What is active"). A definition whose class is written for the body's type is then added to the body, and its section is named after the body, like the body's own ("Capabilities bound to a body"). A name the body did not provide (it degraded) is skipped, its `missing` line already given.
 3. **The agent**, with the config's persona file.
 4. **Each capability added to the session**, in the order of step 2, then `page`. Adding checks `requires` against what is already added (a miss is `<name>: needs <required>`), drops a second `output` with a banner line (only a `speech` carries one today, and one of a type is active, so this guards against a third-party capability), registers the entries, the Commands and the guards, adds the instructions as a WICA prompt section of its own, sets the output and hands the effects to the latency view. A key, Command or section name already held drops that capability with a banner line, whatever it had registered undone. So the persona reads: the persona file, then each section in the order of step 2, `page` last. A body's capability's section is named `<body>.<capability>` (`reachy.speech`), a definition's after the definition, the page's `page`.
 5. **Start**: the agent, then each producer, in order.
@@ -197,8 +269,8 @@ The page is the process's shell in this step: there is always one, so `page` is 
 
 Not built here; recorded so that nothing here has to be undone.
 
-- **Ready and activated.** A defined capability not in `activated` will be *ready*: built, its description in a catalog in the prompt. Activating it is the session's `add` on a running agent; deactivating undoes each, cancels its running Commands, and may be refused with a sentence the agent reads. The agent is told of a change it did not ask for by a one-shot World entry.
-- **Switching body.** Several embodiments defined, one activated; a switch enters the new body first, then moves the body's capabilities over, and rebinds each capability to the new body's device in the slot it needs ([device.md](device.md), "Later"). The persona file then splits into a character shared by every body and the body's own part.
+- **Ready and activated.** A defined capability not in `activated` will be *ready*: built, its description in a catalog in the prompt. Activating it is the session's `add` on a running agent, which already starts its producer ([session.md](session.md), "The session"); a capability added to a body the session already holds then reaches the agent the same way. Deactivating undoes each, cancels its running Commands, and may be refused with a sentence the agent reads. The agent is told of a change it did not ask for by a one-shot World entry.
+- **Switching body.** Several embodiments defined, one activated; a switch enters the new body first, then moves the body's capabilities over, and rebinds each capability to the new body's device in the slot it needs ([device.md](device.md), "Later"). What the old body holds, its own capabilities and the ones added to it, is suspended with it, and comes back with it. The persona file then splits into a character shared by every body and the body's own part.
 - **Variants of a voice.** Several `speech` definitions can wait in a file (a local and a hosted voice), as several `hearing` do; switching is an edit of `activated`. On the robot a defined `speech` would need the robot to fill the `speaker` slot, which its bridge allows ([device.md](device.md), "Later").
 - **What the WICA framework provides for it.** Prompt sections added and removed by name, kept across a change of output Command, are used from startup already. `unregister_command` removes a Command, a call already issued running to its end; every provider accepts a history holding calls to a Command no longer offered. What remains is the app's: each capability's setup and teardown of its own, in place of the body's `enter` doing it for all.
 - **A capability in a process of its own**, a store, installing at runtime, permissions.
@@ -218,9 +290,13 @@ Not built here; recorded so that nothing here has to be undone.
 - the config: an unknown type, a name in `activated` that is not defined or not in the body's catalogue, two activated definitions of one type, `page` defined: each refused with its reason (the full list is in [configuration.md](configuration.md));
 - capability classes found by entry point: the app's own three are found by name through the installed package's metadata;
 - a need the body's slots do not fill refuses the file; a device given at build is the body's, and an empty slot costs that capability only ([device.md](device.md), "Testing");
+- a body holds what is added to it: `capabilities()` lists the body's own then the added ones, in order; a name it already holds is refused; a capability written for another body type is refused, one written for the body's type or for a type it subclasses is added, and one written for none is added to any body;
+- a bound definition: one written for another body type refuses the file, naming both types, before its `parse` runs; one written for the activated body's type is given the body in `before_enter` before the body's `connect` runs, built after it with `embodiment_of` handing it the body, added to the body and to the agent after the body's own, its section named after the body; `embodiment_of` with another class is a `LookupError`; a `before_enter` that raises costs that capability only, with its line, and the body is still entered;
 - for each committed template, the first step's prompt (a spoken utterance) and the registered Commands, against the expected text written in the test.
 
 ## Open questions
 
 1. **What a capability brings to the config-driven app's page.** An app with its own UI shows its capabilities on its own page, from their states ([session.md](session.md)). Only this app's page, built for a config, would need a member to show a capability it does not know (a game's board). Deferred to a page built from what is activated.
 2. **`requires` on a resource** (a camera, a mic) and not only on a capability name: needed when a capability may take a camera that is not the activated body's. Deferred.
+3. **`requires` checked when the file loads, for a definition.** A definition that requires a capability the file does not activate (a bound one needing the robot's `people`) is a banner line when it is added, not a refusal of the file: `requires` is the built capability's, and the loader builds nothing. A class-level declaration would let the loader refuse it. Deferred to the check that reports every problem of a file at once.
+4. **Removing a capability from a body.** `remove_capability` is the other half of `add_capability`, as `remove_device` is of `add_device`. Nothing needs it before a capability can be taken off a running session ([session.md](session.md), open question 2). Deferred with it.

@@ -38,9 +38,10 @@ WICA Interaction's own app ([app.md](app.md)) is one consumer: it reads the conf
 ## Decided
 
 - **The session is Gradio-free.** `session.py` imports no UI. A UI reads the session (`wica`, `embodiment`, the capabilities' attributes) and feeds it (a producer's own methods, such as the page's typed text).
-- **Adding a capability wires it at once.** Its entries, its prompt section, its Commands, its guards, its output and its effects are all registered by `add`, not in a later wiring step. WICA accepts each of them before and after `start()`. So an app adds what it has and starts, and stage 2's activation at runtime ([capability.md](capability.md), "Later") is the same `add` on a running session.
+- **Adding a capability wires it at once.** Its entries, its prompt section, its Commands, its guards, its output and its effects are all registered by `add`, not in a later wiring step. WICA accepts each of them before and after `start()`. So an app adds what it has and starts, and stage 2's activation at runtime ([capability.md](capability.md), "Later") is the same `add` on a running session: a capability added once the session is started has its producer started at once.
 - **A capability that fails to be added costs only itself.** A key the World already holds, a Command or section name already taken, a required capability not added: one line in `missing`, everything that capability had registered undone, the rest up. Before this spec, a Command name taken twice raised during wiring and stopped the app.
 - **A capability is added after the ones it requires.** `requires` is checked against what the session already holds. The app adds the body's capabilities first, then its definitions in the order of `activated`.
+- **What is bound to a body is added to the body first, then to the session.** The body holds it for its lifetime; the agent has it while the session holds it. The body holds its own capabilities and the ones added to it (`add_capability`, `capabilities()`); the session adds to the agent what the body holds ([capability.md](capability.md), "Capabilities bound to a body"). The session keeps no record of whose a capability is: the body does.
 - **The session degrades like the app.** A body that cannot be entered, an agent that cannot be built: a line in `missing`, and the session goes on without it. Without an agent, a capability is still held (its parts are there for the page) but nothing is registered.
 - **The latency view is optional.** A session given a `LatencyCollector` attaches it to the agent and hands it the capabilities' effects. Installing the OpenTelemetry SDK stays the app's choice (`install_tracing`), since it is process-wide.
 - **A capability is built by its constructor; the config path ends there.** A capability a config can define also has `parse` and `from_definition` ([capability.md](capability.md), "Capabilities a config can define"), so an app driven by a config file and an app written in code build the same objects.
@@ -103,6 +104,7 @@ class Added:
   6. **The section**, when the instructions are not blank, is added with `add_prompt_section`.
   7. **The output**, when it has one, is set with `set_output_command`.
   8. **The effects** are merged into the latency collector's, with the output Command's name.
+  9. **Its producer**, when the session is already started, is started on the loop with its `deliver`, as `start()` would have. One that raises is logged and stays silent; the capability stays added.
 
   A `ValueError` at steps 4 to 6 (a key, a Command name or a section name already held) is `<name>: <exc>`. Whatever this capability had registered is undone: entries unregistered, Commands removed with `unregister_command`, guards removed. The section is the last of these steps, so a refusal never leaves one. It returns `False`. A kept capability's entries' `display_fn` join `entry_labels`.
 - **`start()`** starts the agent, then each capability's producer with its `deliver`, in the order added, on the loop. Without an agent nothing starts. A producer that raises is logged and stays silent, and the next one still starts.
@@ -117,7 +119,8 @@ body = ReachyEmbodiment(reachy_config)
 session = Session()
 session.enter(body)
 session.init_agent(wica_config, persona=persona_text)
-for capability in body.capabilities():
+body.add_capability(WaveCapability(body.bridge))  # an app's own, written for the robot
+for capability in body.capabilities():  # the robot's own, then the app's
     session.add(capability, section=f"reachy.{capability.name}")
 hearing = HearingCapability(
     engine_config, microphone=body.device("microphone", MicrophoneDevice)
@@ -133,6 +136,8 @@ session.close()
 A body's devices are its own to change before it is entered: `body.add_device("lidar", MyLidarDevice(...))`, `body.remove_device("camera")` ([device.md](device.md), "The embodiment"). `Embodiment("workbench")` is an empty body to assemble a rig on.
 
 A capability that needs the World, the agent or another capability's Command is built once the session holds them: it is the app's code, not a config's.
+
+A capability written for the body is added to the body, with `add_capability`, once the body is entered: the body then lists it with its own. What the body takes only before it connects is given to it before `session.enter(body)`: the robot's `bridge` is readable from construction ([reachy-embodiment.md](reachy-embodiment.md), "`ReachyEmbodiment`"). On the config path that is the capability's `before_enter` ([capability.md](capability.md), "Capabilities a config can define").
 
 ## The registry
 
@@ -194,10 +199,10 @@ class Session:
 What a config describes, built: the steps the app's build took, without its page. In order:
 
 1. **Prepare**: each activated definition's class `prepare`s it, on the calling thread ([capability.md](capability.md), "Capabilities a config can define").
-2. **The body**: `embodiment` when given, else `config.embodiment()`, the body the config describes constructed through its class; then `enter` it. A body is given when the app changed it first, its devices added or removed ([device.md](device.md), "The embodiment").
-3. **The capabilities**, built: the body's activated ones from `capabilities()`, then each activated definition through its class's `from_definition`. One that raises is its banner line.
+2. **The body**: `embodiment` when given, else `config.embodiment()`, the body the config describes constructed through its class. A body is given when the app changed it first, its devices added or removed ([device.md](device.md), "The embodiment"). Then each activated definition's `before_enter(settings, body)`, on the loop, in order: one that raises is `<name>: <why>`, and that capability is not built. Then `enter` the body.
+3. **The capabilities**, built: the body's activated ones from `capabilities()`, then each activated definition through its class's `from_definition`. One that raises is its banner line. A definition whose class is written for the body's type (`embodiment`) is added to the body with `add_capability`; a refusal there (a name the body already holds) is its banner line too.
 4. **The agent**: the persona file read (`config.persona_file`; an unreadable one is an `Agent: …` line and no agent), then `init_agent`.
-5. **Each capability added**, in that order, the body's under `<body>.<capability>`.
+5. **Each capability added**, in that order, the body's under `<body>.<capability>`, a definition added to the body included.
 
 The session comes back entered and wired, **not started**, with its `missing` lines. Nothing is added that the config does not name: the page's capability, an app's own, are added by the app, before `start()`.
 
@@ -231,7 +236,7 @@ Each capability is built by its class's constructor, with typed arguments: the c
 | `RobotControlCapability`, `TrackingCapability` (`embodiments/reachy/robot_control.py`) | the robot's `RobotControl`; the emotion names | `control` |
 | `PeopleCapability` (`embodiments/reachy/people.py`) | the robot's `PeopleInput` | `people` (the people present, the person followed) |
 
-The body's capabilities are built by the body in `enter()` and returned by `capabilities()` ([embodiment.md](embodiment.md)): an app takes them from there, since they are built over the body's internals (the robot's bridge).
+The body's capabilities are built by the body in `enter()`, added with `add_capability` and returned by `capabilities()` ([embodiment.md](embodiment.md)): an app takes them from there. A capability an app or another package writes for the robot is built over `body.bridge` and added to the body the same way ([capability.md](capability.md), "Capabilities bound to a body").
 
 `HandSignsCapability` loads no model and opens no camera. The two imports the hand models need on the main thread, `preload_mediapipe()` before a robot is entered and `preload_transformers()` before any worker starts ([gesture-input.md](gesture-input.md), "App integration"), stay the caller's: `HandSignsCapability.prepare()` makes both, as the app's build does.
 
@@ -252,16 +257,16 @@ The body's capabilities are built by the body in `enter()` and returned by `capa
 - a capability added before the one it requires is refused;
 - a second output is refused with its line, and the rest of that capability is added;
 - without an agent, a capability is held and found by its class, nothing is registered, and `start` starts nothing;
-- a capability added to a running session reaches the agent's next step: its Command is callable, its section is in the prompt;
+- a capability added to a running session reaches the agent's next step: its Command is callable, its section is in the prompt; its producer is started at once and what it delivers lands in the World; one whose producer raises on start stays added;
 - `close` stops the producers in reverse order before the body exits, and a second call does nothing.
 
 `tests/test_registry.py`, over entry points a test fakes: the installed names listed without a class loaded; a name looked up giving its class; an unknown name, a class that fails to load (its extra named), an entry that is not such a class, each refused; a name two packages declare refused when looked up, naming both, and harmless when not; two entries naming one class counted as one; a class added from code found, and winning over an installed one of its name.
 
-`Session.from_config`, in `tests/test_session.py`: a config over the fakes gives a session entered and wired, the body's capabilities first, then the definitions, not started; nothing the config does not name is added; a body handed over is the one entered, its added device given to the capability that needs it; a definition that fails to build, a persona file that cannot be read: one line each, the rest up.
+`Session.from_config`, in `tests/test_session.py`: a config over the fakes gives a session entered and wired, the body's capabilities first, then the definitions, not started; a definition written for the body's type had its `before_enter` run with the body before the body's `connect`, is held by the body after its own, and is added to the agent under the body's name; one whose `before_enter` raised, or whose name the body already holds, left its line and is not added; nothing the config does not name is added; a body handed over is the one entered, its added device given to the capability that needs it; a definition that fails to build, a persona file that cannot be read: one line each, the rest up.
 
 `tests/capabilities/hearing/test_hearing.py` and `tests/capabilities/hand_signs/test_hand_signs.py` build their capability through its constructor as well as through `from_definition`; `tests/test_capability.py` checks the config path is required of a class that sets `type_name`. `tests/app/test_system.py` keeps driving the app through `build_system`, and its wiring-failure test becomes the capability dropped with a banner line.
 
 ## Open questions
 
 1. **Shared UI pieces.** The ASR panel, the camera view and the latency view could become Gradio functions taking a capability, for an app to place in its own page. Deferred until a second app wants one.
-2. **`remove`.** Taking a capability off a running session is the other half of stage 2. The framework has every primitive for it (`unregister`, `unregister_command`, `remove_prompt_section`, `remove_response_guard`). What is missing is the app's: a producer stopped on its own, and registration from any thread. Deferred to stage 2.
+2. **`remove`.** Taking a capability off a running session is the other half of stage 2. The framework has every primitive for it (`unregister`, `unregister_command`, `remove_prompt_section`, `remove_response_guard`). What is missing is the app's: a producer stopped on its own, and registration from any thread (`add` on a running session, its producer's start included, is still called from the thread that built the session). Deferred to stage 2.

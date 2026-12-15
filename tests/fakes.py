@@ -540,7 +540,8 @@ class FakeEmbodiment(Embodiment):
             commands if commands is not None else (self.wave,)
         )
         self._inputs = tuple(inputs)
-        self.capabilities_asked = 0
+        # How many times it built its capabilities: in `connect()`, as a real body does.
+        self.capabilities_built = 0
         self._prompt_addendum = prompt_addendum
         self._missing = tuple(missing)
         self._raise_on_enter = raise_on_enter
@@ -550,6 +551,7 @@ class FakeEmbodiment(Embodiment):
         self._provides = provides
         # What the page is shown of this body; settable mid-test (the camera publishing a frame).
         self.shown = view if view is not None else EmbodimentView()
+        self._built = False
 
     @property
     def cameras(self) -> list[ScriptedCameraFeed]:
@@ -572,14 +574,19 @@ class FakeEmbodiment(Embodiment):
         self.loop = asyncio.get_running_loop()
         self.entered = True
         self.missing.extend(self._missing)
+        # Its own, added with the call anyone else's is added with.
+        if not self._built:  # built once, held for the body's lifetime
+            for capability in self._build_capabilities():
+                self.add_capability(capability)
+            self._built = True
 
     async def disconnect(self) -> None:
         if self._log is not None:
             self._log.append("embodiment.exit")
         self.exited = True
 
-    def capabilities(self) -> Sequence[Capability]:
-        self.capabilities_asked += 1
+    def _build_capabilities(self) -> list[Capability]:
+        self.capabilities_built += 1
         built: list[Capability] = []
         if self._voice:
             built.append(

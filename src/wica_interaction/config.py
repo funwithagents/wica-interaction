@@ -22,7 +22,12 @@ from typing import Any
 
 from wica.config import WicaConfig
 
-from wica_interaction.capability import BodyConfig, Capability, ParseContext
+from wica_interaction.capability import (
+    BodyConfig,
+    Capability,
+    ParseContext,
+    written_for,
+)
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.registry import Registry
 
@@ -433,6 +438,15 @@ def _from_document(
                 raise ValueError(
                     f"config file {path!r}: capability {name!r}: {exc}"
                 ) from exc
+            # A class written for a body type runs only in a body of that type; checked before its
+            # `parse`, which may read the body's config as that type's (specs/device.md, "What is
+            # active").
+            if not written_for(capability_type, body_type):
+                raise ValueError(
+                    f"config file {path!r}: capability {name!r} is for a "
+                    f"{capability_type.embodiment} embodiment; embodiment {body_name!r} is a "
+                    f"{body_type.type_name}"
+                )
             try:
                 parsed = capability_type.parse(
                     dict(defined[name].get("config") or {}), context

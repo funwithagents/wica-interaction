@@ -16,7 +16,7 @@ from typing import Any, cast
 import pytest
 from asr_engine.audio import AudioFormat
 from reachy_mini_bridge import ReachyMiniBridge, tracing
-from reachy_mini_bridge.config import ReachyMiniConfig
+from reachy_mini_bridge.config import FaceDetectionSettings, ReachyMiniConfig
 from wica import Command
 from wica.text_output import output_signature
 
@@ -35,7 +35,7 @@ from wica_interaction.capabilities.hand_signs.gesture_input import (
     GestureInput,
     GestureModels,
 )
-from wica_interaction.capability import Capability
+from wica_interaction.capability import BuildContext, Capability
 from wica_interaction.device import CameraDevice, MicrophoneDevice
 from wica_interaction.embodiments.reachy.config import ReachyConfig
 from wica_interaction.embodiments.reachy.embodiment import (
@@ -181,8 +181,7 @@ def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
         embodiment = ReachyEmbodiment(config)
         await embodiment.enter()
         try:
-            bridge = embodiment._bridge  # the bridge it built, to read back
-            assert bridge is not None
+            bridge = embodiment.bridge  # the bridge it built, to read back
             assert bridge.face_detection  # turned on despite the config
             for _ in range(200):  # the detector builds, then reports its first frame
                 if bridge.people.value.active:
@@ -214,6 +213,115 @@ def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
             await embodiment.exit()
 
     run(scenario())
+
+
+# --- Capabilities written for the robot by another package (specs/capability.md, "Capabilities
+# bound to a body") ---------------------------------------------------------------------------------
+
+
+class _Greeter(Capability):
+    """A capability another package writes for the robot: it hands the bridge a face detector of
+    its own before the robot connects, and reads the bridge once it is up."""
+
+    type_name = "acme_greeter"
+    embodiment = "reachy"
+
+    @classmethod
+    def parse(cls, settings: Any, context: Any) -> Any:
+        return settings
+
+    @classmethod
+    async def before_enter(cls, settings: Any, embodiment: Any) -> None:
+        await cast(ReachyEmbodiment, embodiment).bridge.set_face_detector(
+            lambda: settings
+        )
+
+    @classmethod
+    def from_definition(
+        cls, name: str, settings: Any, context: BuildContext
+    ) -> _Greeter:
+        robot = context.embodiment_of(ReachyEmbodiment)
+        return cls(name, f"Greet the people {robot.display_name} sees")
+
+
+def test_the_bridge_is_readable_before_the_robot_is_entered() -> None:
+    """Built on first read, once, without connecting: what a capability's `before_enter` reads."""
+    embodiment = ReachyEmbodiment(_config())
+    bridge = embodiment.bridge
+    assert embodiment.bridge is bridge and not bridge.running
+    assert embodiment.config.reachy.backend == "fake"
+
+
+def test_a_capability_from_another_package_gives_the_robot_its_detector_and_is_held() -> (
+    None
+):
+    """With the bridge's `custom` detector and none registered, the robot cannot start; a capability
+    written for it registers one in `before_enter`, the robot enters and runs it, and the capability
+    is held after the robot's own."""
+
+    async def scenario() -> None:
+        faces = ScriptedFaces()
+        config = ReachyConfig(
+            name="reachy",
+            reachy=ReachyMiniConfig(
+                backend="fake",
+                face_detection=FaceDetectionSettings(detector="custom", enabled=True),
+            ),
+            capabilities=("robot_control", "people"),
+        )
+        embodiment = ReachyEmbodiment(config)
+        await _Greeter.before_enter(faces, embodiment)
+        await embodiment.enter()
+        try:
+            context = BuildContext(
+                embodiment=embodiment,
+                loop=asyncio.get_running_loop(),
+                latency=None,
+                base_dir=".",
+            )
+            embodiment.add_capability(
+                _Greeter.from_definition("greeter", faces, context)
+            )
+            assert [c.name for c in embodiment.capabilities()] == [
+                "robot_control",
+                "people",
+                "greeter",
+            ]
+            assert embodiment.bridge.face_detector is not None
+            faces.show((0.5, 0.5))
+            for _ in range(200):  # the registered detector is the one the bridge runs
+                if embodiment.bridge.people.value.people:
+                    break
+                await asyncio.sleep(0.02)
+            assert embodiment.bridge.people.value.people
+            held = embodiment.capabilities()
+        finally:
+            await embodiment.exit()
+        # Everything it holds stays with it, its own and the one added to it, across a new entry.
+        # The bridge forgets the detector when it stops: `before_enter` runs before each entry.
+        await _Greeter.before_enter(faces, embodiment)
+        await embodiment.enter()
+        try:
+            assert embodiment.capabilities() == held
+            assert embodiment.bridge.face_detection  # the people's detection back on
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_a_capability_written_for_another_body_is_refused_by_the_robot() -> None:
+    class _ForTheArm(Capability):
+        embodiment = "arm"
+
+    embodiment = _entered(FakeReachyMiniBridge())
+    with pytest.raises(
+        ValueError, match="is for a arm embodiment; Reachy Mini is a reachy"
+    ):
+        embodiment.add_capability(_ForTheArm("draw", "Draw"))
+    with pytest.raises(ValueError, match="already holds a capability 'speech'"):
+        embodiment.add_capability(Capability("speech", "Another voice"))
+    run(embodiment.exit())
 
 
 def test_enter_failure_propagates_as_no_embodiment() -> None:
