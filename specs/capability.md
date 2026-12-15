@@ -21,7 +21,7 @@ tests:
 
 # Capability
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 
@@ -67,7 +67,8 @@ class Capability:
     needs: ClassVar[
         Mapping[str, type[Device]]
     ] = {}  # the slots it needs, and their kinds
-    embodiment: ClassVar[str | None] = None  # the body type it is bound to, by type name
+    # the body type it is bound to, by type name
+    embodiment: ClassVar[str | None] = None
 
     def __init__(
         self,
@@ -167,7 +168,8 @@ A capability is **bound** when it is added to a body: the body holds it, and it 
 ```python
 class Embodiment:
     def add_capability(self, capability: Capability) -> None: ...
-    def capabilities(self) -> Sequence[Capability]: ...  # all it holds, in the order added
+    # all it holds, in the order added
+    def capabilities(self) -> Sequence[Capability]: ...
 ```
 
 - **`add_capability` is one call for everyone.** The robot adds its own `speech`, `people`, `tracking` and `robot_control` with it, in its `connect()`. An app adds one of its own with it, once the body is entered. The session adds a config's bound definition with it. Nothing a body does for its own capabilities is closed to another's.
@@ -183,7 +185,8 @@ class FacesCapability(Capability):  # in a package of its own, not the robot's
     embodiment = "reachy"  # the body type it is written for
 
     @classmethod
-    def parse(cls, settings, context): ...  # its settings; context.body is the robot's config
+    # its settings; context.body is the robot's config
+    def parse(cls, settings, context): ...
 
     @classmethod
     async def before_enter(cls, settings, embodiment):

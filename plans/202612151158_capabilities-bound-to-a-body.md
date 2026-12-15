@@ -1,6 +1,6 @@
 # Capabilities bound to a body
 
-**Status:** Todo
+**Status:** Done
 
 Implements [specs/capability.md](../specs/capability.md) ("Capabilities bound to a body") and the six specs it updates: [device.md](../specs/device.md) ("What is active"), [embodiment.md](../specs/embodiment.md), [reachy-embodiment.md](../specs/reachy-embodiment.md) ("`ReachyEmbodiment`"), [session.md](../specs/session.md), [configuration.md](../specs/configuration.md), [app.md](../specs/app.md). It delivers a body that holds its capabilities (`add_capability`, `capabilities()`), the robot adding its own through that call, and a capability another package writes for one body type, defined in a config or added in code, without touching the body's code. It leaves out any new capability (face recognition is the first expected user, in a later change), `remove_capability`, a capability added to a body a running session already holds, and the body switch.
 

@@ -201,6 +201,8 @@ class RobotSpeechCapability(Capability):
     speak". The robot keeps a voice of its own because its bridge speaks through its own
     synthesizer (specs/device.md, "``speech``"). ``voice`` is kept for a UI or a test."""
 
+    embodiment = "reachy"
+
     def __init__(
         self, voice: Voice, *, effects: Mapping[str, EffectStart], name: str = "speech"
     ) -> None:
@@ -290,7 +292,8 @@ class ReachyEmbodiment(Embodiment):
         self._running = False
         self._emotions: tuple[str, ...] | None = None
         self._people: PeopleInput | None = None
-        self._capabilities: tuple[Capability, ...] = ()
+        # What `connect()` added to the body, let go of in `disconnect()`.
+        self._own: tuple[Capability, ...] = ()
         built: dict[str, Device] = {
             "microphone": RobotMicrophoneDevice(self._connected),
             "camera": RobotCameraDevice(self._connected),
@@ -298,6 +301,22 @@ class ReachyEmbodiment(Embodiment):
         # Only the devices the file activates fill their slot.
         for slot in config.devices:
             self.add_device(slot, built[slot])
+
+    @property
+    def config(self) -> ReachyConfig:
+        """The body's parsed config; its ``reachy`` is the bridge's."""
+        return self._config
+
+    @property
+    def bridge(self) -> ReachyMiniBridge:
+        """The one ``ReachyMiniBridge`` behind the voice, the microphone, the camera and every
+        Command: the body's public surface, what a capability written for the robot reads
+        (specs/reachy-embodiment.md, "``ReachyEmbodiment``"). Built on first read, unless one was
+        injected, so it is readable before the body is entered: what the bridge takes only before it
+        starts (a face detector of one's own) is given to it then."""
+        if self._bridge is None:
+            self._bridge = ReachyMiniBridge(self._config.reachy)
+        return self._bridge
 
     def _connected(self) -> ReachyMiniBridge | None:
         """The bridge once it runs, for the devices: ``None`` before ``connect()``."""
@@ -307,11 +326,7 @@ class ReachyEmbodiment(Embodiment):
         """Bring the robot up: the bridge's session (``start()`` — daemon, connection, media
         session, camera feed, motion), the voice's health, the emotion names. Any exception from
         ``start()`` propagates — that is the "no embodiment" degrade the lifecycle catches."""
-        bridge = (
-            self._bridge
-            if self._bridge is not None
-            else ReachyMiniBridge(self._config.reachy)
-        )
+        bridge = self.bridge
         # Construction never connects; start() does, so any raise here (an upstream reachy_mini
         # error, the bridge's DaemonError/BridgeError) means "no embodiment". The offline hint rides
         # the message, since the banner shows it verbatim and only this body knows its backends.
@@ -322,7 +337,6 @@ class ReachyEmbodiment(Embodiment):
             if self._config.reachy.backend == "fake":
                 raise
             raise RuntimeError(f"{exc} {_OFFLINE_HINT}") from exc
-        self._bridge = bridge
         self._running = True
         listed = self._config.capabilities
         # The voice degrades independently of the rest of the robot: the bridge records a failed
@@ -344,7 +358,11 @@ class ReachyEmbodiment(Embodiment):
                 self.missing.append(f"Robot: emotions unavailable: {exc}")
         if "people" in listed:
             await self._see_people(bridge)
-        self._capabilities = self._build_capabilities(bridge)
+        # Its own, added with the call anyone else's is added with (specs/capability.md,
+        # "Capabilities bound to a body").
+        self._own = self._build_capabilities(bridge)
+        for capability in self._own:
+            self.add_capability(capability)
 
     def _build_capabilities(self, bridge: ReachyMiniBridge) -> tuple[Capability, ...]:
         """Each activated capability that came up (specs/reachy-embodiment.md, "The members")."""
@@ -393,13 +411,11 @@ class ReachyEmbodiment(Embodiment):
         """Stop the bridge's session: the motion loop, the camera feed, the media session, the
         robot connection and the managed daemon (a no-op on a bridge that never started)."""
         self._running = False
+        # Its own leave with the session they were built over; what others added is kept.
+        self._drop_capabilities(self._own)
+        self._own = ()
         if self._bridge is not None:
             await self._bridge.stop()
-
-    def capabilities(self) -> Sequence[Capability]:
-        """What the robot provides, built in ``connect()``: ``speech``, ``robot_control``,
-        ``people`` and ``tracking``, each when the config activates it and it came up."""
-        return self._capabilities
 
     async def say(self, text: OutputStream) -> str:
         """Your voice: spoken aloud to the person, out of the robot's speaker."""

@@ -642,6 +642,8 @@ class PeopleCapability(Capability):
     producer that writes them, taught by "The people around you". ``people`` is the
     ``PeopleInput`` (who is present, whom the head follows), for a UI to read."""
 
+    embodiment = "reachy"
+
     def __init__(self, people: PeopleInput, *, name: str = "people") -> None:
         self.people = people
         super().__init__(

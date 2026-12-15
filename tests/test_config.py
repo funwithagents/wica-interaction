@@ -644,3 +644,47 @@ def test_a_body_whose_extra_is_missing_is_a_value_error_naming_it(
         _load(tmp_path, _robot_file())
     # A computer file never touches it.
     assert isinstance(_load(tmp_path, _computer_file()).body, ComputerConfig)
+
+
+# --- A capability written for a body type (specs/device.md, "What is active", rule 3) -----------
+
+
+def _written_for(body_type: str) -> tuple[type[Capability], list[str]]:
+    """A capability type written for *body_type*, recording each `parse` it ran."""
+    parsed: list[str] = []
+
+    class _Bound(Capability):
+        type_name = "recorder"
+        embodiment = body_type
+
+        @classmethod
+        def parse(cls, settings: Mapping[str, Any], context: ParseContext) -> Any:
+            parsed.append(context.body.name)
+            return dict(settings)
+
+        @classmethod
+        def from_definition(
+            cls, name: str, settings: Any, context: BuildContext
+        ) -> Any:
+            return cls(name, "bound")
+
+    return _Bound, parsed
+
+
+def test_a_definition_written_for_another_body_type_refuses_the_file_before_its_parse(
+    tmp_path: Path,
+) -> None:
+    bound, parsed = _written_for("reachy")
+    with pytest.raises(
+        ValueError,
+        match="capability 'notes' is for a reachy embodiment; embodiment 'laptop' is a computer",
+    ):
+        _load(tmp_path, _with_recorder(), registry=_registry_with(bound))
+    assert parsed == []
+
+
+def test_a_definition_written_for_the_activated_body_type_loads(tmp_path: Path) -> None:
+    bound, parsed = _written_for("computer")
+    cfg = _load(tmp_path, _with_recorder(), registry=_registry_with(bound))
+    assert parsed == ["laptop"]
+    assert [d.name for d in cfg.capabilities][-1] == "notes"

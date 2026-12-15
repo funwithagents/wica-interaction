@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from tests.fakes import FakeCameraDevice, FakeMicrophoneDevice
+from wica_interaction.capability import Capability
 from wica_interaction.device import (
     CameraDevice,
     Device,
@@ -237,3 +238,75 @@ def test_a_body_that_sets_a_type_name_must_implement_the_config_path() -> None:
 def test_a_body_from_code_needs_no_config_path() -> None:
     with pytest.raises(NotImplementedError, match="cannot be defined in a config"):
         Embodiment.parse("x", {}, devices=(), capabilities=(), path="app.json")
+
+
+# --- The capabilities bound to it ----------------------------------------------------------------
+
+
+class _Arm(Embodiment):
+    """A body type a capability can be written for."""
+
+    type_name = "arm"
+
+    @classmethod
+    def parse(
+        cls,
+        name: str,
+        config: Mapping[str, Any],
+        *,
+        devices: tuple[str, ...],
+        capabilities: tuple[str, ...],
+        path: str,
+    ) -> Any:
+        return dict(config)
+
+    @classmethod
+    def from_config(cls, config: Any) -> _Arm:
+        return cls("arm")
+
+
+class _LongArm(_Arm):
+    """A body of a type that subclasses the arm's."""
+
+
+class _ForTheArm(Capability):
+    embodiment = "arm"
+
+
+def test_a_body_holds_what_is_added_to_it_in_order() -> None:
+    body = _Arm("arm")
+    own, theirs, generic = (
+        _ForTheArm("draw", "Draw"),
+        _ForTheArm("wave", "Wave"),
+        Capability("count", "Count"),
+    )
+
+    body.add_capability(own)
+    body.add_capability(theirs)
+    body.add_capability(generic)
+
+    assert body.capabilities() == (own, theirs, generic)
+
+
+def test_a_body_refuses_a_name_it_holds_and_a_capability_written_for_another_body() -> (
+    None
+):
+    arm = _Arm("arm")
+    arm.add_capability(_ForTheArm("draw", "Draw"))
+
+    with pytest.raises(ValueError, match="already holds a capability 'draw'"):
+        arm.add_capability(Capability("draw", "Draw again"))
+    with pytest.raises(
+        ValueError, match="'draw' is for a arm embodiment; workbench is a Embodiment"
+    ):
+        Embodiment("workbench").add_capability(_ForTheArm("draw", "Draw"))
+    assert [c.name for c in arm.capabilities()] == ["draw"]
+
+
+def test_a_capability_written_for_a_body_type_is_added_to_a_body_that_subclasses_it() -> (
+    None
+):
+    body = _LongArm("long arm")
+    body.add_capability(_ForTheArm("draw", "Draw"))
+
+    assert [c.name for c in body.capabilities()] == ["draw"]

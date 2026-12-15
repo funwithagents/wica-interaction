@@ -23,7 +23,7 @@ tests:
 
 # Device
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

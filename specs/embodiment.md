@@ -14,7 +14,7 @@ tests:
 
 # Embodiment
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 
@@ -57,7 +57,8 @@ class Embodiment:
     async def connect(self) -> None: ...  # a body's own; a raise ⇒ no embodiment
     async def disconnect(self) -> None: ...
 
-    def add_capability(self, capability: Capability) -> None: ...  # bind one to the body
+    # bind one to the body
+    def add_capability(self, capability: Capability) -> None: ...
     def capabilities(self) -> Sequence[Capability]: ...  # what the body holds
     def view(self) -> EmbodimentView: ...  # the camera and the body's state
 ```

@@ -100,6 +100,29 @@ Subclass `Capability`: build your parts in the constructor, keep them as attribu
 - **An entry the model does not need.** Declare it with `include_in_prompt=False`: it is a World entry your parts read and write, and it never reaches the prompt.
 - **In a config file.** Set `type_name`, say which slots it needs (`needs = {"camera": CameraDevice}`), and implement the classmethods `parse` (check the settings) and `from_definition` (build from them, taking each device with `context.device(slot, kind)`, ending in your constructor); `prepare` too if something must happen on the main thread before the body is entered. A config can then name your type, once the registry knows it (below).
 
+## A capability for one body
+
+Some capabilities are written for one robot: they use what its own library offers, without you changing the robot's code. Say so on the class with `embodiment`, set to the body's type name, and add the capability to the body itself:
+
+```python
+class GreeterCapability(Capability):
+    embodiment = "reachy"  # written for a Reachy Mini
+
+    # reads the robot through its bridge
+    def __init__(self, bridge: ReachyMiniBridge) -> None: ...
+
+
+session.enter(body)
+body.add_capability(GreeterCapability(body.bridge))
+for capability in body.capabilities():  # the robot's own, then yours
+    session.add(capability, section=f"reachy.{capability.name}")
+```
+
+- **The body holds it.** `body.add_capability` is the call the robot uses for its own capabilities, and `body.capabilities()` lists them all, yours after its own. What a body holds goes with it.
+- **The wrong body refuses it.** A body of another type raises a `ValueError`, and so does a name the body already holds. A capability with no `embodiment` can be added to any body.
+- **The robot's bridge is `body.bridge`**, readable before the body is entered. What the bridge only takes before it starts, such as a face detector of your own, is given to it then: `await body.bridge.set_face_detector(factory)` before `session.enter(body)`.
+- **In a config file**, set `type_name` too and write the config path, as above. Take the body with `context.embodiment_of(ReachyEmbodiment)` in `from_definition`, and do what must happen before it connects in the classmethod `before_enter(settings, embodiment)`. A file that activates your capability with another body is refused when it loads. The session adds it to the body for you, and names its prompt section after the body.
+
 ## Your own hardware
 
 **A device of an existing kind.** Subclass the kind and add it to a body before the body is entered:
@@ -126,7 +149,7 @@ body.add_device("lidar", MyLidarDevice())  # a subclass of LidarDevice
 session.add(MappingCapability(body.device("lidar", LidarDevice)))
 ```
 
-**A body of your own.** Subclass `Embodiment`: fill its slots in the constructor (no I/O there), write `connect` and `disconnect` (your SDK started and stopped; a raise from `connect` means "no body"), and return what only your body can give the agent from `capabilities()`. `Embodiment("my rig")`, with devices added, is enough when the body has nothing of its own to connect. For a config to name it, set `type_name`, list the devices it has in `fills` (a config activates the ones to fill), and implement `parse` and `from_config`.
+**A body of your own.** Subclass `Embodiment`: fill its slots in the constructor (no I/O there), write `connect` and `disconnect` (your SDK started and stopped; a raise from `connect` means "no body"), and add what only your body can give the agent with `self.add_capability(…)` in `connect` (`capabilities()` then lists it). `Embodiment("my rig")`, with devices added, is enough when the body has nothing of its own to connect. For a config to name it, set `type_name`, list the devices it has in `fills` (a config activates the ones to fill), and implement `parse` and `from_config`.
 
 A device belongs to its body: it is opened when the body is entered and closed when it is left.
 

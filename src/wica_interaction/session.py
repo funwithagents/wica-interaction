@@ -80,6 +80,7 @@ class Session:
         self._output_holder: str | None = None
         self._labels: dict[str, Callable[[Any], str]] = {}
         self._effects: dict[str, EffectStart] = {}
+        self._started = False
         self._closed = False
 
     # --- Building --------------------------------------------------------------------------------
@@ -108,8 +109,13 @@ class Session:
         for definition in config.capabilities:
             definition.type.prepare(definition.settings)
 
-        session.enter(embodiment if embodiment is not None else config.embodiment())
-        built = session._build(config)
+        body = embodiment if embodiment is not None else config.embodiment()
+        # What a definition gives the body before it connects (a face detector handed to the
+        # robot's bridge); one that raises is not built (specs/capability.md, "Capabilities a
+        # config can define").
+        failed = session._before_enter(config, body)
+        session.enter(body)
+        built = session._build(config, skip=failed)
 
         # The agent: its persona, read here; then each capability added, which wires it.
         try:
@@ -122,7 +128,25 @@ class Session:
             session.add(capability, section=section)
         return session
 
-    def _build(self, config: WicaInteractionConfig) -> list[tuple[str, Capability]]:
+    def _before_enter(
+        self, config: WicaInteractionConfig, body: Embodiment
+    ) -> set[str]:
+        """Each activated definition's ``before_enter``, given *body* on the loop, in order. One
+        that raises is its ``missing`` line; returns their names."""
+        failed: set[str] = set()
+        for definition in config.capabilities:
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    definition.type.before_enter(definition.settings, body), self.loop
+                ).result()
+            except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
+                self.missing.append(f"{definition.name}: {exc}")
+                failed.add(definition.name)
+        return failed
+
+    def _build(
+        self, config: WicaInteractionConfig, *, skip: set[str] | None = None
+    ) -> list[tuple[str, Capability]]:
         """The activated capabilities of *config*, in order, each with the name of its prompt
         section: the body's (taken from what it provides, their sections named after the body,
         since a definition may share a capability's name), then each activated definition built
@@ -145,17 +169,21 @@ class Session:
         )
         for definition in config.capabilities:
             name = definition.name
+            if skip and name in skip:
+                continue
             try:
-                built.append(
-                    (
-                        name,
-                        definition.type.from_definition(
-                            name, definition.settings, context
-                        ),
-                    )
+                capability = definition.type.from_definition(
+                    name, definition.settings, context
                 )
+                # One written for the body is the body's: it holds it with its own, and its
+                # section is named after it (specs/capability.md, "Capabilities bound to a body").
+                if definition.type.embodiment is not None:
+                    body.add_capability(capability)
+                    name = f"{config.body.name}.{name}"
             except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
                 self.missing.append(f"{name}: {exc}")
+                continue
+            built.append((name, capability))
         return built
 
     def enter(self, embodiment: Embodiment) -> bool:
@@ -266,6 +294,9 @@ class Session:
             self.latency.set_effects(
                 self._effects, output_command=wica.agent.output_command_name
             )
+        if self._started:
+            # Added to a running session: its producer starts now, as `start()` would have.
+            self._start_producer(self._added[-1])
         return True
 
     def _take_output(self, voice: Voice | None, name: str) -> None:
@@ -333,16 +364,22 @@ class Session:
         if self.wica is None or self._closed:
             return
         self.wica.start()
+        self._started = True
         for added in self._added:
-            producer = added.capability.producer
-            if producer is None or added.deliver is None:
-                continue
-            try:
-                asyncio.run_coroutine_threadsafe(
-                    producer.start(added.deliver), self.loop
-                ).result()
-            except Exception:
-                logger.exception("capability %r failed to start", added.capability.name)
+            self._start_producer(added)
+
+    def _start_producer(self, added: Added) -> None:
+        """Start *added*'s producer on the loop with its ``deliver``; one that raises is logged
+        and stays silent."""
+        producer = added.capability.producer
+        if producer is None or added.deliver is None:
+            return
+        try:
+            asyncio.run_coroutine_threadsafe(
+                producer.start(added.deliver), self.loop
+            ).result()
+        except Exception:
+            logger.exception("capability %r failed to start", added.capability.name)
 
     def close(self) -> None:
         """Tear down in dependency order: the agent, each producer in reverse order, the body, then
