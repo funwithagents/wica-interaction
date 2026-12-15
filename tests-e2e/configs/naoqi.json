@@ -1,0 +1,69 @@
+{
+  "persona_file": "../../prompts/naoqi.md",
+  "wica": {
+    "agent": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "api_key_env": "WICA_ANTHROPIC_API_KEY"
+    }
+  },
+  "embodiments": {
+    "naoqi": {
+      "type": "naoqi",
+      "config": {
+        "bridge": {},
+        "voice": {
+          "language": "English"
+        },
+        "microphone": {
+          "while_speaking": false,
+          "resume_after_s": 0.5
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "hearing": {
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "deepgram-v2",
+          "api_key_env": "DEEPGRAM_API_KEY",
+          "model": "flux-general-en"
+        },
+        "dictation_default_segmentation_mode": "trigger_word"
+      }
+    },
+    "hand_signs": {
+      "type": "hand_signs",
+      "config": {
+        "threshold": 0.55,
+        "fps": 10,
+        "max_hands": 2,
+        "hold_s": 0.3,
+        "release_hold_s": 0.5,
+        "device": null
+      }
+    }
+  },
+  "activated": {
+    "embodiment": {
+      "name": "naoqi",
+      "devices": [
+        "microphone",
+        "camera"
+      ],
+      "capabilities": [
+        "speech",
+        "robot_control",
+        "people",
+        "tracking",
+        "touch"
+      ]
+    },
+    "capabilities": [
+      "hearing",
+      "hand_signs"
+    ]
+  }
+}

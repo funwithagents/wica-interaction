@@ -2,7 +2,7 @@
 
 The whole app is stood up from **one JSON file** with four keys: the agent (`wica`), the body it runs in (`embodiments`), the app's capabilities (`capabilities`), and what is activated (`activated`). A **capability** is everything the agent needs for one thing: hearing, hand signs, a voice, a robot's emotions. Some come with the body, the others are defined next to it. Switching the model, the voice, the speech recognizer, the robot backend, the camera, the persona or the body is a file edit. This page is the file part by part; the design is [specs/configuration.md](../../specs/configuration.md) and [specs/capability.md](../../specs/capability.md).
 
-Each library's block is **that library's own document, nested verbatim**: `wica` is a WICA config, a `hearing` definition's `config` an asr-engine engine block, a `speech` definition's `config` a tts-engine engine block, the robot's `config` a reachy-mini-bridge config, whole. The app hands each to its owner's loader, so every field, default and validation rule is the library's, and this page summarizes the fields you will touch and links to the library's own reference for the rest. The parts the app owns (`hand_signs`, the computer's `speaker`, `camera` and `audio_processing`, `activated`) are complete here.
+Each library's block is **that library's own document, nested verbatim**: `wica` is a WICA config, a `hearing` definition's `config` an asr-engine engine block, a `speech` definition's `config` a tts-engine engine block, the Reachy Mini's `config` a reachy-mini-bridge config, whole, a NAOqi robot's `bridge` block a naoqi-bridge config. The app hands each to its owner's loader, so every field, default and validation rule is the library's, and this page summarizes the fields you will touch and links to the library's own reference for the rest. The parts the app owns (`hand_signs`, the computer's `speaker`, `camera` and `audio_processing`, a NAOqi robot's `voice` and `microphone`, `activated`) are complete here.
 
 ## The shape
 
@@ -54,6 +54,7 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 |---|---|---|---|---|
 | the computer | [config.computer.example.json](../../config.computer.example.json) | `microphone`, `speaker`, `camera`, `audio_processing` | `microphone`, `speaker`, `camera` | none |
 | the Reachy Mini | [config.reachy.example.json](../../config.reachy.example.json) | the bridge's config | `microphone`, `camera` (its own) | `speech`, `robot_control`, `people`, `tracking` |
+| a Nao or a Pepper | [config.naoqi.example.json](../../config.naoqi.example.json) | `bridge` (the bridge's config), `voice`, `microphone` | `microphone`, `camera` (its own) | `speech`, `robot_control`, `people`, `tracking`, `touch` |
 
 One command runs every body: `uv run wica-interaction --config <file>`. `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`persona_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
 
@@ -83,7 +84,7 @@ Every part is a field away from another provider. Change the block, install the 
 "persona_file": "prompts/computer.md"
 ```
 
-The persona file, relative to the config file: `prompts/computer.md` or `prompts/reachy.md` ([guides/personas.md](../guides/personas.md)). The app reads it when it builds the agent and hands it to WICA (`set_persona_prompt`); an unreadable file is an `Agent: …` banner line. Optional: without it the agent has no persona, only the capabilities' sections and WICA's own instructions. It sits at the top level, not in `wica`: the persona is the app's, and WICA refuses `system_prompt` and `system_prompt_file` in its block.
+The persona file, relative to the config file: `prompts/computer.md`, `prompts/reachy.md` or `prompts/naoqi.md` ([guides/personas.md](../guides/personas.md)). The app reads it when it builds the agent and hands it to WICA (`set_persona_prompt`); an unreadable file is an `Agent: …` banner line. Optional: without it the agent has no persona, only the capabilities' sections and WICA's own instructions. It sits at the top level, not in `wica`: the persona is the app's, and WICA refuses `system_prompt` and `system_prompt_file` in its block.
 
 ## `wica`: the agent
 
@@ -114,7 +115,7 @@ Every field, the providers and their notes (Gemini thinks by default, Mistral's 
 
 ## `embodiments`: the body
 
-One definition. Its `type` is `computer` or `reachy`, and its `config` is that body's own config: the computer's four blocks below, or the robot's bridge config.
+One definition. Its `type` is `computer`, `reachy` or `naoqi`, and its `config` is that body's own config: the computer's four blocks below, the Reachy Mini's bridge config, or a NAOqi robot's three blocks.
 
 **A block describes a device; `activated` says whether it is on.** Each of the computer's three blocks is optional: absent, the device is described by its defaults. A device is on when `activated.embodiment.devices` lists it ([below](#activated-what-runs)): leave `camera` out for a computer with no camera, `speaker` for a silent one. A capability that needs a device that is not on cannot be activated.
 
@@ -286,6 +287,107 @@ The robot's devices are its own microphone and camera, on when `activated.embodi
 
 An activated capability its config cannot serve is refused, naming the field to set. The reverse is allowed: face detection running with `people` off still boxes the faces on the page, and the agent is told nothing of them.
 
+### `naoqi`: the Nao and the Pepper
+
+```json
+"embodiments": {
+  "naoqi": {
+    "type": "naoqi",
+    "config": {
+      "bridge": {
+        "backend": "real",
+        "robot": {
+          "ip": "192.168.1.42"
+        },
+        "streams": {
+          "audio": {
+            "enabled": true,
+            "channel": "front"
+          },
+          "cameras": {
+            "top": {
+              "enabled": true,
+              "resolution": "qvga",
+              "fps": 10
+            }
+          }
+        },
+        "perception": {
+          "people": {
+            "enabled": true
+          }
+        },
+        "awareness": {
+          "enabled": false,
+          "engagement_mode": "SemiEngaged",
+          "tracking_mode": "Head"
+        }
+      },
+      "voice": {
+        "language": "English"
+      },
+      "microphone": {
+        "while_speaking": false,
+        "resume_after_s": 0.5
+      }
+    }
+  }
+}
+```
+
+Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge) config, **whole and untouched**, every field, default and rule the bridge's own: [its configuration reference](https://github.com/funwithagents/naoqi-bridge/blob/main/docs/reference/configuration.md). What matters here:
+
+| Field | What it does here |
+|---|---|
+| `bridge.backend` | `"real"` (a Nao or a Pepper at `robot.ip`; which one is read from the robot), `"sim"` (naoqi-sim, with the `naoqi-sim` extra: [../guides/nao.md](../guides/nao.md#the-simulator)) or `"fake"` (the default: an offline stand-in, no robot) |
+| `bridge.streams.audio` | the robot's microphone: `enabled` must be `true` for the `microphone` device to be activated; `channel` picks `front`, `rear`, `left` or `right` |
+| `bridge.streams.cameras.top` | the robot's top camera: `enabled` must be `true` for the `camera` device to be activated; `resolution` and `fps` are yours (`qvga` unless the robot is wired) |
+| `bridge.perception.people.enabled` | whether the robot sees people: must be `true` for `people` to be activated ([../guides/nao.md](../guides/nao.md#the-people-in-front-of-the-robot)) |
+| `bridge.awareness` | how the head follows when the agent starts tracking: `engagement_mode` for "whoever draws your attention", `tracking_mode` for both. `enabled: true` starts it with the session instead of leaving it to the agent |
+
+The other two are the body's own:
+
+| Field | Default | What it does |
+|---|---|---|
+| `voice.language` | `null` | the robot's text-to-speech language, one it has installed (`"English"`, `"French"`); `null` keeps the one it is set to |
+| `microphone.while_speaking` | `false` | `false`: a recognizer is fed silence while the robot speaks, since its microphones hear its loudspeakers; `true` keeps listening |
+| `microphone.resume_after_s` | `0.5` | how long after the robot's last word a recognizer hears again |
+
+Absent, the `config` means the offline `fake` backend with nothing streaming, so nothing of the body can be activated. There is no `speaker`: the voice is the robot's own, its `speech` capability.
+
+### What a Nao or a Pepper gives the agent
+
+```json
+"activated": {
+  "embodiment": {
+    "name": "naoqi",
+    "devices": [
+      "microphone",
+      "camera"
+    ],
+    "capabilities": [
+      "speech",
+      "robot_control",
+      "people",
+      "tracking",
+      "touch"
+    ]
+  }
+}
+```
+
+The robot's devices are its own microphone and its top camera, on when `activated.embodiment.devices` lists them. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the body's config sets ([guides/nao.md](../guides/nao.md)):
+
+| Capability | Needs in the body's config | What the agent gets |
+|---|---|---|
+| `speech` | nothing (`voice.language` sets its language) | the robot's own voice, and how to speak; with the robot's microphone on, that it hears nothing while it speaks |
+| `robot_control` | nothing | `wake_up`, `rest`, `stand_up`, `sit_down` (a Nao only), `set_eyes_color`, and `play_reaction`, `dance`, `body_action` for what the robot has installed; which body it has and how to move |
+| `people` | `bridge.perception.people.enabled: true` | who arrives and leaves, who is present, whom the head follows |
+| `tracking` | `people` activated; how the head follows in `bridge.awareness` | `start_tracking`, `stop_tracking`, and when to follow someone |
+| `touch` | nothing | a hand on the robot's head, and what to make of it |
+
+An activated device or capability the bridge's config does not run is refused, naming the field to set: the app never rewrites the bridge's config from what is activated.
+
 ## `capabilities`: the ones that are not the body's
 
 ### `speech`: the voice
@@ -410,8 +512,9 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;
 - a body capability its config cannot serve: the robot's `speech` with no `tts`, its `people` with no detector or with detection off;
 - a capability written for another type of body than the activated one, the message naming both types;
+- a body capability its config cannot serve: the Reachy Mini's `speech` with no `tts`, its `people` with no detector or with detection off; a NAOqi robot's `microphone`, `camera` or `people` with the bridge's stream or perception off;
 - a `type` no installed body or capability type provides, the message naming the installed ones;
-- a body whose extra is not installed: a `reachy` body without the `reachy` extra, the message naming it;
+- a body whose extra is not installed: a `reachy` body without the `reachy` extra, a `naoqi` body without the `naoqi` extra, the message naming it;
 - a block its owner rejects, with the owner's own message: an unknown `agent` key, a `daemon.spawn` on the `fake` backend, a `face_detection` enabled with no detector; `hearing` holding an `audio_source`, `speech` holding a `player`;
 - in the parts the app owns, an unknown key, a wrong type, or an out-of-range value, naming the file and the field: a `hand_signs` `threshold` outside `[0, 1]`, `max_hands` below 1 or not an integer, a negative `hold_s` or `release_hold_s`, a `camera.device` that is neither an int nor a string, a `noise_suppression.level` outside `0` to `3`.
 

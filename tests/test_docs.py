@@ -17,6 +17,7 @@ from wica_interaction.embodiments.computer.config import (
     EchoCancellationConfig,
     NoiseSuppressionConfig,
 )
+from wica_interaction.embodiments.naoqi.config import MicrophoneConfig, VoiceConfig
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DOCS = _REPO_ROOT / "docs"
@@ -158,8 +159,20 @@ def test_the_install_page_lists_every_extra() -> None:
                 for f in dataclasses.fields(NoiseSuppressionConfig)
             },
         ),
+        (
+            "`naoqi`: the Nao and the Pepper",
+            {f"voice.{f.name}" for f in dataclasses.fields(VoiceConfig)}
+            | {f"microphone.{f.name}" for f in dataclasses.fields(MicrophoneConfig)}
+            | {
+                "bridge.backend",
+                "bridge.streams.audio",
+                "bridge.streams.cameras.top",
+                "bridge.perception.people.enabled",
+                "bridge.awareness",
+            },
+        ),
     ],
-    ids=["hand_signs", "camera", "audio_processing"],
+    ids=["hand_signs", "camera", "audio_processing", "naoqi"],
 )
 def test_the_configuration_page_lists_the_app_owned_fields(
     heading: str, expected: set[str]
@@ -169,7 +182,12 @@ def test_the_configuration_page_lists_the_app_owned_fields(
 
 
 @pytest.mark.parametrize(
-    "template", ["config.computer.example.json", "config.reachy.example.json"]
+    "template",
+    [
+        "config.computer.example.json",
+        "config.reachy.example.json",
+        "config.naoqi.example.json",
+    ],
 )
 def test_the_configuration_page_has_a_heading_per_template_key_and_capability(
     template: str,
