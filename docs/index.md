@@ -10,8 +10,9 @@ The documentation of WICA Interaction, by what you want to do. The [README](../R
 | install only what I run, or know what my platform supports | [reference/install.md](reference/install.md): the install recipes, every extra, the platforms, the system packages, the first-run downloads |
 | understand or change a field of the config file | [reference/configuration.md](reference/configuration.md): the whole file section by section, the templates, what a loader rejects |
 | choose the LLM, the speech recognizer or the voice | [reference/configuration.md](reference/configuration.md): each section names its providers and links to the engine's own pages |
-| run it on my computer: devices, echo, noise, the webcam | [guides/computer.md](guides/computer.md) |
-| run it on a Reachy Mini: the simulator, a Lite over USB, the voice, the people it sees and follows | [guides/reachy-mini.md](guides/reachy-mini.md) |
+| run it on my computer: devices, echo, noise, the webcam | [guides/embodiments/computer.md](guides/embodiments/computer.md) |
+| run it on a Reachy Mini: the simulator, a Lite over USB, the voice, the people it sees and follows | [guides/embodiments/reachy-mini.md](guides/embodiments/reachy-mini.md) |
+| run it on a Nao or a Pepper: the simulator, a robot on the network, its voice, what it hears, its moves, the people it sees | [guides/embodiments/naoqi-robot.md](guides/embodiments/naoqi-robot.md) |
 | show the agent hand signs | [guides/hand-signs.md](guides/hand-signs.md): the vocabulary, the hold, the Vision line, the snapshots |
 | see how long the agent takes to react, and where the time goes | [guides/latency.md](guides/latency.md): what is measured, the glance line, the timeline, the table and the waterfall, the flags, exporting the traces |
 | dictate a longer passage | [guides/dictation.md](guides/dictation.md): the two modes, how a passage ends, the stop button |

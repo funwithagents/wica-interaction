@@ -3,10 +3,12 @@ code:
   - src/wica_interaction/config.py
   - src/wica_interaction/embodiments/computer/config.py
   - src/wica_interaction/embodiments/reachy/config.py
+  - src/wica_interaction/embodiments/naoqi/config.py
 tests:
   - tests/test_config.py
   - tests/embodiments/computer/test_config.py
   - tests/embodiments/reachy/test_config.py
+  - tests/embodiments/naoqi/test_config.py
 ---
 
 # Configuration
@@ -25,6 +27,7 @@ Each library the app is built on defines and validates its own config, and the a
 - **ASR**: `ASREngineConfig.from_dict(engine_block)` (`asr-engine/specs/configuration.md`) builds the recognizer's config from an `engine` block.
 - **TTS**: `TTSEngineConfig.from_dict(engine_block)` (`tts-engine/specs/configuration.md`), the same shape.
 - **The robot**: `ReachyMiniConfig.from_dict(...)` (`reachy-mini-bridge/specs/core/config.md`), the bridge's own declarative config.
+- **A NAOqi robot**: `NaoqiBridgeConfig.from_dict(...)` (`naoqi-bridge/specs/config.md`) for the `bridge` block of its `config`; the `voice` and `microphone` blocks next to it are the body's own ([naoqi-embodiment.md](naoqi-embodiment.md), "Configuration").
 
 Each library's document is nested **verbatim** where it belongs, so a library adding or renaming a field needs no change here, and a reader can follow each block straight to that library's spec. Two blocks leave one field to the body, which the capability refuses in its own settings: the recognizer's `audio_source` (the microphone is the body's, [asr-bridge.md](asr-bridge.md), "The mic is the embodiment's") and the voice's `player` (so is the speaker, [device.md](device.md), "`speech`"). The robot's config is the bridge's own, handed over untouched.
 
@@ -129,13 +132,13 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
 - **A definition is a name and an object holding a `type` and a `config`**, for an embodiment and a capability alike: `{"type": …, "config": {…}}`. The app reads `type`; the `config` is the type's own document, which the app never reads into. `type` is required; `config` may be left out, which is `{}`. Any other key is refused.
 - **`embodiments` and `capabilities` are maps keyed by name**, not lists: a name is unique by construction, `activated` refers to definitions by it, and a dotted path (`embodiments.laptop.config.mic.device`) reaches any field. A key written twice in one object is refused when the file is read, since `json` would keep the last silently.
 - **`wica` alone is a valid file**: the computer with nothing activated, no device and no capability, an agent you type to that answers in text (the page's own capability, [capability.md](capability.md), "`page`").
-- **`persona_file`** names the persona, one per body (`prompts/computer.md`, `prompts/reachy.md`), resolved relative to the config file's directory and kept on `WicaInteractionConfig.persona_file` (absolute); the app reads it when it builds the agent and sets it with `set_persona_prompt`, and each activated capability's instructions follow it as prompt sections ([capability.md](capability.md), "Lifecycle"). Optional: absent, the agent has no persona. It is at the top level, not in `wica`: the persona is the app's, WICA refuses it in its block, and the loader refuses `wica.agent.system_prompt` and `wica.agent.system_prompt_file` with a message pointing here.
+- **`persona_file`** names the persona, one per body (`prompts/computer.md`, `prompts/reachy.md`, `prompts/naoqi.md`), resolved relative to the config file's directory and kept on `WicaInteractionConfig.persona_file` (absolute); the app reads it when it builds the agent and sets it with `set_persona_prompt`, and each activated capability's instructions follow it as prompt sections ([capability.md](capability.md), "Lifecycle"). Optional: absent, the agent has no persona. It is at the top level, not in `wica`: the persona is the app's, WICA refuses it in its block, and the loader refuses `wica.agent.system_prompt` and `wica.agent.system_prompt_file` with a message pointing here.
 - **An absent key and one set to `null` are the same**: absent.
 - **Any other top-level key is refused**, so a misspelt key never loads as "off". A key of the flat shape this one replaced (`asr`, `tts`, `vision`, `audio_processing`, `camera`, `reachy`) is refused with a message saying the file is in the old shape and naming where each part now goes.
 
 ### `embodiments`
 
-One definition, the body. Its `type` names an **embodiment type**: an `Embodiment` subclass found by entry point, group `wica_interaction.embodiments` ([device.md](device.md), "Bodies a config can define"). The app declares its own two, `computer` and `reachy`; a package installed next to it adds one without the app naming it.
+One definition, the body. Its `type` names an **embodiment type**: an `Embodiment` subclass found by entry point, group `wica_interaction.embodiments` ([device.md](device.md), "Bodies a config can define"). The app declares its own three, `computer`, `reachy` and `naoqi`; a package installed next to it adds one without the app naming it.
 
 - **An embodiment type is a fixed object with a catalogue of capabilities** (`provides`): what the body can give the agent. The file never defines them; it says which are on, in `activated`. A future tool lists the catalogue as soon as a type is picked; today the templates activate it whole, and an error naming a capability the body does not provide lists the ones it does.
 - **The `config` is the body's own config**: its devices and, for the robot, its driver's document, whole. Everything a capability of the catalogue needs is in it (the robot's voice in the bridge's `tts`), so the body's capabilities take no settings of their own. A capability another package writes for this body type is not in the catalogue: it is a definition under `capabilities`, which the app adds to the body once built ([capability.md](capability.md), "Capabilities bound to a body").
@@ -147,6 +150,7 @@ One definition, the body. Its `type` names an **embodiment type**: an `Embodimen
 |---|---|---|---|---|
 | `computer` | `microphone`, `speaker`, `camera`, `audio_processing` | `microphone`, `speaker`, `camera` | none | [computer-embodiment.md](computer-embodiment.md) |
 | `reachy` | the bridge's config, untouched | `microphone`, `camera` | `speech`, `robot_control`, `people`, `tracking` | [reachy-embodiment.md](reachy-embodiment.md) |
+| `naoqi` | `bridge` (the bridge's config, untouched), `voice`, `microphone` | `microphone`, `camera` | `speech`, `robot_control`, `people`, `tracking`, `touch` | [naoqi-embodiment.md](naoqi-embodiment.md) |
 
 ### `capabilities`
 
@@ -285,7 +289,7 @@ def config_problems(data: Mapping[str, Any], *, registry=None) -> list[str]: ...
 
 ## Secrets stay referenced, never stored
 
-Each block keeps the secret hygiene its library prescribes: an `api_key_env` naming an environment variable, never a literal key. The committed `config.computer.example.json` and `config.reachy.example.json` are safe to commit and are **templates**, one per body: copy one to a git-ignored `*.local.json` and adapt it. A missing variable surfaces as that library's own error at build time (WICA raises `MissingSecretError` at `Wica.init`; the ASR and TTS modules raise when they resolve their key; the bridge records a voice build failure as `synthesizer_error`). The app catches each separately and reports what to set ([app.md](app.md), "Degraded start").
+Each block keeps the secret hygiene its library prescribes: an `api_key_env` naming an environment variable, never a literal key. The committed `config.computer.example.json`, `config.reachy.example.json` and `config.naoqi.example.json` are safe to commit and are **templates**, one per body: copy one to a git-ignored `*.local.json` and adapt it. A missing variable surfaces as that library's own error at build time (WICA raises `MissingSecretError` at `Wica.init`; the ASR and TTS modules raise when they resolve their key; the bridge records a voice build failure as `synthesizer_error`). The app catches each separately and reports what to set ([app.md](app.md), "Degraded start").
 
 ## Relies on the owners' `from_dict`
 

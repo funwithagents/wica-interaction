@@ -242,7 +242,7 @@ The class ([embodiment.md](embodiment.md)) keeps the body as hardware and has tw
 - **`capabilities()` is read after `enter()`**, and returns what the body holds, in the order added: the lifecycle orders the body's own by `activated.embodiment.capabilities`.
 - **Degradation stays per component.** A body whose face detector failed returns no `people` capability and one `missing` line; its `speech` and `robot_control` are there.
 - **A body's capability is named under `activated.embodiment`**, a definition under `activated.capabilities`, so the two may share a name: where it is listed says whose it is.
-- **A body's capabilities are its type's catalogue** (`provides`). The computer provides none; the robot `speech`, `robot_control`, `people` and `tracking`. They are not found by entry point and take no settings: the body's config parser refuses an activated one its config cannot serve ([computer-embodiment.md](computer-embodiment.md), [reachy-embodiment.md](reachy-embodiment.md)).
+- **A body's capabilities are its type's catalogue** (`provides`). The computer provides none; the Reachy Mini `speech`, `robot_control`, `people` and `tracking`; a NAOqi robot those four, its own, and `touch`. They are not found by entry point and take no settings: the body's config parser refuses an activated one its config cannot serve ([computer-embodiment.md](computer-embodiment.md), [reachy-embodiment.md](reachy-embodiment.md), [naoqi-embodiment.md](naoqi-embodiment.md)).
 
 ## `page`
 

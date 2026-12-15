@@ -22,7 +22,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from person import FIXTURES, HAND_PHOTOS, FileCamera, Person, SceneStage, Stage
+from person import (
+    FIXTURES,
+    HAND_PHOTOS,
+    FileCamera,
+    Person,
+    SceneStage,
+    SimStage,
+    SimVoice,
+    Stage,
+)
 from support import (
     E2E,
     EchoRecorder,
@@ -41,6 +50,8 @@ from wica_interaction.capabilities.hand_signs.gesture_input import preload_media
 from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiments.computer.config import ComputerConfig
 from wica_interaction.embodiments.computer.embodiment import ComputerEmbodiment
+from wica_interaction.embodiments.naoqi.config import NaoqiConfig
+from wica_interaction.embodiments.naoqi.embodiment import NaoqiEmbodiment
 from wica_interaction.embodiments.reachy.config import ReachyConfig
 from wica_interaction.embodiments.reachy.embodiment import ReachyEmbodiment
 
@@ -56,6 +67,7 @@ INPUT_KEYS = (
     "people_in_view",
     "personal_space",
     "tracked_person",
+    "touch_event",
 )
 
 # Each photo's prop is 0.36 m wide (0.24 m tall): the size the hand-render spike validated.
@@ -162,12 +174,13 @@ def _evidence(e2e: E2E, out: Path) -> None:
 
 def _running(
     system: AppSystem,
-    devices: Devices,
+    devices: Devices | None,
     stage: Stage,
     out: Path,
     scenario: str,
     *,
     echo: bool,
+    speak: Any = None,
 ) -> Iterator[E2E]:
     """Wire and start a built *system*, yield it with what observes it and the person in front of
     it, then write the evidence and tear it all down, whatever happens."""
@@ -182,11 +195,16 @@ def _running(
         inputs = InputLog(world, [k for k in INPUT_KEYS if world.is_registered(k)])
         # The person's voice opens the cable on its first `say`, after the scenario has waited
         # for the app to listen (specs/e2e.md, "The virtual audio cable").
-        person = Person(
-            devices.person_voice,
-            stage,
-            devices.echo if echo else None,
-            room_log=out / "room.npz" if echo else None,
+        # With *speak*, the person's voice needs no cable and no room (the Nao's sim).
+        person = (
+            Person(None, stage, speak=speak)
+            if devices is None
+            else Person(
+                devices.person_voice,
+                stage,
+                devices.echo if echo else None,
+                room_log=out / "room.npz" if echo else None,
+            )
         )
         _start(system)
         e2e = E2E(system=system, run=run, inputs=inputs, person=person, echo=echo)
@@ -323,3 +341,57 @@ def reachy_conversation(
     """One robot app for a whole conversation (specs/e2e.md, "The conversation")."""
     out = tmp_path_factory.mktemp("reachy-conversation")
     yield from _reachy(devices, live_daemon, sim_scene, out, "reachy conversation")
+
+
+@pytest.fixture(scope="session")
+def naoqi_target() -> Iterator[Any]:
+    """The run's NAOqi target, from the bridge's harness (`naoqi_bridge.testing`): a headless
+    naoqi-sim the session starts and owns (`NAOQI_E2E_SIM_VERSION`: 2.1, 2.5 or 2.8), probed for what
+    it can do. Without Docker, the images or the `naoqi-sim` extra the tests skip, or fail under
+    `NAOQI_E2E_TARGET=sim`. Requested by the Nao's tests alone: the harness's pytest plugin is not
+    registered, since its autouse target would start a sim for the other bodies' tests too."""
+    from naoqi_bridge.testing.target import live_settings, open_target
+
+    with open_target(live_settings()) as target:
+        yield target
+
+
+def _naoqi(target: Any, out: Path, scenario: str) -> Iterator[E2E]:
+    """The NAOqi embodiment's real system over the run's sim, borrowed by its own bridge: the
+    person's voice played into the sim's fake microphone, a face prop as the person in front of
+    it. The sim's microphone hears the robot's own voice, as a Nao's does (`echo` is on)."""
+    from naoqi_bridge.testing import live_bridge_dict, requires_caps
+
+    requires_caps(target, "sim", "audio_inject", "camera", "face_props")
+    sim = target.sim
+    assert sim is not None  # audio_inject: the session's own sim
+    # What the file activates, the bridge's config runs: the microphone, the top camera, people.
+    bridge = live_bridge_dict(
+        {"audio": {"enabled": True}, "cameras": {"top": {"enabled": True}}}
+    )
+    bridge["perception"] = {"people": {"enabled": True}}
+    config_path = _fill(
+        "naoqi.json", {"embodiments.naoqi.config.bridge": bridge}, out / "config.json"
+    )
+    config = WicaInteractionConfig.from_json_file(str(config_path))
+    assert isinstance(config.body, NaoqiConfig)
+    stage = SimStage(sim.props)
+    stage.clear()
+    system = build_system(config, NaoqiEmbodiment(config.body))
+    try:
+        yield from _running(
+            system,
+            None,
+            stage,
+            out,
+            scenario,
+            echo=True,
+            speak=SimVoice(sim.fake_audio),
+        )
+    finally:
+        stage.clear()
+
+
+@pytest.fixture
+def naoqi(keys: None, naoqi_target: Any, tmp_path: Path) -> Iterator[E2E]:
+    yield from _naoqi(naoqi_target, tmp_path, "naoqi")

@@ -41,9 +41,9 @@ Open the address Gradio prints (`http://127.0.0.1:7860`) and say something. What
 
 As the template configures it, **echo cancellation** is on, so the agent does not answer its own voice, and **hand signs** are on, reading your webcam: the Vision section shows what the camera sees, and showing the camera a flat hand or a fist stops the agent mid-sentence ([guides/hand-signs.md](guides/hand-signs.md)). The first start downloads the speech recognizer's model, the voice and the hand models, so give it a few minutes: the ASR line says `running` once the recognizer is ready. To run without a camera, remove `hand_signs` from `capabilities` and from `activated`.
 
-Three more things on the page. The **camera**, beside the Conversation, shows what the body sees, mirrored like a selfie: the webcam on the computer once hand signs are on, the robot's camera with each detected face boxed and numbered; who is present is listed in the **Vision** section, beside the ASR one ([guides/reachy-mini.md](guides/reachy-mini.md#the-people-in-front-of-the-robot)). The **text box** sends a typed turn, which the agent reads as typed and answers like speech, so the app works with only the agent's key set. And **Show debug panels**, at the bottom, reveals WICA's own views: the World as the agent sees it, and every reasoning step with its prompt and timing.
+Three more things on the page. The **camera**, beside the Conversation, shows what the body sees, mirrored like a selfie: the webcam on the computer once hand signs are on, the robot's camera with each detected face boxed and numbered; who is present is listed in the **Vision** section, beside the ASR one ([guides/embodiments/reachy-mini.md](guides/embodiments/reachy-mini.md#the-people-in-front-of-the-robot)). The **text box** sends a typed turn, which the agent reads as typed and answers like speech, so the app works with only the agent's key set. And **Show debug panels**, at the bottom, reveals WICA's own views: the World as the agent sees it, and every reasoning step with its prompt and timing.
 
-macOS asks for microphone and camera permission for the terminal that runs the command, once. Devices, the echo canceller's delay and noise suppression are in [guides/computer.md](guides/computer.md); if nothing happens after you speak, [guides/troubleshooting.md](guides/troubleshooting.md#nothing-happens-after-i-speak).
+macOS asks for microphone and camera permission for the terminal that runs the command, once. Devices, the echo canceller's delay and noise suppression are in [guides/embodiments/computer.md](guides/embodiments/computer.md); if nothing happens after you speak, [guides/troubleshooting.md](guides/troubleshooting.md#nothing-happens-after-i-speak).
 
 ## The robot in the simulator
 
@@ -57,7 +57,7 @@ uv run wica-interaction --config config.reachy.local.json
 
 The viewer opens with the webcam picture in its corner, the page opens as before, and the robot speaks with the local `phonon` voice, as the computer does. Ask it to show you it is happy: a **🦾 play_emotion** item runs, the simulated robot moves, and the robot confirms out loud in its next turn. The first emotion loads the recorded-moves library, another first-run download.
 
-A windowless simulator is `reachy.daemon.headless` set to `true`; the rendered scene instead of the webcam is `reachy.daemon.camera.source` set to `"sim"` (on macOS a headless simulator has no camera at all). The simulator's options, the voice and face tracking are in [guides/reachy-mini.md](guides/reachy-mini.md); a simulator that does not come up, [guides/troubleshooting.md](guides/troubleshooting.md#the-robot-does-not-start).
+A windowless simulator is `reachy.daemon.headless` set to `true`; the rendered scene instead of the webcam is `reachy.daemon.camera.source` set to `"sim"` (on macOS a headless simulator has no camera at all). The simulator's options, the voice and face tracking are in [guides/embodiments/reachy-mini.md](guides/embodiments/reachy-mini.md); a simulator that does not come up, [guides/troubleshooting.md](guides/troubleshooting.md#the-robot-does-not-start).
 
 ## On a Reachy Mini Lite
 
@@ -77,7 +77,7 @@ For development with nothing attached, the `fake` backend stands in: set `reachy
 
 ## Where next
 
-- [guides/computer.md](guides/computer.md) and [guides/reachy-mini.md](guides/reachy-mini.md): each body in full.
+- [guides/embodiments/computer.md](guides/embodiments/computer.md) and [guides/embodiments/reachy-mini.md](guides/embodiments/reachy-mini.md): each body in full.
 - [guides/personas.md](guides/personas.md): what the agent is told, and how to change it.
 - [reference/agent.md](reference/agent.md): what the model sees and can do, step by step.
 - [guides/limits.md](guides/limits.md): what v1 does not do.
