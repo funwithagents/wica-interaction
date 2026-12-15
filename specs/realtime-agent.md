@@ -8,6 +8,9 @@ code:
   - src/wica_interaction/agents/realtime/playback.py
   - src/wica_interaction/agents/realtime/judge.py
   - src/wica_interaction/agents/realtime/audio.py
+  - src/wica_interaction/agents/realtime/fake_server.py
+  - src/wica_interaction/speech_input.py
+  - src/wica_interaction/embodiments/reachy/embodiment.py
 tests:
   - tests/agents/realtime/test_agent.py
   - tests/agents/realtime/test_config.py
@@ -17,13 +20,16 @@ tests:
   - tests/agents/realtime/test_playback.py
   - tests/agents/realtime/test_judge.py
   - tests/agents/realtime/test_audio.py
-  - tests/agents/realtime/fake_server.py
+  - tests/agents/realtime/test_fake_server.py
+  - tests/embodiments/reachy/test_embodiment.py
   - tests-e2e/test_realtime.py
+  - tests-e2e/test_reachy.py
+  - tests-e2e/test_naoqi.py
 ---
 
 # Realtime agent
 
-**Status:** Draft
+**Status:** Stable
 
 ## Purpose
 
@@ -43,10 +49,11 @@ Most of this design was run as a prototype, against Hugging Face's speech-to-spe
 
 - **The protocol is the OpenAI Realtime protocol.** Hugging Face's speech-to-speech server is one server that implements it, and the only one this was run against. What is that server's own is kept in one module ("Servers").
 - **Voice output is a setting, on or off.** Off: the replies come as text and go to the session's output Command, the voice of whichever `speech` capability is activated. On: the server speaks, and the agent plays its audio on the body's speaker.
-- **Voice output off is built first.** It works on every body and needs no change to them.
+- **Both modes are built and tested.** Off works on every body, through the voice it already has. On needs a body with a `speaker` slot: the computer has one, the Reachy Mini gains one with this spec, a NAOqi robot has none.
 - **The agent hears by itself.** It needs the `microphone` slot and stands for `hearing` in both modes. With voice output on it also needs `speaker` and stands for `speech`.
 - **A World event can cut a reply that is still being generated**, through a second, short model call: the interrupt judge.
-- **The agent emits WICA's agent Events**, so the page's panels and the latency view show it as they show WICA's own agent.
+- **The agent emits WICA's agent Events and its trace spans**, so the page's panels and the latency view show it as they show WICA's own agent.
+- **The package stands on its own.** It imports the core and nothing else of this package, and brings its own small parts where another package has one: its resampler, its muting, its judge's client. It may be split out later.
 - **No response guards.** Nothing stands between the model and what is said; a capability carrying a guard is refused ([external-agent.md](external-agent.md), "The interface the session calls").
 
 ## From the World to the session
@@ -56,7 +63,8 @@ The server's model never reads the World. The agent translates it into the three
 | World element | Becomes | When | Starts a reply? |
 |---|---|---|---|
 | Entry in the prompt, not triggering | One line of "Current situation" in the instructions | When its rendered text changes, and before each reply request | No |
-| Triggering entry | A user-role item starting with `[background event, not said by the user]` | When the World fires its trigger; triggers within the window share one item | Yes, through the gate |
+| Triggering entry | A user-role item starting with `[background event, not said by the person]` | When the World fires its trigger; triggers within the window share one item | Yes, through the gate |
+| Triggering entry listed in `person_entries` (the page's `typed_input`) | A plain user-role item: the person's own words, with no marker | When the World fires its trigger | Yes, through the gate |
 | Running execution: a Command, or a reply being said | One line of "Actions still running, by id" | From its start to its end | A Command's completion does; a reply ending does not |
 | Registered Command | A tool schema | At `start()` | No |
 | The persona and the prompt sections | The instructions, in order | At `start()`, and when one changes | No |
@@ -73,6 +81,7 @@ The context is two stores, kept differently:
 - **The note says whether the model can act.** With Commands, it acts through its tools and stops one with `cancel_command`. With none, it can only listen and talk, and says so when asked for something physical: told of tools it does not have, a model invents a call that fails.
 - **An event item** is the marker followed by the entry's rendering. Triggers within `coalescing_window_s` (0.2 s) share one item, one line each, and one request. An entry with `bypass_coalescing` closes the window at once.
 - **A trigger travels in two steps.** The item is sent as soon as the window closes, whatever the session is doing, so the model always learns what happened. The request for a reply goes through the gate.
+- **What the person typed is not a background event.** An entry named in `person_entries` (`typed_input` by default) holds the person's own words: it is sent as an ordinary user message, alone in its item, so the model answers it as it answers speech. Marked as a background event, it would be treated as something the model noticed, not something it was told.
 - **Images** in an entry's rendering are dropped.
 
 ## The gate on replies
@@ -120,27 +129,43 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 - **The agent answers the person's speech itself**: the server is told not to, and a reply is requested when a transcript completes and is not empty.
 - **The text goes to the session's output Command**, the one `set_output_command` gave: each reply is one call, its text streamed as it arrives (an `OutputStream`, or the whole text for a Command that takes a `str`), as WICA's agent does for a `<say>` tag. The voice's cleaning of what reaches its engine is the voice's own ([embodiment.md](embodiment.md)).
 - **With no output Command at `start()`**, replies are written to the World and to the Events and nobody hears them: one line, `Agent: voice output is off and no capability has a voice`.
+- **A reply has all been said when its call returns**: a voice returns once it has spoken. No polling.
 - **Cutting a reply cancels its call.** The voice stops as it does for WICA's agent.
-- **What was heard is an estimate.** A voice reports nothing of how far it got, so the agent counts the text as heard at a speaking rate from the first sound (the Command's `EffectStart` when it has one, else its start). After a cut, the server's history is corrected: the reply is deleted and an assistant message holding the words counted as heard is added. A cut reply with nothing heard is deleted and nothing is added.
+- **What was heard is an estimate.** A voice reports nothing of how far it got, so the agent counts the text as heard at a speaking rate (14 characters a second) from the call's start, after a fixed lead (0.3 s) for the voice to make its first sound. The latency view's `EffectStart` cannot be used for this: it is a declaration read from traces afterwards, not a moment the agent can read while it runs. After a cut, the server's history is corrected: the reply is deleted and an assistant message holding the words counted as heard is added. A cut reply with nothing heard is deleted and nothing is added.
 
 ### Voice output on: the server's voice
 
-- **Replies are audio.** The agent plays each on the body's `speaker`: through the device's sink when it has one, which on the computer is the echo canceller's, so the microphone's processing hears what is played.
-- **The server answers the person's speech by itself.**
-- **The agent knows what was heard**: it holds the audio and its clock. A cut drops what has not been played and reports each cut reply's heard position to the server (`conversation.item.truncate`).
+- **Replies are audio**, 16 kHz PCM, by conversation item. **The server answers the person's speech by itself.**
+- **The agent plays them on the body's `speaker`**, with its own player:
+  - through the device's sink when it has one (`bind_rate(16000)` first). On the computer that is the echo canceller's, so the microphone's processing hears what is played; on the Reachy Mini it is the robot's own playback;
+  - else on the device's `output_device`, opened by the agent, as a voice engine does.
+- **It plays in real time and keeps the clock.** Audio arrives faster than it is heard, so the agent queues it by reply and knows, at any moment, how many milliseconds of each were played.
+- **A reply has all been said** when all its audio has arrived and been played.
+- **A cut drops what has not been played** and reports each cut reply's heard position to the server (`conversation.item.truncate`), so the history holds only what was heard. Here the heard part is exact.
 - Audio of a cancelled response that still arrives is not played.
-- The head of a robot that sways to what it says does so for whatever its speaker device plays; that is the body's.
+- **No output Command is used**: the session's `set_output_command` is refused in this mode, as the loader already refuses a `speech` next to it. The replies are still written as running executions named `say`.
+- The head of a robot that sways to what it says does so for whatever its speaker plays; that is the body's.
 
-Not built in the first plan ("Order of building").
+### The Reachy Mini's speaker
+
+The robot has a speaker and filled no `speaker` slot: its voice is its own capability, which hands text to the robot, so nothing outside the body ever had to send it sound. Voice output on is the first thing that does.
+
+- **`RobotSpeakerDevice`**, in the `speaker` slot of the `reachy` body: a `SpeakerDevice` whose sink feeds the robot's raw-audio playback. `played` is "through the robot's speaker".
+- What is played this way goes through the robot's own echo cancellation and moves its head as speech does; both are the robot's.
+- **`speaker` joins the devices a file may activate** for the robot. Existing files do not list it and do not change.
+- The robot's own `speech` and a realtime agent with voice output on are refused together, by the rule that already holds ([external-agent.md](external-agent.md), "The config").
+
+Specified in [reachy-embodiment.md](reachy-embodiment.md) when built.
 
 ## Hearing
 
 - **The agent reads the body's microphone** (`MicrophoneDevice.source`, asked for 16 kHz mono) and sends each chunk to the session (`input_audio_buffer.append`). The server finds the turns itself.
-- **It stands for `hearing`**: it brings a capability holding the `speech_input` entry and writes each completed transcript of the person to it. The entry is `hearing`'s own (its key, serializer, time-to-live, label), from a definition both share in the core (`speech_input.py`, moved there from `hearing`), except that it does **not trigger** here: the reply is the server's, or the agent's own request.
-- **The microphone can be muted.** The agent reads it through the mutable microphone `hearing` uses ([asr-bridge.md](asr-bridge.md)), which feeds silence while muted, and exposes it for the page's mute button.
+- **It converts what the device gives.** A body may ignore the format asked for (a robot's microphone has its own). The agent resamples with its own code: 16-bit PCM of any rate and channel count to 16 kHz mono, channels averaged, a whole-number rate ratio by averaging blocks, any other by linear interpolation. Another encoding fails the start, saying which. This is the agent's own on purpose ("Decided"); whether it is good enough for a server's recognition is checked on transcripts ("Open questions").
+- **It stands for `hearing`**: it brings a capability holding the `speech_input` entry and writes each completed transcript of the person to it. The entry's key, time-to-live and label are `hearing`'s, from a definition both share in the core (`speech_input.py`). Here it does **not trigger** and is **not in the prompt**: the server already holds what the person said, and the reply is the server's or the agent's own request. It is there for whatever reads the World: the page's transcript, a capability that listens to what was heard.
+- **The microphone can be muted.** The agent has its own switch, which feeds silence of the same length while muted, and exposes it as `mic` (a `muted` attribute, read and set) for the page's mute button, which drives `hearing`'s or the agent's, whichever is there ([app.md](app.md), "The mute button").
 - **`mute_while_speaking`** (off by default) feeds silence while a reply is being said. It is the fallback when a body's echo cancellation lets the agent's own voice through, at the price of the person not being heard over it.
 - **Dictation is not available**: its Commands are `hearing`'s ("Open questions").
-- **Typed text** is the page's `typed_input`, a triggering entry like any other: an event item and a request.
+- **Typed text** is the page's `typed_input`: the person's own words ("From the World to the session").
 
 ## Interrupting
 
@@ -160,7 +185,7 @@ Two different things cut a reply.
 - On STOP, if that response is still active, the agent cancels it, cuts what is being said and corrects the history. The reply to the event, already waiting at the gate, is then asked for: the model acknowledges aloud.
 - On CONTINUE, an error, or after `timeout_s` (10 s), nothing is cut.
 - A Command's completion never goes to the judge.
-- **The judge's model is configured as WICA's own agent is**: a provider, a model and the variable naming its key, built by WICA's model construction. It needs that provider's extra.
+- **The judge has its own small client**: one request to an OpenAI-compatible Chat Completions endpoint, configured by a URL, a model and, when the endpoint wants one, the variable naming its key. On a local speech-to-speech server started with its model proxy, that endpoint is the server's own model, so no second model and no key are needed; elsewhere it is any such endpoint. It does not go through WICA's providers: the package stands on its own.
 
 Measured on the prototype: the judge answered in 0.6 to 0.9 s; without one, a stop sign shown 3 s into a long story cut it after 32 to 34 s.
 
@@ -173,7 +198,8 @@ class Connection(Protocol):
     async def close(self) -> None: ...
 ```
 
-- A websocket connection to a URL is the real one. Tests use a scripted server behind the same protocol.
+- A websocket connection to a URL is the real one.
+- **A fake server ships with the package** (`fake_server.py`): a scripted stand-in that follows the behaviour listed below, with no model. It finds the person's turns by the loudness of the audio it is sent, answers each with the next transcript and reply of its script (text, a tool call, or audio: a tone of a scripted length, loud enough for a test to hear it back), refuses a second request while one is active, and honours a cancel and a truncate. It runs two ways: in-process behind `Connection`, for the fast tests, and as a real websocket server (`python -m wica_interaction.agents.realtime.fake_server --port … --script …`), for the end-to-end tests and for trying the app by hand with no server.
 - **`start()`** opens the connection and sends one `session.update` (instructions, tools, the server's own voice activity detection, 16 kHz PCM both ways), then waits for its confirmation. A refusal, a closed connection or `session_timeout_s` (90 s) fails the start.
 - **A session the server closes** stops the agent: `error()` then says so. Nothing reconnects.
 
@@ -188,6 +214,7 @@ Behaviour the design depends on, seen on that server only:
 - A tool's output never starts a response. A call with no output yet blocks nothing.
 - A refused `session.update` drops the instructions and the tools and leaves the session open.
 - A reply can be text only, per request. A cancelled text reply is dropped from the history. An assistant message can be added after the fact. Voice output off depends on these three.
+- With its own voice, the server cancels its response when it hears speech over it, if asked to (`interrupt_response`), and assumes the client stopped playing at once; the client's truncate replaces that with the position really heard. Read in that server's documentation and run on a simulated robot only.
 - Audio arrives faster than real time, so only the client knows how much was heard.
 
 ## The config
@@ -203,10 +230,12 @@ Behaviour the design depends on, seen on that server only:
     "barge_in": false,
     "mute_while_speaking": false,
     "interrupt_judge": {
-      "provider": "anthropic",
-      "model": "claude-haiku-4-5",
-      "api_key_env": "WICA_ANTHROPIC_API_KEY"
+      "url": "http://127.0.0.1:8765/v1",
+      "model": "default"
     },
+    "person_entries": [
+      "typed_input"
+    ],
     "reaction_deadlines": {}
   }
 }
@@ -218,7 +247,8 @@ Behaviour the design depends on, seen on that server only:
 | `voice_output` | no, `false` | Who speaks ("Speaking") |
 | `barge_in` | no, `false` | Whether the person's voice cuts a reply |
 | `mute_while_speaking` | no, `false` | Silence to the server while a reply is said |
-| `interrupt_judge` | no | A WICA `agent` block (provider, model, `api_key_env`, `model_kwargs`), and `timeout_s`. Without it, no judge |
+| `interrupt_judge` | no | `url` (an OpenAI-compatible Chat Completions base URL), `model`, an optional `api_key_env`, and `timeout_s` (10). Without it, no judge |
+| `person_entries` | no, `["typed_input"]` | The triggering entries that hold the person's own words: sent as plain user messages |
 | `reaction_deadlines` | no | Seconds a triggering entry still deserves a reply, by key; `null` for never lapsing |
 | `coalescing_window_s`, `session_timeout_s` | no | 0.2 and 90 |
 
@@ -233,20 +263,30 @@ The agent emits WICA's agent Events on the session's `Wica`, with WICA's records
 
 | Event | Emitted when |
 |---|---|
-| `on_agent_trigger` | An entry enters an event item |
+| `on_agent_trigger` | An entry enters an event item; the person's transcript is written to `speech_input` |
 | `on_agent_trigger_dropped` | A request whose reasons lapsed is not sent |
 | `on_agent_prompt` | A reply is requested or starts: the instructions and the items the agent added since the last one, as messages |
 | `on_agent_command_started`, `on_agent_command`, `on_agent_command_ended` | A tool call, and a reply being said (`is_output`), at its start, once its text is complete, and at its terminal state |
 | `on_agent_reaction_ended` | A response ends, whatever its outcome |
 | `on_agent_private_text`, `on_agent_response_rejected` | Never: there is no private text and no guard |
 
-- **A reaction is one response of the server.** One the agent asked for has its triggers. One the server started by itself, answering speech, has the person's turn as its origin: the agent opens it when the server reports the speech ended.
-- **The steps are fewer than WICA's agent's.** Hearing and thinking are the server's: one step from the end of the person's speech (or from the request) to the first audio or text, typed as work the app does not see inside. Then the voice's own start, as today, from the Command's `EffectStart`.
+**The Events are not enough for the latency view.** It joins its records by trace spans, by parentage only ([latency-view.md](latency-view.md), "Where the stamps come from"): WICA's reaction span, its Command spans, and under those the voice's own. So the agent opens the same spans WICA's agent does, under the same names and attributes, which the core names for both:
+
+- **a reaction span** around each response, carrying its reaction id;
+- **a Command span** around each tool call and around each reply's call to the output Command, carrying its call id and name. The voice is called inside it, so the voice's spans nest under it and its `EffectStart` is found as today;
+- **a perception span** for the person's speech, the one this app already opens for its own inputs: backdated to the moment the server reported that **the person stopped speaking**, current while the transcript is written to `speech_input`, with one step, the server's transcription.
+
+What follows:
+
+- **A reaction is one response of the server.** One the agent asked for has its triggers. One the server started by itself (voice output on) has the person's turn as its origin.
+- **The person's input ends when they stop speaking**, not when the transcript arrives: the measure then includes the server's time to transcribe, as the person lives it.
+- **The steps**: the server's transcription (inside the perception span); then one step from the request to the first text or audio, the server's thinking, work the app does not see inside; then the voice's own start.
+- **A reaction to a World event** (a hand sign) starts in the context its trigger carries, so it joins that input's perception span as with WICA's agent. To check when built: that the World hands the trigger over inside that context.
 - **The panels show** the event items and the person's transcripts on one side, the replies and the Commands on the other, and each request's instructions in the reaction history.
 
 ## Where the code lives
 
-`src/wica_interaction/agents/realtime/`, importing only the core ([project.md](project.md), "Layout"):
+`src/wica_interaction/agents/realtime/`, importing only the core ([project.md](project.md), "Layout"). Beside it the package uses `websockets`, `httpx` and `numpy` (the `realtime` extra), and the device types the core gives it:
 
 | Module | Holds |
 |---|---|
@@ -255,49 +295,77 @@ The agent emits WICA's agent Events on the session's `Wica`, with WICA's records
 | `engine.py` | The session logic, free of any device: the instructions, the event items, the gate, the Commands, the replies as executions, the Events |
 | `connection.py` | `Connection` and the websocket one |
 | `huggingface.py` | What is that server's own: the hosted allocation, its refusal codes |
-| `playback.py` | What is being said and how much of it was heard: the estimate for a voice, the clock for audio |
-| `judge.py` | The interrupt judge over a WICA model |
-| `audio.py` | The microphone read and sent, muting, `mute_while_speaking` |
+| `playback.py` | What is being said and how much of it was heard: the estimate for a voice; for audio, the player (a sink, or an output device it opens) and its clock |
+| `judge.py` | The interrupt judge and its Chat Completions client |
+| `audio.py` | The microphone read, resampled and sent; muting; `mute_while_speaking` |
+| `fake_server.py` | The scripted server, in-process and as a websocket server |
+
+And in the core: `speech_input.py`, the `speech_input` entry's key, time-to-live and label, moved from `hearing`; the names of WICA's spans, public in `latency.py`.
 
 ## Order of building
 
-1. **Voice output off, on the computer.** The agent, its config, the scripted server, the judge, the Events. The computer's real microphone and speaker, with and without its echo canceller, which also measures echo.
-2. **On a robot**, the Reachy Mini in its simulator, still with voice output off: nothing to add to the body.
-3. **Voice output on**: playing raw audio on the speaker. The computer's speaker has a sink only when its echo canceller runs; the Reachy Mini fills no `speaker` slot. Both are body changes, specified with that step.
+One plan, in this order:
+
+1. **Voice output off**: the agent, its config, the fake server, the judge, the Events and spans, on the computer.
+2. **Voice output on**: the agent's player and its clock, on the computer.
+3. **The Reachy Mini's speaker**, then both modes on the robot in its simulator.
+4. **A NAOqi robot**, voice output off: nothing to add to the body.
 
 ## Testing
 
-**Fast tier**, with a scripted server behind `Connection` (`tests/agents/realtime/fake_server.py`) that reproduces the behaviour listed in "Servers", a fake microphone device and a recording output Command:
+**Fast tier**, on the fake server in-process, with a fake microphone device and a recording output Command:
 
 - the instructions hold the persona, the sections and the standing state, and are re-sent when one changes;
 - a triggering entry becomes one event item and one request; a burst shares one; a lapsed reason sends none and reports a dropped trigger;
+- an entry of `person_entries` becomes a plain user message, alone in its item;
 - a tool call runs the Command, writes its execution and sends exactly one output, for a result, a failure, a cancel and an unknown name;
-- with voice output off, a reply's text reaches the output Command as it arrives and is written as a running execution; a cut cancels the call, deletes the reply and adds the words counted as heard;
-- a completed transcript is written to `speech_input` and, with voice output off, asks for a reply;
+- a reply's text reaches the output Command as it arrives and is written as a running execution, complete when the call returns; a cut cancels the call, deletes the reply and adds the words counted as heard;
+- a completed transcript is written to `speech_input`, out of the prompt, and asks for a reply;
+- with voice output on: audio is played by reply in real time, through a sink when the speaker has one and on its output device otherwise; a reply is complete when all of it was played; a cut drops the rest and truncates at the position heard; late audio of a cancelled response is not played; an output Command is refused;
+- the Reachy Mini's speaker device: its slot, its sink feeding the robot's playback, a file that activates it and one that does not;
+- the resampler: each case of "Hearing", and an encoding it refuses;
 - muting, and `mute_while_speaking`, send silence of the same length;
-- the judge is asked only while a response is active; STOP cancels and cuts, CONTINUE does not, an error does not;
+- the judge is asked only while a response is active; STOP cancels and cuts, CONTINUE does not, an error does not; its client's request and its reading of the answer;
 - barge-in on and off;
-- the Events emitted for a reply the agent asked for, for one the server started, and for a Command;
+- the Events and the spans for a reply to speech, for one to a World event, and for a Command; the latency collector builds a record from them with the person's speech as its origin;
 - `register_command` after `start()` raises; a guard raises;
 - a refused set-up, a closed connection and a timeout fail the start; a session closed later is the agent's `error()`;
 - the config: each field, the two `server` forms, unknown keys, a variable unset, `needs` and `stands_for` for both settings of `voice_output`;
-- the hosted allocation: the URL never logged, a refusal's status and code.
+- the hosted allocation: the URL never logged, a refusal's status and code;
+- the fake server itself, over a real websocket on a free local port: it finds a turn in audio, answers from its script, refuses a second request.
 
-**Live tier** (`tests-e2e/test_realtime.py`), skipped without a server's address in the environment, on the computer body with the tier's virtual audio cable as the microphone ([e2e.md](e2e.md)):
+**End-to-end tier**, the real app with only the devices replaced ([e2e.md](e2e.md)). **By default each test starts the fake server**, so it runs anywhere, CI included, with no model: it proves the wiring, from the microphone to the server and from the reply to the sound. The agent's logic is the same on every body, so the whole scenario runs once, and each other test checks only the path it alone has:
 
-1. A spoken question gets a reply through the app's voice, and `speech_input` holds the question.
-2. A standing entry changes; no reply starts; the next answer uses it.
-3. A triggering entry changes; the agent speaks without being spoken to.
-4. A request to act runs a Command; its completion is followed by a reply.
+| Test | Microphone | Reply | Points |
+|---|---|---|---|
+| The computer, voice output off (`test_realtime.py`) | The computer's, through the tier's cable | The output Command, the `speech` capability | The four below |
+| The computer, voice output on (`test_realtime.py`) | The same | The server's audio, the agent's player, the speaker | Point 1: the tone is heard back |
+| The Reachy Mini, voice output off (`test_reachy.py`) | The robot's, in its own format: the resampler runs | The output Command, the robot's own voice | Point 1, and point 4 with one of the robot's Commands |
+| The Reachy Mini, voice output on (`test_reachy.py`) | The same | The server's audio, the robot's speaker device | Point 1 |
+| A Nao, voice output off (`test_naoqi.py`, one NAOqi version) | The robot's, silent while it speaks | The output Command, NAOqi's voice | Point 1 |
+
+1. A spoken question reaches the server, `speech_input` holds its transcript, and the reply is heard.
+2. A standing entry changes; no reply starts; the next request's instructions hold it.
+3. A triggering entry changes; a reply is asked for and spoken.
+4. A reply that calls a tool runs the Command; its completion is followed by a reply.
+
+**With `WICA_E2E_REALTIME_URL` set, the computer's tests run against that server** (a local speech-to-speech server), where a real model answers and a real recogniser reads the resampled audio. Two more points run only then, since they need a model's judgement:
+
 5. A stop event shown while a long reply is being generated: the judge cuts it, and the agent acknowledges.
 6. An unrelated event at the same moment: the reply goes on.
 
-Not in CI at first: it needs a realtime server.
+The hosted server is never the tier's target: its allocator limits sessions.
+
+**The templates**: `config.computer-realtime.example.json` (the computer, voice output on), `config.reachy-realtime.example.json` (the Reachy Mini, voice output on) and `config.naoqi-realtime.example.json` (a Nao or a Pepper, voice output off, speaking with the robot's own voice). Each is loaded by the fast tier, as every committed template is. Voice output off on the computer has no template of its own: the guide shows the lines that change.
 
 ## Open questions
 
 - **Commands while running.** Activation at runtime needs the agent to take and drop Commands once started: one `session.update` with the new tools. Not run; a call in flight to a removed Command is to define.
 - **What a voice gives back when it is cut.** The heard part is a speaking-rate estimate, so the history may hold a few words more or fewer than were said. A voice that reported its position would remove the estimate.
+- **The resampler's quality.** Averaging and linear interpolation are crude filters. To compare a server's transcripts of the same speech at the device's rate and resampled, on the robot's microphone above all.
+- **Neither mode was run with a real microphone and a real speaker.** The prototype ran both on a simulated robot only, where the robot never hears itself, and voice output on never on a computer's speaker.
+- **What the fake server cannot show.** It hears by loudness: it shows that audio arrives, not that resampled audio can be transcribed, nor what a model does with the instructions. Only a run on a real server does.
+- **Emitting WICA's spans from outside WICA.** The agent copies the names and attributes WICA's agent uses, which the latency view reads. If WICA changes them, both break together in the core's one list; a contract WICA publishes for this would be firmer.
 - **Where the heard text sits.** With voice output off, the words heard come back as a new assistant message at the end of the history, after anything sent since the reply.
 - **Verbatim speech.** A capability that must have exact words said has no way to ask for them: every reply is the model's.
 - **Dictation.** `hearing`'s dictation needs speech that does not wake the agent. With voice output off the agent could simply not ask for a reply; the Commands would have to move out of `hearing`.
@@ -306,7 +374,9 @@ Not in CI at first: it needs a realtime server.
 - **Which model judges**, and how often it is wrong. A wrong STOP costs a cut reply. Every event during a generation costs a call; a per-entry opt-out may be wanted.
 - **A reply to a crossed request may duplicate**, when the agent's request crosses a reply the server started by itself.
 - **Entries that are both an event and a state.** A triggering entry is never shown in the standing state, so once its item has left the server's history its value is unknown to the model.
-- **The refusal codes**: the server's or the protocol's. And a run against OpenAI's own service, which is the test of how generic the agent is.
+- **The refusal codes**: the server's or the protocol's.
+- **The live tests against OpenAI's own Realtime service.** It hosts the protocol the agent speaks and takes an API key, which the config already allows (`server.url` with a `token_env`, and `WICA_E2E_REALTIME_URL` for the tests). It is the test of how generic the agent is, and it would give the tier a real model in CI, which a local server cannot. Not tried. To check first: the three behaviours voice output off depends on ("Servers"), which were seen on one server only; which version of the protocol each server follows, since event names may differ between them; and its cost, billed on the audio both ways, which makes it a job run on demand or nightly, not on every pull request.
 - **Reconnection.** A session that drops loses its history.
 - **The hosted server's limits**: one refusal was met after about 17 sessions in 15 minutes. The live tier stays off it except for a check.
-- **The latency steps** of a reply the server starts by itself: what the origin's stamp is when the server reports the end of speech late.
+- **How late the server reports the end of speech.** The origin is the server's "speech stopped" message, which arrives after its own silence threshold: the measure starts that much late, by an amount the server's settings fix.
+- **The fake server in the end-to-end tier hears by loudness.** In the tier's room the app's own voice comes back on the microphone; the test's config has to keep it from being heard as a turn (the echo canceller, or `mute_while_speaking`).

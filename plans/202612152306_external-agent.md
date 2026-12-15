@@ -2,7 +2,7 @@
 
 **Status:** Done
 
-Implements `specs/external-agent.md`: the interface the session calls, the `ExternalAgent` base class, the `agent` block and its rules, the third registry group, the session building and driving either agent, the page given the output Command's name. It builds no agent type: a fake one in the tests proves the seam. The realtime agent is the next plan (`202612152307_realtime-agent-voice-output-off.md`).
+Implements `specs/external-agent.md`: the interface the session calls, the `ExternalAgent` base class, the `agent` block and its rules, the third registry group, the session building and driving either agent, the page given the output Command's name. It builds no agent type: a fake one in the tests proves the seam. The realtime agent is the next plan (`202612152307_realtime-agent.md`).
 
 **Not to start before** `specs/external-agent.md` is `Stable` (done, 15 December). WICA is pinned to the framework's branch `wica-without-agent` (its PR #44) while this is built, and back on `main` once #44 merges, before this plan's PR merges.
 

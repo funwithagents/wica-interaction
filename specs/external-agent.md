@@ -18,16 +18,16 @@ tests:
 
 ## Purpose
 
-A session has one agent: what reads the World, calls the Commands and speaks. Until now it is always WICA's own, a model called from this process, built by `Wica.init` from the config's `wica.agent` block. This spec lets a config name **another kind of agent**, built by a class a package provides, and says what the session asks of either.
+A session has one agent: what reads the World, calls the Commands and speaks. Until now it is always WICA's own, a model called from this process, built by `Wica.init` from the config's `wica.agent` block. This spec lets a config name **an external agent**, one that is not WICA's own, built by a class a package provides, and says what the session asks of either.
 
-The first other kind is the realtime agent ([realtime-agent.md](realtime-agent.md)): a session held on a realtime speech server, where the model hears, thinks and may speak on the server.
+The first is the realtime agent ([realtime-agent.md](realtime-agent.md)): a session held on a realtime speech server, where the model hears, thinks and may speak on the server.
 
-Nothing changes for a config that names no other agent.
+Nothing changes for a config that names no external agent.
 
 ## Decided
 
-- **An agent of another kind is not a third thing beside bodies and capabilities; it takes the place of WICA's own.** A session has exactly one agent, WICA's or another.
-- **WICA stays the entry point and owns the World.** The session always builds a `Wica`. With another agent, that `Wica` is built with no agent of its own (a WICA config with no `agent` block): it is the World, the loop and the agent Events. The other agent is built over `wica.world`, on the session's loop. No agent owns a World.
+- **An external agent is not a third thing beside bodies and capabilities; it takes the place of WICA's own.** A session has exactly one agent, WICA's or an external one.
+- **WICA stays the entry point and owns the World.** The session always builds a `Wica`. With an external agent, that `Wica` is built with no agent of its own (a WICA config with no `agent` block): it is the World, the loop and the agent Events. The external agent is built over `wica.world`, on the session's loop. No agent owns a World.
 - **The session calls one small interface**, the calls it already makes on `Wica`. `Wica` satisfies it as it is, so WICA's own agent needs no code here.
 - **What an agent cannot do is refused, not ignored.** An agent that has no response guards raises when it is given one; the capability carrying it is then refused like any other, with one line in `missing`.
 - **An agent may need devices and stand for capabilities.** One that hears by itself needs the `microphone` slot and stands for `hearing`. The loader checks the file against that.
@@ -102,7 +102,7 @@ class ExternalAgentContext:
     def device(self, slot: str, kind: type[D]) -> D: ...  # the body's, checked
 ```
 
-- **`parse`** turns the definition's `config` into the type's own settings and raises a `ConfigError` on a wrong one, as a capability's does. `ParseContext` is the capabilities' ([capability.md](capability.md)).
+- **`parse`** turns the definition's `config` into the type's own settings and raises a `ValueError` on a wrong one, as a capability's does; the loader names the agent in front of it (`agent 'realtime': …`). `ParseContext` is the capabilities' ([capability.md](capability.md)).
 - **`needs(settings)` and `stands_for(settings)` read the settings**, since they may depend on them: the realtime agent needs the speaker and stands for `speech` only with its voice output on. Both are empty by default.
 - **`from_definition`** builds the agent once the body is entered and the `Wica` exists. It takes its devices from the context. It opens nothing: `start()` does.
 - **`capabilities()`** is what the agent brings for the session to add like any other: the realtime agent brings the `speech_input` entry it writes what it heard to. The session adds them first, before the body's, under `agent.<name>`.
@@ -139,7 +139,7 @@ class ExternalAgentContext:
 
 - **`agent` is a definition**: an object with a `type` (a string) and an optional `config` (an object), nothing else, as a body's and a capability's are.
 - **`wica` may be left out when `agent` is there**; it is then `{}`. It stays required otherwise.
-- **`wica.agent` is left out, not emptied**, when another agent runs: WICA refuses an empty block.
+- **`wica.agent` is left out, not emptied**, when an external agent runs: WICA refuses an empty block.
 - **The persona stays the app's**: `persona_file`, given to whichever agent runs with `set_persona_prompt`.
 - **`WicaInteractionConfig`** gains `agent: AgentDefinition | None`: the name of the type, its class and its parsed settings.
 
@@ -150,9 +150,9 @@ Rules added to [configuration.md](configuration.md), "Rules":
 | `agent` and `wica.agent` are not both there | One agent |
 | `agent.type` is an installed agent type | Refused naming the installed ones; a name two packages declare is refused naming both |
 | every slot the agent needs is one the body fills and `activated.embodiment.devices` turns on, with a device of that kind | An agent cannot run without its hardware: `agent 'realtime' needs a microphone; embodiment 'nao' has none activated` |
-| no activated capability, the body's own or a definition, is of a type the agent stands for | Two would read the same microphone, or speak at once: `agent 'realtime' hears by itself; 'hearing' cannot be activated with it` |
+| no activated capability, the body's own or a definition, is of a type the agent stands for | Two would read the same microphone, or speak at once: `agent 'realtime' does the job of 'hearing' itself; 'hearing' cannot be activated with it` (a body's own is named `<body>.<capability>`) |
 
-- **The last rule refuses; it does not set aside.** A body's own capability wins silently over a definition of its type ([device.md](device.md), "What is active"), because the file cannot mean anything else. Here it can: a `speech` activated next to a realtime agent whose voice output is on may mean either voice. The message names both ways out: turn the agent's voice output off, or leave `speech` out.
+- **The last rule refuses; it does not set aside.** A body's own capability wins silently over a definition of its type ([device.md](device.md), "What is active"), because the file cannot mean anything else. Here it can: a `speech` activated next to a realtime agent whose voice output is on may mean either voice. The ways out are the agent's to document: turn its voice output off, or leave `speech` out.
 - **The names an agent stands for count as held** when a capability's `requires` is checked: a capability that requires `hearing` is added with an agent that hears. `Session.find(HearingCapability)` still returns `None`: the class is not there.
 - `config_problems` reports these with the others.
 
@@ -180,10 +180,10 @@ class Session:
 - **`init_external_agent`** builds a `Wica` from a WICA config with no `agent` block, on the session's loop, then the agent through its class's `from_definition`, and sets its persona. It needs the body entered. Any failure is an `Agent: <why>` line and no agent; it returns whether the agent was built.
 - **`Session.add` calls `self.external_agent` when there is one, else `self.wica`**, for every call of the interface. The rest of `add` is unchanged: the entries in `wica.world`, the undo on a `ValueError`, the output taken from the first capability that carries one, the effects.
 - **The output Command's name** given to the latency collector is the agent's `output_command_name`, read from `self.external_agent` or from WICA's.
-- **`start()`**: `wica.start()`, then the other agent's `start()`, then the producers. **`close()`**: the other agent's `stop()` first, bounded like every teardown step, then `wica.close()`, the producers, the body.
+- **`start()`**: `wica.start()`, then the external agent's `start()`, then the producers. A `start()` that raises is the `Agent: <why>` line: `wica` is stopped again and no producer starts. **`close()`**: the external agent's `stop()` first when it had started, bounded like every teardown step, then `wica.close()`, the producers, the body.
 - **`Session.from_config`**, step 4 ([session.md](session.md), "A session from a config"): with an `agent` definition, `init_external_agent`; else `init_agent`. Then the agent's own capabilities are added, before the body's.
 - **`deliver` is unchanged**: a producer writes to `wica.world` while `wica.is_running`.
-- **A session without a body cannot build another agent** that needs a device; one that needs none is built over the empty body.
+- **A session without a body cannot build an external agent** that needs a device; one that needs none is built over an empty body.
 
 ## The page
 
@@ -194,40 +194,39 @@ class Session:
 
 ## What changes in the other specs
 
-Applied with the plan that built this spec (`202612152306_external-agent.md`).
+Applied with the plan that built this spec (`202612152306_external-agent.md`). What only the first external agent brings is left to it ([realtime-agent.md](realtime-agent.md)): the `agents/` area and its import rule, the `realtime` extra, the latency view's records.
 
 | Spec | Change |
 |---|---|
-| [session.md](session.md) | "The session": `agent`, `init_external_agent`, `add` calling either. "The registry": the third group. "A session from a config": step 4 |
-| [configuration.md](configuration.md) | "The shape": the `agent` block, `wica` optional with it. "Rules": the four rows above. "Loading": `AgentDefinition` |
+| [session.md](session.md) | "The registry": the third group. "A session from a config": step 4 and the agent's own capabilities first |
+| [configuration.md](configuration.md) | A section on the `agent` block, pointing here for its rules |
 | [device.md](device.md) | "Needs" and "What is active": an agent needs slots and stands for capability types |
 | [capability.md](capability.md) | `requires` counts what the agent stands for; the guard a capability carries may be refused by the agent |
 | [app.md](app.md) | The panels given the output Command's name; the page saying which agent runs |
-| [latency-view.md](latency-view.md) | The records of an agent that is not WICA's own ([realtime-agent.md](realtime-agent.md), "What the page shows") |
-| [project.md](project.md) | The `agents/` area, its import rule (the core only), the entry-point group, the `realtime` extra |
-| [testing.md](testing.md) | A fake agent of another type in the shared fakes |
+| [project.md](project.md) | The `wica_interaction.agents` entry-point group |
+| [testing.md](testing.md) | A fake external agent in the shared fakes |
 
 ## Later
 
-- **`Wica` building the other agent itself.** Once one agent of another type has run this way, the interface can move to the framework: `Wica` would take the agent's type, forward the setup calls and drive its lifecycle, and the session would go back to building only a `Wica`. What depends on devices and capabilities stays here.
+- **`Wica` building the external agent itself.** Once one external agent has run this way, the interface can move to the framework: `Wica` would take the agent's type, forward the setup calls and drive its lifecycle, and the session would go back to building only a `Wica`. What depends on devices and capabilities stays here.
 - **Changing agent while running**, a fallback from one agent to another, named agent definitions.
 - **Adding and removing a capability on a running session** asks an agent to take and drop Commands and sections while started ([realtime-agent.md](realtime-agent.md), "Open questions").
-- **Two agents on one World**, one answering and one thinking: WICA's own design; an agent of another type as either is not looked at here.
+- **Two agents on one World**, one answering and one thinking: WICA's own design; an external agent as either is not looked at here.
 
 ## Testing
 
-Fast tier, with a fake agent type added to a registry from code (`tests/fakes.py`), recording what it is given:
+Fast tier, in `tests/test_external_agent.py`, with a fake external agent type (`FakeExternalAgent`, `tests/fakes.py`) added to a registry from code, recording what it is given:
 
-- **Config** (`tests/test_config.py`): the `agent` block parsed through its class; both blocks refused; `wica` left out; an unknown type; a needed slot the body does not fill, or that is not activated; a body capability and a definition of a type the agent stands for, each refused with its message; `config_problems` listing them.
-- **Registry** (`tests/test_registry.py`): the third group, with the cases the two others have.
-- **Session** (`tests/test_session.py`):
-  - a session from a config with the fake agent holds a `Wica` with no agent of its own and the fake one, its persona set;
-  - a capability added reaches the fake agent (its Commands, its section, the output) and `wica.world` (its entries);
-  - a capability with a guard is refused by an agent that raises, and what it had registered is undone on both sides;
+- **The base class**: a `type_name` without `parse` and `from_definition` is refused when the class is defined; a call the agent does not override raises, naming the agent and what it lacks.
+- **Registry**: the third group found by name, an unknown name listing the ones there are, a name declared twice refused until one is added from code.
+- **Config**: the `agent` block parsed through its class, `wica` left out; both blocks refused; `wica` still required without `agent`; an unknown type, an unknown key, a missing `type`; a needed slot that is not activated; an activated definition of a type the agent stands for, fine once unactivated, and a body's own, named `<body>.<capability>`; a settings error naming the agent.
+- **Session**:
+  - a session from a config with the fake agent holds a `Wica` with no agent of its own and the fake one, its persona set, its devices taken;
+  - the agent's own capabilities added first; a capability's entries in `wica.world`, its Commands, section and output on the agent;
+  - a capability with a guard refused by an agent without guards, what it had registered undone on both sides;
   - `requires` met by what the agent stands for;
-  - the agent's own capabilities added first;
-  - `start` and `close` in order; a `start()` that raises is one line and no producer starts;
-  - a config with `wica.agent` builds what it built before, every existing test unchanged.
+  - `start` and `close` in order around the producers; a `start()` that raises is one line and no producer starts; an agent that cannot be built is one line and no agent.
+- A config with `wica.agent` builds what it built before: every existing test passes unchanged.
 - **Layout** (`tests/test_layout.py`): an agent package imports only the core; added with the first one, the realtime agent.
 
 ## Open questions

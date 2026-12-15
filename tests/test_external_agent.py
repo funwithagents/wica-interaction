@@ -201,6 +201,33 @@ def test_a_capability_the_agent_does_the_job_of_cannot_be_activated_with_it(
     assert _load(tmp_path, document).agent is not None
 
 
+def test_a_bodys_own_capability_the_agent_does_the_job_of_is_refused_by_its_name(
+    tmp_path: Path,
+) -> None:
+    document = {
+        "agent": {"type": "fake_agent", "config": {"stands_for": ["speech"]}},
+        "embodiments": {
+            "robot": {
+                "type": "reachy",
+                "config": {"backend": "fake", "tts": {"module": {"type": "phonon"}}},
+            }
+        },
+        "activated": {
+            "embodiment": {
+                "name": "robot",
+                "devices": ["microphone"],
+                "capabilities": ["speech"],
+            }
+        },
+    }
+    with pytest.raises(
+        ValueError,
+        match="agent 'fake_agent' does the job of 'speech' itself; 'robot.speech' cannot be "
+        "activated with it",
+    ):
+        _load(tmp_path, document)
+
+
 def test_an_agent_settings_error_names_the_agent(tmp_path: Path) -> None:
     document = _computer({"type": "fake_agent", "config": {"volume": 3}})
     with pytest.raises(ValueError, match="agent 'fake_agent': unknown key"):
