@@ -38,6 +38,7 @@ from wica_interaction.capabilities.hand_signs.gesture_input import (
 )
 from wica_interaction.capability import Capability
 from wica_interaction.device import CameraDevice, MicrophoneDevice
+from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiments.naoqi.config import MicrophoneConfig, VoiceConfig
 from wica_interaction.embodiments.naoqi.embodiment import (
     NaoqiEmbodiment,
@@ -147,6 +148,55 @@ def test_a_capability_not_listed_is_not_built() -> None:
             assert [c.name for c in embodiment.capabilities()] == ["robot_control"]
             # No voice activated: its language is not set on the robot either.
             assert not [a for name, a in robot.commands if name == "set_language"]
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_the_bridge_is_readable_before_the_body_is_entered() -> None:
+    embodiment = NaoqiEmbodiment(naoqi_config())
+    bridge = embodiment.bridge
+    assert not bridge.running
+    assert bridge.config == embodiment.config.bridge
+    assert embodiment.bridge is bridge  # built once
+
+    async def scenario() -> None:
+        await embodiment.enter()
+        try:
+            assert bridge.running
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_entered_again_the_body_keeps_the_capabilities_it_built() -> None:
+    async def scenario() -> None:
+        embodiment, bridge, _ = await _entered(*ALL)
+        held = embodiment.capabilities()
+        await embodiment.exit()
+        assert embodiment.capabilities() == held  # held across an exit
+
+        await embodiment.enter()
+        try:
+            assert bridge.running and bridge.people.value.active
+            assert embodiment.capabilities() == held
+            assert await embodiment.say(utterance("Hello again.")) == "OK"
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_its_capabilities_are_written_for_it_and_refused_by_another_body() -> None:
+    async def scenario() -> None:
+        embodiment, _, _ = await _entered(*ALL)
+        try:
+            assert {type(c).embodiment for c in embodiment.capabilities()} == {"naoqi"}
+            other = Embodiment("workbench")
+            with pytest.raises(ValueError, match="is for a naoqi embodiment"):
+                other.add_capability(embodiment.capabilities()[0])
         finally:
             await embodiment.exit()
 

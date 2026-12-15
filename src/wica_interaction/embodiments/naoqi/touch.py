@@ -135,6 +135,8 @@ class TouchCapability(Capability):
     """The robot's ``touch`` capability: ``touch_event`` and the producer that writes it, taught
     by "Touch". ``touch`` is the ``TouchInput`` behind it."""
 
+    embodiment = "naoqi"
+
     def __init__(self, touch: TouchInput, *, name: str = "touch") -> None:
         self.touch = touch
         super().__init__(

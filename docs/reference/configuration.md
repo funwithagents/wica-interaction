@@ -510,7 +510,6 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - capabilities that do not go together: `tracking` without `people`;
 - a device the body does not have (`speaker` on the robot), or a capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own;
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;
-- a body capability its config cannot serve: the robot's `speech` with no `tts`, its `people` with no detector or with detection off;
 - a capability written for another type of body than the activated one, the message naming both types;
 - a body capability its config cannot serve: the Reachy Mini's `speech` with no `tts`, its `people` with no detector or with detection off; a NAOqi robot's `microphone`, `camera` or `people` with the bridge's stream or perception off;
 - a `type` no installed body or capability type provides, the message naming the installed ones;

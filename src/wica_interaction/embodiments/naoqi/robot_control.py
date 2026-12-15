@@ -343,6 +343,8 @@ class RobotControlCapability(Capability):
     the ``RobotControl`` behind them. No effect declared: the bridge publishes no stamp of the
     robot's first motion, so each Command's effect is taken to start when the Command does."""
 
+    embodiment = "naoqi"
+
     def __init__(self, control: RobotControl, *, name: str = "robot_control") -> None:
         self.control = control
         super().__init__(
@@ -356,6 +358,8 @@ class RobotControlCapability(Capability):
 class TrackingCapability(Capability):
     """The robot's ``tracking`` capability: ``start_tracking`` and ``stop_tracking``, taught by
     "Following a person"; it requires ``people``."""
+
+    embodiment = "naoqi"
 
     def __init__(self, control: RobotControl, *, name: str = "tracking") -> None:
         self.control = control

@@ -306,6 +306,8 @@ class RobotSpeechCapability(Capability):
     (specs/device.md, "``speech``"). ``voice`` is kept for a UI or a test. No effect declared: the
     bridge publishes no stamp of the first sound."""
 
+    embodiment = "naoqi"
+
     def __init__(
         self, voice: Voice, *, deaf_while_speaking: bool, name: str = "speech"
     ) -> None:
@@ -402,7 +404,9 @@ class NaoqiEmbodiment(Embodiment):
             enabled=not config.microphone.while_speaking,
         )
         self._people: PeopleInput | None = None
-        self._capabilities: tuple[Capability, ...] = ()
+        # Whether its own capabilities were built: once, on the first `connect()`, then held for
+        # the body's lifetime (specs/capability.md, "Capabilities bound to a body").
+        self._built = False
         built: dict[str, Device] = {
             "microphone": RobotMicrophoneDevice(self._connected, self._gate),
             "camera": RobotCameraDevice(self._connected),
@@ -410,6 +414,21 @@ class NaoqiEmbodiment(Embodiment):
         # Only the devices the file activates fill their slot.
         for slot in config.devices:
             self.add_device(slot, built[slot])
+
+    @property
+    def config(self) -> NaoqiConfig:
+        """The body's parsed config; its ``bridge`` is the bridge's."""
+        return self._config
+
+    @property
+    def bridge(self) -> NaoqiBridge:
+        """The one ``NaoqiBridge`` behind the voice, the microphone, the camera and every
+        Command: the body's public surface, what a capability written for the robot reads
+        (specs/naoqi-embodiment.md, "``NaoqiEmbodiment``"). Built on first read, unless one was
+        injected, so it is readable before the body is entered."""
+        if self._bridge is None:
+            self._bridge = NaoqiBridge(self._config.bridge)
+        return self._bridge
 
     def _connected(self) -> NaoqiBridge | None:
         """The bridge once it runs, for the devices: ``None`` before ``connect()``."""
@@ -420,18 +439,13 @@ class NaoqiEmbodiment(Embodiment):
         language, which robot it is, the catalog of what it can play, its capabilities. Any
         exception from ``start()`` propagates: that is the "no embodiment" degrade the lifecycle
         catches."""
-        bridge = (
-            self._bridge
-            if self._bridge is not None
-            else NaoqiBridge(self._config.bridge)
-        )
+        bridge = self.bridge
         try:
             await bridge.start()
         except Exception as exc:
             if bridge.backend == "fake":
                 raise
             raise RuntimeError(f"{exc} {_OFFLINE_HINT}") from exc
-        self._bridge = bridge
         self._running = True
         listed = self._config.capabilities
         language = self._config.voice.language
@@ -444,9 +458,19 @@ class NaoqiEmbodiment(Embodiment):
         self.display_name = _MODEL_NAMES.get(
             bridge.robot_info.model or "", _UNKNOWN_ROBOT
         )
+        if self._built:
+            # Entered again: it holds its own already, over the same bridge. Perception set on at
+            # the first entry by hand (an injected bridge's) is set on again.
+            if self._people is not None and not bridge.config.perception.people.enabled:
+                await bridge.set_people_perception(True)
+            return
         if "people" in listed:
             await self._see_people(bridge)
-        self._capabilities = self._build_capabilities(bridge)
+        # Its own, added with the call anyone else's is added with (specs/capability.md,
+        # "Capabilities bound to a body").
+        for capability in self._build_capabilities(bridge):
+            self.add_capability(capability)
+        self._built = True
 
     async def _see_people(self, bridge: NaoqiBridge) -> None:
         """With ``people`` activated: the people input built (the session starts it once the agent
@@ -496,12 +520,6 @@ class NaoqiEmbodiment(Embodiment):
         self._running = False
         if self._bridge is not None:
             await self._bridge.stop()
-
-    def capabilities(self) -> Sequence[Capability]:
-        """What the robot provides, built in ``connect()``: ``speech``, ``robot_control``,
-        ``people``, ``tracking`` and ``touch``, each when the config activates it and it came
-        up."""
-        return self._capabilities
 
     async def say(self, text: OutputStream) -> str:
         """Your voice: spoken aloud to the person, in the robot's own voice."""

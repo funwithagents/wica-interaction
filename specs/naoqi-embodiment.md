@@ -114,6 +114,8 @@ class NaoqiEmbodiment(Embodiment):
     requires = {"tracking": ("people",)}
 
     display_name: str  # "NAOqi robot" until connect(), then "Nao" or "Pepper"
+    config: NaoqiConfig  # its parsed config
+    bridge: NaoqiBridge  # the one bridge, built on first read
 
     def __init__(
         self, config: NaoqiConfig, *, bridge: NaoqiBridge | None = None
@@ -122,11 +124,11 @@ class NaoqiEmbodiment(Embodiment):
 
 Construction keeps the config (and the injected bridge, a test's), fills the slots the file activates with devices not yet opened, and does no I/O. `connect()`, awaited on the app loop by `enter()` before the devices are opened:
 
-1. **The one `NaoqiBridge`.** `NaoqiBridge(config.bridge)`, then `await bridge.start()`: on `sim` the simulator is started or borrowed first, then the robot is connected (one attempt, bounded by `robot.connect_timeout_s`), the streams opened and the catalog read. Any exception propagates — the "no embodiment" degrade of [embodiment.md](embodiment.md). On a backend that needs something outside the process (`real`, `sim`) it is re-raised as a `RuntimeError` whose text is the original message (the bridge's, which says what to do: start Docker, build the images, check the address) plus how to develop with no robot; on `fake` it propagates untouched.
+1. **The one `NaoqiBridge`**, the body's public `bridge`: built from `config.bridge` on first read, so it is readable before the body is entered and is what a capability written for this body reads ([capability.md](capability.md), "Capabilities bound to a body"). Then `await bridge.start()`: on `sim` the simulator is started or borrowed first, then the robot is connected (one attempt, bounded by `robot.connect_timeout_s`), the streams opened and the catalog read. Any exception propagates — the "no embodiment" degrade of [embodiment.md](embodiment.md). On a backend that needs something outside the process (`real`, `sim`) it is re-raised as a `RuntimeError` whose text is the original message (the bridge's, which says what to do: start Docker, build the images, check the address) plus how to develop with no robot; on `fake` it propagates untouched.
 2. **The voice's language**, when `speech` is activated and a language is configured: `bridge.set_tts_language(language)`. A failure (a language the robot has not installed) is `missing` `TTS: language '<name>' unavailable: …`; the robot speaks in the language it was set to.
 3. **Which robot it is**: `display_name` from `bridge.robot_info.model`.
 4. **The people**, when `people` is activated: `PeopleInput(bridge)`. A failure is `missing` `People: …` and costs `people` and `tracking`, never the rest of the robot.
-5. **The capabilities**, each when the file activates it and it came up (below). The catalog of what this robot can play is read from the bridge once (`get_expressive_reaction_types()`, `get_dance_behaviors()`, `get_body_action_behaviors()`) and given to `RobotControl`.
+5. **The capabilities**, each when the file activates it and it came up (below), added with `add_capability`, the call anyone else's is added with. They are built once and held for the body's lifetime: entered again after an exit, the body starts the bridge, sets the language and keeps what it holds. The catalog of what this robot can play is read from the bridge once (`get_expressive_reaction_types()`, `get_dance_behaviors()`, `get_body_action_behaviors()`) and given to `RobotControl`.
 
 ### The members
 
@@ -136,7 +138,7 @@ Construction keeps the config (and the injected bridge, a test's), fills the slo
 - **`camera`** — `RobotCameraDevice`: `feed(fps=…)` is `RobotCameraFeed(bridge)`, `fps` ignored (the feed runs at `streams.cameras.top.fps`); `latest()` the top camera's newest image.
 - **No `speaker`**: the robot speaks through NAOqi's own synthesizer, which takes text, not audio. A defined `speech` (a `tts-engine` voice) therefore cannot run in this body, and the loader refuses it for want of the device.
 
-**The capabilities** ([capability.md](capability.md)), returned by `capabilities()` in this order:
+**The capabilities** ([capability.md](capability.md)), each written for this body (`embodiment = "naoqi"`, so another body refuses it), held by `capabilities()` in this order:
 
 | Capability | Class | Entries | Commands | Instructions | Producer |
 |---|---|---|---|---|---|
@@ -290,7 +292,7 @@ Everything else comes with the capability that makes it true, as a prompt sectio
 `tests/embodiments/naoqi/` — the bridge's own `fake` backend (no robot, no `qi`, no Docker), whose robot records every command in NAOqi's terms, starts with its motors off, serves a fixed catalog and lets a test raise NAOqi's events:
 
 - **Config:** the `bridge` block is the bridge's config, untouched; an empty `config` is the fake with the body's defaults; what is configured and not activated stays as written; an activated `microphone`, `camera` or `people` the bridge's config does not run is refused, naming the field; a malformed `config` is a `ValueError` naming the field; `tracking` without `people` is refused by the loader; the committed template loads.
-- **Connect / what the body provides:** construction does no I/O and fills only the activated slots; the name is the family's before and the robot's after; entering starts the bridge and builds each activated capability, and only those (a voice not activated sets no language); on a fake that says it is a Pepper, the name, no `sit_down`, the body section and the page's robot line; with `people` and `tracking`, the people capability with its producer and the tracking pair; the voice is told it hears nothing only when the gate closes; the language is set on the robot; a robot that cannot be reached raises with the offline hint; exiting stops the bridge.
+- **Connect / what the body provides:** construction does no I/O and fills only the activated slots; the bridge is readable before the body is entered; entered again, the body keeps the capabilities it built, which another body refuses; the name is the family's before and the robot's after; entering starts the bridge and builds each activated capability, and only those (a voice not activated sets no language); on a fake that says it is a Pepper, the name, no `sit_down`, the body section and the page's robot line; with `people` and `tracking`, the people capability with its producer and the tracking pair; the voice is told it hears nothing only when the gate closes; the language is set on the robot; a robot that cannot be reached raises with the offline hint; exiting stops the bridge.
 - **`say`:** a streaming output Command named `say`; the cleaned text reaches the robot and `say` answers `"OK"`; nothing sayable answers the empty error without a call; a failing voice is a readable `TTS error`; the first sentence is spoken before the tag closes; a cancel stops the robot's speech; sentences written while the robot speaks are said in one call; a sentence is cut only where it ends.
 - **The microphone:** the gate closes while speaking and reopens after the delay; the device's source declares the robot's format and passes its audio on; while the robot speaks the recognizer receives silence of the same length, and the audio again after; a session that ends under the source is a `capture_error`.
 - **The camera:** the device's feed forwards the bridge's feed and never stops it; a sign on the fake's frames reaches the gesture input.
