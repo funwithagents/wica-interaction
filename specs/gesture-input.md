@@ -1,12 +1,12 @@
 ---
 code:
-  - src/wica_interaction/gesture_input.py
-  - src/wica_interaction/hand_signs.py
-  - src/wica_interaction/system.py
+  - src/wica_interaction/capabilities/hand_signs/gesture_input.py
+  - src/wica_interaction/capabilities/hand_signs/capability.py
+  - src/wica_interaction/app/system.py
 tests:
-  - tests/test_gesture_input.py
-  - tests/test_hand_signs.py
-  - tests/test_system.py
+  - tests/capabilities/hand_signs/test_gesture_input.py
+  - tests/capabilities/hand_signs/test_hand_signs.py
+  - tests/app/test_system.py
   - tests-e2e/test_computer.py
 ---
 
@@ -29,7 +29,7 @@ Two consumers read from it, as for speech ([asr-bridge.md](asr-bridge.md)):
 
 ### Frames come from the embodiment
 
-The video source is whatever camera the embodiment looks through ([embodiment.md](embodiment.md), `camera(fps=…)`): the robot's camera through the bridge's camera feed, `bridge.camera`, on the Reachy Mini ([reachy-embodiment.md](reachy-embodiment.md), `RobotCameraFeed`), a local webcam through `vision-modules`' `OpenCVSource` on the computer ([computer-embodiment.md](computer-embodiment.md), `WebcamSource` behind a `StreamFeed`). `GestureInput` takes the feed, it never builds one. What it requires of a feed is a **latest-value frame slot** — the shape the library's stages sample (`Upstream[FrameLike]`: a `latest()` returning items carrying `frame_id`, `ts` and a BGR `image`) — plus its lifecycle and its health, the module's `CameraFeed`:
+The video source is whatever camera the embodiment looks through: its **camera device**, in the `camera` slot ([device.md](device.md), "Devices"), whose `feed(fps=…)` gives the feed — the robot's camera through the bridge's camera feed, `bridge.camera`, on the Reachy Mini ([reachy-embodiment.md](reachy-embodiment.md), `RobotCameraFeed`), a local webcam through `vision-modules`' `OpenCVSource` on the computer ([computer-embodiment.md](computer-embodiment.md), `WebcamSource` behind a `StreamFeed`). `GestureInput` takes the feed, it never builds one. What it requires of a feed is a **latest-value frame slot** — the shape the library's stages sample (`Upstream[FrameLike]`: a `latest()` returning items carrying `frame_id`, `ts` and a BGR `image`) — plus its lifecycle and its health, the module's `CameraFeed`:
 
 ```python
 class CameraFeed(Protocol):
@@ -254,7 +254,7 @@ class GestureInput:
 
 ### The `hand_signs` capability
 
-`hand_signs.py` holds the capability type `hand_signs` ([capability.md](capability.md), "Capability types"), declared under the `wica_interaction.capabilities` entry point.
+`capabilities/hand_signs/capability.py` holds `HandSignsCapability`, the capability a config defines with type `hand_signs` ([capability.md](capability.md), "Capabilities a config can define"), declared under the `wica_interaction.capabilities` entry point.
 
 - **Its settings** are the app's own schema, a frozen `HandSignsConfig(threshold, fps, max_hands, hold_s, release_hold_s, device)` that `parse` validates; not an object, an unknown key, or an out-of-range value raises `ValueError` naming the file, the definition and the field:
   - `threshold`: the gesture classifier's validation threshold; a number in `[0, 1]`, default **`0.55`**.
@@ -265,15 +265,16 @@ class GestureInput:
   - `device`: the classifier's torch device (`"mps"`, `"cuda"`, `"cpu"`); `null` or absent lets the library pick.
 
   There is no `enabled`: the capability is on when it is activated ([configuration.md](configuration.md), "`activated`"). Activation is opt-in because its first run downloads about 340 MB of models.
-- **`build(name, settings, context)`** builds a `GestureInput` over `embodiment.camera(fps=settings.fps)` with the settings above. Construction never loads a model or opens the camera (both happen on `start()`); a build failure raises, which costs `hand_signs` only, as a `hand_signs: …` banner line.
+- **`needs`**: `{"camera": CameraDevice}`, checked against the body's slots when the file loads ([device.md](device.md), "Needs").
+- **The constructor, `HandSignsCapability(camera, settings=None, *, models=None, name="hand_signs")`**, takes a `CameraDevice`, builds a `GestureInput` over its `feed(fps=settings.fps)` with the settings above (their defaults when `None`) and keeps it as `gesture`; `from_definition(name, settings, context)` calls it with `context.device("camera", CameraDevice)`. Construction never loads a model or opens the camera (both happen on `start()`); a build failure raises, which costs `hand_signs` only, as a `hand_signs: …` banner line.
 - **The capability**:
   - `entries`: `hand_gesture_1` … `hand_gesture_<max_hands>`, `str`, triggering with `sign_shown` as the condition, `ttl` `HAND_GESTURE_TTL` (1 s), rendered `Hand gesture detected on hand <n>: "<sign>".` and nothing for `None`; shown in the transcript as `✋ hand <n>: <sign>`;
   - `instructions`: `hand_signs_prompt_section()`;
   - `producer`: starts the gesture input, which delivers each hand's change as `hand_gesture_<n>`, and stops it (a synchronous join, run off the loop, isolated like every teardown step). It stops before the embodiment's `exit()`: the robot's feed is the session's and resets to `None` at exit, so the stages are joined while it is still live;
-  - `state`: the `GestureInput`, which the page's Vision panel and snapshot buttons read.
+  - its `gesture`, which the page's Vision panel and snapshot buttons read.
 - **Without a body** there is no camera, so `hand_signs` is not built.
-- **MediaPipe is imported before the body is entered.** `build_system` calls `preload_mediapipe()` first when `hand_signs` is activated and the hand detector is the shipped one (an injected detector needs none). Left to the hand stage, MediaPipe would be imported on first use, once the camera runs; on Linux, after the robot's GStreamer media has loaded the system's native libraries, that import aborted the process inside matplotlib's FreeType extension, which MediaPipe pulls in (found by the end-to-end tier's robot job, 2026-11-10 — [e2e.md](e2e.md)). Imported before the body, it loads cleanly. A missing MediaPipe is left to the stage, which reports it as its error.
-- **Transformers is imported before any worker thread.** `build_system` also calls `preload_transformers()` first when `hand_signs` is activated and the gesture classifier is the shipped one, importing `pipeline` from `transformers` on the main thread. Left to the classifier, that import runs on its stage's thread at the first hand; when the ASR is `mlx-audio`, the engine loads its model on its own worker thread at the same time, and `mlx_audio.stt.models` imports `transformers` too. `transformers` resolves its names lazily, and two threads importing through it at once fail with `ImportError: cannot import name …` on either side (found on the robot, 2026-11-18). A missing `transformers` is left to the classifier, which reports it as its error.
+- **MediaPipe is imported before the body is entered.** `HandSignsCapability.prepare`, which `build_system` calls before entering the body when `hand_signs` is activated ([capability.md](capability.md), "Capabilities a config can define"), calls `preload_mediapipe()`. Left to the hand stage, MediaPipe would be imported on first use, once the camera runs; on Linux, after the robot's GStreamer media has loaded the system's native libraries, that import aborted the process inside matplotlib's FreeType extension, which MediaPipe pulls in (found by the end-to-end tier's robot job, 2026-11-10 — [e2e.md](e2e.md)). Imported before the body, it loads cleanly. A missing MediaPipe is left to the stage, which reports it as its error.
+- **Transformers is imported before any worker thread.** `prepare` also calls `preload_transformers()`, importing `pipeline` from `transformers` on the main thread. Left to the classifier, that import runs on its stage's thread at the first hand; when the ASR is `mlx-audio`, the engine loads its model on its own worker thread at the same time, and `mlx_audio.stt.models` imports `transformers` too. `transformers` resolves its names lazily, and two threads importing through it at once fail with `ImportError: cannot import name …` on either side (found on the robot, 2026-11-18). A missing `transformers` is left to the classifier, which reports it as its error.
 
 ## Testing
 
@@ -294,8 +295,8 @@ Drive `GestureInput` end-to-end through the real `vision-modules` pipeline with 
 - **`StreamFeed`** over a scripted `CameraSource`: `open()` opens the source and starts publishing (`latest()` a `Frame` of the source's image, `published_count` counting); `close()` closes the source and stops the thread; `capture_error` is the source's; a source returning nothing yet never ends the provider.
 - The embodiments' feeds are tested with them: `RobotCameraFeed` in [reachy-embodiment.md](reachy-embodiment.md), `WebcamSource` in [computer-embodiment.md](computer-embodiment.md).
 - `stop()` joins the threads and the callback is not called afterwards.
-- `HandSignsConfig` (`tests/test_hand_signs.py`): `{}` ⇒ the defaults (`fps` 10, `hold_s` 0.3 and `release_hold_s` 0.5 among them); each field's type and range rule (a negative or non-numeric `hold_s` or `release_hold_s` included); an unknown key, `enabled` included.
-- In `tests/test_system.py`, with a `FakeEmbodiment` whose camera is a scripted feed of synthetic frames + `GestureModels`, `hand_signs` activated: `max_hands` entries `hand_gesture_1…n` are registered, `hold_s` and `release_hold_s` reach the gesture input, and the hand-signs section is in the first prompt; a `None → two` update on `hand_gesture_2` triggers a reasoning step whose prompt renders the hand-2 sign line and no line for the sign-less hand 1; `HAND_GESTURE_TTL` later the World has cleared the sign with no step and renders no hand entry; `two → None` does not trigger; the serializer renders `None` as an empty `Content`; with no embodiment no `GestureInput` is built; `hand_signs` not activated builds none either (registers no entry, seeds no section); teardown stops vision before the embodiment exits.
+- `HandSignsConfig` (`tests/capabilities/hand_signs/test_hand_signs.py`): `{}` ⇒ the defaults (`fps` 10, `hold_s` 0.3 and `release_hold_s` 0.5 among them); each field's type and range rule (a negative or non-numeric `hold_s` or `release_hold_s` included); an unknown key, `enabled` included.
+- In `tests/app/test_system.py`, with a `FakeEmbodiment` whose camera is a scripted feed of synthetic frames + `GestureModels`, `hand_signs` activated: `max_hands` entries `hand_gesture_1…n` are registered, `hold_s` and `release_hold_s` reach the gesture input, and the hand-signs section is in the first prompt; a `None → two` update on `hand_gesture_2` triggers a reasoning step whose prompt renders the hand-2 sign line and no line for the sign-less hand 1; `HAND_GESTURE_TTL` later the World has cleared the sign with no step and renders no hand entry; `two → None` does not trigger; the serializer renders `None` as an empty `Content`; with no embodiment no `GestureInput` is built; `hand_signs` not activated builds none either (registers no entry, seeds no section); teardown stops vision before the embodiment exits.
 - The **real** models are exercised by the end-to-end tier's hand scenario ([e2e.md](e2e.md), scenario 3), through the real camera path, at the default holds: with `no_hand.jpg` in view nothing is delivered; then `hand_fist.jpg` and `hand_stop.jpg` deliver `"stop"` on hand 1, `hand_palm.jpg` `"five"`, `hand_one.jpg` `"one"`, `hand_three2.jpg` `"three"`. Until 2026-11-10 a live test (`tests-e2e/test_gesture_input_live.py`) fed the same photos to `GestureInput` through a scripted source.
 
 ## Open questions

@@ -1,0 +1,181 @@
+"""The registry: what is installed, by name (specs/session.md, "The registry").
+
+A config holds type names (``"type": "hearing"``, ``"type": "reachy"``); the class behind each is
+declared by the package that provides it, as a Python entry point. The registry reads those
+declarations and translates a name into its class, and does nothing else. So a package installed
+next to the app adds a body or a capability without the app naming it, and the core imports none
+of them.
+
+Reading the declarations imports nothing: a class is loaded when its name is looked up, so listing
+what a computer-only install offers never imports a robot's SDK.
+"""
+
+from __future__ import annotations
+
+import importlib.metadata
+from collections.abc import Iterable
+from importlib.metadata import EntryPoint
+from typing import Any, TypeVar
+
+from wica_interaction.capability import Capability
+from wica_interaction.embodiment import Embodiment
+
+# The entry point groups a package declares its classes under.
+EMBODIMENTS_GROUP = "wica_interaction.embodiments"
+CAPABILITIES_GROUP = "wica_interaction.capabilities"
+
+T = TypeVar("T", Embodiment, Capability)
+
+
+class Registry:
+    """The body types and the capability types a config can name.
+
+    ``Registry.installed()`` is what the entry points declare; ``Registry()`` is empty, for a test
+    or an app that names everything itself. A class added from code (``add_embodiment``,
+    ``add_capability``) wins over the entry points: that is how a name two packages declare is
+    settled, how a built-in is replaced on purpose, and how a class no package declares becomes a
+    type a config can name."""
+
+    def __init__(
+        self,
+        *,
+        embodiments: Iterable[EntryPoint] = (),
+        capabilities: Iterable[EntryPoint] = (),
+    ) -> None:
+        self._declared: dict[str, dict[str, list[EntryPoint]]] = {
+            EMBODIMENTS_GROUP: _by_name(embodiments),
+            CAPABILITIES_GROUP: _by_name(capabilities),
+        }
+        self._added: dict[str, dict[str, Any]] = {
+            EMBODIMENTS_GROUP: {},
+            CAPABILITIES_GROUP: {},
+        }
+        self._loaded: dict[str, dict[str, Any]] = {
+            EMBODIMENTS_GROUP: {},
+            CAPABILITIES_GROUP: {},
+        }
+
+    @classmethod
+    def installed(cls) -> Registry:
+        """What the installed packages declare, read without importing any of them."""
+        return cls(
+            embodiments=importlib.metadata.entry_points(group=EMBODIMENTS_GROUP),
+            capabilities=importlib.metadata.entry_points(group=CAPABILITIES_GROUP),
+        )
+
+    # --- Names -----------------------------------------------------------------------------------
+
+    @property
+    def embodiment_names(self) -> tuple[str, ...]:
+        """Every body type a config can name, sorted. Nothing is loaded."""
+        return self._names(EMBODIMENTS_GROUP)
+
+    @property
+    def capability_names(self) -> tuple[str, ...]:
+        """Every capability type a config can name, sorted. Nothing is loaded."""
+        return self._names(CAPABILITIES_GROUP)
+
+    def _names(self, group: str) -> tuple[str, ...]:
+        return tuple(sorted({*self._declared[group], *self._added[group]}))
+
+    # --- Lookup ----------------------------------------------------------------------------------
+
+    def embodiment(self, name: str) -> type[Embodiment]:
+        """The body class *name* stands for, loaded now. ``ValueError`` when the name is unknown,
+        declared by two packages, fails to load, or is not such a class."""
+        return self._lookup(EMBODIMENTS_GROUP, name, Embodiment, "embodiment")
+
+    def capability(self, name: str) -> type[Capability]:
+        """The capability class *name* stands for, loaded now. ``ValueError`` as for a body."""
+        return self._lookup(CAPABILITIES_GROUP, name, Capability, "capability")
+
+    def _lookup(self, group: str, name: str, base: type[T], label: str) -> type[T]:
+        added = self._added[group].get(name)
+        if added is not None:
+            return added
+        loaded = self._loaded[group].get(name)
+        if loaded is not None:
+            return loaded
+        # Two entries naming the same class are one: some install modes list a package twice.
+        entries = list(
+            {
+                entry.value: entry for entry in self._declared[group].get(name, ())
+            }.values()
+        )
+        if not entries:
+            known = ", ".join(repr(n) for n in self._names(group)) or "none"
+            raise ValueError(f"unknown {label} type {name!r} (installed: {known})")
+        if len(entries) > 1:
+            declared = " and ".join(f"{_package(e)} ({e.value})" for e in entries)
+            raise ValueError(
+                f"{label} type {name!r} is declared by two installed packages: {declared}; "
+                "add the one to use to the registry from code"
+            )
+        (entry,) = entries
+        try:
+            found = entry.load()
+        except Exception as exc:
+            raise ValueError(_load_failure(entry, label, exc)) from exc
+        if (
+            not isinstance(found, type)
+            or not issubclass(found, base)
+            or found.type_name != name
+        ):
+            raise ValueError(
+                f"{label} type {name!r} ({entry.value}) is not {_article(label)} {label} type "
+                f"named {name!r}"
+            )
+        self._loaded[group][name] = found
+        return found
+
+    # --- From code -------------------------------------------------------------------------------
+
+    def add_embodiment(
+        self, body: type[Embodiment], *, name: str | None = None
+    ) -> None:
+        """Make *body* the body type *name* (its ``type_name`` by default) stands for."""
+        self._added[EMBODIMENTS_GROUP][_name_of(body, name, "embodiment")] = body
+
+    def add_capability(
+        self, kind: type[Capability], *, name: str | None = None
+    ) -> None:
+        """Make *kind* the capability type *name* (its ``type_name`` by default) stands for."""
+        self._added[CAPABILITIES_GROUP][_name_of(kind, name, "capability")] = kind
+
+
+def _by_name(entries: Iterable[EntryPoint]) -> dict[str, list[EntryPoint]]:
+    declared: dict[str, list[EntryPoint]] = {}
+    for entry in entries:
+        declared.setdefault(entry.name, []).append(entry)
+    return declared
+
+
+def _name_of(found: type[Any], name: str | None, label: str) -> str:
+    chosen = name if name is not None else found.type_name
+    if not chosen:
+        raise ValueError(
+            f"{found.__name__} sets no type_name: give the {label} type a name to add it under"
+        )
+    return chosen
+
+
+def _package(entry: EntryPoint) -> str:
+    """The distribution that declares *entry*, for a message."""
+    dist = entry.dist
+    return dist.name if dist is not None else "a package"
+
+
+def _article(label: str) -> str:
+    return "an" if label[0] in "aeiou" else "a"
+
+
+def _load_failure(entry: EntryPoint, label: str, exc: Exception) -> str:
+    """Why *entry* could not be loaded, naming the extra to install when the entry gives one
+    (``reachy = "…:ReachyEmbodiment [reachy]"``)."""
+    if entry.extras:
+        extras = ",".join(entry.extras)
+        return (
+            f"the {entry.name} {label} needs the {extras!r} extra "
+            f"(install {_package(entry)}[{extras}]): {exc}"
+        )
+    return f"{label} type {entry.name!r} ({entry.value}) failed to load: {exc}"

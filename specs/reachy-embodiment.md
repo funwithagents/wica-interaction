@@ -1,17 +1,17 @@
 ---
 code:
-  - src/wica_interaction/reachy/embodiment.py
-  - src/wica_interaction/reachy/robot_control.py
-  - src/wica_interaction/reachy/people.py
-  - src/wica_interaction/reachy/view.py
-  - src/wica_interaction/reachy/config.py
+  - src/wica_interaction/embodiments/reachy/embodiment.py
+  - src/wica_interaction/embodiments/reachy/robot_control.py
+  - src/wica_interaction/embodiments/reachy/people.py
+  - src/wica_interaction/embodiments/reachy/view.py
+  - src/wica_interaction/embodiments/reachy/config.py
   - prompts/reachy.md
 tests:
-  - tests/reachy/test_embodiment.py
-  - tests/reachy/test_robot_control.py
-  - tests/reachy/test_people.py
-  - tests/reachy/test_view.py
-  - tests/reachy/test_config.py
+  - tests/embodiments/reachy/test_embodiment.py
+  - tests/embodiments/reachy/test_robot_control.py
+  - tests/embodiments/reachy/test_people.py
+  - tests/embodiments/reachy/test_view.py
+  - tests/embodiments/reachy/test_config.py
 ---
 
 # Reachy Mini embodiment
@@ -20,7 +20,7 @@ tests:
 
 ## Purpose
 
-The agent embodied in a **[Reachy Mini](https://github.com/pollen-robotics/reachy_mini)**: it speaks out of the robot's speaker, listens through the robot's echo-cancelled microphone, sees through the robot's camera, and acts — plays emotions, manages its motors, follows a person with its head — through `reachy-mini-bridge`'s `ReachyMiniBridge`. With a face detector configured it also **perceives the people in front of it** — who arrives, who leaves, who is present, who is inside its personal space, whom it follows — and tells the agent through an input of its own ("People: `PeopleInput`"). One implementation of the [Embodiment](embodiment.md) protocol, gathering what used to be spread over `tts_output.py`, `robot_control.py`, the `RobotMicSource` in `asr_bridge.py` and the `RobotCameraSource` in `gesture_input.py`. Its persona is the robot, [prompts/reachy.md](../prompts/reachy.md). It provides four capabilities ([capability.md](capability.md)): `speech`, `robot_control`, `people` and `tracking`. It is the body of a definition whose `type` is `reachy` ([configuration.md](configuration.md), "`embodiments`"): `wica-interaction --config <file>`.
+The agent embodied in a **[Reachy Mini](https://github.com/pollen-robotics/reachy_mini)**: it speaks out of the robot's speaker, listens through the robot's echo-cancelled microphone, sees through the robot's camera, and acts — plays emotions, manages its motors, follows a person with its head — through `reachy-mini-bridge`'s `ReachyMiniBridge`. With a face detector configured it also **perceives the people in front of it** — who arrives, who leaves, who is present, who is inside its personal space, whom it follows — and tells the agent through an input of its own ("People: `PeopleInput`"). One [Embodiment](embodiment.md), gathering what used to be spread over `tts_output.py`, `robot_control.py`, the `RobotMicSource` in `capabilities/hearing/asr_bridge.py` and the `RobotCameraSource` in `capabilities/hand_signs/gesture_input.py`. Its persona is the robot, [prompts/reachy.md](../prompts/reachy.md). It has two devices of its own, `microphone` and `camera`, each filling its slot when the file activates it ([device.md](device.md)), and provides four capabilities ([capability.md](capability.md)): `speech`, `robot_control`, `people` and `tracking`. It is the body of a definition whose `type` is `reachy` ([configuration.md](configuration.md), "`embodiments`"): `wica-interaction --config <file>`.
 
 ## Why the robot owns audio
 
@@ -28,7 +28,7 @@ Audio on Reachy Mini is not a pair of laptop `sounddevice` streams: it is a daem
 
 ## Configuration
 
-The `config` of the body's definition, under `embodiments`, parsed by `reachy/config.py`'s `from_definition(name, config, *, capabilities, path) -> ReachyConfig`, which the one loader calls for a definition whose `type` is `reachy`, with `capabilities` the activated ones of its catalogue:
+The `config` of the body's definition, under `embodiments`, parsed by `ReachyEmbodiment.parse(name, config, *, capabilities, path) -> ReachyConfig`, which the one loader calls for a definition whose `type` is `reachy`, with `capabilities` the activated ones of its catalogue:
 
 ```json
 "reachy-sim": {
@@ -77,11 +77,10 @@ class ReachyConfig:
     name: str  # the definition's name
     reachy: ReachyMiniConfig  # the bridge's config, the definition's `config` untouched
     capabilities: tuple[str, ...]  # the activated ones of its catalogue, in order
+    devices: tuple[str, ...]  # the activated ones of `microphone`, `camera`
 
     @property
-    def audio_source(
-        self,
-    ) -> Mapping[str, Any]: ...  # {"type": "custom"}: the robot's own mic
+    def slots(self) -> Mapping[str, type[Device]]: ...  # its activated devices
 ```
 
 **The `config` is a bridge config, whole and untouched**: every field, default and validation rule the bridge's own (`reachy-mini-bridge/specs/core/config.md`), handed as written to `ReachyMiniConfig.from_dict`. The app never splits it or writes into it, so the bridge's own documentation describes it as it is written, and a field the bridge adds needs no change here:
@@ -107,13 +106,15 @@ class ReachyConfig:
 - **The face detection's own settings** are named as the bridge names them (`reachy-mini-bridge/specs/vision/perception.md`): `detector` names what finds the faces (`"yunet"`, the bridge's shipped detector, upstream's own model, its weights a Hugging Face download on first use; `"custom"`, a detector registered from code, used by the tests); `score_threshold` (the confidence the shipped detector keeps a face from, strictly between 0 and 1; raised against posters and reflections, lowered to catch faces farther away); `max_distance_m`, **the distance gate on the people**: a face beyond it is in no report, is never one of the people present, is not boxed on the page and is never followed, and a person already present is kept through a margin of an eighth of the limit beyond it, then leaves as `"left"`; the committed template states `2.0`, so that people passing at the back of a room neither wake the agent nor draw the head; and the detector's cost knobs, `width` (default `640`; `null` the full frame) and `target_fps` (default `null`, once per new camera frame).
 - **Tracking is the agent's: whom it attends to.** The posture (`mirroring`, `approach`, `personal_space`) stays the config's: the agent says *whether* and *whom*, the config *how*. `motion.tracking.enabled` is the bridge's start state, not the capability: `false` in the template, so the agent starts following; `true` starts the session tracking the bridge's automatic choice, until the agent says otherwise.
 
-Its validation errors are the bridge's `ConfigError`, a `ValueError` subclass, so the loader's one error type holds. The block is the one place that imports `reachy_mini` at load (lazily, to validate `robot` keys against upstream's signature). The recognizer's `audio_source` is `{"type": "custom"}` here: no local device is opened, the mic is the embodiment's, and the ASR module needs no matching rate, since the mic source declares `bridge.mic_sample_rate` and the engine converts. The config has no `mic`, `audio_processing` or `camera`: the robot has its own microphone and camera, and cancels its own echo; such a key is refused as unknown, by the bridge.
+Its validation errors are the bridge's `ConfigError`, a `ValueError` subclass, so the loader's one error type holds. The block is the one place that imports `reachy_mini` at load (lazily, to validate `robot` keys against upstream's signature). No local device is opened: the microphone is the robot's device, and the ASR module needs no matching rate, since its source declares `bridge.mic_sample_rate` and the engine converts. The config has no `microphone`, `speaker`, `audio_processing` or `camera`: the robot has its own microphone and camera, and cancels its own echo; such a key is refused as unknown, by the bridge. It fills no `speaker` slot: its voice is its bridge's own, built from the bridge config's `tts`, so a `speech` a config defines cannot run in it ([device.md](device.md), "What is active").
 
 ## `ReachyEmbodiment`
 
 ```python
-class ReachyEmbodiment:
-    display_name = "Reachy Mini"
+class ReachyEmbodiment(Embodiment):
+    type_name = "reachy"
+    provides = ("speech", "robot_control", "people", "tracking")
+    requires = {"tracking": ("people",)}
 
     def __init__(
         self,
@@ -123,26 +124,28 @@ class ReachyEmbodiment:
     ) -> None: ...
 ```
 
-Construction does nothing but keep the config (and the injected fake, if any). `enter()`, awaited on the app loop:
+Construction keeps the config (and the injected fake, if any), names the body `"Reachy Mini"` and fills its two slots with devices not yet opened ("The devices"). The base class's `enter()` runs `connect()` and then opens them ([device.md](device.md), "The embodiment"). `connect()`, awaited on the app loop:
 
-1. **The one `ReachyMiniBridge`.** `ReachyMiniBridge(config.reachy)` (the bridge builds the voice from its `tts` block at construction, when there is one, degrading to no voice rather than raising), then `await bridge.start()` — the daemon (when configured), the robot connection, the media session, the mic feed, the camera feed and the motion loop come up, and every async verb binds to this loop. The bridge's session is the async pair `start()` / `stop()` plus a `running` property, with `async with` as sugar over the pair; this embodiment drives the pair, since the protocol's `enter` / `exit` are exactly the "host with lifecycle hooks of its own" the pair exists for (`reachy-mini-bridge/specs/core/bridge.md`, "Lifecycle"). Construction never connects; only `start()` does, so **any** exception here (an upstream `reachy_mini` error, the bridge's `DaemonError`/`BridgeError`) propagates out of `enter()` — that is the "no embodiment" degrade in [embodiment.md](embodiment.md): the banner reads `Reachy Mini: …`, the agent runs on typed text with nothing to speak or move through. **The offline hint rides that message**: on a backend that needs something outside the process (`real`, `sim`), the failure is re-raised as a `RuntimeError` whose text is the original message plus how to develop with no robot (`reachy.backend` `"fake"` with no `daemon` block, or `"sim"`) — the banner shows it verbatim, and only this embodiment knows its backends, so the shared page carries no robot wording. On `fake` the error propagates untouched. A failed `start()` has already unwound whatever it brought up, so `enter()` has nothing to stop. The enter is awaited without an app-side timeout, so a `sim` daemon that never becomes ready fails only after the bridge's `daemon.startup_timeout` (45 s by default). This single instance backs `say`, the mic stream, the camera and the action commands: one robot connection, one media session.
+1. **The one `ReachyMiniBridge`.** `ReachyMiniBridge(config.reachy)` (the bridge builds the voice from its `tts` block at construction, when there is one, degrading to no voice rather than raising), then `await bridge.start()` — the daemon (when configured), the robot connection, the media session, the mic feed, the camera feed and the motion loop come up, and every async verb binds to this loop. The bridge's session is the async pair `start()` / `stop()` plus a `running` property, with `async with` as sugar over the pair; this embodiment drives the pair, since the body's `connect` / `disconnect` are exactly the "host with lifecycle hooks of its own" the pair exists for (`reachy-mini-bridge/specs/core/bridge.md`, "Lifecycle"). Construction never connects; only `start()` does, so **any** exception here (an upstream `reachy_mini` error, the bridge's `DaemonError`/`BridgeError`) propagates out of `connect()`, and so out of `enter()` — that is the "no embodiment" degrade in [embodiment.md](embodiment.md): the banner reads `Reachy Mini: …`, the agent runs on typed text with nothing to speak or move through. **The offline hint rides that message**: on a backend that needs something outside the process (`real`, `sim`), the failure is re-raised as a `RuntimeError` whose text is the original message plus how to develop with no robot (`reachy.backend` `"fake"` with no `daemon` block, or `"sim"`) — the banner shows it verbatim, and only this embodiment knows its backends, so the shared page carries no robot wording. On `fake` the error propagates untouched. A failed `start()` has already unwound whatever it brought up, so `connect()` has nothing to stop. The enter is awaited without an app-side timeout, so a `sim` daemon that never becomes ready fails only after the bridge's `daemon.startup_timeout` (45 s by default). This single instance backs `say`, the mic stream, the camera and the action commands: one robot connection, one media session.
 2. **The voice's health**, only with `speech` activated. After a successful enter (and only when no `bridge` was injected — a fake carries its own `say`): `bridge.synthesizer_error` set ⇒ `missing` gets `TTS: <error>`. The robot is up either way; `speech` is still returned with the `say` below, which then returns `"TTS error: …"` when called (the bridge's `say` raises `BridgeError` without a synthesizer).
 3. **The emotion names**, only with `robot_control` activated. `await bridge.list_emotions()` once — a snapshot the session keeps (the bridge loads its library once per connection, so nothing changes mid-session). A failure (on the real backend, the library is a HuggingFace dataset read) degrades to `missing` `Robot: emotions unavailable: …` and no names: "How you move" then lists none and `play_emotion` keeps its plain docstring.
-4. **The mic.** `RobotMicSource(bridge)`, below. Nothing to start for either feed: `bridge.mic` and `bridge.camera` are the session's own, started with the media session and alive until exit — a consumer subscribes to them, never starts or stops them.
-5. **The people**, only with `people` activated: `PeopleInput(bridge)` built, not started (the lifecycle starts its producer once the agent runs); detection is already on, since `people` needs `face_detection.enabled` in the bridge's config (an injected bridge built from another config gets it turned on). A failure here — the detector's build failing — degrades to `missing` `People: …` with no `people` capability, and so no `tracking` ([capability.md](capability.md), "Lifecycle", `requires`); the rest of the robot is up.
-6. **The capabilities**, each activated one built from what came up.
+4. **The people**, only with `people` activated: `PeopleInput(bridge)` built, not started (the lifecycle starts its producer once the agent runs); detection is already on, since `people` needs `face_detection.enabled` in the bridge's config (an injected bridge built from another config gets it turned on). A failure here — the detector's build failing — degrades to `missing` `People: …` with no `people` capability, and so no `tracking` ([capability.md](capability.md), "Lifecycle", `requires`); the rest of the robot is up.
+5. **The capabilities**, each activated one built from what came up.
 
 The members:
 
 - **`capabilities()`**: each activated capability that came up:
-  - `speech`: `output` the bound `say` below, always once the robot came up; `effects` its first push to the speaker ("Effects"); `instructions` "How you speak" (`speaking_prompt_section`, [embodiment.md](embodiment.md), "Member by member"), the voice played out of the robot's speaker.
-  - `robot_control`: `commands` `play_emotion`, `get_motors_state`, `set_motors_state` ("`RobotControl`"); `instructions` `moving_prompt_section(names)`: "How you move" (the emotions kept for a real moment, the motors assumed on, no narrating), then "Your emotions" naming every emotion when the names were fetched; `effects` an emotion's first motion.
-  - `people`: `entries` and `producer` the `PeopleInput`; `instructions` `people_prompt_section()`.
-  - `tracking`: `commands` `start_tracking`, `stop_tracking`; `instructions` `tracking_prompt_section()`, "Following a person"; `requires` `("people",)`.
-- **`mic`**: the `RobotMicSource`; **`mic_error`**: its `capture_error`.
-- **`camera(fps=…)`**: `RobotCameraFeed(bridge)`, below; `fps` is ignored (the feed runs at the daemon's rate, the gesture stages pace themselves).
+  - `speech`, a `RobotSpeechCapability` ([capability.md](capability.md)): `output` the bound `say` below, always once the robot came up; `effects` its first push to the speaker ("Effects"); `instructions` "How you speak" (`speaking_prompt_section`, in `capabilities/speech/capability.py`, [embodiment.md](embodiment.md), "Member by member"), the voice played out of the robot's speaker.
+  - `robot_control`, a `RobotControlCapability` holding its `control`: `commands` `play_emotion`, `get_motors_state`, `set_motors_state` ("`RobotControl`"); `instructions` `moving_prompt_section(names)`: "How you move" (the emotions kept for a real moment, the motors assumed on, no narrating), then "Your emotions" naming every emotion when the names were fetched; `effects` an emotion's first motion.
+  - `people`, a `PeopleCapability` holding its `PeopleInput` as `people` (for a UI to read who is present): `entries` and `producer` the `PeopleInput`; `instructions` `people_prompt_section()`.
+  - `tracking`, a `TrackingCapability`: `commands` `start_tracking`, `stop_tracking`; `instructions` `tracking_prompt_section()`, "Following a person"; `requires` `("people",)`.
+- **The devices**, two, in the `microphone` and `camera` slots, each when `activated.embodiment.devices` lists it:
+  - `RobotMicrophoneDevice` (`MicrophoneDevice`): `source(preferred)` is the `RobotMicSource` below, built once the bridge runs (it reads the bridge's rate), `preferred` ignored since the robot's stream has its own format; `error` its `capture_error`.
+  - `RobotCameraDevice` (`CameraDevice`): `feed(fps=…)` is the `RobotCameraFeed` below, `fps` ignored (the feed runs at the daemon's rate, the gesture stages pace themselves); `latest()` the bridge's newest image; `error` always `None`.
+
+  Their `open` and `close` do nothing: `bridge.mic` and `bridge.camera` are the session's own, started with the media session and alive until the bridge stops — a consumer subscribes to them, never starts or stops them.
 - **`view()`**: `robot_view(bridge)`: the camera with the faces, the head line and the people ("The page view", below).
-- **`exit()`**: `await bridge.stop()`: stops the motion loop, the camera feed (its `latest()` reads `None` from then on), the mic feed (ending every `audio_input()` subscriber), the media session and the robot connection (and the managed daemon); a no-op on a bridge that never started. The lifecycle runs it after every capability's producer is stopped, so the mic pump is cancelled and the hand stage joined while the media session and the feed are still live ([app.md](app.md), "Wiring and lifecycle").
+- **`disconnect()`**: `await bridge.stop()`: stops the motion loop, the camera feed (its `latest()` reads `None` from then on), the mic feed (ending every `audio_input()` subscriber), the media session and the robot connection (and the managed daemon); a no-op on a bridge that never started. The lifecycle runs it after every capability's producer is stopped, so the mic pump is cancelled and the hand stage joined while the media session and the feed are still live ([app.md](app.md), "Wiring and lifecycle").
 
 ### `say`
 
@@ -304,7 +307,7 @@ The standing entries — `people_in_view`, `tracked_person` and `personal_space`
 
 ## The page view
 
-What the page's camera and Vision section show of the robot ([app.md](app.md), "What the user sees"), from `reachy/view.py`. One read of the bridge's published reports per tick, no round trip to the robot:
+What the page's camera and Vision section show of the robot ([app.md](app.md), "What the user sees"), from `embodiments/reachy/view.py`. One read of the bridge's published reports per tick, no round trip to the robot:
 
 ```python
 def robot_view(bridge: ReachyMiniBridge) -> EmbodimentView: ...
@@ -370,7 +373,7 @@ class RobotControl:
         """Stop following people with your head; it goes back to its idle movement."""
 ```
 
-- **Registered as Commands** by `wire`, from the `robot_control` and `tracking` capabilities (`RobotControl.commands()` builds both sets): a bound method's name/signature/docstring is what the model sees, except `play_emotion`, which — when the names are known — is wrapped as `Command(play_emotion, description=…)` listing the valid names right where the model picks the tool. With no names the docstring is used unchanged.
+- **Registered as Commands** when the session adds the `robot_control` and `tracking` capabilities ([session.md](session.md)) (`RobotControl.commands()` builds both sets): a bound method's name/signature/docstring is what the model sees, except `play_emotion`, which — when the names are known — is wrapped as `Command(play_emotion, description=…)` listing the valid names right where the model picks the tool. With no names the docstring is used unchanged.
 - **Non-raising, like every Command.** `play_emotion` **moves the robot**, so the bridge raises `MotorsNotEnabledError` when the motors are not `"enabled"`: caught and returned as `"Can't do that: the motors are off. Call set_motors_state('enabled') first."` — the agent decides to enable and retry; the app never silently auto-enables (the bridge's fail-fast stance). An unknown emotion name or motor state (`ValueError`), or any other `BridgeError`/connection error, returns `"<verb> failed: <message>"` — for emotions followed by `Valid names: …` when known. Success returns a short confirmation or the state read back.
 - **The motors are assumed enabled; their state is checked only on failure.** Enabled is the normal state of a running robot, and a state check before every move costs a turn (and, under the no-collision rule below, a whole extra step) to learn what is almost always already true. So every description — the two motor docstrings, `play_emotion`'s, and `robot_control`'s "How you move" — tells the model to just move, and to reach for `set_motors_state("enabled")` **only** after a move has come back with the motor-precondition message, then retry. `get_motors_state` stays registered, as the read-back for that recovery (and for an unexpected move), not as a pre-flight check. This is prompt/description guidance, not a guard: the bridge's precondition is unchanged and still the thing that reports the truth.
 - **No `list_emotions` command.** The names are known at startup and given to the model up front (the prompt section as `robot_control`'s instructions, the tool description through its Commands), both in the model's cached prefix; a round-trip command would spend a turn on information that never changes during a session.
@@ -380,7 +383,7 @@ class RobotControl:
 
 ## Entry point
 
-The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecycle"): its `embodiment_for` constructs a `ReachyEmbodiment` from a `ReachyConfig`. This package, and the bridge with it, is imported only for a file whose body is a `reachy` definition; without the `reachy` extra such a file opens the page with a banner line naming it ([configuration.md](configuration.md), "Loading").
+The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecycle"): it builds the body with `ReachyEmbodiment.from_config(config)`. The class is declared under the `wica_interaction.embodiments` entry point as `reachy`, its entry naming the `reachy` extra ([device.md](device.md), "Bodies a config can define"). This package, and the bridge with it, is imported only for a file whose body is a `reachy` definition; without the `reachy` extra such a file opens the page with a banner line naming it ([configuration.md](configuration.md), "Loading").
 
 `run_app` ([app.md](app.md)) requires `--config`: the committed `config.reachy.example.json` is a template (the Hugging Face Hub agent, the local `mlx-audio` recognizer and `phonon` voice, a simulator daemon the bridge spawns itself with the webcam as its camera, its voice, the shipped `yunet` face detector running and head tracking off at start (the agent's to start), its four capabilities, `hearing` and `hand_signs` activated; the bridge's config keeps to the fields that matter here and leaves the rest at the bridge's defaults) to copy and point at what you drive — `"real"` for the physical robot, `"sim"` for the MuJoCo simulator, `"fake"` (with no `daemon` block) for offline development.
 
@@ -396,13 +399,13 @@ Like the computer persona, it says nothing about hands: the "Hand signs" section
 
 ## Testing
 
-`tests/reachy/` — the bridge's `fake` backend or a fake `ReachyMiniBridge` (no daemon, no hardware, no cloud):
+`tests/embodiments/reachy/` — the bridge's `fake` backend or a fake `ReachyMiniBridge` (no daemon, no hardware, no cloud):
 
-- **Config:** `load_config` on a file with a `reachy` definition yields its `ReachyConfig`; its `reachy` is `ReachyMiniConfig.from_dict` of the `config` as written; an empty `config` ⇒ the bridge's defaults; a bridge validation error (`daemon.spawn` on `fake`, an unknown key, a `score_threshold` outside (0, 1)) surfaces as `ValueError`; what is configured but not activated stays in the bridge's config; `speech` activated with no `tts`, `people` activated with no detector or detection off: each refused naming the field; a `mic`, `audio_processing` or `camera` key is refused; `tracking` without `people` is refused; **the committed reachy template loads**.
-- **Enter / members:** with a fake bridge, `enter()` starts it once (`running` reads `True`), `speech`'s output is the `say`, `mic` is a `RobotMicSource` over it, `robot_control` has the three actions with `play_emotion` described by the fetched names and instructions "How you move" naming every emotion and the `play_emotion` command; a `start()` that raises propagates out of `enter()`, carrying the offline hint on a non-`fake` backend and untouched on `fake`; a failing `list_emotions` degrades to `Robot: emotions unavailable` with the plain docstring and "How you move" naming no emotion; `synthesizer_error` yields the `TTS:` line while `speech` stays returned; a capability not activated is not returned, and without `robot_control` no emotion fetch is made; `exit()` stops the bridge (`running` reads `False`).
+- **Config:** `WicaInteractionConfig.from_json_file` on a file with a `reachy` definition yields its `ReachyConfig`; its `reachy` is `ReachyMiniConfig.from_dict` of the `config` as written; an empty `config` ⇒ the bridge's defaults; a bridge validation error (`daemon.spawn` on `fake`, an unknown key, a `score_threshold` outside (0, 1)) surfaces as `ValueError`; what is configured but not activated stays in the bridge's config; `speech` activated with no `tts`, `people` activated with no detector or detection off: each refused naming the field; a `microphone`, `speaker`, `audio_processing` or `camera` key is refused; `slots` names the devices the file activates, a `speaker` is refused as a device the robot does not have, and a `speech` definition activated without the robot's own is refused for want of a speaker; `tracking` without `people` is refused; **the committed reachy template loads**.
+- **Enter / members:** with a fake bridge, `enter()` starts it once (`running` reads `True`), `speech`'s output is the `say`, the microphone device's source is a `RobotMicSource` over it, `robot_control` has the three actions with `play_emotion` described by the fetched names and instructions "How you move" naming every emotion and the `play_emotion` command; a `start()` that raises propagates out of `enter()`, carrying the offline hint on a non-`fake` backend and untouched on `fake`; a failing `list_emotions` degrades to `Robot: emotions unavailable` with the plain docstring and "How you move" naming no emotion; `synthesizer_error` yields the `TTS:` line while `speech` stays returned; a capability not activated is not returned, and without `robot_control` no emotion fetch is made; `exit()` stops the bridge (`running` reads `False`).
 - **`say`:** WICA reads the voice as a streaming output Command; a tag's pieces reach `bridge.say_stream` and `say` returns `"OK"`; the first words reach the bridge before the tag closes and `say` returns only after it; an empty, `""`, whitespace-only or punctuation-only tag returns the empty-text error without calling it; an exception maps to `"TTS error: …"`.
 - **`RobotMicSource`:** `start()` returns a queue receiving the bridge's chunks in order; `stop()` cancels the pump; a raising or ending stream sets `capture_error`, a restart clears it; undrained, only the newest `maxsize` chunks are kept; a second `start()` without `stop()` leaves one stream open.
-- **`RobotCameraFeed`:** over a fake bridge carrying a fake `camera` (a settable frame published under an advancing `frame_id`, `start`/`stop` calls recorded): `latest()` is the bridge's frame object itself and `published_count` its count; `open()` / `close()` call neither `start()` nor `stop()` on the bridge's feed; `capture_error` is `None`; `camera(fps=…)` on an entered embodiment returns one over its bridge. Through `GestureInput` with the scripted detector/classifier, a sign on the fake feed's frame is delivered — the robot path end to end, no `StreamProvider` involved.
+- **`RobotCameraFeed`:** over a fake bridge carrying a fake `camera` (a settable frame published under an advancing `frame_id`, `start`/`stop` calls recorded): `latest()` is the bridge's frame object itself and `published_count` its count; `open()` / `close()` call neither `start()` nor `stop()` on the bridge's feed; `capture_error` is `None`; the camera device of an entered embodiment returns one over its bridge. Through `GestureInput` with the scripted detector/classifier, a sign on the fake feed's frame is delivered — the robot path end to end, no `StreamProvider` involved.
 - **`PeopleInput`:** over a real `ReachyMiniBridge` on the `fake` backend, its detector a scripted `FaceDetector` registered through `face_detection.face_detector` (`custom`) — faces shown and hidden as `PixelFace` boxes on the fake's frames, so the bridge's own confirmation, tracks, departures, pin and personal space run unmodified: the four entries and which wake; a face shown → one `person_event` naming its number, side and distance, and `people_in_view` listing it; the face hidden, nobody following it → no event, `people_in_view` empty once the bridge drops it; a person replacing another nobody follows → only the arrival is an event; a face at start-up → the start-up event; two faces at once → one write carrying both lines; detection stopping → no event, `people_in_view` omitted; `tracked_person` through the pin, the automatic target and tracking off; `personal_space` omitted with tracking off, nobody once tracking starts, the followed person inside when their face fills the frame and nobody again when it shrinks — the World woken by neither; which events wake, through a real World: an arrival with nobody tracked wakes, a second arrival while the head follows the first and a person not followed leaving are no event at all (only `people_in_view` changes), the followed (or pinned) person leaving does, with the following wording; no write for a face that merely moves; `stop` ending the watchers. The wordings, `personal_space` and `person_event_wakes` on their own, as pure functions.
 - **The page view:** over the `fake` bridge with a scripted face: the frame is the fake's camera frame, mirrored, with the face's square in green where the mirrored face is and its `#<id>` label, read the right way round; the people table lists that person, `●` once the head follows them and the head line `follows #<id>, pinned` after a pin; `_Nobody present._` before the face; `draw_faces` marking a face's pixels, the followed one thicker, and stamping a label below its square at the frame's top edge, as a pure function.
 - **Enter with `people` and `tracking`:** `people`'s entries and producer the people input, its instructions the people section, which does not teach following; `tracking` the two tracking Commands and the "Following a person" section, requiring `people`; a detector that fails to build: `People: …` in `missing`, neither capability returned.

@@ -1,26 +1,26 @@
 ---
 code:
   - src/wica_interaction/latency.py
-  - src/wica_interaction/latency_view.py
-  - src/wica_interaction/app_ui.py
-  - src/wica_interaction/system.py
+  - src/wica_interaction/app/latency_view.py
+  - src/wica_interaction/app/ui.py
+  - src/wica_interaction/app/system.py
   - src/wica_interaction/embodiment.py
-  - src/wica_interaction/asr_bridge.py
-  - src/wica_interaction/gesture_input.py
-  - src/wica_interaction/computer/embodiment.py
-  - src/wica_interaction/computer/audio_processing.py
-  - src/wica_interaction/reachy/embodiment.py
-  - src/wica_interaction/reachy/people.py
+  - src/wica_interaction/capabilities/hearing/asr_bridge.py
+  - src/wica_interaction/capabilities/hand_signs/gesture_input.py
+  - src/wica_interaction/embodiments/computer/embodiment.py
+  - src/wica_interaction/embodiments/computer/audio_processing.py
+  - src/wica_interaction/embodiments/reachy/embodiment.py
+  - src/wica_interaction/embodiments/reachy/people.py
 tests:
   - tests/test_latency.py
-  - tests/test_latency_view.py
-  - tests/test_app_ui.py
-  - tests/test_system.py
-  - tests/test_asr_bridge.py
-  - tests/test_gesture_input.py
-  - tests/computer/test_embodiment.py
-  - tests/reachy/test_embodiment.py
-  - tests/reachy/test_people.py
+  - tests/app/test_latency_view.py
+  - tests/app/test_app_ui.py
+  - tests/app/test_system.py
+  - tests/capabilities/hearing/test_asr_bridge.py
+  - tests/capabilities/hand_signs/test_gesture_input.py
+  - tests/embodiments/computer/test_embodiment.py
+  - tests/embodiments/reachy/test_embodiment.py
+  - tests/embodiments/reachy/test_people.py
 ---
 
 # The latency view
@@ -292,7 +292,7 @@ class ReactionRecord:
 
 ### What the page shows
 
-Four parts, drawn by pure functions from a `LatencySnapshot` to markup (`latency_view.py`). Bars are positioned `div`s with inline styles. Everything in a record that came from a person or the model is HTML-escaped.
+Four parts, drawn by pure functions from a `LatencySnapshot` to markup (`app/latency_view.py`). Bars are positioned `div`s with inline styles. Everything in a record that came from a person or the model is HTML-escaped.
 
 First on the page, full width above the Conversation and Camera row, under a **Latency** heading:
 
@@ -315,12 +315,12 @@ Under the stage rates, the Vision panel shows, for the newest classifier result,
 ### Where the code lives
 
 - **`latency.py`**: `EffectStart`, `Step`, `ReactionRecord`, `Shares`, `LatencySnapshot`; `wall_clock_ns` and `perception`; `install_tracing`; `LatencyCollector` (a span processor's target, subscribed to WICA's events, building records on `snapshot()`); `Statistics`. It imports WICA, OpenTelemetry and the recognizer's published names, and nothing else of this app.
-- **`latency_view.py`**: the pure functions from snapshots to markup and table rows. No Gradio, no clock.
-- **`app_ui.py`**: `LatencyPanel`, the components, the timer, the row selection and the reset button; the collector's labels from the page's display hook.
-- **`system.py`**: the collector and `install_tracing` before `Wica.init`, `attach` after it; the embodiment's `effects()` handed over in `wire`; `AppSystem.latency`.
-- **`asr_bridge.py`**: `on_speech`, the person's speech for the `You` row ([asr-bridge.md](asr-bridge.md)).
-- **`gesture_input.py`**, **`reachy/people.py`**: the perception span when they deliver.
-- **`computer/embodiment.py`**, **`reachy/embodiment.py`**: `effects()`; **`computer/audio_processing.py`**: the stream's output latency.
+- **`app/latency_view.py`**: the pure functions from snapshots to markup and table rows. No Gradio, no clock.
+- **`app/ui.py`**: `LatencyPanel`, the components, the timer, the row selection and the reset button; the collector's labels from the page's display hook.
+- **`app/system.py`**: the collector and `install_tracing` before `Wica.init`, `attach` after it; each capability's `effects` handed over as the session adds it ([session.md](session.md)); `AppSystem.latency`.
+- **`capabilities/hearing/asr_bridge.py`**: `on_speech`, the person's speech for the `You` row ([asr-bridge.md](asr-bridge.md)).
+- **`capabilities/hand_signs/gesture_input.py`**, **`embodiments/reachy/people.py`**: the perception span when they deliver.
+- **`capabilities/speech/capability.py`**, **`embodiments/reachy/embodiment.py`**: each capability's `effects`; **`embodiments/computer/audio_processing.py`**: the stream's output latency, which the computer's speaker device reports.
 
 ## Open questions
 

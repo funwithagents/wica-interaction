@@ -27,8 +27,8 @@ dependencies = [
 [project.optional-dependencies]
 # One extra per embodiment, per optional feature, per provider (specs/project.md, "Extras"), so a
 # deployment installs only what it runs and a missing one surfaces as a banner line, not a crash.
-# The computer embodiment's voice: a local TTSEngine through the machine's speakers.
-computer = ["tts-engine"]
+# The computer embodiment needs no extra: it runs on the base install. A voice (the `speech`
+# capability) is installed by its provider's extra below, each of which pulls tts-engine.
 # The computer's WebRTC echo cancellation / noise suppression (specs/audio-processing.md).
 audio-processing = ["aec-audio-processing>=1.0.1", "samplerate>=0.2.4"]
 # The Reachy Mini embodiment (pulls the upstream reachy-mini SDK through the bridge).
@@ -86,7 +86,7 @@ tts-piper = ["tts-engine[piper]"]
 # over OTLP/HTTP; the page needs none of it.
 otlp = ["opentelemetry-exporter-otlp-proto-http>=1.20,<2"]
 all = [
-    "wica-interaction[computer,audio-processing,reachy,reachy-sim,vision,otlp]",
+    "wica-interaction[audio-processing,reachy,reachy-sim,vision,otlp]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-deepgram,asr-mistral,asr-openai-compatible,asr-mlx-audio,asr-silero]",
     "wica-interaction[tts-elevenlabs,tts-gradium,tts-mistral,tts-deepgram,tts-gemini,tts-cartesia,tts-openai,tts-openai-compatible]",
@@ -94,13 +94,21 @@ all = [
 ]
 
 [project.scripts]
-wica-interaction = "wica_interaction.app:main"
+wica-interaction = "wica_interaction.app.main:main"
 
-# Capability types, found by name when a config lists them (specs/capability.md). Another package
-# adds a type by declaring one in this group.
+# The capabilities a config can define, found by type name when a config lists them
+# (specs/capability.md): each a `Capability` subclass. Another package adds one by declaring it in
+# this group.
+# The body types a config can name (specs/device.md, "Bodies a config can define"). The bracket
+# names the extra the body needs, which the loader's message repeats when it is not installed.
+[project.entry-points."wica_interaction.embodiments"]
+computer = "wica_interaction.embodiments.computer:ComputerEmbodiment"
+reachy = "wica_interaction.embodiments.reachy:ReachyEmbodiment [reachy]"
+
 [project.entry-points."wica_interaction.capabilities"]
-hearing = "wica_interaction.hearing:HEARING"
-hand_signs = "wica_interaction.hand_signs:HAND_SIGNS"
+hearing = "wica_interaction.capabilities.hearing:HearingCapability"
+hand_signs = "wica_interaction.capabilities.hand_signs:HandSignsCapability"
+speech = "wica_interaction.capabilities.speech:SpeechCapability"
 
 [build-system]
 requires = ["uv_build>=0.11.29,<0.12.0"]
@@ -116,7 +124,7 @@ dev = [
     # select — the templates' local recognizer (mlx-audio, Apple silicon only: elsewhere its extra
     # installs nothing) and voice, the e2e tier's Deepgram. The other speech providers are resolved
     # by `uv lock` all the same, just not installed.
-    "wica-interaction[computer,audio-processing,reachy,vision]",
+    "wica-interaction[audio-processing,reachy,vision]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-mlx-audio,asr-deepgram,asr-silero,tts-elevenlabs,tts-gradium,tts-pocket,tts-phonon]",
     # The simulator, what the reachy template targets, for manual/e2e testing against a simulated

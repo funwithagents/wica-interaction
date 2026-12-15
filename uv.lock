@@ -5064,9 +5064,6 @@ audio-processing = [
     { name = "aec-audio-processing" },
     { name = "samplerate" },
 ]
-computer = [
-    { name = "tts-engine" },
-]
 otlp = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
 ]
@@ -5142,7 +5139,7 @@ dev = [
     { name = "pyright" },
     { name = "pytest" },
     { name = "ruff" },
-    { name = "wica-interaction", extra = ["asr-deepgram", "asr-mlx-audio", "asr-silero", "audio-processing", "computer", "reachy", "reachy-sim", "tts-elevenlabs", "tts-gradium", "tts-phonon", "tts-pocket", "vision", "wica-anthropic", "wica-gemini", "wica-huggingface-hub", "wica-mistral", "wica-openai", "wica-openai-compatible"] },
+    { name = "wica-interaction", extra = ["asr-deepgram", "asr-mlx-audio", "asr-silero", "audio-processing", "reachy", "reachy-sim", "tts-elevenlabs", "tts-gradium", "tts-phonon", "tts-pocket", "vision", "wica-anthropic", "wica-gemini", "wica-huggingface-hub", "wica-mistral", "wica-openai", "wica-openai-compatible"] },
 ]
 
 [package.metadata]
@@ -5161,7 +5158,6 @@ requires-dist = [
     { name = "reachy-mini-bridge", marker = "extra == 'reachy'", git = "https://github.com/funwithagents/reachy-mini-bridge?rev=main" },
     { name = "reachy-mini-bridge", extras = ["sim"], marker = "extra == 'reachy-sim'", git = "https://github.com/funwithagents/reachy-mini-bridge?rev=main" },
     { name = "samplerate", marker = "extra == 'audio-processing'", specifier = ">=0.2.4" },
-    { name = "tts-engine", marker = "extra == 'computer'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "tts-engine", extras = ["cartesia"], marker = "extra == 'tts-cartesia'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "tts-engine", extras = ["deepgram"], marker = "extra == 'tts-deepgram'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "tts-engine", extras = ["elevenlabs"], marker = "extra == 'tts-elevenlabs'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
@@ -5185,12 +5181,12 @@ requires-dist = [
     { name = "wica", extras = ["openai"], marker = "extra == 'wica-openai'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
     { name = "wica", extras = ["openai-compatible"], marker = "extra == 'wica-openai-compatible'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
     { name = "wica-interaction", extras = ["asr-deepgram", "asr-mistral", "asr-openai-compatible", "asr-mlx-audio", "asr-silero"], marker = "extra == 'all'", editable = "." },
-    { name = "wica-interaction", extras = ["computer", "audio-processing", "reachy", "reachy-sim", "vision", "otlp"], marker = "extra == 'all'", editable = "." },
+    { name = "wica-interaction", extras = ["audio-processing", "reachy", "reachy-sim", "vision", "otlp"], marker = "extra == 'all'", editable = "." },
     { name = "wica-interaction", extras = ["tts-elevenlabs", "tts-gradium", "tts-mistral", "tts-deepgram", "tts-gemini", "tts-cartesia", "tts-openai", "tts-openai-compatible"], marker = "extra == 'all'", editable = "." },
     { name = "wica-interaction", extras = ["tts-pocket", "tts-phonon", "tts-qwen3", "tts-kokoro", "tts-piper"], marker = "extra == 'all'", editable = "." },
     { name = "wica-interaction", extras = ["wica-anthropic", "wica-huggingface-hub", "wica-openai", "wica-gemini", "wica-mistral", "wica-openai-compatible"], marker = "extra == 'all'", editable = "." },
 ]
-provides-extras = ["computer", "audio-processing", "reachy", "reachy-sim", "vision", "wica-anthropic", "wica-huggingface-hub", "wica-openai", "wica-gemini", "wica-mistral", "wica-openai-compatible", "asr-deepgram", "asr-mistral", "asr-openai-compatible", "asr-mlx-audio", "asr-silero", "tts-elevenlabs", "tts-gradium", "tts-mistral", "tts-deepgram", "tts-gemini", "tts-cartesia", "tts-openai", "tts-openai-compatible", "tts-pocket", "tts-phonon", "tts-qwen3", "tts-kokoro", "tts-piper", "otlp", "all"]
+provides-extras = ["audio-processing", "reachy", "reachy-sim", "vision", "wica-anthropic", "wica-huggingface-hub", "wica-openai", "wica-gemini", "wica-mistral", "wica-openai-compatible", "asr-deepgram", "asr-mistral", "asr-openai-compatible", "asr-mlx-audio", "asr-silero", "tts-elevenlabs", "tts-gradium", "tts-mistral", "tts-deepgram", "tts-gemini", "tts-cartesia", "tts-openai", "tts-openai-compatible", "tts-pocket", "tts-phonon", "tts-qwen3", "tts-kokoro", "tts-piper", "otlp", "all"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -5198,7 +5194,7 @@ dev = [
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "ruff", specifier = ">=0.16.6" },
     { name = "wica-interaction", extras = ["asr-mlx-audio", "asr-deepgram", "asr-silero", "tts-elevenlabs", "tts-gradium", "tts-pocket", "tts-phonon"], editable = "." },
-    { name = "wica-interaction", extras = ["computer", "audio-processing", "reachy", "vision"], editable = "." },
+    { name = "wica-interaction", extras = ["audio-processing", "reachy", "vision"], editable = "." },
     { name = "wica-interaction", extras = ["reachy-sim"], editable = "." },
     { name = "wica-interaction", extras = ["wica-anthropic", "wica-huggingface-hub", "wica-openai", "wica-gemini", "wica-mistral", "wica-openai-compatible"], editable = "." },
 ]

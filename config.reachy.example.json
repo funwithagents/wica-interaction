@@ -98,6 +98,10 @@
   "activated": {
     "embodiment": {
       "name": "reachy",
+      "devices": [
+        "microphone",
+        "camera"
+      ],
       "capabilities": [
         "speech",
         "robot_control",

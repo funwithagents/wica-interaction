@@ -19,16 +19,29 @@ import numpy as np
 from asr_engine.audio import AudioFormat, AudioSource
 from asr_engine.config import ASREngineConfig
 from asr_engine.vad.gate import VadState
+from tts_engine.config import TTSEngineConfig
+from tts_engine.modules.base import TTSError
 from vision_modules import Frame
 from wica import Command, Content, OutputStream, TextPart
 from wica.config import WicaConfig
 
-from wica_interaction.capability import Capability, CapabilityType
-from wica_interaction.config import AppConfig, CapabilityDefinition
-from wica_interaction.embodiment import Deliver, EmbodimentView, InputEntry
-from wica_interaction.gesture_input import CameraFeed
-from wica_interaction.hand_signs import HAND_SIGNS, HandSignsConfig
-from wica_interaction.hearing import HEARING
+from wica_interaction.capabilities.hand_signs.capability import (
+    HandSignsCapability,
+    HandSignsConfig,
+)
+from wica_interaction.capabilities.hand_signs.gesture_input import GestureModels
+from wica_interaction.capabilities.hearing.capability import HearingCapability
+from wica_interaction.capabilities.speech.capability import SpeechCapability
+from wica_interaction.capability import Capability
+from wica_interaction.config import CapabilityDefinition, WicaInteractionConfig
+from wica_interaction.device import (
+    CameraDevice,
+    CameraFeed,
+    Device,
+    MicrophoneDevice,
+    SpeakerDevice,
+)
+from wica_interaction.embodiment import Deliver, Embodiment, EmbodimentView, InputEntry
 from wica_interaction.latency import EffectStart
 
 
@@ -130,9 +143,9 @@ class FakeAudioSource:
 def asr_factory(
     engine: FakeASREngine, calls: list[AudioSource | None] | None = None
 ) -> Callable[[Any, AudioSource | None], Any]:
-    """The `asr_engine_factory` seam of `build_system`, handing back *engine*.
+    """An `engine_factory` for `HearingCapability`, handing back *engine*.
 
-    It records the source the lifecycle built the engine over — on `engine.audio_source`, and in
+    It records the source the capability built the engine over — on `engine.audio_source`, and in
     *calls* when given (so a test can also assert the factory was never called)."""
 
     def factory(_config: Any, audio_source: AudioSource | None) -> Any:
@@ -142,6 +155,94 @@ def asr_factory(
         return engine
 
     return factory
+
+
+def fake_hearing(
+    engine: FakeASREngine | None = None,
+    calls: list[AudioSource | None] | None = None,
+) -> type[HearingCapability]:
+    """The `hearing` type with *engine* (a fresh `FakeASREngine` when `None`) behind it: a subclass
+    whose constructor hands `asr_factory(engine, calls)` to the real one, so the real `parse` and
+    `from_definition` run and only the recognizer is faked."""
+    built = engine if engine is not None else FakeASREngine()
+
+    class FakeHearing(HearingCapability):
+        def __init__(self, engine_config: ASREngineConfig, **kwargs: Any) -> None:
+            super().__init__(
+                engine_config, engine_factory=asr_factory(built, calls), **kwargs
+            )
+
+    return FakeHearing
+
+
+class FakeTTSEngine:
+    """The slice of `TTSEngine` the `speech` capability touches.
+
+    Records each spoken text in `said` (a streamed utterance once it ended), the pieces of the
+    utterance being streamed in `streaming` as they arrive, and the `sink` it was built with;
+    `sample_rate` is what the speaker's `bind_rate` is expected to receive. Set `raise_message` to make
+    speaking raise `TTSError` and exercise the voice's non-raising contract.
+    """
+
+    sample_rate = 44100
+
+    def __init__(self, *, sink: Any = None, raise_message: str | None = None) -> None:
+        self.said: list[str] = []
+        self.streaming: list[str] = []
+        self.sink = sink
+        self._raise_message = raise_message
+
+    async def say(self, text: str) -> None:
+        self.said.append(text)
+        if self._raise_message is not None:
+            raise TTSError(self._raise_message)
+
+    async def say_stream(self, text_stream: Any) -> None:
+        self.streaming = []
+        async for piece in text_stream:
+            self.streaming.append(piece)
+        self.said.append("".join(self.streaming))
+        if self._raise_message is not None:
+            raise TTSError(self._raise_message)
+
+
+def fake_speech(
+    engine: FakeTTSEngine | None = None,
+    built: list[tuple[TTSEngineConfig, Any]] | None = None,
+) -> type[SpeechCapability]:
+    """The `speech` type with *engine* (a fresh `FakeTTSEngine` when `None`) behind it: a subclass
+    whose constructor hands the real one a factory returning it, so the real `parse` and
+    `from_definition` run and only the TTS engine is faked. The engine records the sink it was
+    built with, and *built* each (config, sink) the factory received."""
+    voice = engine if engine is not None else FakeTTSEngine()
+
+    def factory(config: TTSEngineConfig, sink: Any) -> Any:
+        voice.sink = sink
+        if built is not None:
+            built.append((config, sink))
+        return voice
+
+    class FakeSpeech(SpeechCapability):
+        def __init__(self, engine_config: TTSEngineConfig, **kwargs: Any) -> None:
+            super().__init__(engine_config, engine_factory=factory, **kwargs)
+
+    return FakeSpeech
+
+
+def fake_hand_signs(models: GestureModels | None = None) -> type[HandSignsCapability]:
+    """The `hand_signs` type over *models* (scripted stages), preparing nothing: a subclass whose
+    constructor hands *models* to the real one, so the real `parse` and `from_definition` run and
+    no shipped model is imported."""
+
+    class FakeHandSigns(HandSignsCapability):
+        @classmethod
+        def prepare(cls, settings: HandSignsConfig | None = None) -> None:
+            pass
+
+        def __init__(self, camera: CameraDevice, *args: Any, **kwargs: Any) -> None:
+            super().__init__(camera, *args, models=models, **kwargs)
+
+    return FakeHandSigns
 
 
 class ScriptedCameraFeed:
@@ -312,21 +413,89 @@ class ScriptedInput:
             self._log.append("input.stop")
 
 
-class FakeEmbodiment:
-    """The whole `Embodiment` protocol, recording what the lifecycle asked of it.
+class FakeMicrophoneDevice(MicrophoneDevice):
+    """A microphone device over a source a test feeds (a fresh `FakeAudioSource` by default).
+    `asked` records the format each caller preferred; `fault` is what `error` reports (settable)."""
 
-    Stands in for any body in `tests/test_system.py` (specs/embodiment.md, "Testing"): it imports no
+    def __init__(
+        self, source: AudioSource | None = None, *, error: str | None = None
+    ) -> None:
+        self.inner: AudioSource = source if source is not None else FakeAudioSource()
+        self.fault = error
+        self.asked: list[AudioFormat] = []
+
+    def source(self, preferred: AudioFormat) -> AudioSource:
+        self.asked.append(preferred)
+        return self.inner
+
+    @property
+    def error(self) -> str | None:
+        return self.fault
+
+
+class FakeCameraDevice(CameraDevice):
+    """A camera device handing out scripted feeds of *frames*; `feeds` keeps each one built."""
+
+    def __init__(self, frames: np.ndarray | None = None) -> None:
+        self._frames = frames
+        self.feeds: list[ScriptedCameraFeed] = []
+
+    def feed(self, *, fps: float) -> CameraFeed:
+        feed = ScriptedCameraFeed(self._frames, fps=fps)
+        self.feeds.append(feed)
+        return feed
+
+    def latest(self) -> np.ndarray | None:
+        frame = self.feeds[-1].latest() if self.feeds else None
+        return frame.image if frame is not None else None
+
+
+class FakeSpeakerDevice(SpeakerDevice):
+    """A speaker device: a *sink* a voice plays through, or none (the voice's own player on
+    *output_device*). `bound` records each rate the sink was bound to."""
+
+    played = "through the fake speaker"
+
+    def __init__(
+        self,
+        *,
+        sink: Any = None,
+        output_device: int | str | None = None,
+        output_latency: float | None = None,
+    ) -> None:
+        self._sink = sink
+        self.output_device = output_device
+        self._output_latency = output_latency
+        self.bound: list[int] = []
+
+    @property
+    def sink(self) -> Any:
+        return self._sink
+
+    def bind_rate(self, sample_rate: int) -> None:
+        self.bound.append(sample_rate)
+
+    @property
+    def output_latency(self) -> float | None:
+        return self._output_latency
+
+
+class FakeEmbodiment(Embodiment):
+    """A body that records what the lifecycle asked of it.
+
+    Stands in for any body in the lifecycle tests (specs/embodiment.md, "Testing"): it imports no
     robot SDK and no audio engine, so the lifecycle is tested once, over a body that only records.
-    It provides capabilities built from its arguments (``capability_names`` lists them, in the
-    order `app_config` activates them): `speech` (``voice``: its `say`, recording what it `said`,
-    with *effects*), `actions` (its *commands* — by default `wave` — and *prompt_addendum* as
-    instructions) and one `senses_<n>` per *inputs* item (a `ScriptedInput`, played by the test).
-    `raise_on_enter` makes `enter()` raise (the "no embodiment" degrade); `missing` are the
-    per-component degrade lines a real `enter()` would have gathered; `log` (shared with
-    `FakeASREngine`) records teardown steps in order.
+    Its slots hold fake devices: a `microphone` over *mic* (reporting *mic_error*), a `camera` of
+    scripted feeds over *frames* (each kept in `cameras`) and a `speaker`; *devices* names the
+    slots to fill (all three by default). It provides capabilities built from its arguments
+    (``capability_names`` lists them, in the order `app_config` activates them): `speech`
+    (``voice``: a voice of its own, its `say` recording what it `said`, with *effects*), `actions`
+    (its *commands* — by default `wave` — and *prompt_addendum* as instructions) and one
+    `senses_<n>` per *inputs* item (a `ScriptedInput`, played by the test). `raise_on_enter` makes
+    `enter()` raise (the "no embodiment" degrade); `missing` are the per-component degrade lines a
+    real `enter()` would have gathered; `log` (shared with `FakeASREngine`) records teardown steps
+    in order.
     """
-
-    display_name = "fake body"
 
     def __init__(
         self,
@@ -344,19 +513,27 @@ class FakeEmbodiment:
         view: EmbodimentView | None = None,
         effects: dict[str, EffectStart] | None = None,
         provides: Sequence[str] | None = None,
+        display_name: str = "fake body",
+        devices: Sequence[str] = ("microphone", "camera", "speaker"),
     ) -> None:
+        super().__init__(display_name)
         self.said: list[str] = []
         self._effects = dict(effects or {})
         self.waved = 0
         self.entered = False
         self.exited = False
         self.loop: asyncio.AbstractEventLoop | None = None
-        self.cameras: list[ScriptedCameraFeed] = []
-        self.missing: list[str] = []
         self._voice = voice
-        self._mic = mic
-        self._mic_error = mic_error
-        self._frames = frames
+        self.microphone = FakeMicrophoneDevice(mic, error=mic_error)
+        self.webcam = FakeCameraDevice(frames)
+        self.speaker = FakeSpeakerDevice()
+        for slot, device in (
+            ("microphone", self.microphone),
+            ("camera", self.webcam),
+            ("speaker", self.speaker),
+        ):
+            if slot in devices:
+                self.add_device(slot, device)
         # None ⇒ this body's one action Command, `wave` (registered like any other; tests that want
         # a body with nothing to act with pass `commands=()`).
         self._commands: Sequence[Command | Callable[..., Any]] = (
@@ -375,6 +552,11 @@ class FakeEmbodiment:
         self.shown = view if view is not None else EmbodimentView()
 
     @property
+    def cameras(self) -> list[ScriptedCameraFeed]:
+        """The feeds its camera device handed out, in order."""
+        return self.webcam.feeds
+
+    @property
     def capability_names(self) -> tuple[str, ...]:
         names: list[str] = []
         if self._voice:
@@ -384,14 +566,14 @@ class FakeEmbodiment:
         names.extend(f"senses_{i}" for i in range(1, len(self._inputs) + 1))
         return tuple(names)
 
-    async def enter(self) -> None:
+    async def connect(self) -> None:
         if self._raise_on_enter is not None:
             raise RuntimeError(self._raise_on_enter)
         self.loop = asyncio.get_running_loop()
         self.entered = True
-        self.missing = list(self._missing)
+        self.missing.extend(self._missing)
 
-    async def exit(self) -> None:
+    async def disconnect(self) -> None:
         if self._log is not None:
             self._log.append("embodiment.exit")
         self.exited = True
@@ -436,31 +618,26 @@ class FakeEmbodiment:
         self.waved += 1
         return "OK — waved."
 
-    @property
-    def mic(self) -> AudioSource | None:
-        return self._mic
-
-    @property
-    def mic_error(self) -> str | None:
-        return self._mic_error
-
-    def camera(self, *, fps: float) -> CameraFeed:
-        feed = ScriptedCameraFeed(self._frames, fps=fps)
-        self.cameras.append(feed)
-        return feed
-
     def view(self) -> EmbodimentView:
         return self.shown
 
 
+def _all_slots() -> dict[str, type[Device]]:
+    return {
+        "microphone": MicrophoneDevice,
+        "camera": CameraDevice,
+        "speaker": SpeakerDevice,
+    }
+
+
 @dataclass(frozen=True)
 class FakeBodyConfig:
-    """The body config `AppConfig.body` holds in the lifecycle tests: a name, a microphone, and
-    the activated capabilities of its catalogue."""
+    """The body config `WicaInteractionConfig.body` holds in the lifecycle tests: a name, the
+    activated capabilities of its catalogue, and the slots the body fills."""
 
     name: str = "fake"
-    audio_source: Mapping[str, Any] = field(default_factory=lambda: {"type": "custom"})
     capabilities: tuple[str, ...] = ()
+    slots: Mapping[str, type[Device]] = field(default_factory=_all_slots)
 
 
 def app_config(
@@ -469,26 +646,45 @@ def app_config(
     body: FakeEmbodiment | None = None,
     hearing: ASREngineConfig | None = None,
     hand_signs: HandSignsConfig | None = None,
-    extra: Sequence[tuple[str, CapabilityType, Any]] = (),
+    asr: FakeASREngine | None = None,
+    asr_calls: list[AudioSource | None] | None = None,
+    models: GestureModels | None = None,
+    speech: TTSEngineConfig | None = None,
+    tts: FakeTTSEngine | None = None,
+    slots: Mapping[str, type[Device]] | None = None,
+    extra: Sequence[tuple[str, type[Capability], Any]] = (),
     persona: str | None = "You are a test double.",
     persona_path: str | None = None,
-) -> AppConfig:
-    """The `AppConfig` a lifecycle test builds the system from: *wica*; *body*'s capabilities
-    activated, in its order; then the app's, in order `hearing` (when given), `hand_signs` (when
-    given), and any *extra* definition as (name, type, settings). The persona is *persona_path*,
-    else a file holding *persona* (none with ``None``)."""
+) -> WicaInteractionConfig:
+    """The `WicaInteractionConfig` a lifecycle test builds the system from: *wica*; *body*'s capabilities
+    activated, in its order; then the app's, in order `speech` (when given, over *tts*, a fresh
+    `FakeTTSEngine` when `None`), `hearing` (when given), `hand_signs` (when given), and any
+    *extra* definition as (name, type, settings). `hearing` runs over *asr* (a
+    fresh `FakeASREngine` when `None`, *asr_calls* recording each build) and `hand_signs` over
+    *models* (`fake_hearing`, `fake_hand_signs`). The persona is *persona_path*, else a file
+    holding *persona* (none with ``None``)."""
     definitions: list[CapabilityDefinition] = []
+    if speech is not None:
+        definitions.append(CapabilityDefinition("speech", fake_speech(tts), speech))
     if hearing is not None:
-        definitions.append(CapabilityDefinition("hearing", HEARING, hearing))
+        definitions.append(
+            CapabilityDefinition("hearing", fake_hearing(asr, asr_calls), hearing)
+        )
     if hand_signs is not None:
-        definitions.append(CapabilityDefinition("hand_signs", HAND_SIGNS, hand_signs))
+        definitions.append(
+            CapabilityDefinition("hand_signs", fake_hand_signs(models), hand_signs)
+        )
     for name, kind, settings in extra:
         definitions.append(CapabilityDefinition(name, kind, settings))
     activated = tuple(body.capability_names) if body is not None else ()
-    return AppConfig(
+    return WicaInteractionConfig(
         wica=wica,
         # A stand-in for a body's config.
-        body=FakeBodyConfig(capabilities=activated),  # type: ignore[arg-type]
+        body=(
+            FakeBodyConfig(capabilities=activated, slots=slots)
+            if slots is not None
+            else FakeBodyConfig(capabilities=activated)
+        ),
         capabilities=tuple(definitions),
         base_dir=".",
         persona_file=persona_path

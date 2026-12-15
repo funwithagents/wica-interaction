@@ -35,14 +35,14 @@ from support import (
 from wica.contrib.gradio import TranscriptLog
 from wica.testing import TestRun
 
-from wica_interaction.app_ui import entry_display
-from wica_interaction.computer.config import ComputerConfig
-from wica_interaction.computer.embodiment import ComputerEmbodiment
-from wica_interaction.config import load_config
-from wica_interaction.gesture_input import preload_mediapipe
-from wica_interaction.reachy.config import ReachyConfig
-from wica_interaction.reachy.embodiment import ReachyEmbodiment
-from wica_interaction.system import AppSystem, _shutdown, _start, build_system, wire
+from wica_interaction.app.system import AppSystem, _shutdown, _start, build_system
+from wica_interaction.app.ui import entry_display
+from wica_interaction.capabilities.hand_signs.gesture_input import preload_mediapipe
+from wica_interaction.config import WicaInteractionConfig
+from wica_interaction.embodiments.computer.config import ComputerConfig
+from wica_interaction.embodiments.computer.embodiment import ComputerEmbodiment
+from wica_interaction.embodiments.reachy.config import ReachyConfig
+from wica_interaction.embodiments.reachy.embodiment import ReachyEmbodiment
 
 CONFIGS = Path(__file__).resolve().parent / "configs"
 
@@ -177,7 +177,6 @@ def _running(
         assert not system.missing, system.missing
         assert system.wica is not None
         TranscriptLog(system.wica, entry_display(system))
-        wire(system)
         run = TestRun(system.wica, scenario=scenario)
         world = system.wica.world
         inputs = InputLog(world, [k for k in INPUT_KEYS if world.is_registered(k)])
@@ -210,8 +209,8 @@ def _computer(devices: Devices, out: Path, scenario: str) -> Iterator[E2E]:
     config_path = _fill(
         "computer.json",
         {
-            "embodiments.computer.config.mic.device": devices.mic,
-            "embodiments.computer.config.tts.player.device": devices.speaker,
+            "embodiments.computer.config.microphone.device": devices.mic,
+            "embodiments.computer.config.speaker.device": devices.speaker,
             "embodiments.computer.config.audio_processing.echo_cancellation.enabled": (
                 devices.echo is not None
             ),
@@ -219,7 +218,7 @@ def _computer(devices: Devices, out: Path, scenario: str) -> Iterator[E2E]:
         },
         out / "config.json",
     )
-    config = load_config(str(config_path))
+    config = WicaInteractionConfig.from_json_file(str(config_path))
     assert isinstance(config.body, ComputerConfig)
     if devices.echo is None:
         system = build_system(config, ComputerEmbodiment(config.body))
@@ -289,7 +288,7 @@ def _reachy(
         {"embodiments.reachy.config.robot": robot_options(host, port)},
         out / "config.json",
     )
-    config = load_config(str(config_path))
+    config = WicaInteractionConfig.from_json_file(str(config_path))
     assert isinstance(config.body, ReachyConfig)
     system = build_system(config, ReachyEmbodiment(config.body))
     try:

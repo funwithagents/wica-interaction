@@ -9,11 +9,11 @@ cd wica-interaction
 
 ## Recipes
 
-What every embodiment needs is a base dependency; what only one body, one provider or one optional feature needs is an **extra**, so an install carries only what it runs. Pick a body, an agent provider, a speech recognizer and a voice:
+What every embodiment needs is a base dependency; what only one body, one provider or one optional feature needs is an **extra**, so an install carries only what it runs. Pick a body, an agent provider, a speech recognizer and a voice. The computer needs no extra of its own: it runs on the base install, and a voice's extra (`tts-phonon`…) is what installs the text-to-speech library.
 
 ```
 # the computer as the template runs it: the Hub agent, local speech in (Apple silicon) and a local voice, echo cancellation, hand signs
-uv sync --no-dev --extra computer --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
+uv sync --no-dev --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
 
 # the Reachy Mini in the simulator, as the template runs it: the same agent, speech in and voice, hand signs
 uv sync --no-dev --extra reachy --extra reachy-sim --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra vision
@@ -22,7 +22,7 @@ uv sync --no-dev --extra reachy --extra reachy-sim --extra wica-huggingface-hub 
 uv sync --no-dev --extra reachy --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra vision
 
 # not on Apple silicon: swap the local recognizer for a hosted one (and set the hearing definition's module to it)
-uv sync --no-dev --extra computer --extra wica-huggingface-hub --extra asr-deepgram --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
+uv sync --no-dev --extra wica-huggingface-hub --extra asr-deepgram --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
 
 # everything, one command
 uv sync --no-dev --extra all
@@ -40,7 +40,6 @@ One extra per body, per optional feature, per provider, named after the sibling'
 | Extra | Pulls | For |
 |---|---|---|
 | *(base)* | `wica[gradio]`, `asr-engine`, `vision-modules` (its numpy-only core), `gradio`, `numpy`, `opentelemetry-sdk` | the lifecycle, the page, speech in, the vision plumbing, the latency view |
-| `computer` | `tts-engine` | the computer embodiment's voice |
 | `audio-processing` | `aec-audio-processing`, `samplerate` | the computer's echo cancellation and noise suppression |
 | `reachy` | `reachy-mini-bridge` | the Reachy Mini embodiment (pulls the upstream `reachy-mini` SDK), the robot itself |
 | `reachy-sim` | `reachy-mini-bridge[sim]` | the MuJoCo simulator the `sim` backend runs on, what the reachy template targets; a real robot needs none of it |

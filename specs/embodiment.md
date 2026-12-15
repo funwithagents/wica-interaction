@@ -1,12 +1,14 @@
 ---
 code:
   - src/wica_interaction/embodiment.py
-  - src/wica_interaction/sayable.py
-  - src/wica_interaction/system.py
+  - src/wica_interaction/device.py
+  - src/wica_interaction/voice.py
+  - src/wica_interaction/app/system.py
   - src/wica_interaction/capability.py
 tests:
-  - tests/test_system.py
-  - tests/test_sayable.py
+  - tests/app/test_system.py
+  - tests/test_embodiment.py
+  - tests/test_voice.py
   - tests/fakes.py
 ---
 
@@ -16,85 +18,50 @@ tests:
 
 ## Purpose
 
-The app is one program that can be **embodied** in different things: a computer (a microphone, speakers, optionally a webcam), a Reachy Mini robot, later a Nao. Everything WICA-side is the same whatever the body — the app's capabilities (`hearing` with its dictation Commands, `hand_signs`, the page's typed text), the transcript and observability panels, the build → UI → wire → start → close lifecycle. What varies is only **where audio comes in and goes out, what it sees through, and the capabilities the body provides**: its voice, what the agent can act with, what the body itself perceives (the robot's people in view). This spec names that variation: the `Embodiment` protocol the shared lifecycle in [app.md](app.md) is written against, and the two implementations, [computer-embodiment.md](computer-embodiment.md) and [reachy-embodiment.md](reachy-embodiment.md).
+The app is one program that can be **embodied** in different things: a computer (a microphone, speakers, optionally a webcam), a Reachy Mini robot, later a Nao. Everything WICA-side is the same whatever the body — the app's capabilities (`hearing` with its dictation Commands, `hand_signs`, the page's typed text), the transcript and observability panels, the build → UI → start → close lifecycle. What varies is only **the devices the body has** (where audio comes in and goes out, what it sees through) **and the capabilities the body provides**: what the agent can act with, what the body itself perceives (the robot's people in view), the robot's own voice. This spec names that variation: the `Embodiment` class the shared lifecycle in [app.md](app.md) is written against, and the two bodies built on it, [computer-embodiment.md](computer-embodiment.md) and [reachy-embodiment.md](reachy-embodiment.md).
 
 The word is deliberate: the persona already says "you are the voice and mind of a Reachy Mini". An embodiment is the body the agent has in a given deployment — not a *backend* (the bridge uses that word for `real`/`sim`/`fake`), not a *device* (used for audio, camera, and torch devices throughout the configs), not a *setup* (static configuration; this object is live).
 
-## The protocol
+## The class
 
 ```python
 # src/wica_interaction/embodiment.py
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
-from datetime import timedelta
-from typing import Any, Protocol
-
-import numpy as np
-from asr_engine.audio import AudioSource
-from wica import Command, Content
-
-from wica_interaction.gesture_input import CameraFeed
-
-Voice = Callable[[str], Awaitable[str]]  # the `say` output Command
-Deliver = Callable[[str, Any], None]  # writes one of an input's entries (key, value)
-
-
-@dataclass(frozen=True)
-class InputEntry:  # one World entry an input writes: its registration, and its transcript label
-    key: str
-    type: type
-    serialize_fn: Callable[[Any, Any], Content]
-    triggers_llm_call: bool = False
-    trigger_condition_fn: Callable[[Any, Any], bool] | None = None
-    ttl: timedelta | None = None
-    display_fn: Callable[[Any], str] | None = (
-        None  # the transcript's label; None ⇒ the default
-    )
+Voice = Callable[[OutputStream], Awaitable[str]]  # the `say` output Command
 
 
 @dataclass(frozen=True)
 class EmbodimentView:  # what the page shows of the body, read on the page's timer
-    frame: np.ndarray | None = (
-        None  # (H, W, 3) uint8 RGB, display-ready; None: nothing to show
-    )
+    frame: np.ndarray | None = None  # (H, W, 3) uint8 RGB, display-ready
     status: str = ""  # Markdown under the frame ("" for none)
 
 
-class Embodiment(Protocol):
+class Embodiment:
+    type_name: ClassVar[str | None] = None  # set by a body a config can define
+    fills: ClassVar[Mapping[str, type[Device]]] = {}  # the devices it has, by slot
+    provides: ClassVar[Sequence[str]] = ()  # its catalogue of capabilities
+    requires: ClassVar[Mapping[str, Sequence[str]]] = {}
+
+    def __init__(self, display_name: str) -> None: ...
+
     display_name: str  # "computer", "Reachy Mini": the page title, the banner lines
     missing: list[str]  # degrade lines gathered while entering (one per component)
 
-    async def enter(
-        self,
-    ) -> None: ...  # connect / build, on the app loop; a raise ⇒ no embodiment
-    async def exit(
-        self,
-    ) -> None: ...  # release, on the app loop, after ASR and vision stopped
-
+    def add_device(self, slot: str, device: Device) -> None: ...
+    def remove_device(self, slot: str) -> Device: ...
     @property
-    def mic(
-        self,
-    ) -> AudioSource | None: ...  # None ⇒ the ASR engine opens its default device
+    def devices(self) -> Mapping[str, Device]: ...
+    def device(self, slot: str, kind: type[D]) -> D: ...
 
-    @property
-    def mic_error(
-        self,
-    ) -> str | None: ...  # why capture died on its own; None while healthy
+    async def enter(self) -> None: ...  # connect(), then each device's open()
+    async def exit(self) -> None: ...  # each device's close(), then disconnect()
+    async def connect(self) -> None: ...  # a body's own; a raise ⇒ no embodiment
+    async def disconnect(self) -> None: ...
 
-    def camera(
-        self, *, fps: float
-    ) -> CameraFeed: ...  # a latest-value frame slot + open/close + capture_error
-
-    def capabilities(
-        self,
-    ) -> Sequence[Capability]: ...  # what the body provides, built in enter()
-
-    def view(
-        self,
-    ) -> EmbodimentView: ...  # the camera and the body's state, for the page
+    def capabilities(self) -> Sequence[Capability]: ...  # what the body provides
+    def view(self) -> EmbodimentView: ...  # the camera and the body's state
 ```
 
-A `typing.Protocol`, not a base class: pyright checks every real embodiment structurally at the call `build_system(config, ReachyEmbodiment(...))`, so an implementation that drifts from this surface is a type error in its own package, and the lifecycle tests drive `build_system` with a `FakeEmbodiment` that imports neither a robot SDK nor an audio engine.
+An ordinary class, usable directly as an empty body or subclassed, as `Capability` is ([device.md](device.md), "The embodiment"). It holds what every body shares: its devices by slot, adding and removing one, opening and closing them around the body's own `connect` and `disconnect`. It was a `typing.Protocol` until bodies came from other packages and had this in common: a body found by entry point is checked when it is loaded, not by a type checker that never saw it. `InputEntry` and `Deliver` are the capability's ([capability.md](capability.md)).
 
 ## Member by member: who calls what, and when
 
@@ -103,20 +70,19 @@ Each member is touched at exactly one point of the lifecycle ([app.md](app.md), 
 | Member | Called by, and when | Computer | Reachy Mini |
 |---|---|---|---|
 | `display_name` | `build_system`, which keeps it on `AppSystem.display_name` — also when `enter` raises, so `build_ui` still names the page after the body that was launched — and uses it for the banner line of a failed `enter` | `"computer"` | `"Reachy Mini"` |
-| `enter()` | `build_system`, first, scheduled onto the app loop and awaited. **A raise means "no embodiment"**: the agent still builds, typed text still drives it, nothing that needs a body is wired | builds the audio-processing coordinator and, with `speech` listed, the `TTSEngine`, recording their failures in `missing`, then its capabilities | `ReachyMiniBridge.start()` (daemon, connection, media session, camera feed, motion loop), then the emotion-names fetch (with `robot_control`), then the mic source, then the people input (with `people`), built but not started, then its capabilities |
-| `missing` | `build_system`, right after `enter`, merged into the banner list | `TTS: …`, `Audio processing: …` | `TTS: …`, `Robot: emotions unavailable: …`, `People: …` |
-| `mic` | the `hearing` capability's build, as `ASREngine(…, audio_source=…)`, the engine told the source is `"custom"` ([asr-bridge.md](asr-bridge.md)). `None` means the ASR config's `audio_source.device` is captured directly, with no processing in between. A supplied source declares its `audio_format` | the coordinator's processed source, or `None` when no processing feature is on | `RobotMicSource` |
-| `mic_error` | the ASR panel's timer, through `AsrBridge.status()["capture_error"]` | the audio-processing coordinator's `capture_error` (its pump failed); `None` without a coordinator | `RobotMicSource.capture_error` |
-| `camera(fps=…)` | the `hand_signs` capability's build, only when it is activated, handed to `GestureInput` as the hand stage's upstream ([gesture-input.md](gesture-input.md), "Frames come from the embodiment"). `fps` is the rate the body should deliver frames at *if it can pace them*; a body whose camera runs at its own rate ignores it (the stages pace themselves) | a `StreamFeed` over a `WebcamSource` paced at `fps` on the configured OpenCV device | `RobotCameraFeed`: the bridge's `camera` feed (`bridge.camera`) (the session's one camera reader, at the daemon's rate) behind no-op `open`/`close` |
-| `capabilities()` | `build_system`, once, right after `enter` and `missing`, only with a body: each capability that `activated.embodiment.capabilities` names is taken from it, in that order ([capability.md](capability.md), "Lifecycle"); one it did not provide is skipped | `speech`, when activated: the TTS voice, or the voice reporting why it could not be built | `speech`, `robot_control`, `people`, `tracking`, each when activated and it came up ([reachy-embodiment.md](reachy-embodiment.md)) |
-| `view()` | the page's camera timer (`tick_view`, 0.2 s, on the Gradio thread — [app.md](app.md), "What the user sees"), only while the page is open. A cheap read: no I/O, no round trip to the loop, never raising (a body with nothing to show returns `EmbodimentView()`) | the webcam's newest frame, mirrored — once `camera()` built the feed (`hand_signs` activated) and it has published; no status | the robot's camera with each detected face boxed and labelled `#<id>` (the followed one thicker), mirrored; the status the head line and the users table ([reachy-embodiment.md](reachy-embodiment.md), "The page view") |
-| `exit()` | `_shutdown`, scheduled onto the loop after the agent and every capability's producer are stopped, before the loop stops | closes the audio-processing coordinator's voice stream, when one was built; nothing otherwise | `ReachyMiniBridge.stop()` |
+| `add_device`, `remove_device` | an app's own code, before the body is entered ([device.md](device.md), "The embodiment") | its three devices are there from construction | its two |
+| `enter()` | `build_system`, first, scheduled onto the app loop and awaited: the body's `connect()`, then each device's `open()`. **A raise means "no embodiment"**: the agent still builds, typed text still drives it, nothing that needs a body is wired. A device that fails to open costs its slot and one `missing` line | `connect()` builds the audio-processing coordinator, recording its failure in `missing` | `connect()` is `ReachyMiniBridge.start()` (daemon, connection, media session, camera feed, motion loop), then the emotion-names fetch (with `robot_control`), then the people input (with `people`), built but not started, then its capabilities |
+| `missing` | `build_system`, right after `enter`, merged into the banner list | `Audio processing: …`, `<slot>: …` | `TTS: …`, `Robot: emotions unavailable: …`, `People: …` |
+| `device(slot, kind)` | a capability's build, through `BuildContext.device`, for each slot it needs ([device.md](device.md), "Needs"): `hearing` the `microphone`, `hand_signs` the `camera`, `speech` the `speaker`. The ASR and Vision lines read the device's `error` | `microphone` (the processed capture, or the plain device), `speaker`, `camera` (a paced webcam), each when activated | `microphone` (over `RobotMicSource`), `camera` (over `RobotCameraFeed`), each when activated; no `speaker` |
+| `capabilities()` | `build_system`, once, right after `enter` and `missing`, only with a body: each capability that `activated.embodiment.capabilities` names is taken from it, in that order ([capability.md](capability.md), "Lifecycle"); one it did not provide is skipped | none | `speech`, `robot_control`, `people`, `tracking`, each when activated and it came up ([reachy-embodiment.md](reachy-embodiment.md)) |
+| `view()` | the page's camera timer (`tick_view`, 0.2 s, on the Gradio thread — [app.md](app.md), "What the user sees"), only while the page is open. A cheap read: no I/O, no round trip to the loop, never raising (a body with nothing to show returns `EmbodimentView()`) | the base class's: the `camera` device's newest frame, mirrored, once its feed has published; no status | the robot's camera with each detected face boxed and labelled `#<id>` (the followed one thicker), mirrored; the status the head line and the users table ([reachy-embodiment.md](reachy-embodiment.md), "The page view") |
+| `exit()` | `_shutdown`, scheduled onto the loop after the agent and every capability's producer are stopped, before the loop stops: each device's `close()`, in reverse, then `disconnect()` | closes the audio-processing coordinator's voice stream, when one was built | `ReachyMiniBridge.stop()` |
 
-Read the "called by" column top to bottom and it is the lifecycle: construct the embodiment from its definition in the entry point (no I/O in the constructor), `enter` it, take its capabilities, build `hearing` over its mic and `hand_signs` over its camera, seed the prompt with every capability's instructions, register their entries, wire the output and the Commands, run, `exit` it.
+Read the "called by" column top to bottom and it is the lifecycle: construct the embodiment from its definition in the entry point (no I/O in the constructor), `enter` it, take its capabilities, build `hearing` over its microphone device, `hand_signs` over its camera device and `speech` over its speaker device, add every capability to the session, which registers its entries, wires its Commands and its output and seeds the prompt with its instructions ([session.md](session.md)), run, `exit` it.
 
 **The body describes, the lifecycle connects.** A body's capability holds its Commands, its entries and the producer that writes them, its instructions and its effects, as data ([capability.md](capability.md), "The unit"). The lifecycle registers them: the body never sees the agent's registry, nor the World. An entry (`InputEntry`) is everything `world.register` takes (key, type, `serialize_fn`, whether and when it triggers a step, its TTL) plus a `display_fn`, how the transcript names it (`None`: the contrib's default); the wording belongs to the body that perceives, so it lives with it. No failure of a capability's own takes the app down: an entry the World refuses drops that capability, with a `<name>: …` banner line; a producer's `start()` that raises is logged and the capability stays silent; a `stop()` that raises or hangs is one isolated, time-bounded teardown step.
 
-**The voice is the `speech` capability's `output`.** The embodiment's `say` coroutine is set directly as the output Command: its name is the tag the model writes (`<say>…</say>`) and its docstring is what WICA's primer teaches about it — "out of the robot's speaker" versus "through the machine's speakers" lives with the embodiment that owns it. The docstring describes the voice only, not a `text` argument or a return value: the model never calls it, it writes the tag. Its first parameter is annotated `OutputStream`, so WICA calls it at each tag's first words and hands it the body as the model writes it: the voice starts speaking before the response is complete. "First words" means once WICA's `garbled_text` guard has checked the first 80 characters (or the whole tag, if shorter): a reply that degenerates into dots or repetition is retried before anything is said, and one that degenerates mid-speech is cancelled, so the voice's task is cancelled like any cut-off output (`wica-framework/specs/agent.md`, "Garbled text"). It has no other parameter, so the tag takes no attribute. The contract is the same for both: non-raising, `"OK"` on success, a readable `"TTS error: …"` otherwise, awaiting real playback so the output stays `running` for the duration of the speech. Both voices share `speakable(text)`, from its own module `sayable.py` (the protocol module holds no text cleaning): it returns the tag's body cleaned into sayable text (below) as a stream that starts with the first words, or `None` for a tag that ended with nothing to say — no letter or digit once cleaned — which then answers `"TTS error: text must not be empty"` (`EMPTY_UTTERANCE`) without touching a TTS. Both voices also share their instructions, "How you speak" (`speaking_prompt_section(played)`, in the protocol module): the `<say>` tag, text outside it never heard, the choice not to react, short replies made to be heard; `played` says where the voice comes out ("through the computer's speakers", "out of the robot's speaker"). It is the `speech` capability's, so a body without a voice is never told how it speaks.
+**The voice is the `speech` capability's `output`.** Its `say` coroutine is set directly as the output Command: its name is the tag the model writes (`<say>…</say>`) and its docstring is what WICA's primer teaches about it — "out of the robot's speaker" for the robot's own `speech`, where its speaker device says the voice plays for the one a config defines ([device.md](device.md), "`speech`"). The docstring describes the voice only, not a `text` argument or a return value: the model never calls it, it writes the tag. Its first parameter is annotated `OutputStream`, so WICA calls it at each tag's first words and hands it the body as the model writes it: the voice starts speaking before the response is complete. "First words" means once WICA's `garbled_text` guard has checked the first 80 characters (or the whole tag, if shorter): a reply that degenerates into dots or repetition is retried before anything is said, and one that degenerates mid-speech is cancelled, so the voice's task is cancelled like any cut-off output (`wica-framework/specs/agent.md`, "Garbled text"). It has no other parameter, so the tag takes no attribute. The contract is the same for both: non-raising, `"OK"` on success, a readable `"TTS error: …"` otherwise, awaiting real playback so the output stays `running` for the duration of the speech. Both voices share `speakable(text)`, from its own module `voice.py` (the protocol module holds no text cleaning): it returns the tag's body cleaned into sayable text (below) as a stream that starts with the first words, or `None` for a tag that ended with nothing to say — no letter or digit once cleaned — which then answers `"TTS error: text must not be empty"` (`EMPTY_UTTERANCE`) without touching a TTS. Both voices also share their instructions, "How you speak" (`speaking_prompt_section(played)`, in `voice.py`): what is said is heard, not read, so short replies in plain spoken language, numbers spelled out; `played` says where the voice comes out ("through the computer's speakers", "out of the robot's speaker"). **The mechanism is WICA's to teach, not ours.** How the model addresses the person (writing a `<say>` tag, text outside it private, a new tag replacing the one being spoken, `<noop/>` to stay silent, a `<next>` note) is in WICA's runtime primer, which also inserts the voice's docstring as what it does; with the output Command bound as a tool (`as_tool=True`) the primer teaches a tool call instead. So no section of this app names the tag: restating it would contradict the primer in tool mode. It is the `speech` capability's, so an agent without a voice is never told how it speaks. The voice a config defines is `SpeechCapability`, over a TTS engine and a speaker device; the robot's own is `RobotSpeechCapability`, over its bridge.
 
 **What reaches a TTS is sayable.** A model sometimes writes text no voice can say: runs of ellipses spread over blank lines (`Sorry…    …\nWe …\n …`), tag fragments (`/?>`, `/><`), Markdown, emoji. WICA's `garbled_text` guard does not catch these when they are short — it judges filler only from 80 characters, and counts no tag fragment as filler — and a TTS speaks them badly: `tts-engine` splits its input into sentences at an ellipsis followed by a space, so `Sorry… …` reaches the synthesizer as `Sorry…` then a lone `…`, which comes out as noise (heard with phonon; a single ellipsis, `Sorry…`, `Sorry …` or `Sorry ...`, is spoken well). `tts-engine` has since stopped sending a piece without words on its own, but only for its engines that synthesize sentence by sentence; the cleaning here covers every engine and every body. So `speakable` cleans the stream before any TTS sees it, the same for every body and every engine:
 
@@ -128,41 +94,43 @@ Read the "called by" column top to bottom and it is the lifecycle: construct the
 
 It streams: a piece is passed on as soon as nothing that follows can change how it is cleaned — up to its last letter or digit, the run after it (whitespace, punctuation, markup) held until the next word or the end of the tag, and an unclosed `<` (for 64 characters) or `[` (for 700) held until it closes. So speech still starts on the first words, and what the TTS receives is the same however the model's text was split into pieces. The model's history keeps the text it wrote: the cleaning is the voice's business, not a correction of the model. When cleaning changed the text, both versions are logged at debug level. Saying symbols as words (`3:20`, `%`, `&`) is left to the persona ("spell things out"): it depends on the language. A bare URL is not rewritten.
 
-**A voice that failed to build stays wired.** Both personas say "speak only inside a `<say>` tag", and WICA's primer teaches the tag *because* an output Command is set. Dropping the Command when the TTS engine cannot be built would leave the persona naming a tag nothing reads — its text would all turn private — and the model with no way to learn why nothing was heard. So a body whose definition lists `speech` returns that capability, with its `say` as `output`, whatever happened to the engine, and `say` answers `"TTS error: <the build error>"`: the failure is in the banner for the person and in the Command result for the model.
+**The robot's voice stays wired when it failed to build.** WICA's primer teaches the `<say>` tag *because* an output Command is set. So a robot whose definition lists `speech` returns that capability, with its `say` as `output`, whatever happened to the bridge's synthesizer, and `say` answers `"TTS error: <the build error>"`: the failure is in the banner for the person and in the Command result for the model. A `speech` a config defines is a definition like any other: an engine that cannot be built costs it, with its banner line, and the page's text-only `say` takes over, so the tag is still taught and the replies are read ([device.md](device.md), "`speech`").
 
-**A body without `speech` keeps the tag too.** A definition that does not list `speech` speaks nothing by choice. The page then provides the output, a text-only `say`, so the tag is still taught and the replies are read on the page ([capability.md](capability.md), "`page`"). That is a choice, not a failure: no `missing` line.
+**An agent without `speech` keeps the tag too.** A file that activates no `speech` speaks nothing by choice. The page then provides the output, a text-only `say`, so the tag is still taught and the replies are read on the page ([capability.md](capability.md), "`page`"). That is a choice, not a failure: no `missing` line.
 
-**Degradation is per component, never per embodiment.** `enter()` raises only when the body itself is unavailable (the robot cannot be connected). Anything narrower — the voice's key unset, an optional dependency absent, the emotions library unreadable — is recorded as one line in `missing` and the corresponding member degrades (`say` answers with the TTS error, `robot_control` still has its Commands with no emotion names, the `people` capability is not returned, …), so the rest of the body stays up. An `enter()` therefore catches **whatever** a component's build raises, not a shortlist of exception types: a provider constructor failing in an unforeseen way must cost that component, never the mic and the camera with it. The banner shows `missing` verbatim.
+**Degradation is per component, never per embodiment.** `enter()` raises only when the body itself is unavailable (the robot cannot be connected). Anything narrower — the voice's key unset, an optional dependency absent, the emotions library unreadable — is recorded as one line in `missing` and the corresponding member degrades (the robot's `say` answers with the TTS error, `robot_control` still has its Commands with no emotion names, the `people` capability is not returned, a device that failed to open leaves its slot empty, …), so the rest of the body stays up. An `enter()` therefore catches **whatever** a component's build raises, not a shortlist of exception types: a provider constructor failing in an unforeseen way must cost that component, never the mic and the camera with it. The banner shows `missing` verbatim.
 
-## Not in the protocol
+## Not in the class
 
-- **Config loading.** Each embodiment's package parses its definition (`from_definition`), called by the one loader, and the entry point constructs the embodiment from the result ([configuration.md](configuration.md)).
+- **Config loading.** It is two classmethods of a body a config can define, `parse` and `from_config`, called by the one loader and the entry point ([device.md](device.md), "Bodies a config can define"; [configuration.md](configuration.md)).
 - **The World.** `speech_input` and `hand_gesture_<n>` are the app's capabilities' ([asr-bridge.md](asr-bridge.md), [gesture-input.md](gesture-input.md)). An embodiment adds entries of its own only through its capabilities, described and delivered, never written directly: registration, the running guard and the order stay the lifecycle's.
 - **Gradio.** The page is shared ([app.md](app.md), "What the user sees"); what a body adds to it is data — `view()`'s frame and Markdown — which `app_ui` places, so no embodiment imports Gradio and a body is tested without a page.
 
-**A capability's `effects` say when a Command is perceived.** The latency view measures a reaction up to the moment it can first be perceived, and only the body knows what plays its Commands: the engine's own player, the app's echo-cancelling stream, the robot. So each body declares, per Command name, an `EffectStart`: an event on a span nested under the Command's span, plus a delay to add (an attribute of that event, or a value the body knows). A Command left out starts its effect when it starts. The computer declares its voice's first sound (nothing when it has no voice: its reply is on the page when `say` starts); the robot its voice's first push to the speaker and an emotion's first motion. Read once, at wiring, from every capability ([latency-view.md](latency-view.md), "`EffectStart`").
+**A capability's `effects` say when a Command is perceived.** The latency view measures a reaction up to the moment it can first be perceived, and only the body knows what plays its Commands: the engine's own player, the app's echo-cancelling stream, the robot. So each body declares, per Command name, an `EffectStart`: an event on a span nested under the Command's span, plus a delay to add (an attribute of that event, or a value the body knows). A Command left out starts its effect when it starts. `speech` declares its voice's first sound, adding the latency its speaker device reports when it plays through the body's own stream (`SpeakerDevice.output_latency`); the robot its voice's first push to the speaker and an emotion's first motion. Without a voice the reply is on the page when `say` starts. Read once, at wiring, from every capability ([latency-view.md](latency-view.md), "`EffectStart`").
 
 **`view()` is display-ready.** The body owns what its camera shows and what it knows about it, so the frame comes out as the page shows it: RGB, at most `VIEW_MAX_WIDTH` (640) pixels wide (`display_frame`, a whole-number subsample of the BGR image a feed publishes, shared by both bodies), and **mirrored** like a selfie — the person facing the camera sees themselves as in a mirror. Mirroring is display only: what the agent is told keeps the camera's own left and right (the robot's `to your left`). An overlay is drawn by the body before the flip, and any text on it after, so it reads the right way round.
-- **The choice of body.** Which embodiment runs is read from the config, by the loader, before any embodiment exists: the definition `activated.embodiment` names, by its `type` ([configuration.md](configuration.md), "`embodiments`"). The one entry point imports a body's package only then, so a computer-only install never imports the robot SDK ([project.md](project.md), "Extras").
+- **The choice of body.** Which embodiment runs is read from the config, by the loader, before any embodiment exists: the definition `activated.embodiment` names, by its `type`, a class found by entry point ([configuration.md](configuration.md), "`embodiments`"). Only that body's class is loaded, so a computer-only install never imports the robot SDK ([project.md](project.md), "Extras").
 
 ## Testing
 
-`tests/fakes.py` holds a `FakeEmbodiment` that records what the lifecycle asked of it: an `entered`/`exited` flag and an ordered `log` shared with the fake ASR engine (to pin teardown order), an optional injected `mic` (an `AudioSource` fake) and `mic_error`, a scripted `camera` (a feed of frames for the gesture tests), `capabilities` to return (built with `fake_capability(...)`: a voice recording what it `said`, Commands, entries with a `ScriptedProducer` recording its start and stop and handing the test its `deliver`, instructions), `missing` lines, and `raise_on_enter`. The lifecycle tests in `tests/test_system.py` drive `build_system(config, FakeEmbodiment(...))`, then `wire`, then `_start`, against WICA's scripted `fake` provider, and assert ([app.md](app.md), "Testing"):
+`tests/fakes.py` holds a `FakeEmbodiment`, a subclass that records what the lifecycle asked of it: an `entered`/`exited` flag and an ordered `log` shared with the fake ASR engine (to pin teardown order), fake devices in its slots (a microphone over an `AudioSource` fake, with a settable `error`; a camera over a scripted feed of frames for the gesture tests; a speaker recording what was played), `capabilities` to return (built with `fake_capability(...)`: a voice recording what it `said`, Commands, entries with a `ScriptedProducer` recording its start and stop and handing the test its `deliver`, instructions), `missing` lines, and `raise_on_enter`. The lifecycle tests in `tests/app/test_system.py` drive `build_system(config, FakeEmbodiment(...))`, then `_start`, against WICA's scripted `fake` provider, and assert ([app.md](app.md), "Testing"):
 
 - a body's `speech` capability: the scripted `say` reaches its `said` (its `output` is the output Command); without it, the page's text-only `say` is;
 - a body capability's Commands are registered and route back to the fake when the model calls it, and its instructions appear verbatim in the first step's prompt, the body's first, in the order `activated.embodiment.capabilities` gives;
-- `mic` is what the ASR engine was built over, asserted on the **engine's** side: the `hearing` capability builds the engine through its `asr_engine_factory` seam ([asr-bridge.md](asr-bridge.md)), so the fake factory records the `audio_source` it was handed (asserting the fake body's own `mic` would prove nothing); and `mic_error` reaches `bridge.status()["capture_error"]`;
+- the microphone device's source is what the ASR engine was built over, asserted on the **engine's** side: the `hearing` capability builds the engine through its `engine_factory` ([asr-bridge.md](asr-bridge.md)), which the tests' `hearing` type fakes, so the fake factory records the `audio_source` it was handed; and the device's `error` reaches `bridge.status()["capture_error"]`;
 - `raise_on_enter` degrades to a banner line naming `display_name` (kept on `AppSystem.display_name`), no body capability, no `hearing` (the engine factory is never called), no `hand_signs`, and typed text still reaches the agent;
 - a body capability's entries are registered and its producer started once the agent runs: a value it delivers lands in the World, renders in the next step's prompt through its `serialize_fn`, wakes the agent only as its trigger rule says, and shows in the transcript through its `display_fn`; a key it did not declare is dropped; a delivery before start or after teardown is dropped, not raised; an entry the World refuses (a key twice) is a banner line, the rest of the app up; a `start()` that raises leaves the app running; nothing is registered or started without an agent;
 - a capability `activated.embodiment.capabilities` names that the body did not return is skipped, with no second banner line;
 - `missing` lines from `enter` reach `system.missing`;
 - teardown order: `wica.close`, each capability's producer `stop` in the reverse of their start (the body's started first), `embodiment.exit`, then the loop — and `exit` runs even when a step before it raises, including a raise while building the page or wiring (the body is entered before either).
 
-`tests/test_sayable.py` pins the cleaning through `speakable` over `OutputStream`s, each case fed whole, one character at a time and in pieces of four, and always cleaned to the same text: the examples above (ellipsis runs over blank lines, tag fragments) come out as one sayable sentence; a single ellipsis in any form is kept; Markdown links, tags, emphasis, emoji and invisible characters are removed, `°` and accented letters kept; a tag of only punctuation, markup or emoji is `None`; the first words are passed on before the tag closes, and a held `<` or ellipsis run is not.
+`tests/test_voice.py` pins the cleaning through `speakable` over `OutputStream`s, each case fed whole, one character at a time and in pieces of four, and always cleaned to the same text: the examples above (ellipsis runs over blank lines, tag fragments) come out as one sayable sentence; a single ellipsis in any form is kept; Markdown links, tags, emphasis, emoji and invisible characters are removed, `°` and accented letters kept; a tag of only punctuation, markup or emoji is `None`; the first words are passed on before the tag closes, and a held `<` or ellipsis run is not.
+
+`tests/test_embodiment.py` and `tests/test_device.py` pin the base class: the devices, their opening and closing around `connect` and `disconnect`, the default `view()` ([device.md](device.md), "Testing").
 
 Each embodiment's own tests ([computer-embodiment.md](computer-embodiment.md), [reachy-embodiment.md](reachy-embodiment.md)) pin that it satisfies each member's contract against its own fakes; no test builds a real body.
 
 ## Open questions
 
 1. ~~**Per-embodiment UI.**~~ Answered on 2026-11-18 by `view()`: the camera and the body's state as data the shared page places. Motor state, the computer's audio-processing state, would be more lines in its `status`.
-2. **A timeout on `enter`.** The robot's enter can block for the bridge's `daemon.startup_timeout` (45 s) before failing; the app adds no timeout of its own ([reachy-embodiment.md](reachy-embodiment.md)). Whether the protocol should carry one, or leave it to each implementation, is deferred.
+2. **A timeout on `enter`.** The robot's enter can block for the bridge's `daemon.startup_timeout` (45 s) before failing; the app adds no timeout of its own ([reachy-embodiment.md](reachy-embodiment.md)). Whether the class should carry one, or leave it to each body, is deferred.

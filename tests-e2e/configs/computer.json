@@ -11,18 +11,15 @@
     "computer": {
       "type": "computer",
       "config": {
-        "mic": {
+        "microphone": {
           "type": "input-device",
           "device": null
         },
-        "tts": {
-          "module": {
-            "type": "phonon",
-            "voice": "Micah"
-          },
-          "player": {
-            "device": null
-          }
+        "speaker": {
+          "device": null
+        },
+        "camera": {
+          "device": null
         },
         "audio_processing": {
           "echo_cancellation": {
@@ -33,14 +30,20 @@
             "enabled": false,
             "level": 2
           }
-        },
-        "camera": {
-          "device": null
         }
       }
     }
   },
   "capabilities": {
+    "speech": {
+      "type": "speech",
+      "config": {
+        "module": {
+          "type": "phonon",
+          "voice": "Micah"
+        }
+      }
+    },
     "hearing": {
       "type": "hearing",
       "config": {
@@ -67,11 +70,15 @@
   "activated": {
     "embodiment": {
       "name": "computer",
-      "capabilities": [
-        "speech"
-      ]
+      "devices": [
+        "microphone",
+        "speaker",
+        "camera"
+      ],
+      "capabilities": []
     },
     "capabilities": [
+      "speech",
       "hearing",
       "hand_signs"
     ]

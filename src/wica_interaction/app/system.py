@@ -1,0 +1,219 @@
+"""The app's wiring + lifecycle, written against an embodiment and its capabilities.
+
+Stands up the WICA agent around whatever [Embodiment](../embodiment.py) the entry point hands it —
+the computer it runs on, a Reachy Mini — and the [capabilities](../capability.py) the config
+activates, on a [Session](../session.py), the library's assembly: each capability is data, added to the session in
+the order ``activated`` gives (the body's first, then the app's, the page last), which wires it
+without this module knowing what any of them is. The Gradio presentation layer (the page, the
+presenters it owns, the live views) lives in [ui.py](ui.py). See specs/app.md,
+specs/capability.md and specs/session.md.
+
+The composition follows WICA's conversation demo — **build → UI → start → launch → close**:
+
+- ``build_system(config, embodiment)`` — no Gradio: ``Session.from_config``, the library's build
+  (the session and its loop, the embodiment *entered* on it, the capabilities built, the agent,
+  each capability added — its entries, Commands, guards, prompt section, output and effects),
+  then the page's capability.
+- ``build_ui(system)`` — the Gradio page (in [ui.py](ui.py)).
+- ``run_app(description, load)`` — parse ``--config``, ``load`` it, build, then ``_serve`` — UI,
+  start and launch, all inside the one ``try`` whose ``finally`` runs ``_shutdown``.
+
+Each build that can raise on an unset key is caught so the app opens even with credentials missing
+and says what to set.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from wica import Wica
+
+from wica_interaction.app.ui import build_ui
+from wica_interaction.capabilities.hand_signs.capability import HandSignsCapability
+from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
+from wica_interaction.capabilities.hearing.capability import HearingCapability
+from wica_interaction.capabilities.page.capability import PageCapability, TypedText
+from wica_interaction.config import WicaInteractionConfig
+from wica_interaction.embodiment import Embodiment
+from wica_interaction.latency import LatencyCollector, install_tracing
+from wica_interaction.session import Added, Session
+
+if TYPE_CHECKING:
+    from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
+    from wica_interaction.capabilities.hearing.mic import MutableMic
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class AppSystem:
+    """A frozen snapshot of the built system: the resolved components on one app-owned loop.
+
+    Every field is final at construction. ``embodiment`` / ``wica`` are ``None`` when that
+    component failed to build (its reason is captured in ``missing``); the UI still opens and the
+    surviving paths still work — notably typed text, which reaches the agent whenever ``wica`` is
+    running. ``build_system`` *enters* the embodiment and wires each capability as it adds it to the
+    session, but *starts* neither the agent nor any producer (``_serve`` does), so a test can inspect
+    a built-but-not-listening system. ``_shutdown`` is what tears it down."""
+
+    loop: asyncio.AbstractEventLoop | None
+    # The launched embodiment's `display_name` — kept even when its `enter()` raised, so the page
+    # still says which body it was launched for; None only when the config never loaded.
+    display_name: str | None
+    # The body: None when `enter()` raised (its message is in `missing`).
+    embodiment: Embodiment | None
+    wica: Wica | None
+    missing: list[str]
+    # The capabilities added: the body's, then the app's, each in the order `activated` gives; the
+    # page last.
+    capabilities: tuple[Added, ...] = ()
+    # How the transcript labels the capabilities' entries: key → the entry's `display_fn`.
+    input_displays: Mapping[str, Callable[[Any], str]] = field(default_factory=dict)
+    # The latency view's collector (specs/latency-view.md); None without an agent.
+    latency: LatencyCollector | None = None
+    # What the page reads of the app's own capabilities: the `hearing` bridge and the mic the
+    # person can mute (None without `hearing`, the mic also when the engine reads a file), and the
+    # `hand_signs` gesture input.
+    bridge: AsrBridge | None = None
+    mic: MutableMic | None = None
+    gesture: GestureInput | None = None
+    # The typed-text box's producer (the `page` capability's state).
+    typed: TypedText | None = None
+    # The session the system runs on (specs/session.md); None only for a degraded system.
+    session: Session | None = None
+
+    def submit_text(self, text: str) -> None:
+        """The typed-text hatch: writes ``typed_input``, stripped; an empty line is ignored, and a
+        line is dropped while the agent is not running."""
+        if self.typed is not None:
+            self.typed.submit(text)
+
+    @property
+    def output(self) -> Any:
+        """The output Command: the first capability's that carries one."""
+        return self.session.output if self.session is not None else None
+
+
+def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSystem:
+    """Stand up the whole system from *config* and *embodiment* on a ``Session`` — the build step
+    of ``run_app``, minus the UI and starting.
+
+    The build itself is the library's, ``Session.from_config`` (specs/session.md, "A session from
+    a config"): the session owns a fresh event loop, each activated definition is prepared, the
+    embodiment is **entered on the loop** (any exception degrades to *no embodiment*), the
+    capabilities are built in the order ``activated`` gives, the agent is built and each
+    capability is added, which wires it. What the app adds is its own: the latency view's
+    collection, and the page's capability, last.
+    """
+    latency = LatencyCollector()
+    # The latency view's collection, installed before the agent exists so its first spans are
+    # seen.
+    tracing = install_tracing(latency)
+    session = Session.from_config(config, embodiment=embodiment, latency=latency)
+    session.missing.extend(tracing)
+    page = PageCapability(has_output=session.output is not None)
+    session.add(page, section="page")
+
+    hearing = session.find(HearingCapability)
+    hand_signs = session.find(HandSignsCapability)
+    wica = session.wica
+    return AppSystem(
+        loop=session.loop,
+        display_name=embodiment.display_name,
+        embodiment=session.embodiment,
+        wica=wica,
+        missing=session.missing,
+        capabilities=session.capabilities,
+        input_displays=session.entry_labels,
+        latency=latency if wica is not None else None,
+        bridge=hearing.bridge if hearing is not None else None,
+        mic=hearing.mic if hearing is not None else None,
+        gesture=hand_signs.gesture if hand_signs is not None else None,
+        # Never started when the session refused it, so a line typed then is dropped.
+        typed=page.typed,
+        session=session,
+    )
+
+
+def _start(system: AppSystem) -> None:
+    """Start the agent (if built), then each capability's producer, in order: the session's
+    ``start``."""
+    if system.session is not None:
+        system.session.start()
+
+
+def _degraded_system(message: str) -> AppSystem:
+    """A do-nothing system that only carries a banner message (e.g. a config that failed to load)."""
+    return AppSystem(
+        loop=None,
+        display_name=None,
+        embodiment=None,
+        wica=None,
+        missing=[message],
+    )
+
+
+def _shutdown(system: AppSystem) -> None:
+    """Tear the system down: the session's ``close`` — the agent, each producer in reverse order,
+    the body, then the loop, each step isolated and bounded (specs/session.md). Runs on the Gradio
+    thread once ``launch()`` returns, never from the loop."""
+    if system.session is not None:
+        system.session.close()
+
+
+def _serve(system: AppSystem) -> None:
+    """Everything after the build — UI → wire → start → launch — tearing down whatever happens.
+
+    All four sit *inside* the ``try``: ``build_system`` has already entered the embodiment (a robot
+    session, a daemon the bridge spawned), so a raise anywhere from here on — the page failing to
+    build, ``wire`` rejecting a Command name, ``wica.start()`` / a producer's start — must still
+    exit it and stop the loop. The UI owns the presenters, which subscribe to the agent's Events
+    as they are built, so it comes before start; everything is wired before start."""
+    try:
+        page = build_ui(system)
+        _start(system)
+        page.launch()
+    finally:
+        _shutdown(system)
+
+
+def run_app(
+    *, description: str, load: Callable[[str], tuple[WicaInteractionConfig, Embodiment]]
+) -> None:
+    """The whole app, from the command line: the entry point's ``main()`` is one call to this.
+
+    *description* is the argparse description; *load* reads a config path into the shared
+    ``WicaInteractionConfig`` plus the embodiment the file describes, built from that body's own sections
+    (no I/O in its constructor — ``build_system`` enters it). A ``ValueError`` from *load* — a
+    missing, malformed, or wrongly-sectioned file — opens the UI with the message in the banner
+    rather than a traceback.
+    """
+    logging.basicConfig(level=logging.WARNING)
+    logging.getLogger("wica").setLevel(logging.INFO)
+
+    parser = argparse.ArgumentParser(description=description)
+    # Required, with no default: the committed example configs are templates to copy and adapt, not
+    # configs anyone should run unmodified — argparse exits with usage guidance instead of silently
+    # loading one.
+    parser.add_argument(
+        "--config",
+        required=True,
+        help="Path to the composed app config JSON (copy the example config to start).",
+    )
+    args = parser.parse_args()
+
+    try:
+        app_config, embodiment = load(args.config)
+    except ValueError as exc:
+        # A malformed/missing config still opens the UI with an explanation rather than a traceback.
+        system = _degraded_system(str(exc))
+    else:
+        system = build_system(app_config, embodiment)
+    # build → UI → wire → start → launch → close; everything after the build is `_serve`'s, under
+    # the one `finally` that tears the entered body down.
+    _serve(system)

@@ -1,6 +1,6 @@
 """Functional tests for the one config file (specs/configuration.md).
 
-Drives the loader the way the entry point does — ``load_config`` — plus the pieces it is made of:
+Drives the loader the way the entry point does — ``WicaInteractionConfig.from_json_file`` — plus the pieces it is made of:
 ``read_config_file`` (the file rules) and ``config_problems`` (the shape and the rules across its
 parts). A body's own definition is tested with that body (``tests/computer/test_config.py``,
 ``tests/reachy/test_config.py``); each capability type's settings with the type.
@@ -17,16 +17,16 @@ from typing import Any
 import pytest
 from asr_engine.config import ASREngineConfig
 
+from wica_interaction.capabilities.hand_signs.capability import HandSignsConfig
 from wica_interaction.capability import BuildContext, Capability, ParseContext
-from wica_interaction.computer.config import ComputerConfig
 from wica_interaction.config import (
-    AppConfig,
+    WicaInteractionConfig,
     config_problems,
-    load_config,
     read_config_file,
 )
-from wica_interaction.hand_signs import HandSignsConfig
-from wica_interaction.reachy.config import ReachyConfig
+from wica_interaction.embodiments.computer.config import ComputerConfig
+from wica_interaction.embodiments.reachy.config import ReachyConfig
+from wica_interaction.registry import Registry
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -60,18 +60,22 @@ def _computer_file() -> dict:
             "laptop": {
                 "type": "computer",
                 "config": {
-                    "mic": {"type": "input-device", "device": None},
-                    "tts": {"module": {"type": "elevenlabs"}},
+                    "microphone": {"type": "input-device", "device": None},
                 },
             }
         },
         "capabilities": {
+            "speech": {"type": "speech", "config": {"module": {"type": "elevenlabs"}}},
             "hearing": {"type": "hearing", "config": _hearing()},
             "hand_signs": {"type": "hand_signs", "config": {"fps": 20}},
         },
         "activated": {
-            "embodiment": {"name": "laptop", "capabilities": ["speech"]},
-            "capabilities": ["hearing", "hand_signs"],
+            "embodiment": {
+                "name": "laptop",
+                "devices": ["microphone", "speaker", "camera"],
+                "capabilities": [],
+            },
+            "capabilities": ["speech", "hearing", "hand_signs"],
         },
     }
 
@@ -87,7 +91,11 @@ def _robot_file() -> dict:
         },
         "capabilities": {"hearing": {"type": "hearing", "config": _hearing()}},
         "activated": {
-            "embodiment": {"name": "reachy", "capabilities": ["speech"]},
+            "embodiment": {
+                "name": "reachy",
+                "devices": ["microphone", "camera"],
+                "capabilities": ["speech"],
+            },
             "capabilities": ["hearing"],
         },
     }
@@ -99,8 +107,50 @@ def _write(tmp_path: Path, config: dict, name: str = "app.json") -> str:
     return str(path)
 
 
-def _load(tmp_path: Path, config: dict, **kwargs: Any) -> AppConfig:
-    return load_config(_write(tmp_path, config), **kwargs)
+def _load(tmp_path: Path, config: dict, **kwargs: Any) -> WicaInteractionConfig:
+    return WicaInteractionConfig.from_json_file(_write(tmp_path, config), **kwargs)
+
+
+# --- The three loaders -------------------------------------------------------------------------
+
+
+def test_the_three_loaders_build_the_same_config(tmp_path: Path) -> None:
+    """From a file, from its text and from its parsed document, the same config, relative paths
+    resolved against the file's directory or the given ``base_dir`` (specs/configuration.md,
+    "Loading")."""
+    document = {**_computer_file(), "persona_file": "prompts/host.md"}
+    path = _write(tmp_path, document)
+    from_file = WicaInteractionConfig.from_json_file(path)
+    from_text = WicaInteractionConfig.from_json(
+        json.dumps(document), base_dir=str(tmp_path)
+    )
+    from_data = WicaInteractionConfig.from_dict(document, base_dir=str(tmp_path))
+    for loaded in (from_text, from_data):
+        assert loaded.persona_file == from_file.persona_file
+        assert loaded.body == from_file.body
+        assert loaded.wica == from_file.wica
+        assert [d.name for d in loaded.capabilities] == [
+            d.name for d in from_file.capabilities
+        ]
+    assert from_file.persona_file == str(tmp_path / "prompts" / "host.md")
+
+
+def test_a_section_of_a_hosts_file_names_its_source(tmp_path: Path) -> None:
+    """A host holding this config under a section of its own loads that section with
+    ``from_dict``; a problem names the source it gives."""
+    document = {
+        "game": {"rounds": 3},
+        "wica_interaction": {"wica": _agent(), "extra": 1},
+    }
+    with pytest.raises(ValueError, match=r"'host\.json: wica_interaction'.*extra"):
+        WicaInteractionConfig.from_dict(
+            document["wica_interaction"], source="host.json: wica_interaction"
+        )
+
+
+def test_from_json_refuses_a_key_written_twice() -> None:
+    with pytest.raises(ValueError, match="'<config>'"):
+        WicaInteractionConfig.from_json('{"wica": {}, "wica": {}}')
 
 
 # --- The file -------------------------------------------------------------------------------------
@@ -145,33 +195,37 @@ def test_a_computer_file_loads_its_body_and_capabilities_in_activated_order(
 
     assert cfg.wica.agent.provider == "anthropic"
     assert isinstance(cfg.body, ComputerConfig) and cfg.body.name == "laptop"
-    assert cfg.body.tts_engine is not None
-    # `speech` is the body's, from its catalogue; the definitions are the app's.
-    assert cfg.body.capabilities == ("speech",)
+    # The computer provides devices only: every capability is a definition.
+    assert cfg.body.capabilities == () and cfg.set_aside == ()
+    assert list(cfg.body.slots) == ["microphone", "speaker", "camera"]
     assert [(d.name, d.type.type_name) for d in cfg.capabilities] == [
+        ("speech", "speech"),
         ("hearing", "hearing"),
         ("hand_signs", "hand_signs"),
     ]
-    hearing, hand_signs = (d.settings for d in cfg.capabilities)
+    speech, hearing, hand_signs = (d.settings for d in cfg.capabilities)
+    assert speech.module["type"] == "elevenlabs"
     assert isinstance(hearing, ASREngineConfig)
     assert hearing.dictation_default_segmentation_mode == "timeout"
-    # The recognizer's microphone is the body's, added from its `mic`.
-    assert hearing.audio_source.type == "input-device"
     assert hand_signs == HandSignsConfig(fps=20.0)
 
 
-def test_a_robot_file_gives_the_recognizer_the_robots_own_mic(tmp_path: Path) -> None:
+def test_a_robot_file_loads_its_body_and_its_slots(tmp_path: Path) -> None:
     cfg = _load(tmp_path, _robot_file())
     assert isinstance(cfg.body, ReachyConfig)
     assert cfg.body.reachy.backend == "fake"
+    # The robot's own microphone and camera, and no speaker: its bridge speaks by itself.
+    assert list(cfg.body.slots) == ["microphone", "camera"]
     (hearing,) = cfg.capabilities
-    assert hearing.settings.audio_source.type == "custom"
+    assert hearing.name == "hearing"
 
 
 def test_wica_alone_is_the_computer_with_nothing_activated(tmp_path: Path) -> None:
     cfg = _load(tmp_path, {"wica": _agent()})
     assert isinstance(cfg.body, ComputerConfig)
-    assert cfg.body.tts_engine is None  # no voice: the page shows the replies
+    # Nothing activated: no device, no capability. The page shows the replies of an agent you
+    # type to.
+    assert list(cfg.body.slots) == []
     assert cfg.body.capabilities == () and cfg.capabilities == ()
 
 
@@ -231,9 +285,16 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
     "template", ["config.computer.example.json", "config.reachy.example.json"]
 )
 def test_each_committed_template_loads(template: str) -> None:
-    cfg = load_config(str(REPO / template))
-    # Each template activates every capability of its body, and the app's two.
-    assert cfg.body.capabilities and len(cfg.capabilities) == 2
+    cfg = WicaInteractionConfig.from_json_file(str(REPO / template))
+    # Each template activates every capability of its body (the computer has none, and defines
+    # its voice), and `hearing` and `hand_signs`.
+    catalogue = {
+        "config.computer.example.json": (),
+        "config.reachy.example.json": ("speech", "robot_control", "people", "tracking"),
+    }
+    assert cfg.body.capabilities == catalogue[template]
+    assert {"hearing", "hand_signs"} <= {d.name for d in cfg.capabilities}
+    assert cfg.body.capabilities or "speech" in {d.name for d in cfg.capabilities}
 
 
 def test_several_definitions_of_one_type_may_wait_unactivated(tmp_path: Path) -> None:
@@ -245,7 +306,7 @@ def test_several_definitions_of_one_type_may_wait_unactivated(tmp_path: Path) ->
         "config": {"module": "not even valid"},
     }
     cfg = _load(tmp_path, config)
-    assert [d.name for d in cfg.capabilities] == ["hearing", "hand_signs"]
+    assert [d.name for d in cfg.capabilities] == ["speech", "hearing", "hand_signs"]
 
     config["capabilities"]["hearing_cloud"]["config"] = _hearing()
     config["activated"]["capabilities"] = ["hearing_cloud"]
@@ -321,16 +382,12 @@ def _body(config: dict) -> dict:
             "names 'hearing' twice",
         ),
         (
-            lambda c: _body(c)["capabilities"].append("speech"),
-            "'activated.embodiment.capabilities' names 'speech' twice",
-        ),
-        (
             lambda c: _body(c)["capabilities"].append("people"),
             "provides no 'people' capability",
         ),
         (
             lambda c: c["activated"]["capabilities"].append("speech"),
-            "names 'speech', which 'capabilities' does not define",
+            "names 'speech' twice",
         ),
         (
             lambda c: c["capabilities"].update(page={"type": "page"}),
@@ -381,26 +438,102 @@ def test_one_definition_of_a_type_is_activated_at_a_time() -> None:
     )
 
 
-def test_a_body_capability_and_a_definition_may_share_a_name(tmp_path: Path) -> None:
-    """The body's `speech` and a definition named `speech` never meet: `activated` says whose
-    each is."""
-    config = _computer_file()
-    config["capabilities"]["speech"] = config["capabilities"].pop("hearing")
-    config["activated"]["capabilities"] = ["speech", "hand_signs"]
+def test_a_definition_of_a_body_capabilitys_type_is_set_aside(tmp_path: Path) -> None:
+    """One capability of a type is active, and the body's own wins: a `speech` definition
+    activated next to the robot's own `speech` is checked, not built, and not held against the
+    robot for the speaker it lacks (specs/device.md, "What is active")."""
+    config = _robot_file()
+    config["capabilities"]["speech"] = {
+        "type": "speech",
+        "config": {"module": {"type": "phonon"}},
+    }
+    config["activated"]["capabilities"] = ["speech", "hearing"]
     cfg = _load(tmp_path, config)
     assert cfg.body.capabilities == ("speech",)
-    first = cfg.capabilities[0]
-    assert (first.name, first.type.type_name) == ("speech", "hearing")
+    assert cfg.set_aside == ("speech",)
+    assert [d.name for d in cfg.capabilities] == ["hearing"]
+
+    # Set aside, it is still checked.
+    config["capabilities"]["speech"]["config"]["player"] = {"device": "x"}
+    with pytest.raises(ValueError, match="the speaker is the body's"):
+        _load(tmp_path, config)
 
 
-def test_audio_processing_needs_hearing_activated() -> None:
+def test_a_capability_needs_its_slot_filled(tmp_path: Path) -> None:
+    """A capability cannot run without its hardware: a need the body does not fill refuses the
+    file, a device turned off included (specs/device.md, "Needs")."""
+    config = _computer_file()
+    config["activated"]["embodiment"]["devices"] = ["microphone", "speaker"]
+    with pytest.raises(
+        ValueError,
+        match="capability 'hand_signs' needs a camera; embodiment 'laptop' fills no such slot",
+    ):
+        _load(tmp_path, config)
+
+    # The robot fills no speaker: a defined voice cannot run in it without the robot's own.
+    robot = _robot_file()
+    robot["capabilities"]["speech"] = {
+        "type": "speech",
+        "config": {"module": {"type": "phonon"}},
+    }
+    robot["activated"] = {
+        "embodiment": {
+            "name": "reachy",
+            "devices": ["microphone", "camera"],
+            "capabilities": [],
+        },
+        "capabilities": ["speech", "hearing"],
+    }
+    with pytest.raises(ValueError, match="capability 'speech' needs a speaker"):
+        _load(tmp_path, robot)
+
+
+def test_a_device_the_body_does_not_have_or_named_twice_is_refused() -> None:
+    """The body's devices are activated like its capabilities: from what its type has, once."""
+    config = _robot_file()
+    config["activated"]["embodiment"]["devices"] = ["microphone", "speaker"]
+    assert any(
+        "embodiment 'reachy' has no 'speaker' device (a reachy has 'microphone', 'camera')"
+        in p
+        for p in config_problems(config)
+    )
+    config["activated"]["embodiment"]["devices"] = ["camera", "camera"]
+    assert any(
+        "'activated.embodiment.devices' names 'camera' twice" in p
+        for p in config_problems(config)
+    )
+
+
+def test_a_device_not_activated_fills_no_slot(tmp_path: Path) -> None:
+    """Absent means none, as for the capabilities."""
+    config = _computer_file()
+    del config["activated"]["embodiment"]["devices"]
+    config["activated"]["capabilities"] = []
+    cfg = _load(tmp_path, config)
+    assert list(cfg.body.slots) == []
+    assert cfg.embodiment().devices == {}
+
+
+def test_a_body_capability_named_twice_is_refused() -> None:
+    config = _robot_file()
+    config["activated"]["embodiment"]["capabilities"].append("speech")
+    assert any(
+        "'activated.embodiment.capabilities' names 'speech' twice" in p
+        for p in config_problems(config)
+    )
+
+
+def test_audio_processing_without_hearing_is_no_longer_refused() -> None:
+    """A microphone nobody reads is never started: the rule that tied the processing to `hearing`
+    is gone."""
+
     def change(config: dict) -> None:
         config["embodiments"]["laptop"]["config"]["audio_processing"] = {
             "noise_suppression": {"enabled": True}
         }
         config["activated"]["capabilities"].remove("hearing")
 
-    assert any("needs a 'hearing' capability activated" in p for p in _broken(change))
+    assert _broken(change) == []
 
 
 def test_tracking_needs_people_activated() -> None:
@@ -431,23 +564,29 @@ def test_config_problems_names_every_broken_rule() -> None:
 # --- Capability types --------------------------------------------------------------------------------
 
 
-class _Recorder:
-    """A capability type that records what its `parse` saw."""
+def _recorder(
+    raise_with: Exception | None = None,
+) -> tuple[type[Capability], list[tuple[Mapping[str, Any], ParseContext]]]:
+    """A capability type that records what its `parse` saw, and the list it records into."""
+    seen: list[tuple[Mapping[str, Any], ParseContext]] = []
 
-    type_name = "recorder"
+    class _Recorder(Capability):
+        type_name = "recorder"
 
-    def __init__(self, raise_with: Exception | None = None) -> None:
-        self.seen: list[tuple[Mapping[str, Any], ParseContext]] = []
-        self._raise = raise_with
+        @classmethod
+        def parse(cls, settings: Mapping[str, Any], context: ParseContext) -> Any:
+            seen.append((settings, context))
+            if raise_with is not None:
+                raise raise_with
+            return dict(settings)
 
-    def parse(self, settings: Mapping[str, Any], context: ParseContext) -> Any:
-        self.seen.append((settings, context))
-        if self._raise is not None:
-            raise self._raise
-        return dict(settings)
+        @classmethod
+        def from_definition(
+            cls, name: str, settings: Any, context: BuildContext
+        ) -> _Recorder:
+            return cls(name, "records")
 
-    def build(self, name: str, settings: Any, context: BuildContext) -> Capability:
-        return Capability(name, "records")
+    return _Recorder, seen
 
 
 def _with_recorder(name: str = "notes", definition: dict | None = None) -> dict:
@@ -460,14 +599,17 @@ def _with_recorder(name: str = "notes", definition: dict | None = None) -> dict:
     return config
 
 
-def test_a_type_parses_its_settings_and_sees_the_body(tmp_path: Path) -> None:
-    from wica_interaction.capability import load_types
+def _registry_with(recorder: type[Capability]) -> Registry:
+    """What is installed, plus a scripted class added from code under the name `recorder`."""
+    registry = Registry.installed()
+    registry.add_capability(recorder, name="recorder")
+    return registry
 
-    recorder = _Recorder()
-    cfg = _load(
-        tmp_path, _with_recorder(), types={**load_types(), "recorder": recorder}
-    )
-    ((settings, context),) = recorder.seen
+
+def test_a_type_parses_its_settings_and_sees_the_body(tmp_path: Path) -> None:
+    recorder, seen = _recorder()
+    cfg = _load(tmp_path, _with_recorder(), registry=_registry_with(recorder))
+    ((settings, context),) = seen
     assert settings == {"level": 2}  # the definition's `config`, nothing else
     assert context.body.name == "laptop"
     assert [d.name for d in cfg.capabilities][-1] == "notes"
@@ -483,19 +625,9 @@ def test_an_unknown_type_names_the_installed_ones(tmp_path: Path) -> None:
 def test_a_type_raising_something_else_is_a_value_error_naming_it(
     tmp_path: Path,
 ) -> None:
-    from wica_interaction.capability import load_types
-
-    types = {**load_types(), "recorder": _Recorder(KeyError("level"))}
+    registry = _registry_with(_recorder(KeyError("level"))[0])
     with pytest.raises(ValueError, match="capability 'notes'"):
-        _load(tmp_path, _with_recorder(), types=types)
-
-
-def test_the_apps_own_types_are_found_by_entry_point() -> None:
-    from wica_interaction.capability import load_types
-
-    types = load_types()
-    assert {"hearing", "hand_signs"} <= set(types)
-    assert types["hearing"].type_name == "hearing"
+        _load(tmp_path, _with_recorder(), registry=registry)
 
 
 # --- A body's package is imported only for its own file ----------------------------------------------
@@ -504,8 +636,11 @@ def test_the_apps_own_types_are_found_by_entry_point() -> None:
 def test_a_body_whose_extra_is_missing_is_a_value_error_naming_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(sys.modules, "wica_interaction.reachy.config", None)
-    with pytest.raises(ValueError, match=r"install wica-interaction\[reachy\]"):
+    monkeypatch.setitem(sys.modules, "wica_interaction.embodiments.reachy", None)
+    with pytest.raises(
+        ValueError,
+        match=r"the reachy embodiment needs the 'reachy' extra \(install wica-interaction\[reachy\]\)",
+    ):
         _load(tmp_path, _robot_file())
     # A computer file never touches it.
     assert isinstance(_load(tmp_path, _computer_file()).body, ComputerConfig)
