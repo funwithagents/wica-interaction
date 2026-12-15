@@ -11,7 +11,7 @@ tests:
 
 # Configuration
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -138,7 +138,7 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
 One definition, the body. Its `type` names an **embodiment type**: an `Embodiment` subclass found by entry point, group `wica_interaction.embodiments` ([device.md](device.md), "Bodies a config can define"). The app declares its own two, `computer` and `reachy`; a package installed next to it adds one without the app naming it.
 
 - **An embodiment type is a fixed object with a catalogue of capabilities** (`provides`): what the body can give the agent. The file never defines them; it says which are on, in `activated`. A future tool lists the catalogue as soon as a type is picked; today the templates activate it whole, and an error naming a capability the body does not provide lists the ones it does.
-- **The `config` is the body's own config**: its devices and, for the robot, its driver's document, whole. Everything a capability of the catalogue needs is in it (the robot's voice in the bridge's `tts`), so the body's capabilities take no settings of their own.
+- **The `config` is the body's own config**: its devices and, for the robot, its driver's document, whole. Everything a capability of the catalogue needs is in it (the robot's voice in the bridge's `tts`), so the body's capabilities take no settings of their own. A capability another package writes for this body type is not in the catalogue: it is a definition under `capabilities`, which the app adds to the body once built ([capability.md](capability.md), "Capabilities bound to a body").
 - **One field question places a field: does it change when the agent changes body?** If yes, it is in the body's config: the microphone, the speaker, the camera, the echo canceller. The voice's engine does not, so it is a capability's.
 - **A body's class is loaded only for a file that defines that body.** `embodiments/reachy/embodiment.py` imports `reachy_mini_bridge`; `config.py` imports neither body. When loading the class fails, the loader raises a `ValueError` saying which extra to install when the entry names one (`the reachy body needs the 'reachy' extra (install wica-interaction[reachy])`, then the import error).
 - **The body's class parses its config**: `parse(name, config, *, devices, capabilities, path)`, with `devices` and `capabilities` the activated ones, in order. It refuses an activated capability its config cannot serve (the robot's `speech` with no `tts`), and the body config carries the activated names (`body.capabilities`) and the slots the body will fill, with their kinds (`body.slots`).
@@ -209,6 +209,7 @@ A file breaking one is refused by the loader, with a message naming what is wron
 | `page` is not defined | The app builds it always |
 | the robot's `tracking` needs `people` activated | The head follows the people the detector sees |
 | a body's activated capability its config cannot serve (the robot's `speech` with no `tts`, its `people` with face detection off or no detector) | Refused by the body's class, naming the field to set |
+| an activated definition whose class is written for a body type (`embodiment`) is for the activated body's type | It reads that body and is added to it ([device.md](device.md), "What is active"); checked before the definition is parsed |
 | every slot an activated definition needs is one the body fills, with a device of that kind | A capability cannot run without its hardware ([device.md](device.md), "Needs") |
 | a definition whose type is a capability the body's own list activates is set aside, not refused | One capability of a type is active, and the body's own wins ([device.md](device.md), "What is active") |
 | a `type` that no installed capability class or body class provides | refused, naming the installed ones |
