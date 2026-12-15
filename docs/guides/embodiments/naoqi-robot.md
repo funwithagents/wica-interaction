@@ -1,6 +1,6 @@
 # The Nao and Pepper embodiment
 
-The agent in a Nao or a Pepper, the humanoid robots that run Aldebaran's NAOqi: it speaks in the robot's own voice, listens through its microphone, sees through its top camera, wakes its motors, stands, sits (a Nao only) and plays what the robot has installed, and is told about the people in front of it and a touch on its head, all through [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge). It runs as `wica-interaction-naoqi --config <file>`. The design, with its rationale, is in [specs/naoqi-embodiment.md](../../specs/naoqi-embodiment.md).
+The agent in a Nao or a Pepper, the humanoid robots that run Aldebaran's NAOqi: it speaks in the robot's own voice, listens through its microphone, sees through its top camera, wakes its motors, stands, sits (a Nao only) and plays what the robot has installed, and is told about the people in front of it and a touch on its head, all through [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge). It runs as `wica-interaction-naoqi --config <file>`. The design, with its rationale, is in [specs/naoqi-embodiment.md](../../../specs/naoqi-embodiment.md).
 
 > **Status.** Run on naoqi-sim, on macOS (Apple silicon) and in CI on Linux: a Nao on NAOqi 2.1 and 2.8, a Pepper on NAOqi 2.5. **Not yet run on a physical robot**: the bridge itself is verified on a Nao v5 (NAOqi 2.1.4.13) and a Pepper 1.8a (NAOqi 2.5.10.7), this app on top of it is not. If you try, an issue saying what happened is the most useful thing you can send.
 
@@ -8,7 +8,7 @@ The agent in a Nao or a Pepper, the humanoid robots that run Aldebaran's NAOqi: 
 
 **One embodiment for both robots.** The same command, config file and persona drive a Nao and a Pepper: the app asks the robot which one it is when the session starts, and follows the answer. Nothing in the config names the model. [A Pepper](#a-pepper) below says what differs.
 
-One `NaoqiBridge` session backs everything: the voice, the microphone stream, the camera feed, the action commands and what the robot perceives. In the config file the robot is the `naoqi` definition under `embodiments`: its `config` holds the bridge's own config under `bridge`, and two small blocks of the body's, `voice` and `microphone` ([reference](../reference/configuration.md#naoqi-the-nao-and-the-pepper)). What of the robot is on is listed under `activated.embodiment`: its devices (`microphone`, `camera`) and its capabilities (`speech`, `robot_control`, `people`, `tracking`, `touch`); `hearing` and `hand_signs`, defined next to it, run over its microphone and its camera.
+One `NaoqiBridge` session backs everything: the voice, the microphone stream, the camera feed, the action commands and what the robot perceives. In the config file the robot is the `naoqi` definition under `embodiments`: its `config` holds the bridge's own config under `bridge`, and two small blocks of the body's, `voice` and `microphone` ([reference](../../reference/configuration.md#naoqi-the-nao-and-the-pepper)). What of the robot is on is listed under `activated.embodiment`: its devices (`microphone`, `camera`) and its capabilities (`speech`, `robot_control`, `people`, `tracking`, `touch`); `hearing` and `hand_signs`, defined next to it, run over its microphone and its camera.
 
 Install it with the `naoqi` extra and the providers your config selects:
 
@@ -20,7 +20,7 @@ No voice extra: the voice is the robot's.
 
 ## A robot on the network
 
-Copy [config.naoqi.example.json](../../config.naoqi.example.json), set `robot.ip`, in the body's `bridge` block, to the robot's address (it says it when you press its chest button), and run:
+Copy [config.naoqi.example.json](../../../config.naoqi.example.json), set `robot.ip`, in the body's `bridge` block, to the robot's address (it says it when you press its chest button), and run:
 
 ```
 uv run wica-interaction --config config.naoqi.local.json
@@ -70,7 +70,7 @@ The voice is NAOqi's own text-to-speech, in the language `voice.language` names.
 
 A Nao's microphones hear its own loudspeakers, and nothing on the robot cancels that echo. So **while the robot speaks, the recognizer is fed silence**, until half a second after its last word (`microphone.resume_after_s`). What you say meanwhile is lost: wait for it to finish, or interrupt it another way:
 
-- show the `stop` hand sign ([hand-signs.md](hand-signs.md)), with `hand_signs` on;
+- show the `stop` hand sign ([hand-signs.md](../hand-signs.md)), with `hand_signs` on;
 - touch its head.
 
 `microphone.while_speaking: true` keeps the recognizer listening, for a robot whose voice is muted. With a voice it can hear, the robot answers itself.
@@ -86,7 +86,7 @@ A Nao's microphones hear its own loudspeakers, and nothing on the robot cancels 
 | `set_eyes_color(color)` | the colour of the eyes; needs no motors |
 | `start_tracking(person)`, `stop_tracking` | follow a person with the head, with `tracking` (which needs `people`) |
 
-What a robot can play is read from it when the session starts and given to the model by name, in each command's description and in `robot_control`'s section of the persona. A command asked with the motors off answers `Can't do that: the motors are off. Call wake_up first.`, which the agent acts on; the app never wakes the robot by itself. The full list, with what the model reads, is in [reference/agent.md](../reference/agent.md#the-commands).
+What a robot can play is read from it when the session starts and given to the model by name, in each command's description and in `robot_control`'s section of the persona. A command asked with the motors off answers `Can't do that: the motors are off. Call wake_up first.`, which the agent acts on; the app never wakes the robot by itself. The full list, with what the model reads, is in [reference/agent.md](../../reference/agent.md#the-commands).
 
 ## A Pepper
 

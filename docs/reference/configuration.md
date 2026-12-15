@@ -159,7 +159,7 @@ Computer only, optional: absent means the system's default output device. Where 
 }
 ```
 
-Computer only, optional: absent means both features off; the template turns echo cancellation on and spells out noise suppression, off. One WebRTC processor cleans the microphone before the speech recognizer hears it ([guides/computer.md](../guides/computer.md#echo-cancellation)); the `audio-processing` extra. Echo cancellation needs both the microphone and the speaker activated; without either it does nothing. The app owns this schema.
+Computer only, optional: absent means both features off; the template turns echo cancellation on and spells out noise suppression, off. One WebRTC processor cleans the microphone before the speech recognizer hears it ([../guides/embodiments/computer.md](../guides/embodiments/computer.md#echo-cancellation)); the `audio-processing` extra. Echo cancellation needs both the microphone and the speaker activated; without either it does nothing. The app owns this schema.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -242,7 +242,7 @@ Computer only, optional: absent means device `0`. What `hand_signs` reads when i
 }
 ```
 
-The robot's `config` is a reachy-mini-bridge config, **whole and untouched**: the app hands it to the bridge as written, so the bridge's [configuration reference](https://github.com/funwithagents/reachy-mini-bridge/blob/main/docs/reference/configuration.md) documents every field with its default, and a bridge config you already have works here. The template keeps to the fields that matter here and leaves the rest at their defaults. What each block means for this app ([guides/reachy-mini.md](../guides/reachy-mini.md)):
+The robot's `config` is a reachy-mini-bridge config, **whole and untouched**: the app hands it to the bridge as written, so the bridge's [configuration reference](https://github.com/funwithagents/reachy-mini-bridge/blob/main/docs/reference/configuration.md) documents every field with its default, and a bridge config you already have works here. The template keeps to the fields that matter here and leaves the rest at their defaults. What each block means for this app ([../guides/embodiments/reachy-mini.md](../guides/embodiments/reachy-mini.md)):
 
 | Block | What it does here |
 |---|---|
@@ -276,13 +276,13 @@ Absent, the `config` means the `real` backend with the bridge's defaults. It has
 }
 ```
 
-The robot's devices are its own microphone and camera, on when `activated.embodiment.devices` lists them. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the bridge's config sets ([guides/reachy-mini.md](../guides/reachy-mini.md)):
+The robot's devices are its own microphone and camera, on when `activated.embodiment.devices` lists them. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the bridge's config sets ([../guides/embodiments/reachy-mini.md](../guides/embodiments/reachy-mini.md)):
 
 | Capability | Needs in the bridge's config | What the agent gets |
 |---|---|---|
 | `speech` | `tts` | the robot's own voice, out of its speaker, and how to speak |
 | `robot_control` | nothing | `play_emotion` (the names listed in its section of the persona), `get_motors_state`, `set_motors_state`, and how to move |
-| `people` | `face_detection` with a `detector` and `enabled: true` | who arrives and leaves, who is present, who is very close, whom the head follows ([guides/reachy-mini.md](../guides/reachy-mini.md#the-people-in-front-of-the-robot)) |
+| `people` | `face_detection` with a `detector` and `enabled: true` | who arrives and leaves, who is present, who is very close, whom the head follows ([../guides/embodiments/reachy-mini.md](../guides/embodiments/reachy-mini.md#the-people-in-front-of-the-robot)) |
 | `tracking` | `people` activated; the posture in `motion.tracking` | `start_tracking`, `stop_tracking`, and when to follow someone |
 
 An activated capability its config cannot serve is refused, naming the field to set. The reverse is allowed: face detection running with `people` off still boxes the faces on the page, and the agent is told nothing of them.
@@ -339,10 +339,10 @@ Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoq
 
 | Field | What it does here |
 |---|---|
-| `bridge.backend` | `"real"` (a Nao or a Pepper at `robot.ip`; which one is read from the robot), `"sim"` (naoqi-sim, with the `naoqi-sim` extra: [../guides/naoqi-robot.md](../guides/naoqi-robot.md#the-simulator)) or `"fake"` (the default: an offline stand-in, no robot) |
+| `bridge.backend` | `"real"` (a Nao or a Pepper at `robot.ip`; which one is read from the robot), `"sim"` (naoqi-sim, with the `naoqi-sim` extra: [../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md#the-simulator)) or `"fake"` (the default: an offline stand-in, no robot) |
 | `bridge.streams.audio` | the robot's microphone: `enabled` must be `true` for the `microphone` device to be activated; `channel` picks `front`, `rear`, `left` or `right` |
 | `bridge.streams.cameras.top` | the robot's top camera: `enabled` must be `true` for the `camera` device to be activated; `resolution` and `fps` are yours (`qvga` unless the robot is wired) |
-| `bridge.perception.people.enabled` | whether the robot sees people: must be `true` for `people` to be activated ([../guides/naoqi-robot.md](../guides/naoqi-robot.md#the-people-in-front-of-the-robot)) |
+| `bridge.perception.people.enabled` | whether the robot sees people: must be `true` for `people` to be activated ([../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md#the-people-in-front-of-the-robot)) |
 | `bridge.awareness` | how the head follows when the agent starts tracking: `engagement_mode` for "whoever draws your attention", `tracking_mode` for both. `enabled: true` starts it with the session instead of leaving it to the agent |
 
 The other two are the body's own:
@@ -376,7 +376,7 @@ Absent, the `config` means the offline `fake` backend with nothing streaming, so
 }
 ```
 
-The robot's devices are its own microphone and its top camera, on when `activated.embodiment.devices` lists them. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the body's config sets ([guides/naoqi-robot.md](../guides/naoqi-robot.md)):
+The robot's devices are its own microphone and its top camera, on when `activated.embodiment.devices` lists them. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the body's config sets ([../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md)):
 
 | Capability | Needs in the body's config | What the agent gets |
 |---|---|---|
@@ -408,7 +408,7 @@ A voice, played through the body's speaker. Its `config` is a tts-engine engine 
 
 **The robot speaks with a voice of its own**, the `speech` of its catalogue, built by its bridge from the `tts` of its config and played out of the robot's speaker. A `speech` defined here cannot run in the robot yet: it has no speaker a voice can be handed to. If a file activates both, the robot's own is the one that runs.
 
-**Activate no `speech` and the agent has no voice**, on either body: you still talk to it, and its replies show on the page instead of being spoken ([the computer without a voice](../guides/computer.md#without-a-voice)). The same happens, with a banner line saying why, when the voice cannot be built (its key unset, its extra not installed).
+**Activate no `speech` and the agent has no voice**, on either body: you still talk to it, and its replies show on the page instead of being spoken ([the computer without a voice](../guides/embodiments/computer.md#without-a-voice)). The same happens, with a banner line saying why, when the voice cannot be built (its key unset, its extra not installed).
 
 ### `hearing`: speech in
 

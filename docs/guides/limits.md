@@ -12,7 +12,7 @@ Because inputs are transient ([../reference/agent.md](../reference/agent.md#inpu
 
 ## No barge-in
 
-Two things are often meant by barge-in. **Echo** is handled, per body: the robot's XVF3800 cancels the robot's own voice in firmware, the computer's echo canceller subtracts the voice's playback from the mic ([computer.md](computer.md#echo-cancellation)). So the agent does not answer itself, short of the bursts the computer's canceller can still let through ([troubleshooting.md](troubleshooting.md#the-agent-hears-itself)).
+Two things are often meant by barge-in. **Echo** is handled, per body: the robot's XVF3800 cancels the robot's own voice in firmware, the computer's echo canceller subtracts the voice's playback from the mic ([embodiments/computer.md](embodiments/computer.md#echo-cancellation)). So the agent does not answer itself, short of the bursts the computer's canceller can still let through ([troubleshooting.md](troubleshooting.md#the-agent-hears-itself)).
 
 **Talking over the agent** is handled only as a reaction. Speech that closes while `say` is playing starts a new step with the running `say` visible in the World. If the model answers out loud, its new `<say>` cuts off the one still playing: one voice at a time, enforced by WICA. If it does not answer (`<noop/>`), or only acts, the first keeps playing. An explicit stop works too: the `stop` hand sign, or a spoken "stop", wakes the agent, which cancels the running Command with `cancel_command` and confirms in the next turn, as the persona and the hand-sign section instruct ([hand-signs.md](hand-signs.md)). Either way the cut comes after a reaction's latency, not the moment the person starts talking.
 
