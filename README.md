@@ -126,9 +126,8 @@ class DoorEmbodiment(Embodiment):
     def __init__(self) -> None:
         super().__init__("front door")
         self.add_device("bell", ButtonDevice())  # a kind of device of your own
-        self.add_device(
-            "microphone", IntercomMicrophone()
-        )  # a MicrophoneDevice: `hearing` runs over it
+        # A MicrophoneDevice: the shipped `hearing` runs over it.
+        self.add_device("microphone", IntercomMicrophone())
 
     async def connect(self) -> None: ...  # start your hardware
 ```
