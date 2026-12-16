@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WICA Interaction: one reaction, end to end</title>
+<link rel="stylesheet" href="diagram.css">
+<script src="diagram.js"></script>
+<script>
+const participants = [
+  {name: "A person", kind: "plain"},
+  {name: "microphone", kind: "device"},
+  {name: "hearing", kind: "cap"},
+  {name: "the World", kind: "entry"},
+  {name: "the model", kind: "model"},
+  {name: "robot_control", kind: "cap"},
+  {name: "speech", kind: "cap"},
+  {name: "the robot", kind: "hardware"},
+];
+const steps = [
+  {from: 0, to: 1, text: "“Show me you are happy”"},
+  {from: 1, to: 2, text: "audio"},
+  {over: 2, note: "the words show on the page as they come; the agent is not woken yet"},
+  {from: 2, to: 3, text: "<code>speech_input</code>, once the sentence ends"},
+  {from: 3, to: 4, text: "the change wakes the model"},
+  {from: 4, to: 5, text: "<code>play_emotion</code>"},
+  {from: 5, to: 7, text: "the move plays"},
+  {from: 5, to: 3, text: "the Command completes"},
+  {from: 3, to: 4, text: "the completion wakes it again"},
+  {from: 4, to: 6, text: "<code>say</code>"},
+  {from: 6, to: 7, text: "the voice"},
+  {from: 7, to: 0, text: "the person sees the move, then hears the reply"},
+];
+</script>
+<script src="sequence.js"></script>
+<style>body { width: 1400px; padding: 28px 30px 24px; }</style>
+</head>
+<body>
+<div id="sequence"></div>
+</body>
+</html>

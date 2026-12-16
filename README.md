@@ -1,31 +1,28 @@
 # wica-interaction
 
-**Talk to an AI agent, and it talks back, sees you, and moves when it has a body.** One command runs the same agent on your computer, in a Reachy Mini, or in a Nao or a Pepper. It is built on the [WICA](https://github.com/funwithagents/wica-framework) agentic framework.
+**Talk to an AI agent, and it talks back, sees you, and moves when its body can.** One command runs the same agent on your computer, in a Reachy Mini, or in a Nao or a Pepper. It is built on the [WICA](https://github.com/funwithagents/wica-framework) agentic framework.
 
 https://github.com/user-attachments/assets/a8a545ef-6e8d-4e8c-93e6-c19f0771d48c
 
 ## How it works
 
+Four kinds of elements, and one config file that says which ones run.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.png">
-  <img src="docs/diagrams/overview.png" alt="A person, a body with its devices, the capabilities built over them, and the agent: the microphone feeds hearing, which writes what was said into the World; the camera feeds hand signs; the agent's say Command goes through speech to the speaker; a robot adds its own capabilities.">
+  <img src="docs/diagrams/overview.png" alt="A person, an embodiment with its devices, the capabilities built over them, and the agent: the microphone feeds hearing, which writes what was said into the World; the camera feeds hand signs; the agent's say Command goes through speech to the speaker; a robot adds its own capabilities.">
 </picture>
 
-- **An agent** reads what happens and decides what to say and do.
-- **A body** (an embodiment) is where it lives: the computer, a Reachy Mini, a Nao or a Pepper.
-- **Devices** are the body's microphone, camera and speaker.
-- **A capability** gives the agent one thing: hearing, a voice, hand signs, a robot's emotions, the people it sees.
+| Element | What it does | What exists |
+|---|---|---|
+| **Agent** | Decides. It reads the **World** (the state of what is happening now) and acts by calling **Commands**. A change in the World wakes it: nobody has to prompt it | WICA's own, on any language model. Or `realtime`, one speech-to-speech session |
+| **Embodiment** | The agent's body: where it lives. It holds the devices and adds what only it can do | `computer`, `reachy` (a Reachy Mini), `naoqi` (a Nao or a Pepper) |
+| **Device** | One piece of hardware of the embodiment | `microphone`, `camera`, `speaker` |
+| **Capability** | One thing the agent can perceive or do, as one package: World entries that can wake the agent, Commands, and the instructions to use them | `hearing`, `speech`, `hand_signs` in every embodiment. `robot_control`, `people`, `tracking`, `touch` on the robots. Yours |
 
-A capability is built over a device, not over a body. So the same hearing, voice and hand signs run on a laptop and in a robot, and each robot adds what only it can do. One JSON file says which body, which capabilities and which model.
+A capability is built over a device, not over an embodiment. So the same hearing, voice and hand signs run on a laptop and in a robot, and each robot adds what only it can do.
 
-The agent itself is one of two types, chosen in the same file:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/agents-dark.png">
-  <img src="docs/diagrams/agents.png" alt="The two agent types: WICA's own agent, with hearing, a language model and speech as three parts; the realtime agent, one session on a speech-to-speech server that hears, thinks and speaks.">
-</picture>
-
-[docs/architecture.md](docs/architecture.md) has the full picture in diagrams.
+Each element has its page, with a diagram and examples: [docs/architecture.md](docs/architecture.md).
 
 ## Try it
 
@@ -68,42 +65,62 @@ Everything is one config file. Each change below is an edit of that file, not of
 
 ## Add your own capability
 
-A capability is a few lines of Python. This one gives the agent a dice, on any body:
+A capability is more than a tool the model calls. It can also perceive, and wake the agent when something happens. This timer has all three parts: a Command, a World entry that wakes the agent, and the instructions to use them.
 
 ```python
-import random
+import asyncio
 
-from wica_interaction import Capability, Session, WicaInteractionConfig
+from wica_interaction import Capability, InputEntry, Session, WicaInteractionConfig
 
 
-def roll_dice(sides: int = 6) -> str:
-    """Roll a dice and return the number it shows."""
-    return f"The dice shows {random.randint(1, sides)}."
+class Timer(Capability):
+    def __init__(self) -> None:
+        super().__init__(
+            "timer",
+            "A timer the agent starts, and that wakes it when it rings",
+            # What the agent perceives: an entry that wakes it when it changes.
+            entries=[
+                InputEntry(
+                    "timer_event", str, lambda value, _: value, triggers_llm_call=True
+                )
+            ],
+            # What the agent can do.
+            commands=[self.start_timer],
+            # How to use both: a section of its prompt.
+            instructions="## Timer\n\nCall `start_timer` when asked. When `timer_event` says one rang, tell the person.",
+            producer=self,
+        )
+
+    async def start(self, deliver) -> None:
+        self.ring = deliver  # how the capability writes its own entries
+
+    async def stop(self) -> None: ...
+
+    async def start_timer(self, seconds: int, label: str) -> str:
+        """Start a timer that rings after a number of seconds."""
+        loop = asyncio.get_running_loop()
+        loop.call_later(seconds, self.ring, "timer_event", f"The {label} timer rang.")
+        return f"Started: {label}, {seconds} seconds."
 
 
 config = WicaInteractionConfig.from_json_file("examples/configs/computer.json")
-session = Session.from_config(config)  # the body, hearing, the voice, hand signs
-session.add(
-    Capability(
-        "dice",
-        "Roll a dice",
-        commands=(roll_dice,),
-        instructions="## Dice\n\nWhen the person asks for a number, call `roll_dice` and say the result.",
-    )
-)
+session = Session.from_config(config)  # the embodiment, hearing, the voice, hand signs
+session.add(Timer())
 session.start()
-input("Say: roll a dice. Press Enter to quit.\n")
+input("Say: set a timer for ten seconds, for my tea. Press Enter to quit.\n")
 session.close()
 ```
 
-The same way, you can write a capability for one robot, a device, a body or an agent of your own, and have a config name it ([docs/guides/library.md](docs/guides/library.md)).
+Ask for the timer and the agent confirms. Ten seconds later it speaks first, with nobody asking: the entry changed, and that woke it. `hearing` works the same way (the entry is what you said), and so does a robot's `people` (the entry is who just arrived).
+
+The same way, you can write a capability for one robot, a device, an embodiment or an agent of your own, and have a config name it ([docs/guides/library.md](docs/guides/library.md)).
 
 ## What is in the box
 
 | | |
 |---|---|
-| **Bodies** | The computer (microphone, speakers, webcam). The Reachy Mini, real or simulated. A Nao or a Pepper, real or simulated |
-| **Capabilities, on every body** | `hearing`: live speech recognition, with dictation. `speech`: a voice, hosted or local. `hand_signs`: stop, like, ok, counts, from the camera |
+| **Embodiments** | The computer (microphone, speakers, webcam). The Reachy Mini, real or simulated. A Nao or a Pepper, real or simulated |
+| **Capabilities, in every embodiment** | `hearing`: live speech recognition, with dictation. `speech`: a voice, hosted or local. `hand_signs`: stop, like, ok, counts, from the camera |
 | **Capabilities of the robots** | Emotions, postures, dances and motors. The people in front of the robot, and whom its head follows. A touch on a Nao's or a Pepper's head |
 | **Agents** | WICA's own, on any model: Anthropic, OpenAI, Gemini, Mistral, the Hugging Face Hub, or a local server. Or a realtime speech-to-speech session |
 | **A page to watch it work** | The conversation with every action live, the camera, what the agent sees and reads, and how long each reaction took and where the time went ([latency](docs/guides/latency.md)) |
@@ -114,11 +131,11 @@ The same way, you can write a capability for one robot, a device, a body or an a
 | | |
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | The first run, step by step: the computer, the simulator, a real robot |
-| [docs/architecture.md](docs/architecture.md) | How the agent, the bodies, the devices and the capabilities fit together, in diagrams |
+| [docs/architecture.md](docs/architecture.md) | The four elements (agent, embodiment, device, capability), one page each, in diagrams |
 | [docs/index.md](docs/index.md) | Every page, by what you want to do |
 | [docs/reference/configuration.md](docs/reference/configuration.md) | The config file, section by section |
 | [docs/reference/install.md](docs/reference/install.md) | Installing only what you run: every extra, the platforms |
-| [docs/guides/library.md](docs/guides/library.md) | Building your own program on the bodies and the capabilities |
+| [docs/guides/library.md](docs/guides/library.md) | Building your own program on the embodiments and the capabilities |
 
 ## Project status
 

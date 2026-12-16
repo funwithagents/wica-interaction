@@ -5,7 +5,7 @@ Three ways in, then every page by what you want to do.
 | | |
 |---|---|
 | **Run it** | [Getting started](getting-started.md): the app on your computer in a few commands, then in a simulated robot, then in a real one |
-| **Understand it** | [Architecture](architecture.md): the agent, the bodies, the devices and the capabilities, in diagrams |
+| **Understand it** | [Architecture](architecture.md): the four elements, then one page each: [agents](architecture/agents.md), [embodiments](architecture/embodiments.md), [devices](architecture/devices.md), [capabilities](architecture/capabilities.md), and [a run from the config file to a reaction](architecture/a-run.md) |
 | **Build on it** | [The library](guides/library.md): your own program, capability, device, body or agent |
 
 ## By task

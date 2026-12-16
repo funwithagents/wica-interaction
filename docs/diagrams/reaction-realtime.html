@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WICA Interaction: one reaction with the realtime agent</title>
+<link rel="stylesheet" href="diagram.css">
+<script src="diagram.js"></script>
+<script>
+const participants = [
+  {name: "A person", kind: "plain"},
+  {name: "microphone", kind: "device"},
+  {name: "the realtime agent", kind: "model"},
+  {name: "the realtime server", kind: "plain"},
+  {name: "the World", kind: "entry"},
+  {name: "robot_control", kind: "cap"},
+  {name: "speaker", kind: "device"},
+];
+const steps = [
+  {from: 0, to: 1, text: "“Show me you are happy”"},
+  {from: 1, to: 2, text: "audio"},
+  {from: 2, to: 3, text: "the audio, as it comes"},
+  {over: 3, note: "the server finds the end of the turn, and answers by itself"},
+  {from: 3, to: 2, text: "what the person said"},
+  {from: 2, to: 4, text: "<code>speech_input</code>, for the page: it wakes nothing"},
+  {from: 3, to: 2, text: "a tool call: <code>play_emotion</code>"},
+  {from: 2, to: 5, text: "the Command runs, tracked in the World"},
+  {from: 2, to: 3, text: "its result, then a request for a reply"},
+  {from: 3, to: 2, text: "the reply, as audio"},
+  {from: 2, to: 4, text: "a running <code>say</code>"},
+  {from: 2, to: 6, text: "the audio, played in real time"},
+  {from: 6, to: 0, text: "the person hears the server’s voice"},
+];
+</script>
+<script src="sequence.js"></script>
+<style>body { width: 1400px; padding: 28px 30px 24px; }</style>
+</head>
+<body>
+<div id="sequence"></div>
+</body>
+</html>

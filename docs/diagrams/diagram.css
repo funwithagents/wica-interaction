@@ -98,3 +98,29 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
   border-right: 9px solid var(--line); border-top: 5px solid transparent; border-bottom: 5px solid transparent;
 }
 .arrow.dashed .line { background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 11px); }
+
+/* Pages that are one centred block. */
+.center { margin: 0 auto; }
+.note { font-size: 13px; color: var(--muted); }
+.chip code, .chip .mono { font-weight: 650; }
+
+/* Sequence diagrams (sequence.js). */
+.seq-head { display: grid; column-gap: 14px; }
+.seq-head .chip { align-items: center; text-align: center; min-height: 52px; padding: 6px 8px; }
+.seq-head .chip b { font-size: 14.5px; }
+.seq-lanes { position: relative; padding: 14px 0 10px; }
+.seq-life { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--person-edge); }
+.seq-row { position: relative; height: 50px; }
+.seq-arrow { position: absolute; top: 0; height: 50px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.seq-arrow .line { margin: 0 4px; }
+.seq-arrow .label { white-space: nowrap; padding: 0 0 5px; display: flex; justify-content: center; }
+.seq-arrow .label span { background: var(--bg); padding: 1px 8px; border-radius: 6px; color: var(--ink); font-size: 13.5px; }
+.seq-arrow .label i {
+  font-style: normal; font-weight: 700; font-size: 11px; color: var(--bg); background: var(--muted);
+  border-radius: 999px; padding: 1px 6px; margin-right: 7px; position: relative; top: -1px;
+}
+.seq-note {
+  position: absolute; top: 9px; transform: translateX(-50%); white-space: nowrap;
+  background: var(--person-bg); border: 1.5px dashed var(--person-edge); border-radius: 8px;
+  padding: 6px 12px; font-size: 13px; color: var(--muted);
+}

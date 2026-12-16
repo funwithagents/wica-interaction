@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>WICA Interaction: how the pieces fit</title>
 <link rel="stylesheet" href="diagram.css">
-<script>if (location.search.includes("dark")) document.documentElement.classList.add("dark");</script>
+<script src="diagram.js"></script>
 <style>
   body { width: 1400px; padding: 30px 36px 34px; }
   .grid {
@@ -53,17 +53,17 @@
   <div class="head" style="grid-column:1"></div>
   <div class="head body" style="grid-column:3">
     <div class="kind">Embodiment</div>
-    <div class="title">A body</div>
-    <div class="what">Where the agent lives. It has devices.</div>
+    <div class="title">The agent's body</div>
+    <div class="what">Where the agent lives. It holds the devices.</div>
   </div>
   <div class="head caps" style="grid-column:5">
     <div class="kind">Capabilities</div>
-    <div class="title">What it can do</div>
+    <div class="title">What the agent can do</div>
     <div class="what">Each turns a device into something the agent perceives or does.</div>
   </div>
   <div class="head agent" style="grid-column:7 / 10">
     <div class="kind">Agent</div>
-    <div class="title">Who decides</div>
+    <div class="title">What decides</div>
     <div class="what">It reads the World, the state of what is happening now, and acts through Commands.</div>
   </div>
 
@@ -95,7 +95,7 @@
   <div class="chip command" style="grid-row:4;grid-column:7"><div class="tag">Command</div><b class="mono">say</b></div>
 
   <!-- divider -->
-  <div class="divider" style="grid-column:3 / 8"><span>and what only a robot has</span></div>
+  <div class="divider" style="grid-column:3 / 8"><span>what only a robot has</span></div>
 
   <!-- row 4: the robot's own -->
   <div class="who" style="grid-row:6;grid-column:1"><b>comes close, touches, watches</b></div>
@@ -133,7 +133,7 @@
 
   <!-- footers -->
   <div class="foot" style="grid-column:3"><b>One per run:</b><br>the computer, a Reachy Mini, a Nao or a Pepper</div>
-  <div class="foot" style="grid-column:5"><b>Activated in the config.</b><br>The first three run on every body. Add your own.</div>
+  <div class="foot" style="grid-column:5"><b>Activated in the config.</b><br>The first three run in every embodiment. Add your own.</div>
   <div class="foot" style="grid-column:7 / 10"><b>One of two:</b> WICA's own agent, on any language model, or one session on a realtime speech-to-speech server.</div>
 </div>
 </body>

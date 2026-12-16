@@ -1,6 +1,6 @@
 # The computer embodiment
 
-The agent on the machine the app runs on. The computer is three devices: a microphone, speakers and a webcam. The agent listens through the first (`hearing`), speaks through the second with a [tts-engine](https://github.com/funwithagents/tts-engine) voice (`speech`), and sees the person's hand signs through the third (`hand_signs`). It has no actions beyond speaking, and no capability of its own: everything it runs is defined in the config, over its devices ([../../architecture.md](../../architecture.md#bodies-devices-and-capabilities)). The design is [specs/computer-embodiment.md](../../../specs/computer-embodiment.md), with the microphone processing in [specs/audio-processing.md](../../../specs/audio-processing.md).
+The agent on the machine the app runs on. The computer is three devices: a microphone, speakers and a webcam. The agent listens through the first (`hearing`), speaks through the second with a [tts-engine](https://github.com/funwithagents/tts-engine) voice (`speech`), and sees the person's hand signs through the third (`hand_signs`). It has no actions beyond speaking, and no capability of its own: everything it runs is defined in the config, over its devices ([embodiments](../../architecture/embodiments.md)). The design is [specs/computer-embodiment.md](../../../specs/computer-embodiment.md), with the microphone processing in [specs/audio-processing.md](../../../specs/audio-processing.md).
 
 ## What it is
 
