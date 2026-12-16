@@ -5441,7 +5441,7 @@ wheels = [
 [[package]]
 name = "wica"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/wica-framework?rev=main#50bc89d53eb598ffdb8a81a097c73479241994b8" }
+source = { git = "https://github.com/funwithagents/wica-framework?rev=main#0f46f65f72393c1493ff3891dfa64e156d4e9983" }
 dependencies = [
     { name = "langchain" },
     { name = "langchain-core" },
