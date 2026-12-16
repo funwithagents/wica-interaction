@@ -100,7 +100,7 @@ An app speaks by itself, and often listens. Anything the agent says or does on t
 }
 ```
 
-`kinds` takes whole kinds (`app`, `dance`, `reaction`, `body_action`). `behaviors` adds behaviors by the names NAOqi gives them, as you installed them: a package's name covers every behavior in it, and `package/path` names one, for the one dance that talks. Nothing plays alone by default.
+`kinds` takes whole kinds (`app`, `dance`, `reaction`, `body_action`). `behaviors` adds behaviors by the names NAOqi gives them, as you installed them: a package's name covers every behavior in it, and `package/path` names one, for the one dance that talks. Nothing plays alone unless the block says so; the templates in `examples/configs/` play apps alone.
 
 While such an item plays:
 
