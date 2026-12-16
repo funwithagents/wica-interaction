@@ -72,12 +72,14 @@ def test_an_event_whose_reason_lapsed_asks_for_no_reply_and_is_reported_dropped(
         h.server.start_response()  # the server is busy answering something
         h.wica.world.update("person_event", "Ada arrived.")
         await until(lambda: h.server.user_items())
+        # Past the event's deadline (a clock ticks in steps: 15 ms on Windows).
+        await settle(0.2)
         h.server.finish_response()
         await settle()
         assert h.server.sent("response.create") == []
         assert [e.key for e in h.dropped] == ["person_event"]
 
-    run(scenario, reaction_deadlines={"person_event": 0.0})
+    run(scenario, reaction_deadlines={"person_event": 0.05})
 
 
 # --- Commands --------------------------------------------------------------------------------------
