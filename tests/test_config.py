@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from asr_engine.config import ASREngineConfig
 
+from tests.fakes import agent_config_of
 from wica_interaction.capabilities.hand_signs.capability import HandSignsConfig
 from wica_interaction.capability import BuildContext, Capability, ParseContext
 from wica_interaction.config import (
@@ -193,7 +194,7 @@ def test_a_computer_file_loads_its_body_and_capabilities_in_activated_order(
 ) -> None:
     cfg = _load(tmp_path, _computer_file())
 
-    assert cfg.wica.agent.provider == "anthropic"
+    assert agent_config_of(cfg.wica).provider == "anthropic"
     assert isinstance(cfg.body, ComputerConfig) and cfg.body.name == "laptop"
     # The computer provides devices only: every capability is a definition.
     assert cfg.body.capabilities == () and cfg.set_aside == ()
@@ -262,7 +263,7 @@ def test_loads_with_credentials_unset(
     for var in ("WICA_ANTHROPIC_API_KEY", "DEEPGRAM_API_KEY"):
         monkeypatch.delenv(var, raising=False)
     cfg = _load(tmp_path, _computer_file())
-    assert cfg.wica.agent.api_key_env == "WICA_ANTHROPIC_API_KEY"
+    assert agent_config_of(cfg.wica).api_key_env == "WICA_ANTHROPIC_API_KEY"
 
 
 def test_a_librarys_field_error_propagates_unchanged(tmp_path: Path) -> None:
@@ -279,6 +280,43 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
     config["capabilities"]["hearing"]["config"]["audio_source"] = {"type": "custom"}
     with pytest.raises(ValueError, match="microphone is the body's.*'laptop'"):
         _load(tmp_path, config)
+
+
+@pytest.mark.parametrize(
+    ("template", "audio_replies", "body_capabilities"),
+    [
+        ("config.computer-realtime.example.json", True, ()),
+        ("config.computer-realtime-openai.example.json", True, ()),
+        (
+            "config.reachy-realtime.example.json",
+            True,
+            ("robot_control", "people", "tracking"),
+        ),
+        (
+            "config.reachy-realtime-hosted.example.json",
+            True,
+            ("robot_control", "people", "tracking"),
+        ),
+        (
+            "config.naoqi-realtime.example.json",
+            False,
+            ("speech", "robot_control", "people", "tracking", "touch"),
+        ),
+    ],
+)
+def test_each_realtime_template_loads(
+    template: str, audio_replies: bool, body_capabilities: tuple[str, ...]
+) -> None:
+    """The realtime agent's templates (specs/realtime-agent.md, "Testing"): its reply mode, the
+    body's own `speech` only with text replies, no `hearing` (the agent hears), the speaker
+    activated when the agent plays its replies."""
+    cfg = WicaInteractionConfig.from_json_file(str(REPO / template))
+    assert cfg.agent is not None and cfg.agent.name == "realtime"
+    assert cfg.agent.settings.reply_mode == ("audio" if audio_replies else "text")
+    assert cfg.wica.agent is None
+    assert cfg.body.capabilities == body_capabilities
+    assert "hearing" not in {d.name for d in cfg.capabilities}
+    assert ("speaker" in cfg.body.slots) is audio_replies
 
 
 @pytest.mark.parametrize(
@@ -491,10 +529,10 @@ def test_a_capability_needs_its_slot_filled(tmp_path: Path) -> None:
 def test_a_device_the_body_does_not_have_or_named_twice_is_refused() -> None:
     """The body's devices are activated like its capabilities: from what its type has, once."""
     config = _robot_file()
-    config["activated"]["embodiment"]["devices"] = ["microphone", "speaker"]
+    config["activated"]["embodiment"]["devices"] = ["microphone", "plotter"]
     assert any(
-        "embodiment 'reachy' has no 'speaker' device (a reachy has 'microphone', 'camera')"
-        in p
+        "embodiment 'reachy' has no 'plotter' device "
+        "(a reachy has 'microphone', 'camera', 'speaker')" in p
         for p in config_problems(config)
     )
     config["activated"]["embodiment"]["devices"] = ["camera", "camera"]

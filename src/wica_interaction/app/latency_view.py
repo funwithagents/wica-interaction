@@ -270,7 +270,7 @@ def timeline(snapshot: LatencySnapshot, *, window_s: float = TIMELINE_S) -> str:
         if dropped >= axis.start:
             x = axis.x(dropped)
             rows["Agent"].append(
-                f'<div title="input dropped" style="position:absolute;top:0;bottom:0;left:{x}%;'
+                f'<div title="input lapsed" style="position:absolute;top:0;bottom:0;left:{x}%;'
                 'width:2px;background:#ef4444"></div>'
             )
     scale = (

@@ -36,7 +36,9 @@ from wica_interaction.device import CameraDevice, Device
 
 # One-shot (specs/app.md, "Inputs are transient"): a sign is what the person *did*, not ambient
 # state, so the World clears it a second after it lands.
-HAND_GESTURE_TTL = timedelta(seconds=1)
+# Long enough for a sign shown while the agent is in a step to still hold when that step ends,
+# so it is answered (specs/gesture-input.md).
+HAND_GESTURE_TTL = timedelta(seconds=3)
 
 _KEYS = frozenset(
     {"threshold", "fps", "max_hands", "hold_s", "release_hold_s", "device"}

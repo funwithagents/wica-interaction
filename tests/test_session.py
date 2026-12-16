@@ -20,6 +20,7 @@ from tests.fakes import (
     FakeEmbodiment,
     FakeMicrophoneDevice,
     ScriptedInput,
+    agent_of,
     app_config,
     asr_factory,
     scripted_wica_config,
@@ -152,7 +153,7 @@ def test_a_command_name_taken_refuses_that_capability_and_undoes_it(
     assert wica is not None
     assert not wica.world.is_registered("clash_state")
     assert "clashing" not in wica.prompt_sections
-    assert "Never seen" not in wica.agent.system_prompt
+    assert "Never seen" not in agent_of(wica).system_prompt
     assert [a.capability.name for a in session.capabilities] == ["speech", "actions"]
 
     page = PageCapability(has_output=True)
@@ -229,7 +230,7 @@ def test_a_capability_added_to_a_running_session_reaches_the_next_step(
     assert wica is not None
     prompts: list[str] = []
     wica.on_agent_reaction_ended.subscribe(
-        lambda _reaction: prompts.append(wica.agent.system_prompt)
+        lambda _reaction: prompts.append(agent_of(wica).system_prompt)
     )
     session.start()
     typed = session.find(PageCapability)
@@ -247,7 +248,7 @@ def test_a_capability_added_to_a_running_session_reaches_the_next_step(
             "late", "Added late", commands=(ping,), instructions="## Late\n\nArrived."
         )
     )
-    assert "ping" in wica.agent.commands
+    assert "ping" in agent_of(wica).commands
     typed.submit("second")
     assert _wait_until(lambda: len(prompts) == 2)
     assert "Arrived." in prompts[1]
@@ -301,7 +302,7 @@ def test_from_config_builds_what_the_config_names_and_does_not_start_it() -> Non
         ]
         assert session.missing == []
         assert session.wica is not None
-        assert "You are a careful host." in session.wica.agent.system_prompt
+        assert "You are a careful host." in agent_of(session.wica).system_prompt
         # The body's sections are named after it, a definition's after the definition.
         assert list(dict(session.wica.prompt_sections)) == ["hearing"]
         assert session.find(PageCapability) is None

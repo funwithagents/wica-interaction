@@ -1,7 +1,7 @@
-"""The package's four areas keep to their import rules (specs/project.md, "Layout").
+"""The package's areas keep to their import rules (specs/project.md, "Layout").
 
-The core is what a body, a capability and the app are written against, so it imports none of
-them; a body or a capability imports only the core, so that each can later move to a repository of
+The core is what a body, a capability, an external agent and the app are written against, so it
+imports none of them; a body, a capability or an external agent imports only the core, so that each can later move to a repository of
 its own by moving its folder. The app is a consumer and may import anything.
 """
 
@@ -25,7 +25,7 @@ def _area(module: Path) -> tuple[str, ...]:
     top = parts[0]
     if top == "app":
         return ("app",)
-    if top in ("embodiments", "capabilities"):
+    if top in ("embodiments", "capabilities", "agents"):
         return (top, parts[1]) if len(parts) > 2 else (top,)
     return ()
 
@@ -45,7 +45,9 @@ def _imported(module: Path) -> set[tuple[str, ...]]:
                 continue
             if parts[1] == "app":
                 found.add(("app",))
-            elif parts[1] in ("embodiments", "capabilities") and len(parts) > 2:
+            elif (
+                parts[1] in ("embodiments", "capabilities", "agents") and len(parts) > 2
+            ):
                 found.add((parts[1], parts[2]))
     return found
 
@@ -69,7 +71,7 @@ def test_the_core_imports_no_embodiment_no_capability_and_not_the_app() -> None:
     )
 
 
-def test_an_embodiment_or_a_capability_imports_only_the_core() -> None:
+def test_an_embodiment_a_capability_or_an_agent_imports_only_the_core() -> None:
     broken: dict[str, list[tuple[str, ...]]] = {}
     for module in _modules():
         own = _area(module)
@@ -84,7 +86,8 @@ def test_an_embodiment_or_a_capability_imports_only_the_core() -> None:
         if others:
             broken[name] = others
     assert not broken, (
-        f"an embodiment or a capability importing another area: {broken}. What two areas share "
+        f"an embodiment, a capability or an agent importing another area: {broken}. What two "
+        "areas share "
         "belongs in the core."
     )
 

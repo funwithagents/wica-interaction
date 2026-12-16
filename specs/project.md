@@ -16,13 +16,14 @@ Structure and tooling for the WICA Interaction project itself: Python version, d
 ## Decided
 
 - **Python version:** 3.12+ minimum.
-- **Package layout:** `src/` layout — `src/wica_interaction/...` — not flat, to avoid accidentally importing an uninstalled package from the repo root. Inside it, four areas, each a folder or the top level ("Layout", below): the **core** every other area is written against, one package per **embodiment**, one per **capability**, and the reference **app**. A body's package is imported only for a config that describes it ([embodiment.md](embodiment.md)).
+- **Package layout:** `src/` layout — `src/wica_interaction/...` — not flat, to avoid accidentally importing an uninstalled package from the repo root. Inside it, five areas, each a folder or the top level ("Layout", below): the **core** every other area is written against, one package per **embodiment**, one per **capability**, one per **external agent**, and the reference **app**. A body's package is imported only for a config that describes it ([embodiment.md](embodiment.md)).
 - **Layout.** Each embodiment and each capability holds everything it owns in one folder, so that it can later move to a repository of its own by moving the folder, its entry-point lines and its dependencies. Nothing is split into several distributions today: one package, one version, one CI.
 
   ```
   src/wica_interaction/
     __init__.py        the public names of the core
-    capability.py  device.py  embodiment.py  registry.py  config.py  session.py  voice.py  latency.py
+    capability.py  device.py  embodiment.py  external_agent.py  registry.py  config.py  session.py
+    voice.py  latency.py  speech_input.py
     embodiments/
       computer/        config.py  embodiment.py  audio_processing.py
       reachy/          config.py  embodiment.py  robot_control.py  people.py  view.py
@@ -32,6 +33,9 @@ Structure and tooling for the WICA Interaction project itself: Python version, d
       hand_signs/      capability.py  gesture_input.py
       speech/          capability.py
       page/            capability.py
+    agents/
+      realtime/        agent.py  config.py  engine.py  connection.py  huggingface.py  playback.py
+                       judge.py  audio.py  fake_server.py
     app/               main.py  system.py  ui.py  latency_view.py
   ```
 
@@ -40,9 +44,10 @@ Structure and tooling for the WICA Interaction project itself: Python version, d
   | The core (the top-level modules) | what a body, a capability and an app are written against: `Capability`, `Device` and its kinds, `Embodiment`, the `Registry`, the config, the `Session`, what every voice shares, the latency measure | the libraries it is built on; no embodiment, no capability, not the app |
   | `embodiments/<name>/` | one body: its config, its devices, the capabilities only it can build | the core and its own libraries |
   | `capabilities/<name>/` | one capability and its parts | the core and its own libraries |
+  | `agents/<name>/` | one external agent ([external-agent.md](external-agent.md)): `realtime`, with its own extra | the core and its own libraries |
   | `app/` | the `wica-interaction` command and its Gradio page | anything: it is one consumer of the library |
 
-  - **The two import rules are enforced by a test** (`tests/test_layout.py`, reading each module's imports): a core module imports no `embodiments`, `capabilities` or `app` module; an embodiment or a capability imports no other embodiment or capability, nor the app. The core reaches a body or a capability through the registry, by name ([session.md](session.md), "The registry").
+  - **The two import rules are enforced by a test** (`tests/test_layout.py`, reading each module's imports): a core module imports no `embodiments`, `capabilities`, `agents` or `app` module; an embodiment, a capability or an external agent imports no other one, nor the app. The core reaches a body or a capability through the registry, by name ([session.md](session.md), "The registry").
   - **What two areas share lives in the core.** The camera feed's shape and its adapter over a frame source (`CameraFeed`, `StreamFeed`), which the camera devices of both bodies give and `hand_signs` reads, are in `device.py`. What every voice shares (`Voice`, `speakable`, `speaking_prompt_section`), which `speech` and the robot's own voice both use, is in `voice.py`, the former `voice.py`.
   - **A capability's package exports its class** (`wica_interaction.capabilities.hearing.HearingCapability`), and a body's its embodiment and its config.
   - **The package's top level exports the core's public names** (`Session`, `Registry`, `Capability`, `Embodiment`, `Device` and its kinds, `WicaInteractionConfig`), and imports nothing optional doing so.
@@ -92,6 +97,7 @@ Structure and tooling for the WICA Interaction project itself: Python version, d
 - **Linux torch from PyTorch's CPU index.** PyPI's Linux `torch` wheel is the CUDA build and drags gigabytes of NVIDIA libraries into the lock; `[[tool.uv.index]] pytorch-cpu` (`explicit = true`) plus a `torch` source gated on `sys_platform == 'linux'` resolve it from `https://download.pytorch.org/whl/cpu` instead — the same choice every sibling that pulls torch makes (`vision-modules[hand]`, `tts-engine[pocket]`), declared here because a consumer cannot rely on inheriting a dependency's index. macOS and Windows keep PyPI's wheel, CPU-only there.
 - **Entry point:** `[project.scripts]` exposes one command, `wica-interaction` → `wica_interaction.app.main:main`, run as `uv run wica-interaction --config <file>`. The config says which body it runs in ([configuration.md](configuration.md), "`embodiments`"); there is no command per embodiment (there was one until 2026-12-11: `wica-interaction-computer`, `wica-interaction-reachy`).
 - **Capabilities a config can define are entry points:** `[project.entry-points."wica_interaction.capabilities"]` names each capability class a package provides ([capability.md](capability.md), "Capabilities a config can define"). The app declares its own three, `hearing = "wica_interaction.capabilities.hearing.capability:HearingCapability"`, `hand_signs = "wica_interaction.capabilities.hand_signs.capability:HandSignsCapability"` and `speech = "wica_interaction.capabilities.speech.capability:SpeechCapability"`; another package adds one by declaring it in the same group, under a name that starts with its own (`acme_lidar`), the short names being this package's ([session.md](session.md), "The registry").
+- **So are the external agents:** `[project.entry-points."wica_interaction.agents"]` names each `ExternalAgent` subclass a package provides ([external-agent.md](external-agent.md), "The registry"). The app declares its own, `realtime = "wica_interaction.agents.realtime:RealtimeAgent [realtime]"`, behind the `realtime` extra (`websockets`, `httpx`).
 - **So are the bodies:** `[project.entry-points."wica_interaction.embodiments"]` names each `Embodiment` subclass a package provides ([device.md](device.md), "Bodies a config can define"). The app declares its own three, `computer = "wica_interaction.embodiments.computer:ComputerEmbodiment"`, `reachy = "wica_interaction.embodiments.reachy:ReachyEmbodiment [reachy]"` and `naoqi = "wica_interaction.embodiments.naoqi:NaoqiEmbodiment [naoqi]"`, the bracket naming the extra the body needs, which the loader's message repeats when the class cannot be loaded.
 - **The computer needs no extra.** It runs on the base install: its capture and its output stream come with `asr-engine`. The `computer` extra, which pulled `tts-engine` for the computer's voice, is removed (2026-12-14) with no alias: the voice is the `speech` capability's, and a voice's provider extra (`tts-phonon`, `tts-elevenlabs`, …) is what installs `tts-engine`. How a capability or a body declares what it needs installed is not designed yet.
 - **Formatting:** `uv run ruff format .` with ruff's default settings (88-column code; no `line-length` override — the same as the sibling packages). It runs as part of the verification gate right after `ruff check .` ([AGENTS.md](../AGENTS.md), "Commands"), so the tree is always formatter-clean. It also formats the Python code blocks inside the Markdown specs and plans. It never reflows comments or docstrings, which are hand-wrapped (at roughly 100 columns).

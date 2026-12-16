@@ -212,6 +212,10 @@ class RobotCameraFeed:
 - **`capture_error` is always `None`.** The feed has no failure of its own to report — a read that keeps failing is logged by the bridge and the last frame stays published; "no frame" is simply `latest()` not advancing. The gesture module's stall detection covers that (`no camera frame for 3 s` on the Vision line — the headless sim's absent camera, a daemon with no camera, the macOS camera draw the bridge's launcher works around), so a dead camera is visible without the adapter inventing an error.
 - No mirroring: the robot's view is not a selfie. The frame is shared and read-only by the feed's rule; the hand stage only reads it (the crop it publishes is a copy, the library's rule too).
 
+### The speaker
+
+`RobotSpeakerDevice`, in a `speaker` slot the file may activate (`activated.embodiment.devices`): audio already made, played through the bridge's `play_audio_stream`, which goes through the robot's own echo cancellation and sways its head as speech does. The robot's own voice does not use it: it speaks through the bridge's synthesizer. Its user is the realtime agent with audio replies ([realtime-agent.md](realtime-agent.md), "The Reachy Mini's speaker"). A file that does not list it fills no `speaker` slot, as before.
+
 ## Effects
 
 What the latency view takes as each Command's effect, declared by the capability that holds the Command ([latency-view.md](latency-view.md), "`EffectStart`"): `say` ends at `first_push` on the bridge's `reachy_mini_bridge.say` span — the first audio handed to the robot's speaker; the bridge does not measure the delay from there to the sound — and `play_emotion` at `motion_started` on `reachy_mini_bridge.play_emotion`, the robot beginning to move. The names are the constants `reachy_mini_bridge.tracing` exports.

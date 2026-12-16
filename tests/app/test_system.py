@@ -42,6 +42,7 @@ from tests.fakes import (
     FakeMicrophoneDevice,
     FakeTTSEngine,
     ScriptedInput,
+    agent_of,
     app_config,
     scripted_wica_config,
 )
@@ -230,10 +231,10 @@ def test_a_body_without_speech_answers_through_the_pages_text_only_say() -> None
     system = _build(embodiment, script=_say_once("written, not spoken"))
     try:
         assert system.wica is not None
-        assert TEXT_ONLY_SECTION in system.wica.agent.system_prompt
+        assert TEXT_ONLY_SECTION in agent_of(system.wica).system_prompt
         transcript, _ = _wire(system)
         _start(system)
-        assert system.wica.agent.output_command_name == "say"
+        assert agent_of(system.wica).output_command_name == "say"
         system.submit_text("hello")
 
         def reply_shown() -> bool:
@@ -269,8 +270,8 @@ def test_a_defined_speech_is_the_voice_and_plays_through_the_bodys_speaker() -> 
         assert system.wica is not None and system.missing == []
         speech = system.session.find(SpeechCapability) if system.session else None
         assert speech is not None and system.output is speech.voice
-        assert TEXT_ONLY_SECTION not in system.wica.agent.system_prompt
-        assert "through the fake speaker" in system.wica.agent.system_prompt
+        assert TEXT_ONLY_SECTION not in agent_of(system.wica).system_prompt
+        assert "through the fake speaker" in agent_of(system.wica).system_prompt
         _wire(system)
         _start(system)
         system.submit_text("hi")
@@ -293,8 +294,8 @@ def test_a_speech_that_cannot_be_built_leaves_the_replies_on_the_page() -> None:
     try:
         assert any(line.startswith("speech:") for line in system.missing)
         assert system.wica is not None
-        assert TEXT_ONLY_SECTION in system.wica.agent.system_prompt
-        assert system.wica.agent.output_command_name == "say"
+        assert TEXT_ONLY_SECTION in agent_of(system.wica).system_prompt
+        assert agent_of(system.wica).output_command_name == "say"
     finally:
         _shutdown(system)
 
@@ -329,8 +330,8 @@ def test_with_speech_the_page_adds_no_text_only_section() -> None:
     system = _build(FakeEmbodiment(), script=[])
     try:
         assert system.wica is not None
-        assert TEXT_ONLY_SECTION not in system.wica.agent.system_prompt
-        assert TYPED_TEXT_SECTION in system.wica.agent.system_prompt
+        assert TEXT_ONLY_SECTION not in agent_of(system.wica).system_prompt
+        assert TYPED_TEXT_SECTION in agent_of(system.wica).system_prompt
     finally:
         _shutdown(system)
 
@@ -371,7 +372,7 @@ def test_the_bodys_action_commands_are_registered_and_route_back_to_it() -> None
     try:
         _wire(system)
         _start(system)
-        assert system.wica is not None and "wave" in system.wica.agent.commands
+        assert system.wica is not None and "wave" in agent_of(system.wica).commands
         system.submit_text("say hi with your hand")
         assert _wait_until(lambda: embodiment.waved == 1)
     finally:
@@ -393,9 +394,9 @@ def test_a_body_with_no_actions_registers_none() -> None:
     try:
         _wire(system)
         assert system.wica is not None
-        assert "wave" not in system.wica.agent.commands
+        assert "wave" not in agent_of(system.wica).commands
         # The voice is still set — as the output Command, not one of the invokable ones.
-        assert system.wica.agent.output_command_name == "say"
+        assert agent_of(system.wica).output_command_name == "say"
     finally:
         _shutdown(system)
 
@@ -417,7 +418,7 @@ def test_instructions_are_seeded_into_the_persona_in_activated_order() -> None:
     )
     try:
         assert system.wica is not None
-        prompt = system.wica.agent.system_prompt
+        prompt = agent_of(system.wica).system_prompt
         assert prompt.startswith("You are a test double.\n\n## Test section")
         order = [
             prompt.index(heading)
@@ -485,7 +486,7 @@ def _engine_side(system: AppSystem, fake_asr: FakeASREngine) -> asyncio.Queue[by
 def _stop_engine_side(system: AppSystem) -> None:
     """Stop the mic as the real engine does on its stop (the fake engine does not), so its pump is
     not left pending when the loop closes."""
-    if system.mic is not None and system.loop is not None:
+    if isinstance(system.mic, MutableMic) and system.loop is not None:
         system.loop.call_soon_threadsafe(system.mic.stop)
 
 
@@ -790,8 +791,8 @@ def test_a_body_that_fails_to_enter_degrades_but_the_agent_still_reasons() -> No
         assert system.wica is not None
         _, reactions = _wire(system)
         # No body ⇒ no voice: the page's text-only `say` answers …
-        assert system.wica.agent.output_command_name == "say"
-        assert "wave" not in system.wica.agent.commands  # … and no action commands
+        assert agent_of(system.wica).output_command_name == "say"
+        assert "wave" not in agent_of(system.wica).commands  # … and no action commands
         _start(system)
         system.submit_text("are you there")
         assert _wait_until(lambda: _reaction_captured(reactions))
@@ -809,7 +810,7 @@ def test_no_body_means_no_prompt_addendum() -> None:
     )
     try:
         assert system.wica is not None
-        assert "Test section" not in system.wica.agent.system_prompt
+        assert "Test section" not in agent_of(system.wica).system_prompt
     finally:
         _shutdown(system)
 
@@ -974,7 +975,7 @@ def test_a_command_name_taken_twice_drops_that_capability_only() -> None:
             system.missing
         )
         assert system.wica is not None
-        assert "wave" not in system.wica.agent.commands
+        assert "wave" not in agent_of(system.wica).commands
         assert "fake.actions" not in system.wica.prompt_sections
         _wire(system)
         _start(system)
@@ -1157,7 +1158,7 @@ def test_a_sign_wakes_the_agent_and_is_gone_from_the_prompt_after_its_ttl() -> N
         assert not world.is_registered("hand_gesture_3")
         assert world.get_config("hand_gesture_1").ttl == HAND_GESTURE_TTL
         # And the vocabulary is in the prompt, seeded from gesture_input at startup.
-        assert "## Hand signs" in system.wica.agent.system_prompt
+        assert "## Hand signs" in agent_of(system.wica).system_prompt
         _, reactions = _wire(system)
         _start(system)
         assert _wait_until(lambda: embodiment.said == ["okay, stopping"])
@@ -1174,7 +1175,10 @@ def test_a_sign_wakes_the_agent_and_is_gone_from_the_prompt_after_its_ttl() -> N
 
         # Expired: the World cleared the sign on its own (the hand is still up — the gesture input
         # still holds `stop` and re-delivers nothing) with no step, and renders no hand entry.
-        assert _wait_until(lambda: world.get("hand_gesture_1") is None)
+        assert _wait_until(
+            lambda: world.get("hand_gesture_1") is None,
+            timeout=HAND_GESTURE_TTL.total_seconds() + 3,
+        )
         assert system.gesture.status()["signs"][0] == "stop"
         assert _sign_steps(reactions, 1) == 1
         assert "hand_gesture" not in _flat(world.render_full_prompt())
@@ -1226,7 +1230,7 @@ def test_hand_signs_are_off_unless_activated() -> None:
         assert system.gesture is None
         assert system.wica is not None
         assert not system.wica.world.is_registered("hand_gesture_1")
-        assert "## Hand signs" not in system.wica.agent.system_prompt
+        assert "## Hand signs" not in agent_of(system.wica).system_prompt
         assert not any(m.startswith("hand_signs:") for m in system.missing)
     finally:
         _shutdown(system)
@@ -1268,7 +1272,7 @@ def test_vision_needs_a_body() -> None:
         assert system.gesture is None
         assert system.wica is not None
         assert not system.wica.world.is_registered("hand_gesture_1")
-        assert "## Hand signs" not in system.wica.agent.system_prompt
+        assert "## Hand signs" not in agent_of(system.wica).system_prompt
         assert [m for m in system.missing if m.startswith("hand_signs:")] == []
     finally:
         _shutdown(system)
@@ -1407,8 +1411,8 @@ def test_an_entry_the_world_refuses_drops_that_input_with_a_banner_line() -> Non
         assert any(m.startswith("senses_2:") and "seen" in m for m in system.missing)
         assert not system.wica.world.is_registered("fine_so_far")
         # The dropped capability teaches the model nothing: no section of its own.
-        assert "## Fine" in system.wica.agent.system_prompt
-        assert "## Clashing" not in system.wica.agent.system_prompt
+        assert "## Fine" in agent_of(system.wica).system_prompt
+        assert "## Clashing" not in agent_of(system.wica).system_prompt
         assert _producers(system) == [fine]
         _wire(system)
         _start(system)
@@ -1658,8 +1662,10 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
         expected = "\n\n".join(
             [persona.rstrip("\n"), *(t.strip("\n") for t in sections.values())]
         )
-        assert system.wica.agent.system_prompt.startswith(expected)
-        assert {"start_dictation", "stop_dictation"} <= set(system.wica.agent.commands)
-        assert system.wica.agent.output_command_name == "say"
+        assert agent_of(system.wica).system_prompt.startswith(expected)
+        assert {"start_dictation", "stop_dictation"} <= set(
+            agent_of(system.wica).commands
+        )
+        assert agent_of(system.wica).output_command_name == "say"
     finally:
         _shutdown(system)

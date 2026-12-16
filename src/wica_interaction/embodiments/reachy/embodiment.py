@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping, Sequence
 from typing import Any, ClassVar
 
 import numpy as np
@@ -43,6 +43,7 @@ from wica_interaction.device import (
     CameraFeed,
     Device,
     MicrophoneDevice,
+    SpeakerDevice,
 )
 from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
@@ -241,6 +242,31 @@ class RobotMicrophoneDevice(MicrophoneDevice):
         return self._source.capture_error if self._source is not None else None
 
 
+class RobotSpeakerDevice(SpeakerDevice):
+    """The robot's speaker, in the ``speaker`` slot: audio already made (the realtime agent's
+    voice) played through the bridge's ``play_audio_stream``, which goes through the robot's own
+    echo cancellation and sways its head as speech does. The robot's own voice does not use it:
+    it speaks through the bridge's synthesizer."""
+
+    played = "through the robot's speaker"
+
+    def __init__(self, bridge: Callable[[], ReachyMiniBridge | None]) -> None:
+        self._bridge = bridge
+
+    async def play_stream(self, chunks: AsyncIterable[bytes], rate: int) -> None:
+        bridge = self._bridge()
+        if bridge is None:
+            raise RuntimeError("the robot is not connected")
+
+        async def samples() -> AsyncIterator[npt.NDArray[np.float32]]:
+            # 16-bit PCM as the float32 samples in [-1, 1] the bridge plays.
+            async for chunk in chunks:
+                if chunk:
+                    yield np.frombuffer(chunk, dtype="<i2").astype(np.float32) / 32768.0
+
+        await bridge.play_audio_stream(samples(), rate)
+
+
 class RobotCameraDevice(CameraDevice):
     """The robot's camera, in the ``camera`` slot: the bridge's feed behind ``RobotCameraFeed``.
     The rate asked is ignored (the feed runs at the daemon's, the gesture stages pace
@@ -264,8 +290,8 @@ class RobotCameraDevice(CameraDevice):
 class ReachyEmbodiment(Embodiment):
     """The agent embodied in a Reachy Mini (specs/reachy-embodiment.md).
 
-    Construction keeps the config (and the injected fake bridge, if any), fills the ``microphone``
-    and ``camera`` slots with devices not yet opened, and does no I/O; everything comes up in
+    Construction keeps the config (and the injected fake bridge, if any), fills the ``microphone``,
+    ``camera`` and ``speaker`` slots activated with devices not yet opened, and does no I/O; everything comes up in
     ``connect()``, on the app loop, and the devices are opened after it. Degradation is per
     component: ``connect`` raises only when the robot itself cannot be connected — a voice that
     failed to build or an unreadable emotion library is one line in ``missing`` and the rest of
@@ -298,6 +324,7 @@ class ReachyEmbodiment(Embodiment):
         built: dict[str, Device] = {
             "microphone": RobotMicrophoneDevice(self._connected),
             "camera": RobotCameraDevice(self._connected),
+            "speaker": RobotSpeakerDevice(self._connected),
         }
         # Only the devices the file activates fill their slot.
         for slot in config.devices:

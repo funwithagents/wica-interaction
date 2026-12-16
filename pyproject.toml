@@ -86,11 +86,14 @@ tts-phonon = ["tts-engine[phonon]"]
 tts-qwen3 = ["tts-engine[qwen3]"]
 tts-kokoro = ["tts-engine[kokoro]"]
 tts-piper = ["tts-engine[piper]"]
+# The `realtime` agent (specs/realtime-agent.md): its websocket to the server and the hosted
+# session's allocation. websockets below 16, as reachy-mini (the robot's SDK) requires.
+realtime = ["websockets>=13,<16", "httpx"]
 # Sending the spans to a tracing backend (`WICA_INTERACTION_TRACES=otlp`, specs/latency-view.md),
 # over OTLP/HTTP; the page needs none of it.
 otlp = ["opentelemetry-exporter-otlp-proto-http>=1.20,<2"]
 all = [
-    "wica-interaction[audio-processing,reachy,reachy-sim,naoqi,vision,otlp]",
+    "wica-interaction[audio-processing,reachy,reachy-sim,naoqi,vision,otlp,realtime]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-deepgram,asr-mistral,asr-openai-compatible,asr-mlx-audio,asr-silero]",
     "wica-interaction[tts-elevenlabs,tts-gradium,tts-mistral,tts-deepgram,tts-gemini,tts-cartesia,tts-openai,tts-openai-compatible]",
@@ -115,6 +118,11 @@ hearing = "wica_interaction.capabilities.hearing:HearingCapability"
 hand_signs = "wica_interaction.capabilities.hand_signs:HandSignsCapability"
 speech = "wica_interaction.capabilities.speech:SpeechCapability"
 
+# The external agents a config can name (specs/external-agent.md, "The registry"): each an
+# `ExternalAgent` subclass; the bracket names the extra it needs.
+[project.entry-points."wica_interaction.agents"]
+realtime = "wica_interaction.agents.realtime:RealtimeAgent [realtime]"
+
 [build-system]
 requires = ["uv_build>=0.11.29,<0.12.0"]
 build-backend = "uv_build"
@@ -129,7 +137,7 @@ dev = [
     # select — the templates' local recognizer (mlx-audio, Apple silicon only: elsewhere its extra
     # installs nothing) and voice, the e2e tier's Deepgram. The other speech providers are resolved
     # by `uv lock` all the same, just not installed.
-    "wica-interaction[audio-processing,reachy,vision]",
+    "wica-interaction[audio-processing,reachy,vision,realtime]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-mlx-audio,asr-deepgram,asr-silero,tts-elevenlabs,tts-gradium,tts-pocket,tts-phonon]",
     # The NAOqi embodiment, its simulator and the bridge's live-test harness (the e2e tier's sim).

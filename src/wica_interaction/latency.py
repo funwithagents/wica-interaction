@@ -68,12 +68,15 @@ TRACES_ENV = "WICA_INTERACTION_TRACES"
 
 # --- The names this module reads -----------------------------------------------------------------
 
-# WICA's (wica.agent.*), the framework's own published spans.
-_WICA_REACTION = "wica.agent.reaction"
-_WICA_COMMAND = "wica.agent.command"
-_WICA_REACTION_ID = "wica.reaction_id"
-_WICA_CALL_ID = "wica.call_id"
-_WICA_COMMAND_NAME = "wica.command.name"
+# WICA's (wica.agent.*), the framework's own published spans. Public: an external agent opens the
+# same ones, under the same names and attributes, so this view reads either agent alike
+# (specs/realtime-agent.md, "What the page shows").
+WICA_TRACER = "wica"
+WICA_REACTION_SPAN = "wica.agent.reaction"
+WICA_COMMAND_SPAN = "wica.agent.command"
+WICA_REACTION_ID = "wica.reaction_id"
+WICA_CALL_ID = "wica.call_id"
+WICA_COMMAND_NAME = "wica.command.name"
 # The World entry holding a <next> note: a reaction it wakes is a follow-up of the one before.
 _NEXT_NOTE_KEY = "agent:next"
 # tts-engine's utterance (specs/utterance-timing.md there), for the `queued` flag. Not imported:
@@ -414,6 +417,10 @@ class LatencyCollector:
         # span carries it: integer nanoseconds), for the "transcribing as you speak" bar.
         self._partials: OrderedDict[int, datetime] = OrderedDict()
         self._dropped: list[datetime] = []
+        # The reaction that ended last, and how many triggers lapsed right after each: a trigger
+        # kept while a reaction ran is reported lapsed when that reaction ends.
+        self._last_ended: int | None = None
+        self._lapsed_after: dict[int, int] = {}
         self._final: dict[int, ReactionRecord] = {}
         self._cold_id: int | None = None
         self._stats = Statistics()
@@ -453,12 +460,12 @@ class LatencyCollector:
                 self._spans[context.span_id] = node
                 if node.parent_id is not None and node.parent_id in self._spans:
                     self._spans[node.parent_id].children.append(context.span_id)
-                if span.name == _WICA_REACTION:
-                    rid = node.attr(_WICA_REACTION_ID)
+                if span.name == WICA_REACTION_SPAN:
+                    rid = node.attr(WICA_REACTION_ID)
                     if isinstance(rid, int):
                         self._reaction_span[rid] = context.span_id
-                elif span.name == _WICA_COMMAND:
-                    call_id = node.attr(_WICA_CALL_ID)
+                elif span.name == WICA_COMMAND_SPAN:
+                    call_id = node.attr(WICA_CALL_ID)
                     if isinstance(call_id, str):
                         self._command_span[call_id] = context.span_id
                         if node.parent_id is not None:
@@ -505,11 +512,13 @@ class LatencyCollector:
     def _on_reaction_ended(self, reaction: ReactionTrace) -> None:
         with self._lock:
             self._reactions[reaction.reaction_id] = reaction
+            self._last_ended = reaction.reaction_id
             if self._cold_id is None and reaction.model_started_at is not None:
                 self._cold_id = reaction.reaction_id
             while len(self._reactions) > self._max_records:
                 old, _ = self._reactions.popitem(last=False)
                 self._final.pop(old, None)
+                self._lapsed_after.pop(old, None)
 
     def _on_command_ended(self, command: CommandTrace) -> None:
         with self._lock:
@@ -530,6 +539,11 @@ class LatencyCollector:
         with self._lock:
             self._dropped.append(datetime.now(UTC))
             del self._dropped[:-_MAX_DROPPED]
+            rid = self._last_ended
+            if rid is not None:
+                # Kept while that reaction ran, lapsed when it ended: its record says so.
+                self._lapsed_after[rid] = self._lapsed_after.get(rid, 0) + 1
+                self._final.pop(rid, None)
 
     def reset_statistics(self) -> None:
         with self._lock:
@@ -597,7 +611,7 @@ class LatencyCollector:
             if node is None:
                 return None
             node = self._node(node.parent_id)
-            if node is None or node.name in (_WICA_REACTION, _WICA_COMMAND):
+            if node is None or node.name in (WICA_REACTION_SPAN, WICA_COMMAND_SPAN):
                 return None
             if node.name in (asr_names.SPAN_NAME, SPAN_PERCEPTION):
                 return node
@@ -610,7 +624,10 @@ class LatencyCollector:
         kind, origin, measured, head_steps, parent_rid = self._head(
             reaction, trigger, head
         )
-        steps = list(head_steps) + self._middle(reaction, trigger)
+        before = self._reactions.get(reaction.reaction_id - 1)
+        steps = list(head_steps) + self._middle(
+            reaction, trigger, before.ended_at if before is not None else None
+        )
         effect_at: datetime | None = None
         effect_command: str | None = None
         effect_note = ""
@@ -857,7 +874,9 @@ class LatencyCollector:
         return start, measured, steps
 
     @staticmethod
-    def _middle(reaction: ReactionTrace, trigger: TriggerTrace) -> list[Step]:
+    def _middle(
+        reaction: ReactionTrace, trigger: TriggerTrace, before_ended: datetime | None
+    ) -> list[Step]:
         steps = [
             Step(
                 "reaching the agent",
@@ -865,15 +884,34 @@ class LatencyCollector:
                 trigger.written_at,
                 trigger.arrived_at,
                 "work",
-            ),
+            )
+        ]
+        gathering_from = reaction.window_opened_at
+        if (
+            before_ended is not None
+            and reaction.window_opened_at < before_ended <= reaction.window_closed_at
+        ):
+            # A follow-up reaction: its triggers arrived while the reaction before ran, and waited
+            # for it to end. That is the agent busy, not a wait anyone configured.
+            steps.append(
+                Step(
+                    "waiting for the reaction before",
+                    "Agent",
+                    reaction.window_opened_at,
+                    before_ended,
+                    "work",
+                )
+            )
+            gathering_from = before_ended
+        steps.append(
             Step(
                 "gathering inputs",
                 "Agent",
-                reaction.window_opened_at,
+                gathering_from,
                 reaction.window_closed_at,
                 "wait",
-            ),
-        ]
+            )
+        )
         if reaction.prompt_ready_at is not None:
             steps.append(
                 Step(
@@ -927,7 +965,7 @@ class LatencyCollector:
         if trace_ is not None:
             name, started, ended = trace_.name, trace_.started_at, trace_.ended_at
         elif node is not None:
-            name = str(node.attr(_WICA_COMMAND_NAME) or "command")
+            name = str(node.attr(WICA_COMMAND_NAME) or "command")
             started, ended = _dt(node.start_ns), None
         else:
             return [], None, "", None, True
@@ -1028,10 +1066,8 @@ class LatencyCollector:
             flags.append("uncached")
         if reaction.reaction_id == self._cold_id:
             flags.append("first (cold)")
-        if any(
-            reaction.window_closed_at <= t <= reaction.ended_at for t in self._dropped
-        ):
-            flags.append("input dropped")
+        if reaction.reaction_id in self._lapsed_after:
+            flags.append("input lapsed")
         for call_id in call_ids:
             span_id = self._command_span.get(call_id)
             if span_id is None:

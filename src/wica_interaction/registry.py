@@ -3,7 +3,7 @@
 A config holds type names (``"type": "hearing"``, ``"type": "reachy"``); the class behind each is
 declared by the package that provides it, as a Python entry point. The registry reads those
 declarations and translates a name into its class, and does nothing else. So a package installed
-next to the app adds a body or a capability without the app naming it, and the core imports none
+next to the app adds a body, a capability or an external agent without the app naming it, and the core imports none
 of them.
 
 Reading the declarations imports nothing: a class is loaded when its name is looked up, so listing
@@ -19,16 +19,18 @@ from typing import Any, TypeVar
 
 from wica_interaction.capability import Capability
 from wica_interaction.embodiment import Embodiment
+from wica_interaction.external_agent import ExternalAgent
 
 # The entry point groups a package declares its classes under.
 EMBODIMENTS_GROUP = "wica_interaction.embodiments"
 CAPABILITIES_GROUP = "wica_interaction.capabilities"
+AGENTS_GROUP = "wica_interaction.agents"
 
-T = TypeVar("T", Embodiment, Capability)
+T = TypeVar("T", Embodiment, Capability, ExternalAgent)
 
 
 class Registry:
-    """The body types and the capability types a config can name.
+    """The body types, the capability types and the external agent types a config can name.
 
     ``Registry.installed()`` is what the entry points declare; ``Registry()`` is empty, for a test
     or an app that names everything itself. A class added from code (``add_embodiment``,
@@ -41,19 +43,16 @@ class Registry:
         *,
         embodiments: Iterable[EntryPoint] = (),
         capabilities: Iterable[EntryPoint] = (),
+        agents: Iterable[EntryPoint] = (),
     ) -> None:
         self._declared: dict[str, dict[str, list[EntryPoint]]] = {
             EMBODIMENTS_GROUP: _by_name(embodiments),
             CAPABILITIES_GROUP: _by_name(capabilities),
+            AGENTS_GROUP: _by_name(agents),
         }
-        self._added: dict[str, dict[str, Any]] = {
-            EMBODIMENTS_GROUP: {},
-            CAPABILITIES_GROUP: {},
-        }
-        self._loaded: dict[str, dict[str, Any]] = {
-            EMBODIMENTS_GROUP: {},
-            CAPABILITIES_GROUP: {},
-        }
+        groups = (EMBODIMENTS_GROUP, CAPABILITIES_GROUP, AGENTS_GROUP)
+        self._added: dict[str, dict[str, Any]] = {group: {} for group in groups}
+        self._loaded: dict[str, dict[str, Any]] = {group: {} for group in groups}
 
     @classmethod
     def installed(cls) -> Registry:
@@ -61,6 +60,7 @@ class Registry:
         return cls(
             embodiments=importlib.metadata.entry_points(group=EMBODIMENTS_GROUP),
             capabilities=importlib.metadata.entry_points(group=CAPABILITIES_GROUP),
+            agents=importlib.metadata.entry_points(group=AGENTS_GROUP),
         )
 
     # --- Names -----------------------------------------------------------------------------------
@@ -75,6 +75,11 @@ class Registry:
         """Every capability type a config can name, sorted. Nothing is loaded."""
         return self._names(CAPABILITIES_GROUP)
 
+    @property
+    def agent_names(self) -> tuple[str, ...]:
+        """Every external agent type a config can name, sorted. Nothing is loaded."""
+        return self._names(AGENTS_GROUP)
+
     def _names(self, group: str) -> tuple[str, ...]:
         return tuple(sorted({*self._declared[group], *self._added[group]}))
 
@@ -88,6 +93,10 @@ class Registry:
     def capability(self, name: str) -> type[Capability]:
         """The capability class *name* stands for, loaded now. ``ValueError`` as for a body."""
         return self._lookup(CAPABILITIES_GROUP, name, Capability, "capability")
+
+    def agent(self, name: str) -> type[ExternalAgent]:
+        """The external agent class *name* stands for, loaded now. ``ValueError`` as for a body."""
+        return self._lookup(AGENTS_GROUP, name, ExternalAgent, "agent")
 
     def _lookup(self, group: str, name: str, base: type[T], label: str) -> type[T]:
         added = self._added[group].get(name)
@@ -141,6 +150,10 @@ class Registry:
     ) -> None:
         """Make *kind* the capability type *name* (its ``type_name`` by default) stands for."""
         self._added[CAPABILITIES_GROUP][_name_of(kind, name, "capability")] = kind
+
+    def add_agent(self, kind: type[ExternalAgent], *, name: str | None = None) -> None:
+        """Make *kind* the external agent type *name* (its ``type_name`` by default) stands for."""
+        self._added[AGENTS_GROUP][_name_of(kind, name, "agent")] = kind
 
 
 def _by_name(entries: Iterable[EntryPoint]) -> dict[str, list[EntryPoint]]:

@@ -93,6 +93,6 @@ The status line under the buttons reports `Saved …` with the path, or a `⚠�
 ## Limits
 
 - **Hands are slots, not identities.** Hand 1 is the first hand the detector published and stays that hand while it is in view, but when hand 1 leaves and hand 2 stays, the remaining hand becomes hand 1 and its sign moves with it. The agent is told the numbers are not left and right.
-- **A sign shown while the model is reasoning is lost.** The agent handles one reasoning step at a time; a sign shown while it speaks does wake it, since speaking is a command, not a step, but one shown mid-reasoning is dropped. Lower the hand and show it again ([limits.md](limits.md)).
+- **A sign shown while the model is reasoning waits.** The agent handles one reasoning step at a time; a sign shown while it speaks wakes it at once, since speaking is a command, not a step, and one shown mid-reasoning is answered once the step ends, if that comes within 3 s of the sign. Past that it lapses: lower the hand and show it again ([limits.md](limits.md)).
 - **A held sign expires.** A sign is cleared one second after it lands and is not refreshed while the hand keeps holding it; it reads as no sign until the hand changes.
 - **The page shows the camera, not what the models saw.** The page's **camera**, beside the Conversation, shows the camera's picture, mirrored like a selfie; the snapshots are the way to see the exact frame and hand crops each stage consumed.

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.fakes import agent_config_of
 from wica_interaction.app import main as app
 from wica_interaction.embodiments.computer.embodiment import ComputerEmbodiment
 from wica_interaction.embodiments.reachy.embodiment import ReachyEmbodiment
@@ -50,7 +51,7 @@ def _write(tmp_path: Path, config: dict) -> str:
 def test_a_computer_definition_runs_in_the_computer(tmp_path: Path) -> None:
     config, embodiment = app.load(_write(tmp_path, _file({"type": "computer"})))
     assert isinstance(embodiment, ComputerEmbodiment)
-    assert config.wica.agent.provider == "anthropic"
+    assert agent_config_of(config.wica).provider == "anthropic"
     assert embodiment.display_name == "computer"
 
 

@@ -22,7 +22,7 @@ The **vision-in** half of the app — the first perception besides speech. The e
 
 Two consumers read from it, as for speech ([asr-bridge.md](asr-bridge.md)):
 
-- **The WICA World** — the sign a hand just showed is its `hand_gesture_<n>` entry: a hand *showing a new sign* triggers a reasoning step, and the entry is a one-shot observation — cleared by the capability's TTL a second later and omitted from the prompt while it holds nothing ([app.md](app.md), "Inputs are transient").
+- **The WICA World** — the sign a hand just showed is its `hand_gesture_<n>` entry: a hand *showing a new sign* triggers a reasoning step, and the entry is a one-shot observation — cleared by the capability's TTL three seconds later and omitted from the prompt while it holds nothing ([app.md](app.md), "Inputs are transient").
 - **The Gradio UI** — each published hand's current label/confidence and the pipeline's health are displayed (see [app.md](app.md), "Vision line").
 
 ## Decided
@@ -163,7 +163,7 @@ Two rules, at two layers:
        )
    ```
 
-   So `None → two` wakes the agent, and so does `two → three` (a direct switch, no sign-less frame between); `three → None` updates the entry silently; `two → two` never reaches the World at all (rule 1), and even if it did the predicate would not fire. The app also registers each entry with a **TTL** (`HAND_GESTURE_TTL`, 1 s — [app.md](app.md), "Inputs are transient"): the World clears a sign that long after it lands, a reset that never triggers. Since deliveries are change-only, a sign the hand keeps holding is not refreshed — it reads as no sign once expired, until the hand changes — and the `old` value the predicate sees is usually already `None` when a new sign arrives.
+   So `None → two` wakes the agent, and so does `two → three` (a direct switch, no sign-less frame between); `three → None` updates the entry silently; `two → two` never reaches the World at all (rule 1), and even if it did the predicate would not fire. The app also registers each entry with a **TTL** (`HAND_GESTURE_TTL`, 3 s — [app.md](app.md), "Inputs are transient"): the World clears a sign that long after it lands, a reset that never triggers. 3 s rather than less because the TTL is also how long a sign shown while WICA's agent is in a step stays worth answering: the agent keeps that trigger for the step after, and it lapses once the TTL has cleared the sign. At 1 s a stop sign shown during a step of a second and a half went unanswered. The cost: a step that starts within 3 s of the sign, the one a `say` finishing wakes for instance, still sees it. Since deliveries are change-only, a sign the hand keeps holding is not refreshed — it reads as no sign once expired, until the hand changes — and the `old` value the predicate sees is usually already `None` when a new sign arrives.
 
    **Coalescing is not bypassed** (no `bypass_coalescing`, unlike the fist-only version): signs ride WICA's ~200 ms coalescing window like every other Input (`wica-framework/specs/inputs.md`). That is what folds two hands changing on the same frame — or a speech segment closing alongside a sign — into **one** reasoning step instead of two. The price is up to ~200 ms before a `stop` acts; revisit if that is felt in use.
 
@@ -186,7 +186,7 @@ The section **describes the perception, not the reactions**: a camera detects ha
 
 **`stop` is the one exception**: when `stop` is detected on any hand, stop what you are doing — cancel every running Command (`cancel_command` on each in-flight `say` / action / whatever runs) and start nothing new; then, in the next turn, once the cancellation is observed done, say a short confirmation (a `<say>` tag; `cancel_command`'s own completion wakes that turn) (a stop is a request like any other and gets a spoken reply); if nothing was running, just acknowledge briefly. Do not issue the cancel and the confirmation in the same turn (the robot persona's no-collision rule — [reachy-embodiment.md](reachy-embodiment.md); harmless on the computer). The `stop` state disappearing is not a request for anything.
 
-**A known limit** (WICA's, not this module's): the agent handles one reasoning step at a time and a trigger arriving mid-step is dropped, not queued. A running `say` is an output execution, not a step, so a sign shown *while the agent speaks* does wake the agent — the common case. A sign shown while the model is still reasoning is lost; the person lowers and shows it again (or shows another), and the next change triggers. With a whole vocabulary this happens more often than with the fist alone; barge-in proper is deferred in WICA.
+**A known limit** (WICA's, not this module's): the agent handles one reasoning step at a time; a trigger arriving mid-step is kept for the step after, and lapses if that step does not start before the TTL clears the sign. A running `say` is an output execution, not a step, so a sign shown *while the agent speaks* wakes the agent at once — the common case. A sign shown while the model is still reasoning is answered after it, within the TTL; past it, the person lowers and shows it again (or shows another), and the next change triggers. With a whole vocabulary this happens more often than with the fist alone; barge-in proper is deferred in WICA.
 
 ### `GestureInput`
 
@@ -268,7 +268,7 @@ class GestureInput:
 - **`needs`**: `{"camera": CameraDevice}`, checked against the body's slots when the file loads ([device.md](device.md), "Needs").
 - **The constructor, `HandSignsCapability(camera, settings=None, *, models=None, name="hand_signs")`**, takes a `CameraDevice`, builds a `GestureInput` over its `feed(fps=settings.fps)` with the settings above (their defaults when `None`) and keeps it as `gesture`; `from_definition(name, settings, context)` calls it with `context.device("camera", CameraDevice)`. Construction never loads a model or opens the camera (both happen on `start()`); a build failure raises, which costs `hand_signs` only, as a `hand_signs: …` banner line.
 - **The capability**:
-  - `entries`: `hand_gesture_1` … `hand_gesture_<max_hands>`, `str`, triggering with `sign_shown` as the condition, `ttl` `HAND_GESTURE_TTL` (1 s), rendered `Hand gesture detected on hand <n>: "<sign>".` and nothing for `None`; shown in the transcript as `✋ hand <n>: <sign>`;
+  - `entries`: `hand_gesture_1` … `hand_gesture_<max_hands>`, `str`, triggering with `sign_shown` as the condition, `ttl` `HAND_GESTURE_TTL` (3 s), rendered `Hand gesture detected on hand <n>: "<sign>".` and nothing for `None`; shown in the transcript as `✋ hand <n>: <sign>`;
   - `instructions`: `hand_signs_prompt_section()`;
   - `producer`: starts the gesture input, which delivers each hand's change as `hand_gesture_<n>`, and stops it (a synchronous join, run off the loop, isolated like every teardown step). It stops before the embodiment's `exit()`: the robot's feed is the session's and resets to `None` at exit, so the stages are joined while it is still live;
   - its `gesture`, which the page's Vision panel and snapshot buttons read.

@@ -100,6 +100,10 @@ class SpeakerDevice(Device):
 
 The three kinds ship with WICA Interaction, in the core, because its capabilities use them; `CameraFeed` and its adapter over a frame source, `StreamFeed`, live with them, since the camera devices of both bodies give one and `hand_signs` reads it ([project.md](project.md), "Layout"). A kind two packages must agree on has to live in a package both import.
 
+### A speaker plays a stream
+
+`SpeakerDevice.play_stream(chunks, rate)` plays audio already made, 16-bit mono PCM at *rate*, as it arrives, and returns once it has been heard; cancelling the call stops feeding it. By default it goes through the device's sink when there is one (`bind_rate(rate)` first, so the computer's echo canceller hears what is played), else through a player opened on `output_device`, each chunk fed off the loop. A body that plays sound its own way overrides it: the Reachy Mini's speaker hands the audio to its bridge ([reachy-embodiment.md](reachy-embodiment.md), "The speaker"). Its first user is the realtime agent with audio replies ([realtime-agent.md](realtime-agent.md)).
+
 ## The embodiment
 
 ```python
@@ -225,6 +229,8 @@ class BuildContext:
 - **`ParseContext.body` keeps `name` and gains `slots`; `audio_source` goes.** `hearing`'s settings are still asr-engine's block without `audio_source`, refused there since the microphone is the body's; nothing is added to them at load.
 - **A capability that can do without a device** declares no need for it and looks it up itself, `context.embodiment.devices.get("plotter")`.
 - **A capability written for a body type needs the body, not a slot.** Its class declares `embodiment`, it takes the body with `context.embodiment_of(kind)`, and it is added to that body ([capability.md](capability.md), "Capabilities bound to a body"). It may declare slots as well.
+
+**An external agent needs slots too**, read from its settings (`needs`), and does the job of capability types (`stands_for`): checked when the file loads the same way ([external-agent.md](external-agent.md), "The config").
 
 ## `speech`
 

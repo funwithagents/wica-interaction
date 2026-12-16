@@ -23,7 +23,8 @@ TYPED_INPUT = "typed_input"
 
 # One-shot, like what is heard (specs/app.md, "Inputs are transient"): the step the line triggers
 # observes it, then the World clears it and it is gone from every later prompt.
-TYPED_INPUT_TTL = timedelta(seconds=2)
+# As for speech: what was typed while the agent is in a step is answered after it.
+TYPED_INPUT_TTL = timedelta(seconds=5)
 
 # What the text-only `say` answers for a tag with nothing in it.
 EMPTY_TEXT = "Error: text must not be empty"

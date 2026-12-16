@@ -12,9 +12,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import tempfile
+import time
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -37,9 +39,13 @@ from support import (
     EchoRecorder,
     InputLog,
     echo_device,
+    failed_checks,
+    forget_earlier,
     missing,
     require_device,
     require_env,
+    settled,
+    wait_until,
 )
 from wica.contrib.gradio import TranscriptLog
 from wica.testing import TestRun
@@ -395,3 +401,177 @@ def _naoqi(target: Any, out: Path, scenario: str) -> Iterator[E2E]:
 @pytest.fixture
 def naoqi(keys: None, naoqi_target: Any, tmp_path: Path) -> Iterator[E2E]:
     yield from _naoqi(naoqi_target, tmp_path, "naoqi")
+
+
+# --- The realtime agent (specs/realtime-agent.md, "Testing") ----------------------------------------
+#
+# The real app with the realtime agent in place of WICA's own. By default each test starts the fake
+# realtime server the package ships, so it runs anywhere with no model and no key: it proves the
+# wiring. With `WICA_E2E_REALTIME_URL` set, the computer's tests run against that server instead.
+# WICA's tester needs a Wica with an agent of its own, so these tests read the World and the agent
+# Events themselves.
+
+REALTIME_URL_ENV = "WICA_E2E_REALTIME_URL"
+
+
+class FakeRealtime:
+    """The fake realtime server on a loop of its own, as a real server would be; `last` is the
+    session the app opened on it."""
+
+    def __init__(self, script: dict[str, Any]) -> None:
+        import asyncio
+        import threading
+
+        from wica_interaction.agents.realtime.fake_server import FakeServer, serve
+
+        self.sessions: list[FakeServer] = []
+        self._loop = asyncio.new_event_loop()
+        self._server = self._loop.run_until_complete(
+            serve("127.0.0.1", 0, script, on_server=self.sessions.append)
+        )
+        port = next(iter(self._server.sockets)).getsockname()[1]
+        self.url = f"ws://127.0.0.1:{port}/v1/realtime"
+        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def last(self) -> Any:
+        return self.sessions[-1] if self.sessions else None
+
+    def close(self) -> None:
+        async def closed() -> None:
+            self._server.close()
+            await self._server.wait_closed()
+
+        asyncio.run_coroutine_threadsafe(closed(), self._loop).result(5)
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(5)
+
+
+@dataclass
+class Realtime:
+    """A running app with the realtime agent: what the scenarios drive and read. *run* is WICA's
+    tester on it, given the agent's Commands and its voice's name, since the `Wica` holds no agent
+    of its own."""
+
+    system: AppSystem
+    run: TestRun
+    inputs: InputLog
+    person: Person
+    # The fake server's sessions (`FakeRealtime`), None against a real server.
+    server: Any
+
+    @property
+    def voice(self) -> str:
+        name = self.run.probe.output_command_name
+        assert name is not None, "the agent has no voice"
+        return name
+
+    def begin(self, step: str, within: float = 30.0) -> float:
+        """Start a step once the agent has settled, its expectations matching only what follows;
+        returns its wall-clock start, for the checks over its own window."""
+        assert wait_until(lambda: settled(self.run), within), "the agent never settled"
+        self.run.note(f"step: {step}")
+        forget_earlier(self.run)
+        return time.time()
+
+    def said(self, within: float) -> None:
+        """A reply was said to its end within *within* s, since the step began."""
+        spoken = self.run.expect_action(self.voice, state="complete", within=within)
+        assert spoken.ok, spoken.detail
+
+    def checks(self, since: float) -> None:
+        """The framework's checks over the run since *since* (a step's wall-clock start)."""
+        failed = failed_checks(self.run, since=since)
+        assert not failed, [f"{f.expectation}: {f.detail}" for f in failed]
+
+
+def realtime_config(
+    name: str,
+    *,
+    url: str,
+    audio_replies: bool,
+    values: dict[str, Any],
+    out: Path,
+) -> Path:
+    """The committed config *name* with the realtime agent in place of WICA's own and of `hearing`,
+    no hand signs, and, with *audio_replies*, no voice but the server's (the robot's speaker
+    activated); then the run's *values* set, as `_fill` does."""
+    path = CONFIGS / name
+    data = json.loads(path.read_text())
+    data["persona_file"] = str((path.parent / data["persona_file"]).resolve())
+    data.pop("wica", None)
+    data["agent"] = {
+        "type": "realtime",
+        "config": {
+            "server": {"url": url},
+            "reply_mode": "audio" if audio_replies else "text",
+            # The room returns the app's voice to its microphone: the server hears only the person.
+            "mute_while_speaking": True,
+        },
+    }
+    dropped = {"hearing", "hand_signs"} | ({"speech"} if audio_replies else set())
+    data["capabilities"] = {
+        k: v for k, v in data.get("capabilities", {}).items() if k not in dropped
+    }
+    activated = data["activated"]
+    activated["capabilities"] = [
+        c for c in activated.get("capabilities", []) if c not in dropped
+    ]
+    body = activated["embodiment"]
+    body["capabilities"] = [c for c in body.get("capabilities", []) if c not in dropped]
+    devices = [
+        d for d in body.get("devices", []) if d != "camera" or name != "computer.json"
+    ]
+    if audio_replies and "speaker" not in devices:
+        devices.append("speaker")
+    body["devices"] = devices
+    if name == "computer.json":
+        # No hand signs, so no webcam: its block names a device the run would have to fill.
+        data["embodiments"]["computer"]["config"].pop("camera", None)
+    for dotted, value in values.items():
+        *parents, leaf = dotted.split(".")
+        node = data
+        for part in parents:
+            node = node[part]
+        node[leaf] = value
+    out.write_text(json.dumps(data, indent=2))
+    return out
+
+
+def run_realtime(
+    system: AppSystem,
+    person: Person,
+    server: Any,
+    *,
+    extra: Any = None,
+    scenario: str = "realtime",
+) -> Iterator[Realtime]:
+    """Add *extra* (a capability of the test's own), open WICA's tester on *system*, start it,
+    yield it, tear it all down."""
+    run: TestRun | None = None
+    try:
+        session = system.session
+        assert session is not None
+        if extra is not None:
+            session.add(extra)
+        assert not system.missing, system.missing
+        assert system.wica is not None
+        agent = session.external_agent
+        assert agent is not None
+        run = TestRun(
+            system.wica,
+            scenario=scenario,
+            commands=getattr(agent, "commands", {}),
+            output_command_name=lambda: session.output_command_name,
+        )
+        world = system.wica.world
+        inputs = InputLog(world, [k for k in INPUT_KEYS if world.is_registered(k)])
+        _start(system)
+        assert not system.missing, system.missing
+        yield Realtime(system, run, inputs, person, server)
+    finally:
+        if run is not None:
+            run.close()
+        person.close()
+        _shutdown(system)

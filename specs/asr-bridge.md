@@ -95,6 +95,10 @@ class MutableMic:  # an asr-engine AudioSource
 - **The agent is not told.** A muted person is, to the agent, a silent person: no World entry, no persona line.
 - **The voice activity reads "no speech" while muted**, since silence is what the VAD hears. The page says the mic is muted ahead of it, so a mute never reads as a dead microphone.
 
+### The entry is shared
+
+The `speech_input` entry's key, time-to-live and label live in the core (`speech_input.py`), not in `hearing`: an external agent that hears by itself writes the same entry ([realtime-agent.md](realtime-agent.md), "Hearing"). `hearing` keeps its serializer, which knows a dictated passage, and its triggering.
+
 ## `AsrBridge`
 
 ```python
@@ -180,7 +184,7 @@ Semantics (a thin wrapper over the ASR engine's dictation — `asr-engine/specs/
 - **`parse(settings, context)`**: refuses an `audio_source` key (it is the body's, named in the message) and hands the block to `ASREngineConfig.from_dict`. Errors are asr-engine's `ValueError`s, unchanged.
 - **The constructor, `HearingCapability(engine_config, *, microphone, latency=None, engine_factory=…, name="hearing")`**: builds the engine through `engine_factory` over an empty `MutableMic`, asks the `MicrophoneDevice` for its source at the module's format and gives it to the mic, building the engine again when that source declares another format (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with the device's `error` as `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`; it keeps the bridge as `bridge` and the mutable mic as `mic`. `from_definition(name, settings, context)` calls it with `context.device("microphone", MicrophoneDevice)` and the context's collector; the engine is the real one (a test fakes it with a subclass whose constructor passes its own `engine_factory`). An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
 - **The capability**:
-  - `entries`: `speech_input`, `str`, triggering, `ttl` `SPEECH_INPUT_TTL` (2 s), rendered `You hear someone say: "<text>"`, or the dictated-passage wording for a `DictatedPassage`, and nothing for `None` ([app.md](app.md), "Inputs are transient"); shown in the transcript as `🗣️ "<text>"`;
+  - `entries`: `speech_input`, `str`, triggering, `ttl` `SPEECH_INPUT_TTL` (5 s), rendered `You hear someone say: "<text>"`, or the dictated-passage wording for a `DictatedPassage`, and nothing for `None` ([app.md](app.md), "Inputs are transient"); shown in the transcript as `🗣️ "<text>"`;
   - `commands`: `start_dictation`, `stop_dictation`;
   - `instructions`: the "Dictation" section, moved verbatim from the two persona files;
   - `producer`: starts the bridge, whose finals are delivered as `speech_input`, and stops it;

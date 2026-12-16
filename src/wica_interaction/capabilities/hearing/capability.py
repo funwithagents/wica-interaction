@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from asr_engine.audio import DEFAULT_AUDIO_FORMAT
@@ -29,16 +28,14 @@ from wica_interaction.capability import (
     ParseContext,
 )
 from wica_interaction.device import Device, MicrophoneDevice
+from wica_interaction.speech_input import (
+    SPEECH_INPUT,
+    SPEECH_INPUT_TTL,
+    speech_input_label,
+)
 
 if TYPE_CHECKING:
     from wica_interaction.latency import LatencyCollector
-
-SPEECH_INPUT = "speech_input"
-
-# One-shot (specs/app.md, "Inputs are transient"): the step an utterance triggers observes it
-# (the coalescing window is ~200 ms), then the World clears it, so a step woken by something else
-# never re-reads it as if it were current.
-SPEECH_INPUT_TTL = timedelta(seconds=2)
 
 DICTATION_SECTION = """## Dictation
 
@@ -171,7 +168,7 @@ class HearingCapability(Capability):
                     serialize_fn=_speech_input,
                     triggers_llm_call=True,
                     ttl=SPEECH_INPUT_TTL,
-                    display_fn=lambda value: f'🗣️ "{value}"',
+                    display_fn=speech_input_label,
                 ),
             ),
             commands=(self.bridge.start_dictation, self.bridge.stop_dictation),

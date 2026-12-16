@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, Self
 
 import pytest
+import wica.agent as wica_agent
+from wica import AgentConfig, Wica, WicaConfig
 from wica.testing import CHECKS, CheckContext, CheckSpec, Finding, TestRun, run_check
 
 from wica_interaction.app.system import AppSystem
@@ -388,3 +390,16 @@ class EchoRecorder:
             capture=np.array(self.capture, np.float64).reshape(-1, 4),
             playback=np.array(self.playback, np.float64).reshape(-1, 4),
         )
+
+
+def agent_of(wica: Wica) -> wica_agent.Agent:
+    """The agent of a `Wica` built with one: narrowed, since a `Wica` may have none
+    (specs/external-agent.md)."""
+    assert wica.agent is not None, "this Wica was built without an agent"
+    return wica.agent
+
+
+def agent_config_of(config: WicaConfig) -> AgentConfig:
+    """The `agent` block of a WICA config that has one: narrowed, since the block is optional."""
+    assert config.agent is not None, "this WICA config has no agent block"
+    return config.agent

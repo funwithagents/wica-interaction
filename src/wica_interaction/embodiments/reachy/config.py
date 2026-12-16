@@ -17,13 +17,20 @@ from typing import Any, ClassVar, Literal
 
 from reachy_mini_bridge.config import ReachyMiniConfig
 
-from wica_interaction.device import CameraDevice, Device, MicrophoneDevice
+from wica_interaction.device import (
+    CameraDevice,
+    Device,
+    MicrophoneDevice,
+    SpeakerDevice,
+)
 
-# The devices a Reachy Mini has, by slot: its own microphone and camera. No speaker: its bridge
-# speaks through its own synthesizer (specs/device.md, "``speech``").
+# The devices a Reachy Mini has, by slot: its own microphone, camera and speaker. Its voice is its
+# own capability (specs/device.md, "``speech``"); the speaker slot is for what plays audio it
+# already has, the realtime agent's voice (specs/realtime-agent.md, "The Reachy Mini's speaker").
 DEVICES: Mapping[str, type[Device]] = {
     "microphone": MicrophoneDevice,
     "camera": CameraDevice,
+    "speaker": SpeakerDevice,
 }
 
 

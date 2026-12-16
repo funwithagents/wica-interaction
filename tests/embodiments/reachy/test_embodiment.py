@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any, cast
 
+import numpy as np
 import pytest
 from asr_engine.audio import AudioFormat
 from reachy_mini_bridge import ReachyMiniBridge, tracing
@@ -36,7 +37,7 @@ from wica_interaction.capabilities.hand_signs.gesture_input import (
     GestureModels,
 )
 from wica_interaction.capability import BuildContext, Capability
-from wica_interaction.device import CameraDevice, MicrophoneDevice
+from wica_interaction.device import CameraDevice, MicrophoneDevice, SpeakerDevice
 from wica_interaction.embodiments.reachy.config import ReachyConfig
 from wica_interaction.embodiments.reachy.embodiment import (
     ReachyEmbodiment,
@@ -106,7 +107,10 @@ def test_enter_brings_the_robot_up_and_wires_every_member() -> None:
     assert bridge.started and bridge.running
     assert bridge.emotion_fetches == 1  # one snapshot per session
     assert _capability(embodiment, "speech").output == embodiment.say
-    assert list(embodiment.devices) == ["microphone", "camera"]  # and no speaker
+    assert list(embodiment.devices) == [
+        "microphone",
+        "camera",
+    ]  # the speaker not activated
     assert isinstance(_mic(embodiment).source(_PREFERRED), RobotMicSource)
     assert _mic(embodiment).error is None
     camera = embodiment.device("camera", CameraDevice)
@@ -798,3 +802,34 @@ def test_the_voice_ends_at_the_first_push_and_an_emotion_at_its_first_motion() -
         for c in _capability(embodiment, "robot_control").commands
     }
     assert "play_emotion" in names
+
+
+# --- The speaker (specs/realtime-agent.md, "The Reachy Mini's speaker") -------------------------
+
+
+def test_the_speaker_plays_audio_it_is_given_through_the_robots_playback() -> None:
+    bridge = FakeReachyMiniBridge()
+    config = ReachyConfig(
+        name="reachy",
+        reachy=ReachyMiniConfig(backend="fake"),
+        capabilities=(),
+        devices=("microphone", "speaker"),
+    )
+    embodiment = ReachyEmbodiment(config, bridge=cast(ReachyMiniBridge, bridge))
+    run(embodiment.enter())
+    speaker = embodiment.device("speaker", SpeakerDevice)
+    assert speaker.played == "through the robot's speaker"
+    pcm = np.array([0, 16384, -32768], dtype="<i2").tobytes()
+
+    async def chunks() -> AsyncIterator[bytes]:
+        yield pcm
+
+    run(speaker.play_stream(chunks(), 16000))
+    assert bridge.audio_rate == 16000
+    (samples,) = bridge.audio_played
+    assert samples.dtype == np.float32 and list(samples) == [0.0, 0.5, -1.0]
+
+
+def test_a_file_that_does_not_activate_the_speaker_has_no_speaker() -> None:
+    embodiment = _entered(FakeReachyMiniBridge())
+    assert "speaker" not in embodiment.devices

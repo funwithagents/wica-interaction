@@ -29,7 +29,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from wica import Wica
 
@@ -45,9 +45,14 @@ from wica_interaction.session import Added, Session
 
 if TYPE_CHECKING:
     from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
-    from wica_interaction.capabilities.hearing.mic import MutableMic
 
 logger = logging.getLogger(__name__)
+
+
+class Mutable(Protocol):
+    """What the mute button drives: `hearing`'s microphone, or an external agent's switch."""
+
+    muted: bool
 
 
 @dataclass(frozen=True)
@@ -80,7 +85,7 @@ class AppSystem:
     # person can mute (None without `hearing`, the mic also when the engine reads a file), and the
     # `hand_signs` gesture input.
     bridge: AsrBridge | None = None
-    mic: MutableMic | None = None
+    mic: Mutable | None = None
     gesture: GestureInput | None = None
     # The typed-text box's producer (the `page` capability's state).
     typed: TypedText | None = None
@@ -116,7 +121,13 @@ def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSy
     tracing = install_tracing(latency)
     session = Session.from_config(config, embodiment=embodiment, latency=latency)
     session.missing.extend(tracing)
-    page = PageCapability(has_output=session.output is not None)
+    # The page gives its text-only output Command when no capability gives one: not when an external
+    # agent plays its replies itself (specs/realtime-agent.md, "The reply mode").
+    agent = session.external_agent
+    page = PageCapability(
+        has_output=session.output is not None
+        or (agent is not None and agent.current_reply_mode == "audio")
+    )
     session.add(page, section="page")
 
     hearing = session.find(HearingCapability)
@@ -132,7 +143,10 @@ def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSy
         input_displays=session.entry_labels,
         latency=latency if wica is not None else None,
         bridge=hearing.bridge if hearing is not None else None,
-        mic=hearing.mic if hearing is not None else None,
+        # The mute button drives `hearing`'s microphone, or the external agent's when it hears.
+        mic=hearing.mic
+        if hearing is not None
+        else getattr(session.external_agent, "mic", None),
         gesture=hand_signs.gesture if hand_signs is not None else None,
         # Never started when the session refused it, so a line typed then is dropped.
         typed=page.typed,
