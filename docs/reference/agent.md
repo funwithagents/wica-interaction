@@ -2,7 +2,9 @@
 
 What the model sees and can do: the World entries it reads, the Commands it can call, the text its persona is given at startup, and how each shows in the page's transcript. This is the page for whoever edits a persona ([../guides/personas.md](../guides/personas.md)) or reads a transcript. The design is [specs/app.md](../../specs/app.md) ("World, Commands, persona") and the embodiment specs it links.
 
-WICA's model is that you do not thread a conversation: you maintain **World state**, and every reasoning step renders the relevant state into the prompt. This app keeps that World deliberately tiny. Everything below comes from a **capability** the config activates ([configuration.md](configuration.md#activated-what-runs)): `hearing`, `hand_signs`, the page's typed text, the body's `speech`, and on the robot `robot_control`, `people` and `tracking`. A capability not activated brings none of its entries, Commands or persona section.
+WICA's model is that you do not thread a conversation: you maintain **World state**, and every reasoning step renders the relevant state into the prompt. This app keeps that World deliberately tiny. Everything below comes from a **capability** the config activates ([configuration.md](configuration.md#activated-what-runs)): `hearing`, `hand_signs`, the page's typed text, the body's `speech`, and on the robot `robot_control`, `people` and `tracking`. A capability not activated brings none of its entries, Commands or persona section. [../architecture.md](../architecture.md) shows how the capabilities, the bodies and the agent fit together.
+
+This page describes WICA's own agent, the default. With the realtime agent the entries, the Commands and the sections are the same ones, given to the server's model in its own way ([below](#with-the-realtime-agent)).
 
 ## The World
 
@@ -36,7 +38,7 @@ Every Command is non-raising: it returns a readable string, success or failure, 
 
 The voice, `say`, is WICA's **output Command**, and the model does not call it: it writes what it wants heard inside a `<say>…</say>` tag in its response, and WICA hands the tag's text to the voice as it is written, so speech starts on the first words, once WICA has checked the first 80 characters for garbled text. Text outside the tag is private reasoning, never heard. A response with no tag at all is spoken whole. Each tag is tracked like a Command (`running` while it plays), and a response that speaks cuts off speech still playing from an earlier one. The end of the speech does not wake the agent unless the model left a `<next>` note in the same response. To do nothing, the model writes `<noop/>`.
 
-**Both bodies** (the voice is `speech`'s: the one a config defines on the computer, the robot's own; the dictation pair is `hearing`'s):
+**Every body** (the voice is `speech`'s: the one a config defines on the computer, the robot's own; the dictation pair is `hearing`'s):
 
 | Command | What the model reads | Replies |
 |---|---|---|
@@ -86,6 +88,19 @@ The system prompt the model reads is composed once, before the agent starts, in 
 4. **WICA's runtime primer**, appended by the framework: how to read the observations, that Commands run asynchronously and all the calls of one response run at once, that the person is addressed by writing a `<say>` tag (with the voice's description) and that text outside it is private, that `<noop/>` declines to react, and that a `<next>` note asks for another turn once the speech has been heard.
 
 Two and three come with the capabilities rather than the file, so a persona never describes a voice it does not have, hands it cannot see, people it cannot see, emotions it cannot play or a dictation it cannot take, and the same file serves with and without them. The dictation reply plays the same role for how a passage ends: the mode is the config's, so `start_dictation`'s reply tells the model, not the section ([../guides/personas.md](../guides/personas.md#what-not-to-write)).
+
+## With the realtime agent
+
+When the config names the `realtime` agent ([../guides/realtime-agent.md](../guides/realtime-agent.md)), the model is the server's and the same surface reaches it differently:
+
+| | WICA's own agent | The realtime agent |
+|---|---|---|
+| The persona and the capabilities' sections | the system prompt | the session's instructions |
+| The World | rendered into the prompt of each step | the standing entries in the instructions, a change sent as an event |
+| What the person says | `speech_input`, from `hearing` | heard by the server from the body's microphone; written to `speech_input` for the page, out of the prompt |
+| Commands | called by the model as tools | the session's tools |
+| Speaking | a `<say>` tag, handed to the voice | the server's reply: its audio on the body's speaker, or its text handed to the voice |
+| Dictation | `hearing`'s Commands | not available: `hearing` is not activated |
 
 ## What the transcript shows
 

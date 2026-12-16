@@ -1,19 +1,20 @@
 # Using WICA Interaction as a library
 
-WICA Interaction is an app, and also a library: another program can take its bodies and its capabilities, put them around a WICA agent, and show its own page. This page is for whoever writes such a program. The design, with every guarantee, is in [specs/session.md](../../specs/session.md) and [specs/device.md](../../specs/device.md).
+WICA Interaction is an app, and also a library: another program can take its bodies and its capabilities, put them around a WICA agent, and show its own page. This page is for whoever writes such a program. [../architecture.md](../architecture.md) shows how the pieces fit, in diagrams. The design, with every guarantee, is in [specs/session.md](../../specs/session.md) and [specs/device.md](../../specs/device.md).
 
 ## The pieces
 
 | Piece | What it is | Import |
 |---|---|---|
 | `Session` | The assembly: a body, the capabilities added to it and the agent, on one loop it owns | `wica_interaction` |
-| `Embodiment` | A body: its devices by slot (`microphone`, `camera`, `speaker`…), and the capabilities only it can provide. `ComputerEmbodiment` and `ReachyEmbodiment` are two; `Embodiment("my rig")` is an empty one | `wica_interaction`; `wica_interaction.embodiments.computer`, `wica_interaction.embodiments.reachy` |
+| `Embodiment` | A body: its devices by slot (`microphone`, `camera`, `speaker`…), and the capabilities only it can provide. `ComputerEmbodiment`, `ReachyEmbodiment` and `NaoqiEmbodiment` are three; `Embodiment("my rig")` is an empty one | `wica_interaction`; `wica_interaction.embodiments.computer`, `wica_interaction.embodiments.reachy`, `wica_interaction.embodiments.naoqi` |
 | `Device` | One piece of hardware, of a kind: `MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`, or a kind of your own | `wica_interaction` |
 | `Capability` | One package of what the agent needs for one thing: World entries, Commands, the instructions that teach them, a producer that feeds the entries. Use it directly for a simple one, or subclass it | `wica_interaction` |
 | `HearingCapability` | Speech in: the recognizer over a microphone device, `speech_input`, the dictation Commands; its `bridge` and `mic` (the mute) for your page | `wica_interaction.capabilities.hearing` |
 | `HandSignsCapability` | The hand signs a camera device sees, one entry per hand; its `gesture` for your page | `wica_interaction.capabilities.hand_signs` |
 | `SpeechCapability` | A voice: a TTS engine playing through a speaker device, as the `say` output | `wica_interaction.capabilities.speech` |
 | `PageCapability` | Typed text as `typed_input` (`submit`), and a text-only `say` when nothing else has a voice | `wica_interaction.capabilities.page` |
+| `ExternalAgent` | An agent that is not WICA's own, in its place for the run. `RealtimeAgent` is one: a session on a realtime speech server | `wica_interaction.external_agent`; `wica_interaction.agents.realtime` |
 | `Registry` | What is installed, by name: it turns a config's `type` into its class | `wica_interaction` |
 | `WicaInteractionConfig` | A WICA Interaction config, loaded and checked | `wica_interaction` |
 
@@ -153,6 +154,19 @@ session.add(MappingCapability(body.device("lidar", LidarDevice)))
 
 A device belongs to its body: it is opened when the body is entered and closed when it is left.
 
+## An agent of your own
+
+A session has one agent. It is WICA's own unless the config's `agent` block names another by type ([../reference/configuration.md](../reference/configuration.md#agent-an-external-agent)); `Session.from_config` then builds that one, and capabilities are added to it the same way.
+
+To write one, subclass `ExternalAgent` (from `wica_interaction.external_agent`):
+
+- **Set `type_name`** and implement the classmethods `parse` (check the settings) and `from_definition` (build it from an `ExternalAgentContext`: the `Wica` that owns the World, the body, the loop).
+- **Say what it takes from the body.** `needs` returns the slots it reads or drives, and `stands_for` the capability types it does the job of: an agent that hears for itself needs the `microphone` and stands for `hearing`. A config that does not fit is refused when it loads.
+- **Override the setup calls it supports**: `register_command`, `set_persona_prompt`, `add_prompt_section`, `set_output_command` and the others the session makes. One it leaves alone raises, and the capability that needed it is refused with its line in `session.missing`.
+- **Write `start` and `stop`**, and read and write the World through the `Wica` it was given. That `Wica` has no agent of its own: it is the World, the loop and the Events the page reads.
+
+The design is [specs/external-agent.md](../../specs/external-agent.md); the realtime agent is the worked example ([specs/realtime-agent.md](../../specs/realtime-agent.md)).
+
 ## The registry: your types in a config
 
 A config names a type by a word (`"type": "hearing"`); the registry is what turns the word into a class. `Registry.installed()` holds what the installed packages declare, as Python entry points:
@@ -164,16 +178,19 @@ acme_mapping = "acme_robot.mapping:MappingCapability"
 
 [project.entry-points."wica_interaction.embodiments"]
 acme_arm = "acme_robot.arm:ArmEmbodiment"
+
+[project.entry-points."wica_interaction.agents"]
+acme_voice = "acme_robot.voice:VoiceAgent"
 ```
 
 Installing your package is then all it takes for a config to say `"type": "acme_mapping"`.
 
-- **Start your type names with your package's** (`acme_mapping`): the short names (`hearing`, `speech`, `computer`) are WICA Interaction's own.
+- **Start your type names with your package's** (`acme_mapping`): the short names (`hearing`, `speech`, `computer`, `realtime`) are WICA Interaction's own.
 - **A class no package declares** (one written in your app's own code) is added from code, and the loader given that registry:
 
   ```python
   registry = Registry.installed()
-  registry.add_capability(MyGameCapability)  # under its type_name
+  registry.add_capability(MyGameCapability)  # under its type_name; add_embodiment and add_agent likewise
   config = WicaInteractionConfig.from_json_file("my.json", registry=registry)
   ```
 
@@ -181,4 +198,4 @@ Installing your package is then all it takes for a config to say `"type": "acme_
 
 ## Changing what the agent has while it runs
 
-`add` works on a running session too: a capability added after `start()` is in the agent's next step. Taking one away, changing a body's devices once it is entered, and moving the agent to another body are not offered yet.
+`add` works on a running session too: a capability added after `start()` is in the agent's next step. Taking one away, changing a body's devices once it is entered, changing agent, and moving the agent to another body are not offered yet. The realtime agent takes no new Command once it has started.

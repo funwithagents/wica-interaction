@@ -1,6 +1,6 @@
 # Configuration reference
 
-The whole app is stood up from **one JSON file** with four keys: the agent (`wica`), the body it runs in (`embodiments`), the app's capabilities (`capabilities`), and what is activated (`activated`). A **capability** is everything the agent needs for one thing: hearing, hand signs, a voice, a robot's emotions. Some come with the body, the others are defined next to it. Switching the model, the voice, the speech recognizer, the robot backend, the camera, the persona or the body is a file edit. This page is the file part by part; the design is [specs/configuration.md](../../specs/configuration.md) and [specs/capability.md](../../specs/capability.md).
+The whole app is stood up from **one JSON file** with four main keys: the agent (`wica`, or an external one under `agent`), the body it runs in (`embodiments`), the app's capabilities (`capabilities`), and what is activated (`activated`); `persona_file` names who the agent is. [../architecture.md](../architecture.md#from-the-config-file-to-a-running-session) shows what each block becomes. A **capability** is everything the agent needs for one thing: hearing, hand signs, a voice, a robot's emotions. Some come with the body, the others are defined next to it. Switching the model, the voice, the speech recognizer, the robot backend, the camera, the persona or the body is a file edit. This page is the file part by part; the design is [specs/configuration.md](../../specs/configuration.md) and [specs/capability.md](../../specs/capability.md).
 
 Each library's block is **that library's own document, nested verbatim**: `wica` is a WICA config, a `hearing` definition's `config` an asr-engine engine block, a `speech` definition's `config` a tts-engine engine block, the Reachy Mini's `config` a reachy-mini-bridge config, whole, a NAOqi robot's `bridge` block a naoqi-bridge config. The app hands each to its owner's loader, so every field, default and validation rule is the library's, and this page summarizes the fields you will touch and links to the library's own reference for the rest. The parts the app owns (`hand_signs`, the computer's `speaker`, `camera` and `audio_processing`, a NAOqi robot's `voice` and `microphone`, `activated`) are complete here.
 
@@ -42,7 +42,7 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 (The templates write every field on its own line; this outline is compressed.)
 
 - **Every body and every capability is a definition**: a name you choose, holding a `type` and a `config`, the type's own settings. `type` is required; `config` may be left out when the type needs none. Nothing else goes next to them.
-- **A body comes with its devices.** The computer has a microphone, a speaker and a camera; the robot its own microphone and camera. You say which are on, under `activated.embodiment.devices`. A capability is built over the device it needs (`hearing` the microphone, `hand_signs` the camera, `speech` the speaker), and a file that activates one whose device is not on is refused.
+- **A body comes with its devices.** The computer has a microphone, a speaker and a camera; the Reachy Mini its own microphone, camera and speaker; a Nao or a Pepper its own microphone and camera. You say which are on, under `activated.embodiment.devices`. A capability is built over the device it needs (`hearing` the microphone, `hand_signs` the camera, `speech` the speaker), and a file that activates one whose device is not on is refused.
 - **A body may come with capabilities too.** Its type has a fixed list of them, its catalogue (the robot's `speech`, `people`…; the computer has none): you never define them, you say which are on, under `activated.embodiment`. They take no settings of their own: what they need is in the body's `config`.
 - **The other capabilities are defined under `capabilities`**: `speech` (a voice), `hearing` (speech in) and `hand_signs`, or one another package installs. You may keep several definitions of one type (a local and a hosted recognizer) and activate one of them.
 - **`wica` alone is a valid file**: the computer with nothing activated (no device, no capability), no persona, an agent you type to that answers in text.
@@ -53,7 +53,7 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 | Body | Template | Its `config` holds | Its devices | Its catalogue |
 |---|---|---|---|---|
 | the computer | [examples/configs/computer.json](../../examples/configs/computer.json) | `microphone`, `speaker`, `camera`, `audio_processing` | `microphone`, `speaker`, `camera` | none |
-| the Reachy Mini | [examples/configs/reachy.json](../../examples/configs/reachy.json) | the bridge's config | `microphone`, `camera` (its own) | `speech`, `robot_control`, `people`, `tracking` |
+| the Reachy Mini | [examples/configs/reachy.json](../../examples/configs/reachy.json) | the bridge's config | `microphone`, `camera`, `speaker` (its own; the `speaker` only plays the realtime agent's audio replies) | `speech`, `robot_control`, `people`, `tracking` |
 | a Nao or a Pepper | [examples/configs/naoqi.json](../../examples/configs/naoqi.json) | `bridge` (the bridge's config), `voice`, `microphone` | `microphone`, `camera` (its own) | `speech`, `robot_control`, `people`, `tracking`, `touch` |
 
 One command runs every body: `uv run wica-interaction --config <file>`. `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`persona_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
@@ -62,7 +62,7 @@ One command runs every body: `uv run wica-interaction --config <file>`. `--confi
 
 ## What the templates run, and the other choices
 
-Both templates run as much as possible **on your machine** and need **one key**, `WICA_HF_TOKEN`:
+The computer and the Reachy Mini templates run as much as possible **on your machine** and need **one key**, `WICA_HF_TOKEN`:
 
 | Part | The templates' choice | Extra |
 |---|---|---|
@@ -287,7 +287,7 @@ Absent, the `config` means the `real` backend with the bridge's defaults. It has
 }
 ```
 
-The robot's devices are its own microphone and camera, on when `activated.embodiment.devices` lists them. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the bridge's config sets ([../guides/embodiments/reachy-mini.md](../guides/embodiments/reachy-mini.md)):
+The robot's devices are its own microphone, camera and speaker, on when `activated.embodiment.devices` lists them. The `speaker` is for audio that is already made, the realtime agent's replies ([../guides/realtime-agent.md](../guides/realtime-agent.md#choose-who-speaks)); the robot's voice is its `speech` capability and needs no device activated. Its catalogue is below. Each capability is on when `activated.embodiment.capabilities` names it, takes no settings, and uses what the bridge's config sets ([../guides/embodiments/reachy-mini.md](../guides/embodiments/reachy-mini.md)):
 
 | Capability | Needs in the bridge's config | What the agent gets |
 |---|---|---|

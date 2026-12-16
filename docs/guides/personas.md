@@ -8,19 +8,20 @@ The persona is what makes the agent a voice assistant or a small robot: a Markdo
 |---|---|---|
 | the computer | [prompts/computer.md](../../prompts/computer.md) | `persona_file` in the computer config |
 | the Reachy Mini | [prompts/reachy.md](../../prompts/reachy.md) | `persona_file` in the reachy config |
+| a Nao or a Pepper | [prompts/naoqi.md](../../prompts/naoqi.md) | `persona_file` in the naoqi config |
 
-The path resolves relative to the config file ([../reference/configuration.md](../reference/configuration.md#wica-the-agent)). A persona that cannot be read is an `Agent:` banner line: the page opens, the agent does not.
+The path resolves relative to the config file ([../reference/configuration.md](../reference/configuration.md#persona_file-who-the-agent-is)). The same file serves WICA's own agent and the realtime agent ([realtime-agent.md](realtime-agent.md)). A persona that cannot be read is an `Agent:` banner line: the page opens, the agent does not.
 
 ## What the files say
 
 A persona file holds who the agent is and the rules that hold whatever is activated. What states an ability (how it speaks, how it moves, the people it sees) is not in the file: it is the section of the capability that gives the ability, appended only when that capability is activated ("What is appended at startup", below). So an agent with no voice is never told how it speaks, and a robot with `robot_control` off is never told it can move.
 
-Both files share two sections:
+The three files share two sections:
 
 - **What you can do, and what you know.** The agent can act only through its commands: a request none of them does (look left, open an app) is declined out loud and offered an alternative, never pretended. It knows what it is doing only from the commands it called, their results and the World: it does not claim to follow someone, play an emotion or take dictation unless one of those says so, and a command has not happened until its result says it did.
 - **Turns.** One turn at a time: each thing the person says arrives as one complete utterance; reply, then wait. No greeting or sign-off every turn.
 
-The computer's file opens as *a friendly, helpful voice assistant*; the robot's as *the voice and mind of a Reachy Mini*, in a spoken, physical interaction. The robot's file adds two sections of its own, rules of behaviour that need no capability to be true:
+The computer's file opens as *a friendly, helpful voice assistant*; the Reachy Mini's as *the voice and mind of a Reachy Mini*, in a spoken, physical interaction; the Nao and Pepper's as *the voice and mind of a humanoid robot*, which one being said by its `robot_control` section. Each robot's file adds two sections of its own, rules of behaviour that need no capability to be true:
 
 - **One body: never collide, act in order.** The action rules below.
 - **Always answer out loud.** Acting is not answering: do what was asked, then say what was done.
@@ -33,9 +34,11 @@ The file is not the whole prompt. Each activated capability's section and WICA's
 - **How you move** (the robot's `robot_control`). `play_emotion` plays a short recorded motion, kept for a real moment, a few times in a conversation at most — most replies have none; the names follow, under "Your emotions". The motors are on: just move, never check first; only if a move reports them off, enable them and play again; rest in `gravity_compensation` or `disabled`. Don't narrate movements. Idle sway happens on its own, with no command for it.
 - **Following a person** (the robot's `tracking`): when to start following someone with `start_tracking`, and when to stop.
 
+A Nao or a Pepper has its own text under the same headings, plus "Your body", "What you can play" and "Touch" ([../reference/agent.md](../reference/agent.md#the-persona-what-is-appended-at-startup)).
+
 ## The action rules
 
-WICA's primer tells the model that every Command it issues in one response starts at once and runs concurrently, and its speech starts with them. The robot has one body and one speaker, so the robot persona adds three rules the framework cannot know ([../../specs/reachy-embodiment.md](../../specs/reachy-embodiment.md), "Persona"):
+WICA's primer tells the model that every Command it issues in one response starts at once and runs concurrently, and its speech starts with them. The robot has one body and one speaker, so each robot persona adds three rules the framework cannot know ([../../specs/reachy-embodiment.md](../../specs/reachy-embodiment.md), "Persona"):
 
 1. **No colliding actions in one turn.** Speaking with `play_emotion` (the emotion plays its own sound over the voice and moves the head while it talks), two emotions, a move with a change of the motors' state, a `cancel_command` with the action that replaces what it cancels. When both are wanted: issue the first, then the next in a later turn, once the first is seen complete. Commands that touch different things may go together.
 2. **Order matters.** Dependent actions go in order across turns: re-enable the motors before retrying the move that reported them off, stop one thing before starting the next. The end of speech does not wake the agent by itself, so to say something and then act (stop following, an emotion already decided on), the model writes the `<say>` tag and a `<next>` note naming what remains in the same response, and gets its turn once the words have been heard. Most replies carry no `<next>` note.
@@ -58,6 +61,6 @@ Some facts are seeded into the prompt from the config or the code, so the file m
 
 ## Editing and language
 
-Edit the file and restart the app; the prompt is composed once, before the agent starts, and lands in the model's cached prefix. For a different persona, copy the file, edit it, and point `system_prompt_file` in your config copy at it.
+Edit the file and restart the app; the prompt is composed once, before the agent starts, and lands in the model's cached prefix. For a different persona, copy the file, edit it, and point `persona_file` in your config copy at it.
 
 The committed files are in English. They do not fix the language of the conversation: the model answers in the language the person speaks on its own. What decides which languages are *transcribed* is the speech recognizer's module and model ([../reference/configuration.md](../reference/configuration.md#hearing-speech-in)): the templates' `flux-general-en` is an English model, so a conversation in another language starts with a multilingual recognizer model, such as Deepgram's `nova-3` through the `deepgram-v1` module, and a voice that speaks that language. A persona written in another language works the same way.

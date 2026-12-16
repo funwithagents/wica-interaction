@@ -27,11 +27,14 @@ uv sync --no-dev --extra wica-huggingface-hub --extra asr-deepgram --extra asr-s
 # everything, one command
 uv sync --no-dev --extra all
 
-# the development environment: both bodies, every agent provider, the speech providers the templates and the e2e tier select, the simulator, the tooling
+# a Nao or a Pepper on the network: the voice is the robot's own, so no voice extra
+uv sync --no-dev --extra naoqi --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra vision
+
+# the development environment: the three bodies, every agent provider, the speech providers the templates and the e2e tier select, the simulator, the tooling
 uv sync --dev
 ```
 
-Another provider is one more extra, named after it ([Extras](#extras)), and a change of its block in the config: [configuration.md](configuration.md#what-the-templates-run-and-the-other-choices) says where each provider is documented. `--no-dev` keeps an install to what you selected: a bare `uv sync` includes the `dev` group, which pulls both bodies, the simulator and the tooling. The **simulator** (MuJoCo) is its own extra, `reachy-sim`, next to `reachy` rather than part of it, since a deployment on a real robot needs none of it: the reachy template targets the simulator, so an install that runs it as committed adds `reachy-sim`. Selecting a provider whose extra is not installed does not fail the install or the config load: it lands on that engine's banner line when the app starts, naming the extra to add ([../guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). The body's own extra is the exception: `wica-interaction-computer` needs `computer`, `wica-interaction-reachy` needs `reachy` and `wica-interaction-naoqi` needs `naoqi`, and without it the command fails at import, before the page opens.
+Another provider is one more extra, named after it ([Extras](#extras)), and a change of its block in the config: [configuration.md](configuration.md#what-the-templates-run-and-the-other-choices) says where each provider is documented. `--no-dev` keeps an install to what you selected: a bare `uv sync` includes the `dev` group, which pulls the three bodies, the Reachy Mini simulator and the tooling. The **simulator** (MuJoCo) is its own extra, `reachy-sim`, next to `reachy` rather than part of it, since a deployment on a real robot needs none of it: the reachy template targets the simulator, so an install that runs it as committed adds `reachy-sim`. Selecting a provider whose extra is not installed does not fail the install or the config load: it lands on that engine's banner line when the app starts, naming the extra to add ([../guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). A robot's own extra is the exception: a config whose body is a `reachy` definition needs `reachy`, one whose body is a `naoqi` definition needs `naoqi`, and a config that names the `realtime` agent needs `realtime`. Without it the type cannot be loaded, and the command stops before the page opens.
 
 ## Extras
 
