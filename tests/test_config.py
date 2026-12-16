@@ -286,6 +286,7 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
     ("template", "voice_output", "body_capabilities"),
     [
         ("config.computer-realtime.example.json", True, ()),
+        ("config.computer-realtime-openai.example.json", True, ()),
         (
             "config.reachy-realtime.example.json",
             True,

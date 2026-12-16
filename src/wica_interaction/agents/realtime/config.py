@@ -25,8 +25,28 @@ _KEYS = frozenset(
         "reaction_deadlines",
         "coalescing_window_s",
         "session_timeout_s",
+        "audio_rate",
+        "extra_session",
     }
 )
+# The rates a session's PCM may have: the OpenAI Realtime protocol's, and Hugging Face's server's
+# native one.
+AUDIO_RATES = (24000, 16000)
+DEFAULT_AUDIO_RATE = 24000
+
+# What the agent writes in the session itself, and the setting that says it: an `extra_session`
+# that set one would break the agent silently (specs/realtime-agent.md, "The config").
+_OWNED: dict[tuple[str, ...], str] = {
+    ("type",): "the agent's own",
+    ("instructions",): "the persona and the capabilities' sections",
+    ("tools",): "the session's Commands",
+    ("tool_choice",): "the agent's own",
+    ("output_modalities",): "'voice_output'",
+    ("audio", "input", "format"): "'audio_rate'",
+    ("audio", "output", "format"): "'audio_rate'",
+    ("audio", "input", "turn_detection", "create_response"): "'voice_output'",
+    ("audio", "input", "turn_detection", "interrupt_response"): "'barge_in'",
+}
 _SERVER_KEYS = frozenset({"url", "token_env", "hosted"})
 _JUDGE_KEYS = frozenset({"url", "model", "api_key_env", "timeout_s"})
 HOSTED = ("huggingface",)
@@ -62,6 +82,11 @@ class RealtimeSettings:
     reaction_deadlines: Mapping[str, float | None] = field(default_factory=dict)
     coalescing_window_s: float = 0.2
     session_timeout_s: float = 90.0
+    # The session's PCM rate, both ways.
+    audio_rate: int = DEFAULT_AUDIO_RATE
+    # Fields of the protocol's `session` object the agent does not own, merged into its set-up:
+    # what one server needs and another does not (a transcription model, a voice).
+    extra_session: Mapping[str, Any] = field(default_factory=dict)
 
 
 def parse_settings(config: Mapping[str, Any]) -> RealtimeSettings:
@@ -128,6 +153,18 @@ def parse_settings(config: Mapping[str, Any]) -> RealtimeSettings:
                 f"'reaction_deadlines.{key}' must be a number of seconds, or null"
             )
 
+    rate = config.get("audio_rate", DEFAULT_AUDIO_RATE)
+    if isinstance(rate, bool) or rate not in AUDIO_RATES:
+        raise ValueError(
+            f"'audio_rate' must be one of {', '.join(map(str, AUDIO_RATES))} (Hz), not {rate!r}"
+        )
+    extra = config.get("extra_session", {})
+    if not isinstance(extra, Mapping):
+        raise ValueError(  # noqa: TRY004 - one error type for a bad file
+            "'extra_session' must be an object: fields of the protocol's session object"
+        )
+    _check_extra(extra)
+
     return RealtimeSettings(
         server=ServerSettings(url=url, token_env=token_env, hosted=hosted),
         voice_output=_bool(config, "voice_output", False),
@@ -140,7 +177,40 @@ def parse_settings(config: Mapping[str, Any]) -> RealtimeSettings:
         },
         coalescing_window_s=_non_negative(config, "coalescing_window_s", 0.2),
         session_timeout_s=_positive(config, "session_timeout_s", 90.0, ""),
+        audio_rate=int(rate),
+        extra_session=dict(extra),
     )
+
+
+def _check_extra(extra: Mapping[str, Any], path: tuple[str, ...] = ()) -> None:
+    """Refuse a field the agent writes itself, naming the setting that says it; and a turn
+    detection turned off, since the agent waits on the server's turns."""
+    for key, value in extra.items():
+        here = (*path, str(key))
+        owner = _OWNED.get(here)
+        if owner is not None:
+            raise ValueError(
+                f"'extra_session.{'.'.join(here)}' is the agent's: it follows {owner}"
+            )
+        if here == ("audio", "input", "turn_detection") and value is None:
+            raise ValueError(
+                "'extra_session.audio.input.turn_detection' cannot be null: the agent waits "
+                "on the server's turns"
+            )
+        if isinstance(value, Mapping):
+            _check_extra(value, here)
+
+
+def merged(base: Mapping[str, Any], extra: Mapping[str, Any]) -> dict[str, Any]:
+    """*base* with *extra* merged in, objects merged key by key, anything else replaced."""
+    out = dict(base)
+    for key, value in extra.items():
+        current = out.get(key)
+        if isinstance(current, Mapping) and isinstance(value, Mapping):
+            out[key] = merged(current, value)
+        else:
+            out[key] = value
+    return out
 
 
 def needs(settings: RealtimeSettings) -> Mapping[str, type[Device]]:

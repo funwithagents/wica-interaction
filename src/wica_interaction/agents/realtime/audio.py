@@ -1,7 +1,7 @@
 """The microphone, as the server wants it (specs/realtime-agent.md, "Hearing").
 
 A body's microphone gives 16-bit PCM in its own format; the server takes mono PCM at its own rate
-(16 kHz by default). The agent converts with its own small resampler, so the package stands on
+(24 kHz by default). The agent converts with its own small resampler, so the package stands on
 its own. It also has its own mute: silence of the same length while the person has muted it, or
 while a reply is being said with ``mute_while_speaking``.
 """
@@ -18,7 +18,8 @@ from asr_engine.audio import AudioFormat, AudioSource
 
 _logger = logging.getLogger(__name__)
 
-TARGET_RATE = 16000
+# The OpenAI Realtime protocol's PCM rate; Hugging Face's server also takes its native 16 kHz.
+TARGET_RATE = 24000
 
 
 def target_format(rate: int = TARGET_RATE) -> AudioFormat:

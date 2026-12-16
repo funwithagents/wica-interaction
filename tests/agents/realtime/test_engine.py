@@ -389,3 +389,49 @@ def test_tool_schemas_carry_the_commands_and_the_two_built_in_tools() -> None:
             await h.close()
 
     asyncio.run(main())
+
+
+def test_extra_session_fields_are_merged_into_the_set_up_and_the_rate_is_named() -> (
+    None
+):
+    extra = {
+        "audio": {
+            "input": {
+                "transcription": {"model": "gpt-4o-mini-transcribe"},
+                "turn_detection": {"type": "semantic_vad"},
+            },
+            "output": {"voice": "marin"},
+        }
+    }
+
+    async def scenario(h: Harness) -> None:
+        session = h.server.sent("session.update")[0]["session"]
+        audio = session["audio"]
+        assert audio["input"]["transcription"] == {"model": "gpt-4o-mini-transcribe"}
+        assert audio["output"]["voice"] == "marin"
+        # Merged, not replaced: the agent's own fields stay.
+        assert audio["input"]["turn_detection"] == {
+            "type": "semantic_vad",
+            "create_response": False,
+            "interrupt_response": False,
+        }
+        assert audio["input"]["format"] == {"type": "audio/pcm", "rate": 24000}
+        assert session["instructions"].startswith("You are a small robot.")
+        # Only the set-up carries them: a later update changes the instructions alone.
+        h.wica.world.update("people_in_view", "Ada is in view.")
+        await until(lambda: len(h.server.sent("session.update")) > 1)
+        later = h.server.sent("session.update")[-1]["session"]
+        assert set(later) == {"type", "instructions"}
+
+    run(scenario, extra_session=extra)
+
+
+def test_hugging_faces_native_rate_is_sent_as_no_rate() -> None:
+    async def scenario(h: Harness) -> None:
+        session = h.server.sent("session.update")[0]["session"]
+        assert session["audio"]["input"]["format"] == {
+            "type": "audio/pcm",
+            "rate": None,
+        }
+
+    run(scenario, audio_rate=16000)

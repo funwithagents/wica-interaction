@@ -254,10 +254,14 @@ Behaviour the design depends on, seen on that server only:
 | `interrupt_judge` | no | `url` (an OpenAI-compatible Chat Completions base URL), `model`, an optional `api_key_env`, and `timeout_s` (10). Without it, no judge |
 | `person_entries` | no, `["typed_input"]` | The triggering entries that hold the person's own words: sent as plain user messages |
 | `reaction_deadlines` | no | Seconds a triggering entry still deserves a reply, by key; `null` for never lapsing |
+| `audio_rate` | no, `24000` | The session's PCM rate, both ways: the protocol's 24 kHz, or `16000`, Hugging Face's server's native rate, sent as no rate |
+| `extra_session` | no | Fields of the protocol's `session` object the agent does not own, merged into its set-up, object by object: what one server needs and another does not (OpenAI's transcription model, a voice, the turn detector's tuning) |
 | `coalescing_window_s`, `session_timeout_s` | no | 0.2 and 90 |
 
 - **A key is never in the file**: a token is named by its variable, as everywhere ([configuration.md](configuration.md), "Secrets stay referenced, never stored"). A variable unset is an `Agent: environment variable '…' is not set` line.
 - Unknown keys are refused.
+- **`extra_session` cannot set what the agent writes itself**, which would break it silently. The loader refuses each such field, naming the setting that says it: `type`, `instructions` (the persona and the sections), `tools` and `tool_choice` (the Commands), `output_modalities` and `turn_detection.create_response` (`voice_output`), `turn_detection.interrupt_response` (`barge_in`), both audio `format`s (`audio_rate`). A turn detection set to `null` is refused too: the agent waits on the server's turns.
+- **One implementation for every server of the protocol.** What differs between servers is config: the URL and its key, the rate, and the server's own fields in `extra_session`. On OpenAI that is a transcription model, without which it sends no transcript of the person and the agent, with voice output off, never answers.
 - **`needs`**: `microphone`; and `speaker` with `voice_output` on.
 - **`stands_for`**: `hearing`; and `speech` with `voice_output` on.
 
@@ -379,13 +383,10 @@ The hosted server is never the tier's target: its allocator limits sessions.
 - **A reply to a crossed request may duplicate**, when the agent's request crosses a reply the server started by itself.
 - **Entries that are both an event and a state.** A triggering entry is never shown in the standing state, so once its item has left the server's history its value is unknown to the model.
 - **The refusal codes**: the server's or the protocol's.
-- **OpenAI's own Realtime service.** Spiked on 16 December: the engine as built, on `wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1` with a bearer token (the config's `server.url` and `token_env`), the session at 24 kHz.
-  - **Works as built**: the session set-up, a typed turn answered in text through the output Command (2.1 s, start to finish), and a tool call running the Command followed by a reply (2.3 s).
-  - **Needs a transcription model**: OpenAI transcribes the person only when `audio.input.transcription` names a model. Without it no transcript came in 40 s, so `speech_input` stayed empty and the agent never answered. With `gpt-4o-mini-transcribe` added to the set-up, a spoken question was heard and answered in both modes: in text ("Paris is the capital of France.", 4.4 s) and in the server's voice (2.4 s of audio and its transcript). Hugging Face's server transcribes by default.
-  - **Needs 24 kHz**: OpenAI's PCM is 24 kHz only. The engine and the microphone take that rate (`audio_rate`); the config has to offer it, and `ClockPlayer` and `SpeakerPlayer` have to count time at it (they assume 16 kHz).
-  - **The judge** on OpenAI's Chat Completions (`gpt-4.1-mini`) answered STOP for a stop sign (1.9 s) and CONTINUE for a passer-by (0.9 s). Inside a session the cut was not exercised: OpenAI generates a text reply in well under a second, so the reply had finished before the judge answered, and the session's own model then acknowledged the stop sign. With such a server the judge matters little; what is being said is cut by the model's `stop_speaking`.
-  - **To offer, not needed to run**: the voice (`audio.output.voice`) and `semantic_vad`.
+- **OpenAI's own Realtime service.** Spiked on 16 December, the agent's engine on `wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1` with the settings of `config.computer-realtime-openai.example.json` and nothing else: `audio_rate` 24000, and in `extra_session` a transcription model (`gpt-4o-mini-transcribe`) and a voice. A typed turn answered in text (2.1 s), a tool call running its Command then a reply (2.6 s), a spoken question heard and answered in text (4.4 s) and in the server's voice (2.25 s of audio and its transcript). Without the transcription model, a spoken question got no transcript in 40 s and no answer.
+  - **The judge** on OpenAI's Chat Completions (`gpt-4.1-mini`) answered STOP for a stop sign (1.9 s) and CONTINUE for a passer-by (0.9 s). Inside a session its cut was not exercised: OpenAI finishes generating a text reply before the judge answers, and the session's own model then acknowledges the stop. With such a server the judge matters little; what is being said is cut by the model's `stop_speaking`.
   - **Not documented**: the error code for a `response.create` sent while a response is active; the engine gives up the request on an error it does not know and asks again when the session moves on.
+  - **Out-of-band responses** (a `response.create` that writes nothing to the conversation) might let the judge ask the session's own model; whether one may run beside the reply being generated is not checked.
   - **Cost**: billed on the audio both ways, which makes a live job run on demand or nightly, not on every pull request.
 - **Reconnection.** A session that drops loses its history.
 - **The hosted server's limits**: one refusal was met after about 17 sessions in 15 minutes. The live tier stays off it except for a check.
@@ -396,7 +397,7 @@ The hosted server is never the tier's target: its allocator limits sessions.
 
 Built on 16 December by `plans/202612152307_realtime-agent.md`.
 
-- **The session's audio rate** is 16 kHz, the Hugging Face server's own, sent as no rate in `session.update`. The engine and the microphone take another rate (`audio_rate`), for a server that wants one; the config does not offer it yet.
+- **The session's audio rate** is the protocol's 24 kHz by default; the templates for Hugging Face's server set its native 16 kHz, the rate that server was run at. That it also works at 24 kHz was seen accepted by the prototype, not run through.
 - **The fast tier** runs the engine, the agent in a real session over a real websocket to the fake server (both voice modes), the latency view's record of a reply to speech, the resampler, the judge's client, the hosted allocation and the fake server itself.
 - **The computer's end-to-end tests** (both voice modes, on the fake server) were run on a Mac, with one BlackHole cable as both microphone and speaker and the room's echo off, since one cable would feed itself back. The robots' run in CI.
 - **Not run yet**: a local speech-to-speech server with a real model, the interrupt judge on one, and either voice mode with a real microphone and speaker.

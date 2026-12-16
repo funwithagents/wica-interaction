@@ -85,8 +85,8 @@ def test_a_spoken_question_is_heard_answered_and_said_through_the_sessions_voice
             asyncio.run_coroutine_threadsafe(said(), session.loop).result(10)
             assert session.wica is not None
             assert session.wica.world.get(SPEECH_INPUT) == "What time is it?"
-            # Resampled to 16 kHz: a third of the bytes the device gave.
-            assert len(server.servers[0].heard) == (len(loud) + 48000 * 2) // 3
+            # Resampled to the protocol's 24 kHz: half the bytes the device gave.
+            assert len(server.servers[0].heard) == (len(loud) + 48000 * 2) // 2
             assert "You are a clock." in server.servers[0].instructions
             # The body's Command is the session's tool.
             assert "wave" in [tool["name"] for tool in server.servers[0].tools]
@@ -157,13 +157,15 @@ def test_with_voice_output_on_the_servers_audio_is_played_on_the_speaker() -> No
             assert session.missing == []
             for chunk in (tone(0.4), bytes(16000 * 2)):
                 session.loop.call_soon_threadsafe(source.feed, chunk)
+            # The server speaks at the session's rate, the protocol's 24 kHz.
+            reply = tone(0.4, 24000)
 
             async def played() -> None:
-                await until(lambda: sum(map(len, sink.fed)) >= len(tone(0.4)), 5.0)
+                await until(lambda: sum(map(len, sink.fed)) >= len(reply), 5.0)
 
             asyncio.run_coroutine_threadsafe(played(), session.loop).result(10)
-            assert b"".join(sink.fed)[: len(tone(0.4))] == tone(0.4)
-            assert body.speaker.bound == [16000]
+            assert b"".join(sink.fed)[: len(reply)] == reply
+            assert body.speaker.bound == [24000]
             assert session.output_command_name == "say"
         finally:
             session.close()

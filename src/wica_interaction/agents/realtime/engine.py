@@ -36,7 +36,7 @@ from wica import (
     WorldEntry,
 )
 
-from wica_interaction.agents.realtime.config import RealtimeSettings
+from wica_interaction.agents.realtime.config import RealtimeSettings, merged
 from wica_interaction.agents.realtime.connection import Connection
 from wica_interaction.agents.realtime.huggingface import ALREADY_ANSWERED, RETRY_LATER
 from wica_interaction.agents.realtime.judge import InterruptJudge, InterruptQuestion
@@ -224,7 +224,6 @@ class RealtimeEngine:
         judge: InterruptJudge | None = None,
         output_name: str = "say",
         speech_key: str = SPEECH_INPUT,
-        audio_rate: int = 16000,
     ) -> None:
         self._wica = wica
         self._world = wica.world
@@ -234,7 +233,7 @@ class RealtimeEngine:
         self._judge = judge
         self._output_name = output_name
         self._speech_key = speech_key
-        self._audio_rate = audio_rate
+        self._audio_rate = settings.audio_rate
         self._text_replies = not settings.voice_output
         if isinstance(output, CommandVoice):
             output.span_for = self._span_of_item
@@ -355,29 +354,14 @@ class RealtimeEngine:
         self._session_ready = loop.create_future()
         self._tasks = [loop.create_task(self._read()), loop.create_task(self._write())]
         self._sent_instructions = self._render_instructions()
-        # The server's native 16 kHz is said as no rate; any other is named.
+        # Hugging Face's server's native 16 kHz is said as no rate; the protocol's 24 kHz is named.
         rate: int | None = None if self._audio_rate == 16000 else self._audio_rate
         self._send(
             {
                 "type": "session.update",
-                "session": {
-                    "type": "realtime",
-                    "instructions": self._sent_instructions,
-                    "audio": {
-                        "input": {
-                            "format": {"type": "audio/pcm", "rate": rate},
-                            "turn_detection": {
-                                "type": "server_vad",
-                                # With voice output off the agent answers the person itself.
-                                "create_response": not self._text_replies,
-                                "interrupt_response": self._settings.barge_in,
-                            },
-                        },
-                        "output": {"format": {"type": "audio/pcm", "rate": rate}},
-                    },
-                    "tools": self._tool_schemas(),
-                    "tool_choice": "auto",
-                },
+                "session": merged(
+                    self._own_session(rate), self._settings.extra_session
+                ),
             }
         )
         try:
@@ -394,6 +378,28 @@ class RealtimeEngine:
         self._subscribed = True
         self._listen_to_standing_entries()
         self._refresh_instructions()
+
+    def _own_session(self, rate: int | None) -> dict[str, Any]:
+        """What the agent writes in the session itself: the rest is the config's
+        ``extra_session``."""
+        return {
+            "type": "realtime",
+            "instructions": self._sent_instructions,
+            "audio": {
+                "input": {
+                    "format": {"type": "audio/pcm", "rate": rate},
+                    "turn_detection": {
+                        "type": "server_vad",
+                        # With voice output off the agent answers the person itself.
+                        "create_response": not self._text_replies,
+                        "interrupt_response": self._settings.barge_in,
+                    },
+                },
+                "output": {"format": {"type": "audio/pcm", "rate": rate}},
+            },
+            "tools": self._tool_schemas(),
+            "tool_choice": "auto",
+        }
 
     async def stop(self) -> None:
         if self._stopping:

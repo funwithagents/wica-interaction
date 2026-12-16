@@ -74,14 +74,13 @@ class RealtimeAgent(ExternalAgent):
         microphone: MicrophoneDevice,
         speaker: SpeakerDevice | None = None,
         connect: Connect | None = None,
-        audio_rate: int = 16000,
     ) -> None:
         self.settings = settings
         self._wica = wica
         self._microphone_device = microphone
         self._speaker = speaker
         self._connect = connect if connect is not None else self._open
-        self._audio_rate = audio_rate
+        self._audio_rate = settings.audio_rate
         self.mic = MuteSwitch()
         self._persona = ""
         self._sections: dict[str, str] = {}
@@ -217,7 +216,9 @@ class RealtimeAgent(ExternalAgent):
         output: ClockPlayer | ClockVoice
         if self.settings.voice_output:
             assert self._speaker is not None
-            self._player = SpeakerPlayer(self._speaker.play_stream)
+            self._player = SpeakerPlayer(
+                self._speaker.play_stream, rate=self._audio_rate
+            )
             output = self._player
         elif self._output is not None:
             output = CommandVoice(self._output)
@@ -240,7 +241,6 @@ class RealtimeAgent(ExternalAgent):
             output,
             judge=self._judge,
             output_name=self.output_command_name or SERVER_VOICE,
-            audio_rate=self._audio_rate,
         )
         engine.set_persona(self._persona)
         for name, text in self._sections.items():

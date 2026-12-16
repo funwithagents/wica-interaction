@@ -75,3 +75,56 @@ def test_what_it_needs_and_does_the_job_of_follow_its_voice_output(
     assert stands_for(settings) == (
         ("hearing", "speech") if voice_output else ("hearing",)
     )
+
+
+def test_the_audio_rate_is_the_protocols_by_default_and_hugging_faces_on_request() -> (
+    None
+):
+    assert parse_settings(LOCAL).audio_rate == 24000
+    assert parse_settings({**LOCAL, "audio_rate": 16000}).audio_rate == 16000
+    with pytest.raises(ValueError, match="'audio_rate' must be one of 24000, 16000"):
+        parse_settings({**LOCAL, "audio_rate": 44100})
+
+
+def test_extra_session_fields_are_kept_for_the_server() -> None:
+    extra = {
+        "audio": {
+            "input": {
+                "transcription": {"model": "gpt-4o-mini-transcribe"},
+                "turn_detection": {"type": "semantic_vad", "eagerness": "low"},
+            },
+            "output": {"voice": "marin"},
+        }
+    }
+    assert parse_settings({**LOCAL, "extra_session": extra}).extra_session == extra
+
+
+@pytest.mark.parametrize(
+    ("extra", "owner"),
+    [
+        ({"instructions": "x"}, "the persona"),
+        ({"tools": []}, "the session's Commands"),
+        ({"output_modalities": ["text"]}, "'voice_output'"),
+        ({"audio": {"input": {"format": {"type": "audio/pcm"}}}}, "'audio_rate'"),
+        ({"audio": {"output": {"format": {"rate": 16000}}}}, "'audio_rate'"),
+        (
+            {"audio": {"input": {"turn_detection": {"create_response": True}}}},
+            "'voice_output'",
+        ),
+        (
+            {"audio": {"input": {"turn_detection": {"interrupt_response": True}}}},
+            "'barge_in'",
+        ),
+    ],
+)
+def test_a_field_the_agent_writes_itself_is_refused_naming_its_setting(
+    extra: dict[str, Any], owner: str
+) -> None:
+    with pytest.raises(ValueError, match=f"is the agent's: it follows {owner}"):
+        parse_settings({**LOCAL, "extra_session": extra})
+
+
+def test_turn_detection_cannot_be_turned_off() -> None:
+    extra = {"audio": {"input": {"turn_detection": None}}}
+    with pytest.raises(ValueError, match="cannot be null"):
+        parse_settings({**LOCAL, "extra_session": extra})

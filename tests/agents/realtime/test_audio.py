@@ -28,22 +28,26 @@ def _sine(
     return np.repeat(wave, channels) if channels > 1 else wave
 
 
+@pytest.mark.parametrize("target", [24000, 16000])
 @pytest.mark.parametrize("rate", [16000, 48000, 44100, 24000, 8000])
-def test_any_rate_comes_out_at_16_khz_with_its_length_and_its_pitch(rate: int) -> None:
-    resample = Resampler(AudioFormat(sample_rate=rate, channels=1))
+def test_any_rate_comes_out_at_the_sessions_with_its_length_and_its_pitch(
+    rate: int, target: int
+) -> None:
+    resample = Resampler(AudioFormat(sample_rate=rate, channels=1), target)
     source = _sine(rate, 1.0)
     # Fed in uneven chunks, as a device delivers them.
     out = b"".join(resample(_pcm(chunk)) for chunk in np.array_split(source, 37))
     samples = _samples(out)
-    assert abs(len(samples) - 16000) <= 2
+    # What is still pending, the last input sample's span, waits for the next chunk.
+    assert abs(len(samples) - target) <= max(2, -(-target // rate))
     # The tone is still at 440 Hz: its strongest frequency.
     spectrum = np.abs(np.fft.rfft(samples.astype(np.float64)))
-    peak = np.argmax(spectrum) * 16000 / len(samples)
+    peak = np.argmax(spectrum) * target / len(samples)
     assert abs(peak - 440.0) < 5.0
 
 
 def test_channels_are_averaged() -> None:
-    resample = Resampler(AudioFormat(sample_rate=16000, channels=2))
+    resample = Resampler(AudioFormat(sample_rate=16000, channels=2), 16000)
     stereo = np.array([1000, 3000, -2000, 0], dtype=np.int16)
     assert list(_samples(resample(_pcm(stereo)))) == [2000, -1000]
 
@@ -67,7 +71,8 @@ def test_the_microphone_sends_converted_audio_and_silence_while_muted() -> None:
         source.feed(loud)
         await asyncio.sleep(0.05)
         await mic.stop()
-        assert len(sent) == 2 and len(sent[0]) == len(sent[1]) == 960
+        # 30 ms at the protocol's 24 kHz, 16-bit.
+        assert len(sent) == 2 and len(sent[0]) == len(sent[1]) == 1440
         assert any(_samples(sent[0])) and not any(_samples(sent[1]))
         assert source.stops == 1
 

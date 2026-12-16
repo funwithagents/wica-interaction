@@ -2,7 +2,7 @@
 
 The agent you talk to is usually WICA's own: a language model called from this app, with a recognizer (`hearing`) in front of it and a voice (`speech`) behind it. The **realtime agent** replaces all three with one session on a server that speaks the OpenAI Realtime protocol: the server hears you, thinks and, if you want, speaks. The app keeps the World, the commands and the page.
 
-It has been run against Hugging Face's speech-to-speech server, locally and hosted. Other servers speaking the same protocol should work; none has been tried yet.
+It has been run against Hugging Face's speech-to-speech server, locally and hosted, and against OpenAI's Realtime API. One agent serves every server of the protocol: what differs between them is in the config.
 
 ## Install
 
@@ -28,6 +28,7 @@ With voice output off, the server replies in text and your voice reads it, on an
 | `config.computer-realtime.example.json` | the computer | the server's |
 | `config.reachy-realtime.example.json` | the Reachy Mini, in its simulator | the server's, on the robot's speaker |
 | `config.naoqi-realtime.example.json` | a Nao or a Pepper | the robot's own |
+| `config.computer-realtime-openai.example.json` | the computer, on OpenAI's Realtime API | the server's |
 
 Each names the server as `ws://127.0.0.1:8765/v1/realtime`, a speech-to-speech server running on this machine. For the computer with your own voice instead, take `config.computer-realtime.example.json`, set `voice_output` to `false`, add a `speech` definition as in `config.computer.example.json`, and activate it.
 
@@ -53,6 +54,8 @@ The realtime agent hears for itself, so a file that uses it activates no `hearin
 |---|---|
 | `server` | `{"url": …}`, a websocket URL, with an optional `token_env` naming the variable whose value is sent as a bearer token; or `{"hosted": "huggingface", "token_env": "HF_TOKEN"}` for a session on Hugging Face's hosted server, which limits how often sessions are asked for |
 | `voice_output` | who speaks (above) |
+| `audio_rate` | the session's audio rate: `24000` (the protocol's, the default) or `16000` (Hugging Face's server's native rate, which its templates use) |
+| `extra_session` | fields of the protocol's `session` object that one server needs and another does not, merged into what the agent sends: on OpenAI, a transcription model (`audio.input.transcription`; without it OpenAI sends no transcript of you, and with voice output off the agent never answers) and a voice (`audio.output.voice`). The fields the agent writes itself are refused here, with the setting that says them |
 | `barge_in` | whether your voice cuts the agent while it speaks. Off by default: where the microphone hears the agent, it would cut itself |
 | `mute_while_speaking` | the microphone sends silence while the agent speaks: the fallback when its own voice comes back through the microphone |
 | `interrupt_judge` | `{"url": …, "model": …}` (an OpenAI-compatible Chat Completions base URL, an optional `api_key_env` and `timeout_s`): a second, short model call that decides whether something happening around the agent should stop a reply still being generated. A speech-to-speech server started with its model proxy offers one at `http://127.0.0.1:8765/v1` |

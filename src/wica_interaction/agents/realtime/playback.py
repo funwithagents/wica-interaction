@@ -33,8 +33,8 @@ from wica.text_output import output_signature
 
 _logger = logging.getLogger(__name__)
 
-SAMPLE_RATE = 16000
-BYTES_PER_SECOND = SAMPLE_RATE * 2  # int16 mono
+# The OpenAI Realtime protocol's PCM rate: the session's unless the config says otherwise.
+SAMPLE_RATE = 24000
 _REMEMBERED_ITEMS = 64
 
 # The voice's estimate: characters a second, and the lead from the call to its first sound.
@@ -84,8 +84,13 @@ class ClockPlayer:
     Plays nothing itself: ``SpeakerPlayer`` hands the audio to a speaker and keeps this clock, which
     is how it knows what was heard. Used alone, it stands for a speaker in the fast tests."""
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self, clock: Callable[[], float] = time.monotonic, *, rate: int = SAMPLE_RATE
+    ) -> None:
         self._clock = clock
+        # 16-bit mono at the session's rate.
+        self._bytes_per_second = rate * 2
+        self.rate = rate
         self._chunks: list[_Chunk] = []
         # What has already been played of items whose earlier chunks were pruned.
         self._played_before: dict[str, float] = {}
@@ -97,7 +102,9 @@ class ClockPlayer:
         now = self._clock()
         self._prune(now)
         start = max(now, self._end())
-        self._chunks.append(_Chunk(item_id, start, len(pcm) / BYTES_PER_SECOND, pcm))
+        self._chunks.append(
+            _Chunk(item_id, start, len(pcm) / self._bytes_per_second, pcm)
+        )
 
     def flush(self, keep: Collection[str] = ()) -> list[CutItem]:
         now = self._clock()
@@ -113,7 +120,7 @@ class ClockPlayer:
                     self._played_before.get(chunk.item_id, 0.0) + heard
                 )
                 # Whole samples: what is left starts on a sample boundary.
-                heard_bytes = int(heard * BYTES_PER_SECOND) & ~1
+                heard_bytes = int(heard * self._bytes_per_second) & ~1
                 kept.append(
                     _Chunk(chunk.item_id, cursor, rest, chunk.pcm[heard_bytes:])
                 )
@@ -173,9 +180,10 @@ class SpeakerPlayer(ClockPlayer):
         play_stream: PlayStream,
         *,
         clock: Callable[[], float] = time.monotonic,
+        rate: int = SAMPLE_RATE,
         idle_grace_s: float = 0.3,
     ) -> None:
-        super().__init__(clock)
+        super().__init__(clock, rate=rate)
         self._play_stream = play_stream
         self._idle_grace_s = idle_grace_s
         self._feed: asyncio.Queue[bytes] | None = None
@@ -219,7 +227,7 @@ class SpeakerPlayer(ClockPlayer):
 
     async def _play(self, feed: asyncio.Queue[bytes]) -> None:
         try:
-            await self._play_stream(self._run(feed), SAMPLE_RATE)
+            await self._play_stream(self._run(feed), self.rate)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - the speaker failing must not stop the agent
