@@ -264,7 +264,7 @@ The realtime agent's end-to-end tests ([realtime-agent.md](realtime-agent.md), "
 - **The session is the one the example's `main` assembles**: the door's embodiment, its screen capability, the front-door capability over its bell, the page.
 - **One scenario**: the bell rings, the person says yes, then asks to close. The door's state is asserted, never the model's words: the screen showed something and the door is still closed once the agent has settled; it is open after the yes; it is closed after the request; `open_door` and `close_door` were each issued once.
 - **The framework's checks** `no_failed_reactions` and `no_colliding_cancel` run over the whole timeline. `no_noop_on_input` does not: nothing here is spoken.
-- **No CI job runs it yet** ([ci.md](ci.md)).
+- **The computer's CI job runs it** ([ci.md](ci.md)): that job already holds the key.
 
 ### Skips and failures
 
