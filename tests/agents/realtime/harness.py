@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
 from wica import (
@@ -85,6 +86,14 @@ class Harness:
             "person_event", str, serialize_fn=as_text, triggers_llm_call=True
         )
         world.register("typed_input", str, serialize_fn=as_text, triggers_llm_call=True)
+        # A sign held only briefly: its time-to-live resets it.
+        world.register(
+            "hand_sign",
+            str,
+            serialize_fn=as_text,
+            triggers_llm_call=True,
+            ttl=timedelta(seconds=0.05),
+        )
         world.register(SPEECH_INPUT, str, serialize_fn=as_text, include_in_prompt=False)
         self.server = FakeServer()
         self.now = 0.0

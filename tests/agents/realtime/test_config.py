@@ -30,7 +30,6 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
                 "base_url": "http://127.0.0.1:8765/v1",
                 "model_timeout": 5,
             },
-            "reaction_deadlines": {"hand_gesture_1": 3, "person_event": None},
         }
     )
     assert settings.server.hosted == "huggingface"
@@ -39,7 +38,6 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
     assert settings.interrupt_judge.provider == "openai-chat-completions-compatible"
     assert settings.interrupt_judge.base_url == "http://127.0.0.1:8765/v1"
     assert settings.interrupt_judge.model_timeout == 5.0
-    assert settings.reaction_deadlines == {"hand_gesture_1": 3.0, "person_event": None}
 
 
 @pytest.mark.parametrize(
@@ -88,7 +86,8 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
             "unknown key",
         ),
         ({**LOCAL, "person_entries": "typed_input"}, "'person_entries' must be a list"),
-        ({**LOCAL, "reaction_deadlines": {"x": -1}}, "'reaction_deadlines.x'"),
+        # Gone: how long an event deserves a reply is its entry's time-to-live.
+        ({**LOCAL, "reaction_deadlines": {"x": 1}}, "unknown key"),
     ],
 )
 def test_a_wrong_setting_is_refused_by_name(

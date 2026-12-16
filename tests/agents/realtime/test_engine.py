@@ -70,16 +70,16 @@ def test_an_event_whose_reason_lapsed_asks_for_no_reply_and_is_reported_dropped(
 ):
     async def scenario(h: Harness) -> None:
         h.server.start_response()  # the server is busy answering something
-        h.wica.world.update("person_event", "Ada arrived.")
+        h.wica.world.update("hand_sign", "Ada shows a stop sign.")
         await until(lambda: h.server.user_items())
-        # Past the event's deadline (a clock ticks in steps: 15 ms on Windows).
-        await settle(0.2)
+        # The sign's time-to-live resets it while the server is busy.
+        await until(lambda: h.wica.world.get("hand_sign") is None)
         h.server.finish_response()
         await settle()
         assert h.server.sent("response.create") == []
-        assert [e.key for e in h.dropped] == ["person_event"]
+        assert [e.key for e in h.dropped] == ["hand_sign"]
 
-    run(scenario, reaction_deadlines={"person_event": 0.05})
+    run(scenario)
 
 
 # --- Commands --------------------------------------------------------------------------------------

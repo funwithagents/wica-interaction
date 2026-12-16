@@ -94,7 +94,7 @@ At most one response is active, and at most one request waits.
 - A request made while the session is free is sent at once. One made while a response is active, or while an earlier one is unanswered, is kept; requests that wait together merge.
 - When the response ends, the waiting request is sent **if it still has a reason**.
 - A request the server refuses because a response is already active waits again, and is asked again when a response ends, when a tool output is sent, or after one second. This covers the server starting to answer speech at the moment the agent asks.
-- **Reasons.** A request carries the entries that triggered it, each with its version. A reason holds while the World still has that version: it lapses when the entry's time-to-live resets it or it is updated again. `reaction_deadlines` overrides this per key, in seconds from the trigger, `null` for a reason that never lapses.
+- **Reasons.** A request carries the entries that triggered it, each with its version. A reason holds while the World still has that version: it lapses when the entry's time-to-live resets it or it is updated again. How long an event deserves a reply is its entry's own time-to-live, declared where the entry is registered; the agent has no setting of its own for it, so it lapses a reason as WICA's own agent lapses a trigger it kept while busy.
 - A request also holds without reasons when it comes from a Command's completion, from typed text, from the person's speech with text replies, or from a stop the model made without speaking.
 - A request whose reasons have all lapsed is not sent; it is reported as a dropped trigger.
 
@@ -268,8 +268,7 @@ Behaviour the design depends on, seen on that server only:
     },
     "person_entries": [
       "typed_input"
-    ],
-    "reaction_deadlines": {}
+    ]
   }
 }
 ```
@@ -282,7 +281,6 @@ Behaviour the design depends on, seen on that server only:
 | `mute_while_speaking` | no, `false` | Silence to the server while a reply is said |
 | `interrupt_judge` | no | A WICA model definition: `provider`, `model`, and as that provider takes them `api_key_env`, `base_url`, `model_kwargs`, `hf_provider`; `model_timeout` (10). The other fields of WICA's `agent` block are refused. Without it, no judge |
 | `person_entries` | no, `["typed_input"]` | The triggering entries that hold the person's own words: sent as plain user messages |
-| `reaction_deadlines` | no | Seconds a triggering entry still deserves a reply, by key; `null` for never lapsing |
 | `audio_rate` | no, `24000` | The session's PCM rate, both ways: the protocol's 24 kHz, or `16000`, Hugging Face's server's native rate, sent as no rate |
 | `extra_session` | no | Fields of the protocol's `session` object the agent does not own, merged into its set-up, object by object: what one server needs and another does not (OpenAI's transcription model, a voice, the turn detector's tuning) |
 | `coalescing_window_s`, `session_timeout_s` | no | 0.2 and 90 |

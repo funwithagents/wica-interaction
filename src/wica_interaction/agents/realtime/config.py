@@ -24,7 +24,6 @@ _KEYS = frozenset(
         "mute_while_speaking",
         "interrupt_judge",
         "person_entries",
-        "reaction_deadlines",
         "coalescing_window_s",
         "session_timeout_s",
         "audio_rate",
@@ -90,7 +89,6 @@ class RealtimeSettings:
     # The judge's model, a WICA model definition (provider, model, key, deadline); None: no judge.
     interrupt_judge: AgentConfig | None = None
     person_entries: tuple[str, ...] = DEFAULT_PERSON_ENTRIES
-    reaction_deadlines: Mapping[str, float | None] = field(default_factory=dict)
     coalescing_window_s: float = 0.2
     session_timeout_s: float = 90.0
     # The session's PCM rate, both ways.
@@ -146,17 +144,6 @@ def parse_settings(config: Mapping[str, Any]) -> RealtimeSettings:
     ):
         raise ValueError("'person_entries' must be a list of World keys")
 
-    deadlines = config.get("reaction_deadlines", {})
-    if not isinstance(deadlines, Mapping):
-        raise ValueError("'reaction_deadlines' must be an object: seconds by World key")  # noqa: TRY004 - one error type for a bad file
-    for key, value in deadlines.items():
-        if value is not None and (
-            isinstance(value, bool) or not isinstance(value, int | float) or value < 0
-        ):
-            raise ValueError(
-                f"'reaction_deadlines.{key}' must be a number of seconds, or null"
-            )
-
     mode = config.get("reply_mode", "auto")
     if mode not in REPLY_MODES:
         raise ValueError(
@@ -182,9 +169,6 @@ def parse_settings(config: Mapping[str, Any]) -> RealtimeSettings:
         mute_while_speaking=_bool(config, "mute_while_speaking", False),
         interrupt_judge=judge_settings,
         person_entries=tuple(entries),
-        reaction_deadlines={
-            k: (None if v is None else float(v)) for k, v in deadlines.items()
-        },
         coalescing_window_s=_non_negative(config, "coalescing_window_s", 0.2),
         session_timeout_s=_positive(config, "session_timeout_s", 90.0, ""),
         audio_rate=int(rate),

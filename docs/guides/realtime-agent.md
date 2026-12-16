@@ -63,7 +63,6 @@ The realtime agent hears for itself, so a file that uses it activates no `hearin
 | `mute_while_speaking` | the microphone sends silence while the agent speaks: the fallback when its own voice comes back through the microphone |
 | `interrupt_judge` | a model, named as WICA's `agent` block names one (`provider`, `model`, and as that provider takes them `api_key_env`, `base_url`, `model_kwargs`; `model_timeout`, 10 seconds by default): a second, short model call that decides whether something happening around the agent should stop a reply still being generated. A speech-to-speech server started with its model proxy offers one: `{"provider": "openai-chat-completions-compatible", "model": "default", "base_url": "http://127.0.0.1:8765/v1"}` |
 | `person_entries` | the World entries that hold your own words, sent as a message from you rather than as something the agent noticed: `["typed_input"]` by default, the page's text box |
-| `reaction_deadlines` | how long, in seconds by entry, an event still deserves a reply once the agent is free |
 
 ## Try it without a server
 

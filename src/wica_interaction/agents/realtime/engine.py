@@ -725,10 +725,8 @@ class RealtimeEngine:
         )
 
     def _still_deserves_a_reply(self, reason: Reason) -> bool:
-        deadlines = self._settings.reaction_deadlines
-        if reason.key in deadlines:
-            deadline = deadlines[reason.key]
-            return deadline is None or time.monotonic() - reason.at <= deadline
+        # While the World still has the version that triggered: its time-to-live resetting the
+        # entry, or a new write, lapses it (specs/realtime-agent.md, "Reasons").
         try:
             return self._world.get_entry(reason.key).current.id == reason.version_id
         except KeyError:
