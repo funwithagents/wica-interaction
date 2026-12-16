@@ -903,3 +903,135 @@ def test_the_report_names_a_missing_extra_as_a_problem(
     (problem,) = report.problems
     assert problem.where == "embodiments.reachy"
     assert "'reachy' extra" in problem.message
+
+
+# --- Several bodies (specs/embodiment-switch.md, "The config") ---------------------------------
+
+
+def _two_bodies() -> dict:
+    """The laptop, with no camera, activated at start; a simulated Reachy Mini whose own voice is
+    on. `speech` runs only with the laptop, `hand_signs` only with the robot."""
+    config = _computer_file()
+    config["persona_file"] = "prompts/character.md"
+    config["embodiments"]["laptop"]["persona_file"] = "prompts/laptop.md"
+    config["embodiments"]["reachy"] = {
+        "type": "reachy",
+        "persona_file": "prompts/reachy.md",
+        "config": {"backend": "fake", "tts": {"module": {"type": "phonon"}}},
+    }
+    config["activated"] = {
+        "embodiment": "laptop",
+        "embodiments": {
+            "laptop": {"devices": ["microphone", "speaker"], "capabilities": []},
+            "reachy": {
+                "devices": ["microphone", "speaker", "camera"],
+                "capabilities": ["speech", "robot_control"],
+            },
+        },
+        "capabilities": ["speech", "hearing", "hand_signs"],
+    }
+    return config
+
+
+def test_several_bodies_are_loaded_each_with_its_own_lists(tmp_path: Path) -> None:
+    cfg = _load(tmp_path, _two_bodies())
+    assert cfg.start == "laptop"
+    assert list(cfg.bodies) == ["laptop", "reachy"]
+    laptop, reachy = cfg.bodies["laptop"], cfg.bodies["reachy"]
+    assert isinstance(laptop.config, ComputerConfig)
+    assert isinstance(reachy.config, ReachyConfig)
+    assert reachy.config.capabilities == ("speech", "robot_control")
+    assert laptop.persona_file == str(tmp_path / "prompts" / "laptop.md")
+    assert cfg.persona_file == str(tmp_path / "prompts" / "character.md")
+    # With the laptop: speech and hearing on, hand_signs suspended for want of a camera.
+    assert [d.name for d in laptop.capabilities] == ["speech", "hearing"]
+    assert set(laptop.suspended) == {"hand_signs"}
+    assert "camera" in laptop.suspended["hand_signs"]
+    # With the robot: its own voice wins, hearing and hand_signs on.
+    assert [d.name for d in reachy.capabilities] == ["hearing", "hand_signs"]
+    assert reachy.suspended == {"speech": "reachy's own speech is on"}
+    # The starting body's fields are what they were for one body.
+    assert cfg.body is laptop.config
+    assert [d.name for d in cfg.capabilities] == ["speech", "hearing"]
+    assert set(cfg.definitions) == {"speech", "hearing", "hand_signs"}
+    assert cfg.activated_names == ("speech", "hearing", "hand_signs")
+    assert isinstance(
+        cfg.embodiment("reachy"), Registry.installed().embodiment("reachy")
+    )
+
+
+def test_the_starting_body_may_be_given_as_todays_object(tmp_path: Path) -> None:
+    config = _two_bodies()
+    lists = config["activated"]["embodiments"].pop("laptop")
+    config["activated"]["embodiment"] = {"name": "laptop", **lists}
+    assert _load(tmp_path, config).start == "laptop"
+    config["activated"]["embodiments"]["laptop"] = lists
+    assert any("'laptop' is given twice" in p for p in config_problems(config))
+
+
+def test_a_body_named_in_activated_must_be_defined() -> None:
+    config = _two_bodies()
+    config["activated"]["embodiments"]["nao"] = {"devices": []}
+    assert any(
+        "'activated.embodiments.nao' names a body 'embodiments' does not define" in p
+        for p in config_problems(config)
+    )
+
+
+def test_each_bodys_lists_are_checked_against_its_own_type() -> None:
+    config = _two_bodies()
+    config["activated"]["embodiments"]["reachy"]["capabilities"].append("dancing")
+    assert any("provides no 'dancing'" in p for p in config_problems(config))
+
+
+def test_a_definition_that_runs_with_no_body_is_refused(tmp_path: Path) -> None:
+    config = _two_bodies()
+    config["activated"]["embodiments"]["reachy"]["devices"] = ["microphone", "speaker"]
+    with pytest.raises(
+        ValueError, match="'hand_signs' can run with no defined embodiment"
+    ):
+        _load(tmp_path, config)
+
+
+def test_a_body_whose_class_cannot_be_loaded_is_unavailable_unless_it_starts(
+    tmp_path: Path,
+) -> None:
+    from importlib.metadata import EntryPoint, entry_points
+
+    broken = EntryPoint(
+        name="nao", value="no_such_module:Nao", group="wica_interaction.embodiments"
+    )
+    registry = Registry(
+        embodiments=[*entry_points(group="wica_interaction.embodiments"), broken],
+        capabilities=entry_points(group="wica_interaction.capabilities"),
+        agents=entry_points(group="wica_interaction.agents"),
+    )
+    config = _two_bodies()
+    config["embodiments"]["nao"] = {"type": "nao"}
+    cfg = _load(tmp_path, config, registry=registry)
+    assert "nao" in cfg.unavailable_bodies and "nao" not in cfg.bodies
+    config["activated"]["embodiment"] = "nao"
+    with pytest.raises(ValueError):
+        _load(tmp_path, config, registry=registry)
+
+
+def test_a_file_with_one_body_loads_as_before(tmp_path: Path) -> None:
+    cfg = _load(tmp_path, _computer_file())
+    assert list(cfg.bodies) == ["laptop"] and cfg.start == "laptop"
+    assert cfg.bodies["laptop"].suspended == {}
+    assert [d.name for d in cfg.capabilities] == ["speech", "hearing", "hand_signs"]
+
+
+def test_the_report_lists_each_body() -> None:
+    report = config_report(_two_bodies())
+    assert report.problems == ()
+    assert [(b.name, b.state) for b in report.bodies] == [
+        ("laptop", "activated"),
+        ("reachy", "defined"),
+    ]
+    reachy = {c.name: c for c in report.bodies[1].capabilities}
+    assert reachy["speech"].state == "suspended"
+    assert reachy["reachy.speech"].state == "activated"
+    assert reachy["hand_signs"].state == "activated"
+    laptop = {c.name: c for c in report.bodies[0].capabilities}
+    assert laptop["hand_signs"].state == "suspended"

@@ -4,16 +4,18 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
-from tests.fakes import FakeBodyConfig, FakeCameraDevice
+from tests.fakes import FakeBodyConfig, FakeCameraDevice, FakeEmbodiment
 from wica_interaction.capabilities.hand_signs.capability import (
     HAND_GESTURE_TTL,
     HandSignsCapability,
     HandSignsConfig,
 )
 from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
-from wica_interaction.capability import ParseContext
+from wica_interaction.capability import BuildContext, ParseContext
 from wica_interaction.device import CameraDevice
 
 
@@ -122,3 +124,29 @@ def test_the_constructor_takes_the_defaults_without_settings() -> None:
     capability = HandSignsCapability(FakeCameraDevice())
     assert capability.name == "hand_signs"
     assert len(capability.entries) == HandSignsConfig().max_hands
+
+
+def test_rebound_it_reads_the_new_camera_and_keeps_its_gesture_input() -> None:
+    """Changing body (specs/embodiment-switch.md, "Rebinding a capability"): the same gesture input,
+    so the same hand models, reading a feed of the new camera; the old one is left closed."""
+    first, second = FakeCameraDevice(), FakeCameraDevice()
+    capability = HandSignsCapability(first, HandSignsConfig(fps=7))
+    gesture = capability.gesture
+    robot = FakeEmbodiment()
+    robot.remove_device("camera")
+    robot.add_device("camera", second)
+    asyncio.run(
+        capability.rebind(
+            BuildContext(
+                embodiment=robot,
+                loop=asyncio.new_event_loop(),
+                latency=None,
+                base_dir=".",
+            )
+        )
+    )
+    assert capability.gesture is gesture
+    (feed,) = second.feeds
+    gesture._feed.open()
+    assert feed.opens == 1 and first.feeds[0].opens == 0
+    gesture._feed.close()

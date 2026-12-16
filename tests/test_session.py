@@ -584,3 +584,105 @@ def test_from_a_config_what_is_not_activated_is_held_ready() -> None:
         )
     finally:
         session.close()
+
+
+# --- Several bodies (specs/embodiment-switch.md, "A session from a config") ----------------------
+
+
+def test_a_config_with_two_bodies_holds_both_and_switches_without_building_twice() -> (
+    None
+):
+    from asr_engine.config import ASREngineConfig
+
+    from tests.fakes import (
+        FakeASREngine,
+        FakeBodyConfig,
+        fake_hand_signs,
+        fake_hearing,
+        persona_file,
+        scripted_wica_config,
+    )
+    from wica_interaction.capabilities.hand_signs.capability import HandSignsConfig
+    from wica_interaction.config import (
+        BodyDefinition,
+        CapabilityDefinition,
+        WicaInteractionConfig,
+    )
+    from wica_interaction.device import MicrophoneDevice, SpeakerDevice
+
+    calls: list[Any] = []
+    hearing = CapabilityDefinition(
+        "hearing",
+        fake_hearing(FakeASREngine(), calls),
+        ASREngineConfig.from_dict({"module": {"type": "deepgram-v2"}}),
+    )
+    hand_signs = CapabilityDefinition(
+        "hand_signs", fake_hand_signs(), HandSignsConfig()
+    )
+    laptop_config = FakeBodyConfig(
+        name="laptop",
+        slots={"microphone": MicrophoneDevice, "speaker": SpeakerDevice},
+    )
+    robot_config = FakeBodyConfig(name="robot", capabilities=("speech", "actions"))
+    laptop = FakeEmbodiment(
+        display_name="laptop",
+        voice=False,
+        commands=(),
+        devices=("microphone", "speaker"),
+    )
+    robot = FakeEmbodiment(display_name="robot")
+    config = WicaInteractionConfig(
+        wica=scripted_wica_config([]),
+        body=laptop_config,
+        capabilities=(hearing,),
+        base_dir=".",
+        persona_file=persona_file("You are Wica."),
+        bodies={
+            "laptop": BodyDefinition(
+                "laptop",
+                None,
+                laptop_config,
+                persona_file=persona_file("Your body is a laptop."),
+                capabilities=(hearing,),
+                suspended={"hand_signs": "needs a camera; laptop has none"},
+            ),
+            "robot": BodyDefinition(
+                "robot",
+                None,
+                robot_config,
+                persona_file=persona_file("Your body is a robot."),
+                capabilities=(hearing, hand_signs),
+            ),
+        },
+        start="laptop",
+        definitions={"hearing": hearing, "hand_signs": hand_signs},
+        activated_names=("hearing", "hand_signs"),
+    )
+    session = Session.from_config(
+        config, embodiments={"laptop": laptop, "robot": robot}
+    )
+    try:
+        assert session.missing == []
+        assert [(b.name, b.state) for b in session.bodies] == [
+            ("laptop", "activated"),
+            ("robot", "defined"),
+        ]
+        assert robot.connects == 0
+        assert session.wica is not None
+        prompt = agent_of(session.wica).system_prompt
+        assert prompt.startswith("You are Wica.\n\nYour body is a laptop.")
+        assert "hand_signs" not in {h.name for h in session.held}
+        assert session.unavailable["hand_signs"] == "needs a camera; laptop has none"
+
+        outcome = session.switch_embodiment("robot")
+        assert outcome.done, outcome.message
+        held = {h.name: h for h in session.held}
+        assert held["hand_signs"].activated
+        assert held["hearing"].activated
+        assert held["robot.speech"].activated and held["robot.actions"].activated
+        assert len(calls) == 1  # hearing was rebound, not built again
+        prompt = agent_of(session.wica).system_prompt
+        assert prompt.startswith("You are Wica.\n\nYour body is a robot.")
+        assert "hand_signs" not in session.unavailable
+    finally:
+        session.close()

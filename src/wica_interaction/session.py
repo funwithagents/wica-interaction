@@ -357,6 +357,7 @@ class Session:
                     for d in (*start_definition.capabilities, *start_definition.ready)
                 }
                 | set(start_definition.suspended),
+                starting=True,
             )
             first.built = True
         # What was not built with the starting body waits for the first body it can run with.
@@ -431,6 +432,7 @@ class Session:
         suspended: Mapping[str, str],
         skip: set[str] | None = None,
         allowed: set[str] | None = None,
+        starting: bool = False,
     ) -> list[_Built]:
         """What is *body*'s, built once it is entered: its catalogue, as the body holds it, named
         after the body, since a definition may share a capability's name; then, in the order of
@@ -469,9 +471,9 @@ class Session:
                 continue
             if not own:
                 why = _needs_misfit(definition.type, embodiment, prefix)
-                if allowed is None and (name not in self._unbuilt or why is not None):
+                if not starting and (name not in self._unbuilt or why is not None):
                     continue  # built already with another body, or cannot run with this one
-                if allowed is not None and name in suspended and why is not None:
+                if starting and name in suspended and why is not None:
                     continue  # suspended with the starting body: built with another one
                 # With the starting body, one whose slot is empty is tried all the same: its
                 # build fails with its own line, next to the device's.
