@@ -299,6 +299,47 @@ sequenceDiagram
 
 The latency view measures this path, from the end of the person's input to the first sound or the first movement ([guides/latency.md](guides/latency.md)).
 
+### The same reaction with the realtime agent
+
+The same request, on a file that names the `realtime` agent with audio replies. No recognizer and no voice run in the app: the session hears the microphone and its audio plays on the robot's speaker. The Command, the World and the page are the ones above.
+
+```mermaid
+sequenceDiagram
+    actor Person
+    participant Mic as microphone device
+    participant RT as the realtime agent
+    participant Server as the realtime server
+    participant World
+    participant Control as robot_control
+    participant Spk as speaker device
+
+    Person->>Mic: "Show me you are happy"
+    Mic->>RT: audio
+    RT->>Server: the audio, as it comes
+    Note over Server: finds the end of the turn, and answers by itself
+    Server-->>RT: the transcript of the person
+    RT->>World: speech_input, for the page: it wakes nothing
+    Server-->>RT: a tool call, play_emotion
+    RT->>Control: the Command runs
+    RT->>World: agent:command:c1, running then complete
+    RT->>Server: the tool's output, then a request for a reply
+    Server-->>RT: the reply, as audio
+    RT->>World: agent:command:c2, a running say
+    RT->>Spk: the audio, played in real time
+    Spk-->>Person: the server's voice
+    RT->>World: the say completes when all of it was heard
+```
+
+| | What changes with the realtime agent |
+|---|---|
+| **Who starts a reply** | The server answers speech by itself. For anything else (a hand sign, a person arriving, a Command that ended), the agent sends what happened as an event and asks for a reply, one at a time |
+| **What the model reads** | Not the World: the agent turns it into the session's instructions (the persona, the sections, the current situation, what is running) and the Commands into its tools |
+| **A reply** | A running `say` in the World, like a Command's call, so it can be cancelled by its id |
+| **A cut** | With `barge_in`, the person's voice cuts what is being said. What was not played is dropped, and the server is told how much was heard, so its history holds only that |
+| **With text replies** | The reply's text goes to the session's `say` instead of the speaker: the `speech` capability, or the robot's own voice |
+
+The settings and the servers are in [guides/realtime-agent.md](guides/realtime-agent.md).
+
 ## The package, by area
 
 The code is laid out as the pieces are. The core imports none of the other areas, and a body, a capability or an external agent imports only the core, so each can be reused, replaced, or shipped by another package.

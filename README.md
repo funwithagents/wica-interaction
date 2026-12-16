@@ -20,9 +20,14 @@ flowchart LR
         bodycaps["the body's own:<br/>robot_control, people, tracking, touch"]
     end
 
-    agent["Agent:<br/>World, model, Commands"]
+    subgraph agent["Agent: one of two"]
+        direction TB
+        own_agent["WICA's own:<br/>World, a language model, Commands"]
+        realtime["realtime:<br/>one speech-to-speech session<br/>that hears, thinks and speaks"]
+    end
 
     person <--> devices
+    devices <-. "the microphone and the speaker, directly" .-> realtime
     devices <--> shared
     own <--> bodycaps
     shared -- "what was said, a hand sign" --> agent
@@ -31,7 +36,7 @@ flowchart LR
     agent -- "play an emotion, follow a person" --> bodycaps
 ```
 
-- **An agent** reads what happens and decides what to say and do: WICA's own, on any language model, or one session on a realtime speech-to-speech server.
+- **An agent** reads what happens and decides what to say and do. It is WICA's own, on any language model, with `hearing` in front of it and `speech` behind it. Or it is one session on a realtime speech-to-speech server, which hears and speaks for itself and keeps every other capability.
 - **A body** (an embodiment) is where it lives: the computer, a Reachy Mini, a Nao or a Pepper.
 - **Devices** are the body's microphone, camera and speaker.
 - **A capability** gives the agent one thing: hearing, a voice, hand signs, a robot's emotions, the people it sees.
