@@ -139,7 +139,8 @@ class Shares:
     """A total split into its phases — input (origin → the World write), agent (→ the effect
     Command's start), output (→ the effect) — and the input and the agent each into the
     configured wait inside it and the work around it, so the end of turn or a sign's hold is
-    told apart from the agent gathering its inputs. The five sum to the total."""
+    told apart from the agent gathering its inputs. A step before the write on the agent's lane, or
+    on the voice's or the actions', counts in that phase. The five sum to the total."""
 
     input_wait: float
     input_work: float
@@ -200,16 +201,34 @@ class ReactionRecord:
                 if s.kind == "wait" and not s.context
             )
 
+        def before_the_write(lanes: tuple[Lane, ...], kind: StepKind) -> float:
+            # A step before the World write that is another phase's work: a server that hears,
+            # thinks and starts speaking before it says what it heard (the realtime agent's).
+            return sum(
+                _overlap(s.started_at, s.ended_at, self.origin_at, written)
+                for s in self.steps
+                if s.lane in lanes and s.kind == kind and not s.context
+            )
+
         input_total = max(0.0, (written - self.origin_at).total_seconds())
         agent_total = max(0.0, (boundary - written).total_seconds())
-        input_wait = min(waited(self.origin_at, written), input_total)
+        agent_wait_early = min(before_the_write(("Agent",), "wait"), input_total)
+        agent_work_early = min(
+            before_the_write(("Agent",), "work"), input_total - agent_wait_early
+        )
+        output_early = min(
+            before_the_write(("Voice", "Actions"), "work"),
+            input_total - agent_wait_early - agent_work_early,
+        )
+        input_own = input_total - agent_wait_early - agent_work_early - output_early
+        input_wait = min(waited(self.origin_at, written) - agent_wait_early, input_own)
         agent_wait = min(waited(written, boundary), agent_total)
         return Shares(
-            input_wait=input_wait,
-            input_work=input_total - input_wait,
-            agent_wait=agent_wait,
-            agent_work=agent_total - agent_wait,
-            output=max(0.0, (self.effect_at - boundary).total_seconds()),
+            input_wait=max(0.0, input_wait),
+            input_work=input_own - max(0.0, input_wait),
+            agent_wait=agent_wait + agent_wait_early,
+            agent_work=agent_total - agent_wait + agent_work_early,
+            output=max(0.0, (self.effect_at - boundary).total_seconds()) + output_early,
         )
 
 

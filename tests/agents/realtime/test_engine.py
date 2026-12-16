@@ -453,6 +453,21 @@ def test_the_servers_own_account_of_a_turn_replaces_the_single_wait() -> None:
     names = [s.name for s in record.steps]
     assert "the server confirming the end of your turn" not in names
     assert names.count("the server transcribing") == 1
+    # The summary counts each stage in its own column, though all come before the server says
+    # what it heard: the model's time is the agent's, the voice's start the output's.
+    shares = record.shares
+    assert shares is not None
+    assert shares.input_wait == pytest.approx(0.15, abs=0.01)
+    assert shares.agent_work >= 0.20
+    assert shares.output >= 0.08
+    assert shares.input_work == pytest.approx(0.12 + _seconds(steps[5]), abs=0.02)
+    assert (
+        shares.input_wait
+        + shares.input_work
+        + shares.agent_wait
+        + shares.agent_work
+        + shares.output
+    ) == pytest.approx(record.total)
 
 
 def test_a_server_that_places_no_speech_is_measured_from_its_message() -> None:
