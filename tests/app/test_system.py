@@ -1175,7 +1175,10 @@ def test_a_sign_wakes_the_agent_and_is_gone_from_the_prompt_after_its_ttl() -> N
 
         # Expired: the World cleared the sign on its own (the hand is still up — the gesture input
         # still holds `stop` and re-delivers nothing) with no step, and renders no hand entry.
-        assert _wait_until(lambda: world.get("hand_gesture_1") is None)
+        assert _wait_until(
+            lambda: world.get("hand_gesture_1") is None,
+            timeout=HAND_GESTURE_TTL.total_seconds() + 3,
+        )
         assert system.gesture.status()["signs"][0] == "stop"
         assert _sign_steps(reactions, 1) == 1
         assert "hand_gesture" not in _flat(world.render_full_prompt())
