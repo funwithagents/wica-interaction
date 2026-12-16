@@ -9,7 +9,9 @@ while a reply is being said with ``mute_while_speaking``.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -89,6 +91,51 @@ class MuteSwitch:
     muted: bool = False
 
 
+class AudioClock:
+    """When each part of the audio sent was captured: positions in the session's input audio, in
+    milliseconds from its first sample, as a server reports them (``audio_start_ms``,
+    ``audio_end_ms``), turned back into wall-clock nanoseconds.
+
+    The microphone sends one continuous stream (silence while muted), so a position is an amount of
+    audio; each chunk is recorded with when its last sample was captured: when it was read, or, for
+    chunks that arrive in a burst, no sooner than the previous one's end plus its own length, since
+    audio is never captured faster than it lasts. The last ``keep`` chunks are kept."""
+
+    def __init__(self, keep: int = 20000) -> None:
+        self._keep = keep
+        self._starts: list[float] = []  # each chunk's first sample, in ms of audio sent
+        self._ends: list[float] = []  # and its end
+        self._captured: list[
+            int
+        ] = []  # when its last sample was captured, wall-clock ns
+        self._sent_ms = 0.0
+
+    def add(self, duration_ms: float, read_ns: int) -> None:
+        captured = read_ns
+        if self._captured:
+            captured = max(read_ns, self._captured[-1] + round(duration_ms * 1_000_000))
+        self._starts.append(self._sent_ms)
+        self._sent_ms += duration_ms
+        self._ends.append(self._sent_ms)
+        self._captured.append(captured)
+        if len(self._ends) > 2 * self._keep:
+            del self._starts[: self._keep]
+            del self._ends[: self._keep]
+            del self._captured[: self._keep]
+
+    def at(self, position_ms: float) -> int | None:
+        """When the audio at *position_ms* was captured, or ``None`` past what was sent or older
+        than what is kept."""
+        if (
+            not self._ends
+            or position_ms > self._sent_ms
+            or position_ms < self._starts[0]
+        ):
+            return None
+        i = min(bisect.bisect_left(self._ends, position_ms), len(self._ends) - 1)
+        return self._captured[i] - round((self._ends[i] - position_ms) * 1_000_000)
+
+
 class Microphone:
     """The body's microphone read, converted and handed on, chunk by chunk.
 
@@ -111,7 +158,11 @@ class Microphone:
         self._convert = Resampler(
             fmt if isinstance(fmt, AudioFormat) else target_format(rate), rate
         )
+        self._rate = rate
         self._task: asyncio.Task[None] | None = None
+        # When each part of what was sent was captured (specs/realtime-agent.md, "What the page
+        # shows").
+        self.clock = AudioClock()
         # Why the microphone stopped by itself; None while it runs.
         self.error: str | None = None
 
@@ -133,6 +184,7 @@ class Microphone:
         try:
             while True:
                 chunk = await queue.get()
+                read_ns = time.time_ns()
                 if not isinstance(chunk, bytes | bytearray) or not chunk:
                     continue
                 pcm = self._convert(bytes(chunk))
@@ -140,6 +192,7 @@ class Microphone:
                     continue
                 if self._silent():
                     pcm = bytes(len(pcm))
+                self.clock.add(len(pcm) / 2 / self._rate * 1000, read_ns)
                 self._send(pcm)
         except asyncio.CancelledError:
             raise

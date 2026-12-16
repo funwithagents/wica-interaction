@@ -38,7 +38,12 @@ from wica import (
 
 from wica_interaction.agents.realtime.config import RealtimeSettings, merged
 from wica_interaction.agents.realtime.connection import Connection
-from wica_interaction.agents.realtime.huggingface import ALREADY_ANSWERED, RETRY_LATER
+from wica_interaction.agents.realtime.huggingface import (
+    ALREADY_ANSWERED,
+    RETRY_LATER,
+    ServerStage,
+    server_stages,
+)
 from wica_interaction.agents.realtime.judge import InterruptJudge, InterruptQuestion
 from wica_interaction.agents.realtime.playback import (
     ClockPlayer,
@@ -47,7 +52,9 @@ from wica_interaction.agents.realtime.playback import (
     CutItem,
 )
 from wica_interaction.latency import (
+    ATTR_STEP_DETAIL,
     ATTR_STEP_KIND,
+    ATTR_STEP_LANE,
     ATTR_STEP_NAME,
     ATTR_TRIGGER,
     SPAN_PERCEPTION,
@@ -106,6 +113,17 @@ class Reason:
     key: str
     version_id: int
     at: float
+
+
+@dataclass
+class _Turn:
+    """A turn of the person's being heard, until its steps are written."""
+
+    span: trace.Span
+    # The end of their speech, and when the server said it heard them stop (wall-clock ns).
+    origin_ns: int
+    heard_ns: int
+    transcript_ns: int | None = None
 
 
 @dataclass
@@ -293,10 +311,21 @@ class RealtimeEngine:
         # end of their speech, ended once its transcript is written.
         self._hearing: trace.Span | None = None
         self._hearing_stopped_ns = 0
+        # That turn until its steps are written: when the reply to it ends.
+        self._turn: _Turn | None = None
+        # When the audio at a position of the session's input was captured (the microphone's
+        # clock), and where the server last heard speech start in it.
+        self._audio_clock: Callable[[float], int | None] | None = None
+        self._speech_started_ms: float | None = None
         self._speech_context: otel_context.Context | None = None
         self._speech_trigger: TriggerTrace | None = None
 
     # --- Set-up ----------------------------------------------------------------------------------
+
+    def set_audio_clock(self, clock: Callable[[float], int | None] | None) -> None:
+        """How to turn a position in the input audio (``audio_start_ms``, ``audio_end_ms``) back
+        into the time it was captured: the microphone's clock."""
+        self._audio_clock = clock
 
     def set_persona(self, text: str) -> None:
         self.persona = text
@@ -556,10 +585,15 @@ class RealtimeEngine:
             self._first_content(event.get("response_id") or "")
             self._on_function_call(event)
         elif kind == "input_audio_buffer.speech_started":
+            start = event.get("audio_start_ms")
+            self._speech_started_ms = (
+                float(start) if isinstance(start, int | float) else None
+            )
             if self._settings.barge_in:
                 self._cut_speech(keep_response=None)
         elif kind == "input_audio_buffer.speech_stopped":
-            self._open_hearing()
+            end = event.get("audio_end_ms")
+            self._open_hearing(float(end) if isinstance(end, int | float) else None)
         elif kind in (
             "response.output_audio_transcript.delta",
             "response.audio_transcript.delta",
@@ -600,25 +634,130 @@ class RealtimeEngine:
 
     # --- The person's speech ---------------------------------------------------------------------
 
-    def _open_hearing(self) -> None:
-        """The server heard the person stop speaking: their input ends now (the latency view's
-        origin). A perception span opens, current while what was heard is written."""
+    def _open_hearing(self, audio_end_ms: float | None = None) -> None:
+        """The server heard the person stop speaking. A perception span opens, current while what
+        was heard is written, from the end of their speech (the latency view's origin): where the
+        server placed it in the input audio, turned back into the time it was captured, else the
+        moment the server said so. Its steps are written once the turn is answered
+        (``_finish_turn``), since a server may say only then where the time went."""
+        self._finish_turn(None)
         if self._hearing is not None:
             self._hearing.end()
-        self._hearing_stopped_ns = time.time_ns()
+        now = time.time_ns()
+        self._hearing_stopped_ns = now
+        clock = self._audio_clock
+        ended = (
+            clock(audio_end_ms)
+            if clock is not None and audio_end_ms is not None
+            else None
+        )
+        started = (
+            clock(self._speech_started_ms)
+            if clock is not None and self._speech_started_ms is not None
+            else None
+        )
+        self._speech_started_ms = None
+        origin = ended if ended is not None and ended <= now else now
         self._hearing = _tracer().start_span(
             SPAN_PERCEPTION,
             context=otel_context.Context(),
-            start_time=self._hearing_stopped_ns,
+            start_time=origin,
             attributes={ATTR_TRIGGER: "speech"},
         )
         self._speech_context = trace.set_span_in_context(
             self._hearing, otel_context.Context()
         )
         self._speech_trigger = None
+        self._turn = _Turn(self._hearing, origin, now)
+        if started is not None and started < origin:
+            self._step(
+                self._hearing,
+                "you speaking",
+                started,
+                origin,
+                "work",
+                lane="You",
+                detail="where the server's voice detector placed your speech, its padding included",
+            )
+
+    def _finish_turn(self, stages: list[ServerStage] | None) -> None:
+        """Write the steps of the turn being heard, from the end of the person's speech to the
+        server saying it heard them, once: when the reply to it ends (with the server's own account
+        of that time, *stages*, when it gives one), or when another turn starts."""
+        turn, self._turn = self._turn, None
+        if turn is None:
+            return
+        if stages and turn.origin_ns < turn.heard_ns:
+            # The server's durations, laid end to end from the end of the speech: it gives no
+            # moments, and what it does overlaps, so their places are approximate.
+            at = turn.origin_ns
+            for stage in stages:
+                end = min(at + round(stage.seconds * 1e9), turn.heard_ns)
+                self._step(
+                    turn.span,
+                    stage.name,
+                    at,
+                    end,
+                    stage.kind,
+                    lane=stage.lane,
+                    detail=stage.detail,
+                )
+                at = end
+            if turn.heard_ns - at > 1_000_000:
+                self._step(
+                    turn.span,
+                    "not reported by the server",
+                    at,
+                    turn.heard_ns,
+                    "not_measured",
+                    detail="the rest of the time before the server's events arrived",
+                )
+            return
+        if turn.origin_ns < turn.heard_ns:
+            self._step(
+                turn.span,
+                "the server confirming the end of your turn",
+                turn.origin_ns,
+                turn.heard_ns,
+                "wait",
+                detail="until the server said you had finished; it may already be working meanwhile",
+            )
+        if turn.transcript_ns is not None:
+            self._step(
+                turn.span,
+                "the server transcribing",
+                turn.heard_ns,
+                turn.transcript_ns,
+                "work",
+            )
+
+    def _step(
+        self,
+        span: trace.Span,
+        name: str,
+        start_ns: int,
+        end_ns: int,
+        kind: str,
+        *,
+        lane: str | None = None,
+        detail: str = "",
+    ) -> None:
+        """One step of a turn, under its perception span (which may have ended)."""
+        attributes: dict[str, str] = {ATTR_STEP_NAME: name, ATTR_STEP_KIND: kind}
+        if lane is not None:
+            attributes[ATTR_STEP_LANE] = lane
+        if detail:
+            attributes[ATTR_STEP_DETAIL] = detail
+        _tracer().start_span(
+            SPAN_STEP,
+            context=trace.set_span_in_context(span, otel_context.Context()),
+            start_time=start_ns,
+            attributes=attributes,
+        ).end(end_time=max(start_ns, end_ns))
 
     def _on_transcript(self, transcript: Any) -> None:
         if not isinstance(transcript, str) or not transcript.strip():
+            self._turn = None
             if self._hearing is not None:
                 self._hearing.end()
                 self._hearing = None
@@ -627,16 +766,17 @@ class RealtimeEngine:
         self._person_said = said
         hearing = self._hearing
         if hearing is not None:
-            step = _tracer().start_span(
-                SPAN_STEP,
-                context=trace.set_span_in_context(hearing, otel_context.Context()),
-                start_time=self._hearing_stopped_ns,
-                attributes={
-                    ATTR_STEP_NAME: "the server transcribing",
-                    ATTR_STEP_KIND: "work",
-                },
-            )
-            step.end()
+            if self._turn is not None and self._turn.span is hearing:
+                self._turn.transcript_ns = time.time_ns()
+            else:
+                # Its turn is answered already (a server that transcribes beside its reply).
+                self._step(
+                    hearing,
+                    "the server transcribing",
+                    self._hearing_stopped_ns,
+                    time.time_ns(),
+                    "work",
+                )
             with trace.use_span(hearing, end_on_exit=True):
                 entry = self._write_speech(said)
             self._hearing = None
@@ -809,14 +949,25 @@ class RealtimeEngine:
         for item_id, say in self._says.items():
             if self._item_response.get(item_id) == response_id:
                 say.complete = True
-        self._close_reaction(response_id, status, spoke)
+        self._close_reaction(response_id, status, spoke, server_stages(response))
         self._pump()
 
-    def _close_reaction(self, response_id: str, status: Any, spoke: bool) -> None:
+    def _close_reaction(
+        self,
+        response_id: str,
+        status: Any,
+        spoke: bool,
+        stages: list[ServerStage] | None = None,
+    ) -> None:
         reaction = self._reactions.pop(response_id, None)
         if reaction is None:
             return
         ended = _now()
+        if reaction.from_speech or any(
+            trigger.key == self._speech_key for trigger in reaction.triggers
+        ):
+            # The reply to the turn being heard: its steps, before the record is read.
+            self._finish_turn(stages)
         if (
             reaction.from_speech
             and not reaction.triggers

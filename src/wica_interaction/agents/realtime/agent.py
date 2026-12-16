@@ -300,6 +300,8 @@ class RealtimeAgent(ExternalAgent):
             silent=lambda: self.mic.muted or (mute_while_speaking and engine.speaking),
             rate=self._audio_rate,
         )
+        # Where the server places speech in the audio, turned back into when it was captured.
+        engine.set_audio_clock(self._microphone.clock.at)
         self._microphone.start()
 
     async def stop(self) -> None:

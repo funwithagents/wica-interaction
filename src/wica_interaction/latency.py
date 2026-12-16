@@ -62,6 +62,10 @@ SPAN_STEP = "wica_interaction.step"
 ATTR_TRIGGER = "wica_interaction.trigger"
 ATTR_STEP_NAME = "wica_interaction.step.name"
 ATTR_STEP_KIND = "wica_interaction.step.kind"
+# Optional on a step: its lane (else the perception's own: Hearing for speech, Seeing otherwise),
+# and a line saying how it was measured.
+ATTR_STEP_LANE = "wica_interaction.step.lane"
+ATTR_STEP_DETAIL = "wica_interaction.step.detail"
 
 # Adds an exporter on top of the in-process collection: `console` or `otlp`.
 TRACES_ENV = "WICA_INTERACTION_TRACES"
@@ -135,7 +139,8 @@ class Shares:
     """A total split into its phases — input (origin → the World write), agent (→ the effect
     Command's start), output (→ the effect) — and the input and the agent each into the
     configured wait inside it and the work around it, so the end of turn or a sign's hold is
-    told apart from the agent gathering its inputs. The five sum to the total."""
+    told apart from the agent gathering its inputs. A step before the write on the agent's lane, or
+    on the voice's or the actions', counts in that phase. The five sum to the total."""
 
     input_wait: float
     input_work: float
@@ -196,16 +201,34 @@ class ReactionRecord:
                 if s.kind == "wait" and not s.context
             )
 
+        def before_the_write(lanes: tuple[Lane, ...], kind: StepKind) -> float:
+            # A step before the World write that is another phase's work: a server that hears,
+            # thinks and starts speaking before it says what it heard (the realtime agent's).
+            return sum(
+                _overlap(s.started_at, s.ended_at, self.origin_at, written)
+                for s in self.steps
+                if s.lane in lanes and s.kind == kind and not s.context
+            )
+
         input_total = max(0.0, (written - self.origin_at).total_seconds())
         agent_total = max(0.0, (boundary - written).total_seconds())
-        input_wait = min(waited(self.origin_at, written), input_total)
+        agent_wait_early = min(before_the_write(("Agent",), "wait"), input_total)
+        agent_work_early = min(
+            before_the_write(("Agent",), "work"), input_total - agent_wait_early
+        )
+        output_early = min(
+            before_the_write(("Voice", "Actions"), "work"),
+            input_total - agent_wait_early - agent_work_early,
+        )
+        input_own = input_total - agent_wait_early - agent_work_early - output_early
+        input_wait = min(waited(self.origin_at, written) - agent_wait_early, input_own)
         agent_wait = min(waited(written, boundary), agent_total)
         return Shares(
-            input_wait=input_wait,
-            input_work=input_total - input_wait,
-            agent_wait=agent_wait,
-            agent_work=agent_total - agent_wait,
-            output=max(0.0, (self.effect_at - boundary).total_seconds()),
+            input_wait=max(0.0, input_wait),
+            input_work=input_own - max(0.0, input_wait),
+            agent_wait=agent_wait + agent_wait_early,
+            agent_work=agent_total - agent_wait + agent_work_early,
+            output=max(0.0, (self.effect_at - boundary).total_seconds()) + output_early,
         )
 
 
@@ -722,13 +745,15 @@ class LatencyCollector:
         if head is not None:
             kind = str(head.attr(ATTR_TRIGGER) or "perception")
             origin = _dt(head.start_ns)
+            own: Lane = "Hearing" if kind == "speech" else "Seeing"
             steps = [
                 Step(
                     name=str(child.attr(ATTR_STEP_NAME) or "step"),
-                    lane="Seeing",
+                    lane=_lane(child.attr(ATTR_STEP_LANE), own),
                     started_at=_dt(child.start_ns),
                     ended_at=_dt(child.end_ns or child.start_ns),
                     kind=_kind(child.attr(ATTR_STEP_KIND)),
+                    detail=str(child.attr(ATTR_STEP_DETAIL) or ""),
                 )
                 for child in sorted(
                     (self._spans[c] for c in head.children if c in self._spans),
@@ -738,7 +763,7 @@ class LatencyCollector:
             ]
             last = steps[-1].ended_at if steps and steps[-1].ended_at else origin
             steps.append(
-                Step("handed to the agent", "Seeing", last, max(last, written), "work")
+                Step("handed to the agent", own, last, max(last, written), "work")
             )
             return kind, origin, True, steps, None
         kind = _KIND_OF_KEY.get(trigger.key)
@@ -1109,6 +1134,10 @@ class LatencyCollector:
 def _trim(items: OrderedDict[Any, Any], size: int) -> None:
     while len(items) > size:
         items.popitem(last=False)
+
+
+def _lane(value: Any, default: Lane) -> Lane:
+    return value if value in LANES else default
 
 
 def _kind(value: Any) -> StepKind:

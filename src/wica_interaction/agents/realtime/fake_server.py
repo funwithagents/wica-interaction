@@ -72,6 +72,7 @@ class FakeServer:
         self._text_only = False
         self._speaking = False
         self._quiet_s = 0.0
+        self._voice_end_ms = 0
         self._replying: asyncio.Task[None] | None = None
         # The text written so far, by item: the done event carries all of it.
         self._written: dict[str, str] = {}
@@ -215,29 +216,40 @@ class FakeServer:
         )
         return call_id
 
-    def finish_response(self, status: str = "completed") -> None:
+    def finish_response(
+        self, status: str = "completed", metadata: dict[str, str] | None = None
+    ) -> None:
+        """End the response; *metadata* is what a server adds to a finished response (its own
+        account of the turn, for one that gives it)."""
         self.active = False
-        self._emit(
-            {
-                "type": "response.done",
-                "response": {"id": self.response_id, "status": status},
-            }
-        )
+        response: dict[str, Any] = {"id": self.response_id, "status": status}
+        if metadata is not None:
+            response["metadata"] = metadata
+        self._emit({"type": "response.done", "response": response})
         for ack in self._deferred:
             self._emit(ack)
         self._deferred = []
 
-    def person_starts_speaking(self) -> None:
-        """The server hears speech: it cancels the active response when the session allows it."""
+    def person_starts_speaking(self, audio_start_ms: int | None = None) -> None:
+        """The server hears speech: it cancels the active response when the session allows it.
+        *audio_start_ms*: where the speech starts in the session's input audio, as a server reports
+        it."""
         if self.active and self.interrupts:
             if self._replying is not None:
                 self._replying.cancel()
             self.finish_response(status="cancelled")
-        self._emit({"type": "input_audio_buffer.speech_started"})
+        event: dict[str, Any] = {"type": "input_audio_buffer.speech_started"}
+        if audio_start_ms is not None:
+            event["audio_start_ms"] = audio_start_ms
+        self._emit(event)
 
-    def person_spoke(self, transcript: str) -> None:
-        """The server heard the person stop, then transcribed them."""
-        self._emit({"type": "input_audio_buffer.speech_stopped"})
+    def person_spoke(self, transcript: str, audio_end_ms: int | None = None) -> None:
+        """The server heard the person stop, then transcribed them. *audio_end_ms*: where the
+        speech ended in the session's input audio."""
+        event: dict[str, Any] = {"type": "input_audio_buffer.speech_stopped"}
+        if audio_end_ms is not None:
+            event["audio_end_ms"] = audio_end_ms
+        self._emit(event)
         self._emit(
             {
                 "type": "conversation.item.input_audio_transcription.completed",
@@ -294,11 +306,16 @@ class FakeServer:
             float(np.sqrt(np.mean(samples.astype(np.float64) ** 2))) > self._threshold
         )
         seconds = len(samples) / self.rate
+        # Where this chunk ends in the input audio heard so far, as a server counts it.
+        at_ms = round(len(self.heard) / 2 / self.rate * 1000)
         if loud:
             self._quiet_s = 0.0
+            self._voice_end_ms = at_ms
             if not self._speaking:
                 self._speaking = True
-                self.person_starts_speaking()
+                self.person_starts_speaking(
+                    audio_start_ms=at_ms - round(seconds * 1000)
+                )
         elif self._speaking:
             self._quiet_s += seconds
             if self._quiet_s >= self._silence_s:
@@ -307,7 +324,7 @@ class FakeServer:
                 transcript = (
                     self._transcripts.pop(0) if self._transcripts else "(inaudible)"
                 )
-                self.person_spoke(transcript)
+                self.person_spoke(transcript, audio_end_ms=self._voice_end_ms)
                 if self.creates_response and not self.active:
                     self._text_only = False
                     self.start_response()
