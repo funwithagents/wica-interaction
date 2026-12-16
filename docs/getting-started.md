@@ -16,7 +16,7 @@ To install only what you run, pick extras instead ([reference/install.md](refere
 
 ## A config file of your own
 
-The app is stood up from one JSON file, and `--config` is required. The committed `config.*.example.json` files are **templates**, one per body: copy the one for the body you want, next to it, and point the command at your copy. A `*.local.json` name keeps it out of your commits by convention:
+The app is stood up from one JSON file, and `--config` is required. The committed files in [examples/configs/](../examples/configs/) are **templates**, one per body: copy the one for the body you want, next to it, and point the command at your copy. A `*.local.json` name keeps it out of your commits by convention:
 
 ```
 cp examples/configs/computer.json examples/configs/computer.local.json
@@ -84,8 +84,8 @@ For development with nothing attached, the `fake` backend stands in: set `backen
 
 ## Another body, another agent
 
-- **A Nao or a Pepper.** `config.naoqi.example.json` is the template: the robot on your network, or in its simulator. It needs the `naoqi` extra, and its simulator an environment of its own ([guides/embodiments/naoqi-robot.md](guides/embodiments/naoqi-robot.md)).
-- **A speech-to-speech server as the agent.** The `realtime` agent replaces the recognizer, the model and, if you want, the voice with one session on a realtime speech server, on any of the three bodies. Its templates are the `config.*-realtime.example.json` files ([guides/realtime-agent.md](guides/realtime-agent.md)).
+- **A Nao or a Pepper.** `examples/configs/naoqi.json` is the template: the robot on your network, or in its simulator. It needs the `naoqi` extra, and its simulator an environment of its own ([guides/embodiments/naoqi-robot.md](guides/embodiments/naoqi-robot.md)).
+- **A speech-to-speech server as the agent.** The `realtime` agent replaces the recognizer, the model and, if you want, the voice with one session on a realtime speech server, on any of the three bodies. Its templates are the `examples/configs/*-realtime*.json` files ([guides/realtime-agent.md](guides/realtime-agent.md)).
 
 ## Where next
 
