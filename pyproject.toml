@@ -159,7 +159,7 @@ wica-interaction = { workspace = true }
 # funwithagents/tts-engine@main`) — uv refuses two different URLs for one package, and `rev`
 # (not `branch`) is what makes the two references identical, so the graph resolves without an
 # override.
-wica = { git = "https://github.com/funwithagents/wica-framework", rev = "wica-without-agent" }
+wica = { git = "https://github.com/funwithagents/wica-framework", rev = "main" }
 asr-engine = { git = "https://github.com/funwithagents/asr-engine", rev = "main" }
 tts-engine = { git = "https://github.com/funwithagents/tts-engine", rev = "main" }
 reachy-mini-bridge = { git = "https://github.com/funwithagents/reachy-mini-bridge", rev = "main" }
