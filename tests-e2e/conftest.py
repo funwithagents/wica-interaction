@@ -490,12 +490,12 @@ def realtime_config(
     name: str,
     *,
     url: str,
-    voice_output: bool,
+    audio_replies: bool,
     values: dict[str, Any],
     out: Path,
 ) -> Path:
     """The committed config *name* with the realtime agent in place of WICA's own and of `hearing`,
-    no hand signs, and, with *voice_output*, no voice but the server's (the robot's speaker
+    no hand signs, and, with *audio_replies*, no voice but the server's (the robot's speaker
     activated); then the run's *values* set, as `_fill` does."""
     path = CONFIGS / name
     data = json.loads(path.read_text())
@@ -505,12 +505,12 @@ def realtime_config(
         "type": "realtime",
         "config": {
             "server": {"url": url},
-            "voice_output": voice_output,
+            "reply_mode": "audio" if audio_replies else "text",
             # The room returns the app's voice to its microphone: the server hears only the person.
             "mute_while_speaking": True,
         },
     }
-    dropped = {"hearing", "hand_signs"} | ({"speech"} if voice_output else set())
+    dropped = {"hearing", "hand_signs"} | ({"speech"} if audio_replies else set())
     data["capabilities"] = {
         k: v for k, v in data.get("capabilities", {}).items() if k not in dropped
     }
@@ -523,7 +523,7 @@ def realtime_config(
     devices = [
         d for d in body.get("devices", []) if d != "camera" or name != "computer.json"
     ]
-    if voice_output and "speaker" not in devices:
+    if audio_replies and "speaker" not in devices:
         devices.append("speaker")
     body["devices"] = devices
     if name == "computer.json":

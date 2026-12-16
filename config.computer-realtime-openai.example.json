@@ -8,7 +8,7 @@
         "token_env": "WICA_OPENAI_API_KEY"
       },
       "audio_rate": 24000,
-      "voice_output": true,
+      "reply_mode": "audio",
       "barge_in": false,
       "mute_while_speaking": false,
       "interrupt_judge": {

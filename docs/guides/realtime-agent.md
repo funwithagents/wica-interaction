@@ -14,12 +14,15 @@ The extra brings the websocket client and the HTTP client the interrupt judge us
 
 ## Choose who speaks
 
-| `voice_output` | Who speaks | What the file activates |
+| `reply_mode` | Who speaks | What the file activates |
 |---|---|---|
-| `false` (default) | your voice: the `speech` capability on the computer, the robot's own voice on a robot | `speech` on the computer, or the robot's own `speech` |
-| `true` | the server's voice, played on the body's speaker | the body's `speaker` device, and no `speech` |
+| `"text"` | your voice: the `speech` capability on the computer, the robot's own voice on a robot | `speech` on the computer, or the robot's own `speech` |
+| `"audio"` | the server's voice, played on the body's speaker | the body's `speaker` device, and no `speech` |
+| `"auto"` (default) | your voice when the file activates a `speech`; else the server's when it activates the `speaker`; else nobody | either |
 
-With voice output off, the server replies in text and your voice reads it, on any body. With it on, the server's own audio plays, which needs a body with a speaker it can play audio on: the computer and the Reachy Mini have one, a Nao or a Pepper does not.
+In text mode, the server replies in text and your voice reads it, on any body. In audio mode, the server's own audio plays, which needs a body with a speaker it can play audio on: the computer and the Reachy Mini have one, a Nao or a Pepper does not.
+
+`"auto"` picks between the two from what the file activates, so one `agent` block works on every body. `"text"` and `"audio"` force a mode: the loader refuses `"audio"` without the `speaker` device, or next to a `speech`. With text replies and no `speech`, the app still runs and says so in its banner: the replies show on the page and nobody hears them.
 
 ## Start from a template
 
@@ -30,9 +33,9 @@ With voice output off, the server replies in text and your voice reads it, on an
 | `config.naoqi-realtime.example.json` | a Nao or a Pepper | the robot's own |
 | `config.computer-realtime-openai.example.json` | the computer, on OpenAI's Realtime API | the server's |
 
-Each names the server as `ws://127.0.0.1:8765/v1/realtime`, a speech-to-speech server running on this machine. For the computer with your own voice instead, take `config.computer-realtime.example.json`, set `voice_output` to `false`, add a `speech` definition as in `config.computer.example.json`, and activate it.
+Each names the server as `ws://127.0.0.1:8765/v1/realtime`, a speech-to-speech server running on this machine. For the computer with your own voice instead, take `config.computer-realtime.example.json`, set `reply_mode` to `"text"`, add a `speech` definition as in `config.computer.example.json`, and activate it.
 
-The realtime agent hears for itself, so a file that uses it activates no `hearing`; the loader refuses one that does, and one that activates a `speech` with voice output on ([../reference/configuration.md](../reference/configuration.md#agent-an-external-agent)).
+The realtime agent hears for itself, so a file that uses it activates no `hearing`; the loader refuses one that does, and one that activates a `speech` with audio replies ([../reference/configuration.md](../reference/configuration.md#agent-an-external-agent)).
 
 ## The settings
 
@@ -43,7 +46,7 @@ The realtime agent hears for itself, so a file that uses it activates no `hearin
     "server": {
       "url": "ws://127.0.0.1:8765/v1/realtime"
     },
-    "voice_output": false,
+    "reply_mode": "auto",
     "barge_in": false,
     "mute_while_speaking": false
   }
@@ -53,9 +56,9 @@ The realtime agent hears for itself, so a file that uses it activates no `hearin
 | Field | What it does |
 |---|---|
 | `server` | `{"url": …}`, a websocket URL, with an optional `token_env` naming the variable whose value is sent as a bearer token; or `{"hosted": "huggingface", "token_env": "HF_TOKEN"}` for a session on Hugging Face's hosted server, which limits how often sessions are asked for |
-| `voice_output` | who speaks (above) |
+| `reply_mode` | who speaks (above): `"text"`, `"audio"` or `"auto"`, the default |
 | `audio_rate` | the session's audio rate: `24000` (the protocol's, the default) or `16000` (Hugging Face's server's native rate, which its templates use) |
-| `extra_session` | fields of the protocol's `session` object that one server needs and another does not, merged into what the agent sends: on OpenAI, a transcription model (`audio.input.transcription`; without it OpenAI sends no transcript of you, and with voice output off the agent never answers) and a voice (`audio.output.voice`). The fields the agent writes itself are refused here, with the setting that says them |
+| `extra_session` | fields of the protocol's `session` object that one server needs and another does not, merged into what the agent sends: on OpenAI, a transcription model (`audio.input.transcription`; without it OpenAI sends no transcript of you, and with text replies the agent never answers) and a voice (`audio.output.voice`). The fields the agent writes itself are refused here, with the setting that says them |
 | `barge_in` | whether your voice cuts the agent while it speaks. Off by default: where the microphone hears the agent, it would cut itself |
 | `mute_while_speaking` | the microphone sends silence while the agent speaks: the fallback when its own voice comes back through the microphone |
 | `interrupt_judge` | `{"url": …, "model": …}` (an OpenAI-compatible Chat Completions base URL, an optional `api_key_env` and `timeout_s`): a second, short model call that decides whether something happening around the agent should stop a reply still being generated. A speech-to-speech server started with its model proxy offers one at `http://127.0.0.1:8765/v1` |

@@ -51,9 +51,9 @@ Most of this design was run as a prototype, against Hugging Face's speech-to-spe
 ## Decided
 
 - **The protocol is the OpenAI Realtime protocol.** Hugging Face's speech-to-speech server is one server that implements it, and the only one this was run against. What is that server's own is kept in one module ("Servers").
-- **Voice output is a setting, on or off.** Off: the replies come as text and go to the session's output Command, the voice of whichever `speech` capability is activated. On: the server speaks, and the agent plays its audio on the body's speaker.
-- **Both modes are built and tested.** Off works on every body, through the voice it already has. On needs a body with a `speaker` slot: the computer has one, the Reachy Mini gains one with this spec, a NAOqi robot has none.
-- **The agent hears by itself.** It needs the `microphone` slot and stands for `hearing` in both modes. With voice output on it also needs `speaker` and stands for `speech`.
+- **How the replies come is one setting, `reply_mode`.** `"text"`: the replies come as text and go to the session's output Command, the one whichever `speech` capability is activated gives. `"audio"`: the server speaks, and the agent plays its audio on the body's speaker. `"auto"`, the default: whichever of the two the session allows ("The reply mode").
+- **Both modes are built and tested.** Text works on every body, through the output Command it already has. Audio needs a body with a `speaker` slot: the computer has one, the Reachy Mini gains one with this spec, a NAOqi robot has none.
+- **The agent hears by itself.** It needs the `microphone` slot and stands for `hearing` in every mode. With `reply_mode` `"audio"` it also needs `speaker` and stands for `speech`.
 - **A World event can cut a reply that is still being generated**, through a second, short model call: the interrupt judge.
 - **The agent emits WICA's agent Events and its trace spans**, so the page's panels and the latency view show it as they show WICA's own agent.
 - **The package stands on its own.** It imports the core and nothing else of this package, and brings its own small parts where another package has one: its resampler, its muting, its judge's client. It may be split out later.
@@ -95,7 +95,7 @@ At most one response is active, and at most one request waits.
 - When the response ends, the waiting request is sent **if it still has a reason**.
 - A request the server refuses because a response is already active waits again, and is asked again when a response ends, when a tool output is sent, or after one second. This covers the server starting to answer speech at the moment the agent asks.
 - **Reasons.** A request carries the entries that triggered it, each with its version. A reason holds while the World still has that version: it lapses when the entry's time-to-live resets it or it is updated again. `reaction_deadlines` overrides this per key, in seconds from the trigger, `null` for a reason that never lapses.
-- A request also holds without reasons when it comes from a Command's completion, from typed text, from the person's speech with voice output off, or from a stop the model made without speaking.
+- A request also holds without reasons when it comes from a Command's completion, from typed text, from the person's speech with text replies, or from a stop the model made without speaking.
 - A request whose reasons have all lapsed is not sent; it is reported as a dropped trigger.
 
 ## Commands
@@ -126,19 +126,45 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 - It gets no tool output and asks for no reply when it ends.
 - The four most recent finished ones stay in the World; older ones are unregistered.
 
-### Voice output off: the session's voice
+### The reply mode
+
+`reply_mode` says how the replies come: `"text"`, `"audio"` or `"auto"`. What the agent does is always one of the first two, its **current reply mode** (`current_reply_mode`).
+
+| `reply_mode` | Current reply mode | What it asks of the file |
+|---|---|---|
+| `"text"` | text | Nothing. With no output Command, a line (below) |
+| `"audio"` | audio | The `speaker` device activated, and no `speech` |
+| `"auto"` (default) | text when the session gives an output Command; else audio when the body's `speaker` is activated; else text | Nothing |
+
+- **An output Command wins in `"auto"`.** A file that activates a `speech` capability asked for that one to speak; the speaker alone says nothing of who should use it.
+- **`"auto"` lets one `agent` block serve several bodies**: the server's audio where a speaker is activated and no `speech` is, the body's own output Command elsewhere.
+- **The mode is settled at `start()`**, when every capability has been added and so every output Command given, and is fixed for the run. Before that, `current_reply_mode` answers from what the agent has been given so far.
+- **Where a wrong file is refused:**
+
+| What is wrong | Where | What is said |
+|---|---|---|
+| `reply_mode` is none of the three | The loader, in the agent's `parse` | `agent 'realtime': 'reply_mode' must be one of …` |
+| `"audio"`, and the `speaker` is not activated or the body has none | The loader, by the rule on what an agent `needs` | The slot named ([external-agent.md](external-agent.md), "The config") |
+| `"audio"`, and a `speech` capability is activated | The loader, by the rule on what an agent `stands_for` | The capability named |
+| `"audio"`, and an output Command is given from code | `set_output_command`, raising | The session refuses that capability, as any refused one |
+| An output Command given after `start()` | `set_output_command`, raising | The same |
+| `"text"`, or `"auto"` with no speaker, and no output Command at `start()` | Not refused: the session runs | One line, `Agent: replies are text and no capability gives an output Command: nobody will hear them` |
+
+- **The app asks the agent, not the config**: the page adds its own text-only output Command when no capability gives one, unless the agent's `current_reply_mode` is `"audio"` ([app.md](app.md)). In `"auto"` with a speaker and no `speech`, the page therefore adds none, and the mode stays audio.
+
+### Text replies: the session's output Command
 
 - **Every reply is asked as text** (`output_modalities: ["text"]` on each request).
 - **The agent answers the person's speech itself**: the server is told not to, and a reply is requested when a transcript completes and is not empty.
 - **The text goes to the session's output Command**, the one `set_output_command` gave: each reply is one call, its text streamed as it arrives (an `OutputStream`, or the whole text for a Command that takes a `str`), as WICA's agent does for a `<say>` tag. The voice's cleaning of what reaches its engine is the voice's own ([embodiment.md](embodiment.md)).
-- **With no output Command at `start()`**, replies are written to the World and to the Events and nobody hears them: one line, `Agent: voice output is off and no capability has a voice`.
-- **A reply has all been said when its call returns**: a voice returns once it has spoken. No polling.
-- **Cutting a reply cancels its call.** The voice stops as it does for WICA's agent.
-- **What was heard is an estimate.** A voice reports nothing of how far it got, so the agent counts the text as heard at a speaking rate (14 characters a second) from the call's start, after a fixed lead (0.3 s) for the voice to make its first sound. The latency view's `EffectStart` cannot be used for this: it is a declaration read from traces afterwards, not a moment the agent can read while it runs. After a cut, the server's history is corrected: the reply is deleted and an assistant message holding the words counted as heard is added. A cut reply with nothing heard is deleted and nothing is added.
+- **With no output Command at `start()`**, replies are written to the World and to the Events and nobody hears them: one line ("The reply mode").
+- **A reply has all been said when its call returns**: an output Command returns once it has spoken. No polling.
+- **Cutting a reply cancels its call.** The output Command stops as it does for WICA's agent.
+- **What was heard is an estimate.** An output Command reports nothing of how far it got, so the agent counts the text as heard at a speaking rate (14 characters a second) from the call's start, after a fixed lead (0.3 s) for the first sound. The latency view's `EffectStart` cannot be used for this: it is a declaration read from traces afterwards, not a moment the agent can read while it runs. After a cut, the server's history is corrected: the reply is deleted and an assistant message holding the words counted as heard is added. A cut reply with nothing heard is deleted and nothing is added.
 
-### Voice output on: the server's voice
+### Audio replies: the server's voice
 
-- **Replies are audio**, 16 kHz PCM, by conversation item. **The server answers the person's speech by itself.**
+- **Replies are audio**, PCM at the session's rate, by conversation item. **The server answers the person's speech by itself.**
 - **The agent plays them on the body's `speaker`**, through the device's `play_stream` ([device.md](device.md), "A speaker plays a stream"), with its own player keeping the clock:
   - by default through the device's sink when it has one (bound to the session's rate first). On the computer that is the echo canceller's, so the microphone's processing hears what is played;
   - else on the device's `output_device`;
@@ -147,17 +173,18 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 - **A reply has all been said** when all its audio has arrived and been played.
 - **A cut drops what has not been played** and reports each cut reply's heard position to the server (`conversation.item.truncate`), so the history holds only what was heard. Here the heard part is exact.
 - Audio of a cancelled response that still arrives is not played.
-- **No output Command is used**: the session's `set_output_command` is refused in this mode, as the loader already refuses a `speech` next to it. The replies are still written as running executions named `say`.
+- **No output Command is used**: with `reply_mode` `"audio"` the session's `set_output_command` is refused, as the loader already refuses a `speech` next to it. The replies are still written as running executions named `say`.
+- **The agent adds the "How you speak" section itself**, saying where the sound comes out (the speaker's `played`): no `speech` capability is there to add it.
 - The head of a robot that sways to what it says does so for whatever its speaker plays; that is the body's.
 
 ### The Reachy Mini's speaker
 
-The robot has a speaker and filled no `speaker` slot: its voice is its own capability, which hands text to the robot, so nothing outside the body ever had to send it sound. Voice output on is the first thing that does.
+The robot has a speaker and filled no `speaker` slot: its voice is its own capability, which hands text to the robot, so nothing outside the body ever had to send it sound. Audio replies are the first thing that does.
 
 - **`RobotSpeakerDevice`**, in the `speaker` slot of the `reachy` body: a `SpeakerDevice` whose `play_stream` hands the audio to the bridge's `play_audio_stream`, as float32 samples. `played` is "through the robot's speaker".
 - What is played this way goes through the robot's own echo cancellation and moves its head as speech does; both are the robot's.
 - **`speaker` joins the devices a file may activate** for the robot. Existing files do not list it and do not change.
-- The robot's own `speech` and a realtime agent with voice output on are refused together, by the rule that already holds ([external-agent.md](external-agent.md), "The config").
+- The robot's own `speech` and a realtime agent with audio replies are refused together, by the rule that already holds ([external-agent.md](external-agent.md), "The config").
 
 Specified in [reachy-embodiment.md](reachy-embodiment.md), "The speaker".
 
@@ -178,7 +205,7 @@ Two different things cut a reply.
 **The person speaking over it (barge-in).** `barge_in`, off by default.
 
 - Off: speech over a reply is transcribed and answered once the reply has ended; nothing is cut.
-- On: when the server reports that speech started, the agent cuts everything being said, and corrects the history as for any cut. With voice output on, the server also cancels its own response.
+- On: when the server reports that speech started, the agent cuts everything being said, and corrects the history as for any cut. With audio replies, the server also cancels its own response.
 - Off by default because the microphone hears the agent: where echo gets through, the agent would interrupt itself, and a cut reply cannot be resumed.
 
 **Something happening in the World while a reply is still being generated.** The session's model cannot be asked anything then, so an event would wait for the generation to end: about half a minute for a 300-word story.
@@ -217,7 +244,7 @@ Behaviour the design depends on, seen on that server only:
 - A conversation item never starts a response; a `response.create` does. One response at a time; a second request is refused, not queued.
 - A tool's output never starts a response. A call with no output yet blocks nothing.
 - A refused `session.update` drops the instructions and the tools and leaves the session open.
-- A reply can be text only, per request. A cancelled text reply is dropped from the history. An assistant message can be added after the fact. Voice output off depends on these three.
+- A reply can be text only, per request. A cancelled text reply is dropped from the history. An assistant message can be added after the fact. Text replies depend on these three.
 - With its own voice, the server cancels its response when it hears speech over it, if asked to (`interrupt_response`), and assumes the client stopped playing at once; the client's truncate replaces that with the position really heard. Read in that server's documentation and run on a simulated robot only.
 - Audio arrives faster than real time, so only the client knows how much was heard.
 
@@ -230,7 +257,7 @@ Behaviour the design depends on, seen on that server only:
     "server": {
       "url": "ws://127.0.0.1:8765/v1/realtime"
     },
-    "voice_output": false,
+    "reply_mode": "auto",
     "barge_in": false,
     "mute_while_speaking": false,
     "interrupt_judge": {
@@ -248,7 +275,7 @@ Behaviour the design depends on, seen on that server only:
 | Field | Required | Meaning |
 |---|---|---|
 | `server` | yes | Either `{"url": …}`, a websocket URL, with an optional `token_env` sent as a bearer token; or `{"hosted": "huggingface", "token_env": …}`, a session allocated on Hugging Face's hosted server |
-| `voice_output` | no, `false` | Who speaks ("Speaking") |
+| `reply_mode` | no, `"auto"` | How the replies come: `"text"`, `"audio"` or `"auto"` ("The reply mode") |
 | `barge_in` | no, `false` | Whether the person's voice cuts a reply |
 | `mute_while_speaking` | no, `false` | Silence to the server while a reply is said |
 | `interrupt_judge` | no | `url` (an OpenAI-compatible Chat Completions base URL), `model`, an optional `api_key_env`, and `timeout_s` (10). Without it, no judge |
@@ -260,10 +287,10 @@ Behaviour the design depends on, seen on that server only:
 
 - **A key is never in the file**: a token is named by its variable, as everywhere ([configuration.md](configuration.md), "Secrets stay referenced, never stored"). A variable unset is an `Agent: environment variable '…' is not set` line.
 - Unknown keys are refused.
-- **`extra_session` cannot set what the agent writes itself**, which would break it silently. The loader refuses each such field, naming the setting that says it: `type`, `instructions` (the persona and the sections), `tools` and `tool_choice` (the Commands), `output_modalities` and `turn_detection.create_response` (`voice_output`), `turn_detection.interrupt_response` (`barge_in`), both audio `format`s (`audio_rate`). A turn detection set to `null` is refused too: the agent waits on the server's turns.
-- **One implementation for every server of the protocol.** What differs between servers is config: the URL and its key, the rate, and the server's own fields in `extra_session`. On OpenAI that is a transcription model, without which it sends no transcript of the person and the agent, with voice output off, never answers.
-- **`needs`**: `microphone`; and `speaker` with `voice_output` on.
-- **`stands_for`**: `hearing`; and `speech` with `voice_output` on.
+- **`extra_session` cannot set what the agent writes itself**, which would break it silently. The loader refuses each such field, naming the setting that says it: `type`, `instructions` (the persona and the sections), `tools` and `tool_choice` (the Commands), `output_modalities` and `turn_detection.create_response` (`reply_mode`), `turn_detection.interrupt_response` (`barge_in`), both audio `format`s (`audio_rate`). A turn detection set to `null` is refused too: the agent waits on the server's turns.
+- **One implementation for every server of the protocol.** What differs between servers is config: the URL and its key, the rate, and the server's own fields in `extra_session`. On OpenAI that is a transcription model, without which it sends no transcript of the person and the agent, with text replies, never answers.
+- **`needs`**: `microphone`; and `speaker` with `reply_mode` `"audio"`. In `"auto"` the speaker is used when it is activated and never required.
+- **`stands_for`**: `hearing`; and `speech` with `reply_mode` `"audio"`.
 
 ## What the page shows
 
@@ -286,7 +313,7 @@ The agent emits WICA's agent Events on the session's `Wica`, with WICA's records
 
 What follows:
 
-- **A reaction is one response of the server.** One the agent asked for has its triggers. One the server started by itself (voice output on) has the person's turn as its origin.
+- **A reaction is one response of the server.** One the agent asked for has its triggers. One the server started by itself (audio replies) has the person's turn as its origin.
 - **The person's input ends when they stop speaking**, not when the transcript arrives: the measure then includes the server's time to transcribe, as the person lives it.
 - **The steps**: the server's transcription (inside the perception span); then one step from the request to the first text or audio, the server's thinking, work the app does not see inside; then the voice's own start.
 - **A reaction to a World event** (a hand sign) starts in the context its trigger carries, so it joins that input's perception span as with WICA's agent. To check when built: that the World hands the trigger over inside that context.
@@ -314,10 +341,10 @@ And in the core: `speech_input.py`, the `speech_input` entry's key, time-to-live
 
 One plan, in this order:
 
-1. **Voice output off**: the agent, its config, the fake server, the judge, the Events and spans, on the computer.
-2. **Voice output on**: the agent's player and its clock, on the computer.
+1. **Text replies**: the agent, its config, the fake server, the judge, the Events and spans, on the computer.
+2. **Audio replies**: the agent's player and its clock, on the computer.
 3. **The Reachy Mini's speaker**, then both modes on the robot in its simulator.
-4. **A NAOqi robot**, voice output off: nothing to add to the body.
+4. **A NAOqi robot**, text replies: nothing to add to the body.
 
 ## Testing
 
@@ -329,7 +356,7 @@ One plan, in this order:
 - a tool call runs the Command, writes its execution and sends exactly one output, for a result, a failure, a cancel and an unknown name;
 - a reply's text reaches the output Command as it arrives and is written as a running execution, complete when the call returns; a cut cancels the call, deletes the reply and adds the words counted as heard;
 - a completed transcript is written to `speech_input`, out of the prompt, and asks for a reply;
-- with voice output on: audio is played by reply in real time, through a sink when the speaker has one and on its output device otherwise; a reply is complete when all of it was played; a cut drops the rest and truncates at the position heard; late audio of a cancelled response is not played; an output Command is refused;
+- with audio replies: audio is played by reply in real time, through a sink when the speaker has one and on its output device otherwise; a reply is complete when all of it was played; a cut drops the rest and truncates at the position heard; late audio of a cancelled response is not played; an output Command is refused;
 - the Reachy Mini's speaker device: its slot, its sink feeding the robot's playback, a file that activates it and one that does not;
 - the resampler: each case of "Hearing", and an encoding it refuses;
 - muting, and `mute_while_speaking`, send silence of the same length;
@@ -338,7 +365,8 @@ One plan, in this order:
 - the Events and the spans for a reply to speech, for one to a World event, and for a Command; the latency collector builds a record from them with the person's speech as its origin;
 - `register_command` after `start()` raises; a guard raises;
 - a refused set-up, a closed connection and a timeout fail the start; a session closed later is the agent's `error()`;
-- the config: each field, the two `server` forms, unknown keys, a variable unset, `needs` and `stands_for` for both settings of `voice_output`;
+- the config: each field, the two `server` forms, unknown keys, a variable unset, `needs` and `stands_for` for each `reply_mode`;
+- the reply mode: `"audio"` and `"text"` forced, `"auto"` settled by the output Command and the speaker, one file on two bodies, an output Command refused in audio and after the start, the line when nobody will hear the replies, the "How you speak" section in audio;
 - the hosted allocation: the URL never logged, a refusal's status and code;
 - the fake server itself, over a real websocket on a free local port: it finds a turn in audio, answers from its script, refuses a second request.
 
@@ -346,11 +374,11 @@ One plan, in this order:
 
 | Test | Microphone | Reply | Points |
 |---|---|---|---|
-| The computer, voice output off (`test_realtime.py`) | The computer's, through the tier's cable | The output Command, the `speech` capability | The four below |
-| The computer, voice output on (`test_realtime.py`) | The same | The server's audio, the agent's player, the speaker | Point 1: the tone played to its end, the player with no error |
-| The Reachy Mini, voice output off (`test_reachy.py`) | The robot's, in its own format: the resampler runs | The output Command, the robot's own voice | Point 1, and point 4 with one of the robot's Commands |
-| The Reachy Mini, voice output on (`test_reachy.py`) | The same | The server's audio, the robot's speaker device | Point 1 |
-| A Nao, voice output off (`test_naoqi.py`, one NAOqi version) | The robot's, silent while it speaks | The output Command, NAOqi's voice | Point 1 |
+| The computer, text replies (`test_realtime.py`) | The computer's, through the tier's cable | The output Command, the `speech` capability | The four below |
+| The computer, audio replies (`test_realtime.py`) | The same | The server's audio, the agent's player, the speaker | Point 1: the tone played to its end, the player with no error |
+| The Reachy Mini, text replies (`test_reachy.py`) | The robot's, in its own format: the resampler runs | The output Command, the robot's own voice | Point 1, and point 4 with one of the robot's Commands |
+| The Reachy Mini, audio replies (`test_reachy.py`) | The same | The server's audio, the robot's speaker device | Point 1 |
+| A Nao, text replies (`test_naoqi.py`, one NAOqi version) | The robot's, silent while it speaks | The output Command, NAOqi's voice | Point 1 |
 
 1. A spoken question reaches the server, `speech_input` holds its transcript, and the reply is heard.
 2. A standing entry changes; no reply starts; the next request's instructions hold it.
@@ -364,20 +392,20 @@ One plan, in this order:
 
 The hosted server is never the tier's target: its allocator limits sessions.
 
-**The templates**: `config.computer-realtime.example.json` (the computer, voice output on), `config.reachy-realtime.example.json` (the Reachy Mini, voice output on) and `config.naoqi-realtime.example.json` (a Nao or a Pepper, voice output off, speaking with the robot's own voice). Each is loaded by the fast tier, as every committed template is. Voice output off on the computer has no template of its own: the guide shows the lines that change.
+**The templates**: `config.computer-realtime.example.json` (the computer, audio replies), `config.reachy-realtime.example.json` (the Reachy Mini, audio replies) and `config.naoqi-realtime.example.json` (a Nao or a Pepper, text replies, speaking with the robot's own voice). Each is loaded by the fast tier, as every committed template is. Text replies on the computer have no template of their own: the guide shows the lines that change.
 
 ## Open questions
 
-- **Changing voice mode while running.** `voice_output` is fixed for the run. A body switch may need it to change: from a body with a speaker to one without, the agent has to go from the server's voice to the new body's own. The protocol allows it without reopening the session, so the conversation would go on: text or audio is asked per reply, and who answers the person is one `session.update`. It needs the mode as a state the agent changes (its player swapped for the text voice, the microphone rebound), and a third value of the setting, `"auto"`: the server's voice when the body has a speaker and no `speech` is activated, the body's own otherwise. Resolved once at load, `"auto"` would buy little and make a file say less, so both wait for the body switch. Not checked: how a model takes a history mixing its audio and its text replies.
+- **Changing the reply mode while running.** The current reply mode is settled at `start()` and fixed for the run. A body switch may need it to change: from a body with a speaker to one without, the agent has to go from the server's audio to the new body's own output Command. The protocol allows it without reopening the session, so the conversation would go on: text or audio is asked per reply, and who answers the person is one `session.update`. `"auto"` already says what the mode should be on each body; what is missing is the mode as a state the agent changes once started (its player swapped for the output Command, the microphone rebound, the "How you speak" section replaced). Not checked: how a model takes a history mixing its audio and its text replies.
 - **Commands while running.** Activation at runtime needs the agent to take and drop Commands once started: one `session.update` with the new tools. Not run; a call in flight to a removed Command is to define.
 - **What a voice gives back when it is cut.** The heard part is a speaking-rate estimate, so the history may hold a few words more or fewer than were said. A voice that reported its position would remove the estimate.
 - **The resampler's quality.** Averaging and linear interpolation are crude filters. To compare a server's transcripts of the same speech at the device's rate and resampled, on the robot's microphone above all.
-- **Neither mode was run with a real microphone and a real speaker.** The prototype ran both on a simulated robot only, where the robot never hears itself, and voice output on never on a computer's speaker.
+- **Neither mode was run with a real microphone and a real speaker.** The prototype ran both on a simulated robot only, where the robot never hears itself, and audio replies never on a computer's speaker.
 - **What the fake server cannot show.** It hears by loudness: it shows that audio arrives, not that resampled audio can be transcribed, nor what a model does with the instructions. Only a run on a real server does.
 - **Emitting WICA's spans from outside WICA.** The agent copies the names and attributes WICA's agent uses, which the latency view reads. If WICA changes them, both break together in the core's one list; a contract WICA publishes for this would be firmer.
-- **Where the heard text sits.** With voice output off, the words heard come back as a new assistant message at the end of the history, after anything sent since the reply.
+- **Where the heard text sits.** With text replies, the words heard come back as a new assistant message at the end of the history, after anything sent since the reply.
 - **Verbatim speech.** A capability that must have exact words said has no way to ask for them: every reply is the model's.
-- **Dictation.** `hearing`'s dictation needs speech that does not wake the agent. With voice output off the agent could simply not ask for a reply; the Commands would have to move out of `hearing`.
+- **Dictation.** `hearing`'s dictation needs speech that does not wake the agent. With text replies the agent could simply not ask for a reply; the Commands would have to move out of `hearing`.
 - **Echo.** Whether a transcribed echo makes the agent answer itself, with barge-in off, is to be measured on the computer with and without its echo canceller, and decides whether `mute_while_speaking` should be on by default on some bodies.
 - **Barge-in with a real microphone** was never run. How often a noise cuts a reply, and whether a server's own recovery from a false interruption can be used, are to be measured.
 - **Which model judges**, and how often it is wrong. A wrong STOP costs a cut reply. Every event during a generation costs a call; a per-entry opt-out may be wanted.

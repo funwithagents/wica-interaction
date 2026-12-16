@@ -2,7 +2,7 @@
 (specs/realtime-agent.md, "The config").
 
 ``parse`` checks them when the file loads; ``needs`` and ``stands_for`` read them, since what the
-agent takes from the body depends on its voice output.
+agent takes from the body depends on its reply mode.
 """
 
 from __future__ import annotations
@@ -10,14 +10,14 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from wica_interaction.device import Device, MicrophoneDevice, SpeakerDevice
 
 _KEYS = frozenset(
     {
         "server",
-        "voice_output",
+        "reply_mode",
         "barge_in",
         "mute_while_speaking",
         "interrupt_judge",
@@ -41,15 +41,17 @@ _OWNED: dict[tuple[str, ...], str] = {
     ("instructions",): "the persona and the capabilities' sections",
     ("tools",): "the session's Commands",
     ("tool_choice",): "the agent's own",
-    ("output_modalities",): "'voice_output'",
+    ("output_modalities",): "'reply_mode'",
     ("audio", "input", "format"): "'audio_rate'",
     ("audio", "output", "format"): "'audio_rate'",
-    ("audio", "input", "turn_detection", "create_response"): "'voice_output'",
+    ("audio", "input", "turn_detection", "create_response"): "'reply_mode'",
     ("audio", "input", "turn_detection", "interrupt_response"): "'barge_in'",
 }
 _SERVER_KEYS = frozenset({"url", "token_env", "hosted"})
 _JUDGE_KEYS = frozenset({"url", "model", "api_key_env", "timeout_s"})
 HOSTED = ("huggingface",)
+ReplyMode = Literal["audio", "text", "auto"]
+REPLY_MODES: tuple[ReplyMode, ...] = ("audio", "text", "auto")
 DEFAULT_PERSON_ENTRIES = ("typed_input",)
 
 
@@ -74,7 +76,10 @@ class JudgeSettings:
 @dataclass(frozen=True)
 class RealtimeSettings:
     server: ServerSettings
-    voice_output: bool = False
+    # How replies come: "audio" (the server's, played on the speaker), "text" (handed to the
+    # output Command), or "auto" (text when an output Command is set, else audio when the body
+    # has a speaker, else text).
+    reply_mode: ReplyMode = "auto"
     barge_in: bool = False
     mute_while_speaking: bool = False
     interrupt_judge: JudgeSettings | None = None
@@ -153,6 +158,12 @@ def parse_settings(config: Mapping[str, Any]) -> RealtimeSettings:
                 f"'reaction_deadlines.{key}' must be a number of seconds, or null"
             )
 
+    mode = config.get("reply_mode", "auto")
+    if mode not in REPLY_MODES:
+        raise ValueError(
+            f"'reply_mode' must be one of {', '.join(repr(m) for m in REPLY_MODES)}, "
+            f"not {mode!r}"
+        )
     rate = config.get("audio_rate", DEFAULT_AUDIO_RATE)
     if isinstance(rate, bool) or rate not in AUDIO_RATES:
         raise ValueError(
@@ -167,7 +178,7 @@ def parse_settings(config: Mapping[str, Any]) -> RealtimeSettings:
 
     return RealtimeSettings(
         server=ServerSettings(url=url, token_env=token_env, hosted=hosted),
-        voice_output=_bool(config, "voice_output", False),
+        reply_mode=mode,
         barge_in=_bool(config, "barge_in", False),
         mute_while_speaking=_bool(config, "mute_while_speaking", False),
         interrupt_judge=judge_settings,
@@ -214,16 +225,18 @@ def merged(base: Mapping[str, Any], extra: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def needs(settings: RealtimeSettings) -> Mapping[str, type[Device]]:
-    """The microphone always; the speaker with voice output on."""
+    """The microphone always; the speaker when replies are forced to audio. In ``"auto"`` the
+    speaker is used when it is there, not needed."""
     slots: dict[str, type[Device]] = {"microphone": MicrophoneDevice}
-    if settings.voice_output:
+    if settings.reply_mode == "audio":
         slots["speaker"] = SpeakerDevice
     return slots
 
 
 def stands_for(settings: RealtimeSettings) -> tuple[str, ...]:
-    """``hearing`` always; ``speech`` with voice output on."""
-    return ("hearing", "speech") if settings.voice_output else ("hearing",)
+    """``hearing`` always; ``speech`` when replies are forced to audio: a ``speech`` beside it
+    would be a second thing speaking. In ``"auto"`` an activated ``speech`` is what speaks."""
+    return ("hearing", "speech") if settings.reply_mode == "audio" else ("hearing",)
 
 
 def _known(config: Mapping[str, Any], keys: frozenset[str], prefix: str) -> None:

@@ -114,7 +114,7 @@ While muted, the ASR status line reads **"🔇 Muted: the agent hears nothing un
 
 The conversation and reaction panels are given the voice's name (`output_command_name=`), read from the session, since a `Wica` with an external agent has no agent of its own to read it from. The page says when an external agent runs, under its heading, by its type ([external-agent.md](external-agent.md), "The page").
 
-An external agent that hears by itself (the realtime agent) stands for `hearing`: the speech panel's status line says so, shows the agent's `error()` when it stopped by itself, and the mute button drives the agent's own mute switch (its `mic`). The page's text-only voice is not offered when the agent speaks with a voice of its own.
+An external agent that hears by itself (the realtime agent) stands for `hearing`: the speech panel's status line says so, shows the agent's `error()` when it stopped by itself, and the mute button drives the agent's own mute switch (its `mic`). The page's text-only output Command is not added when the agent plays its replies itself: the page asks the agent (`current_reply_mode` is `"audio"`), not the config, so an agent left to choose (`"auto"`) is read as it stands. A line the agent gives once started (`notice()`: replies nobody will hear) is in the banner as `Agent: …`.
 
 ## Typed-text input
 

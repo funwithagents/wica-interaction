@@ -84,7 +84,7 @@ class TestConversation:
 # --- The realtime agent (specs/realtime-agent.md, "Testing") ----------------------------------------
 #
 # On the fake realtime server: the robot's microphone, in its own format, resampled by the agent;
-# its reply said by the robot's own voice (voice output off) or played on its speaker (on).
+# its reply said by the robot's own voice (text replies) or played on its speaker (on).
 
 REALTIME_QUESTION = "Hello robot, are your motors on?"
 REALTIME_WITHIN_S = 30.0
@@ -96,7 +96,7 @@ def _realtime(
     sim_scene: Any,
     out: Path,
     *,
-    voice_output: bool,
+    audio_replies: bool,
     script: dict[str, Any],
 ) -> Iterator[Realtime]:
     from reachy_mini_bridge.testing import robot_options
@@ -110,7 +110,7 @@ def _realtime(
         config_path = realtime_config(
             "reachy.json",
             url=fake.url,
-            voice_output=voice_output,
+            audio_replies=audio_replies,
             values={"embodiments.reachy.config.robot": robot_options(host, port)},
             out=out / "config.json",
         )
@@ -139,7 +139,7 @@ def test_realtime_voice_off_the_robot_says_the_reply_after_running_its_command(
         ],
     }
     for app in _realtime(
-        devices, live_daemon, sim_scene, tmp_path, voice_output=False, script=script
+        devices, live_daemon, sim_scene, tmp_path, audio_replies=False, script=script
     ):
         since = app.begin("a question, a robot Command")
         t = time.monotonic()
@@ -168,7 +168,7 @@ def test_realtime_voice_on_the_servers_reply_plays_on_the_robots_speaker(
         "responses": [{"text": "Yes.", "audio_s": 1.0}],
     }
     for app in _realtime(
-        devices, live_daemon, sim_scene, tmp_path, voice_output=True, script=script
+        devices, live_daemon, sim_scene, tmp_path, audio_replies=True, script=script
     ):
         since = app.begin("a question, the server's voice")
         t = time.monotonic()

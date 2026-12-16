@@ -450,6 +450,9 @@ class Session:
                 self.missing.append(f"Agent: {exc}")
                 self.wica.stop()
                 return
+            notice = agent.notice()
+            if notice:
+                self.missing.append(f"Agent: {notice}")
         self._started = True
         for added in self._added:
             self._start_producer(added)

@@ -283,7 +283,7 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("template", "voice_output", "body_capabilities"),
+    ("template", "audio_replies", "body_capabilities"),
     [
         ("config.computer-realtime.example.json", True, ()),
         ("config.computer-realtime-openai.example.json", True, ()),
@@ -300,18 +300,18 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
     ],
 )
 def test_each_realtime_template_loads(
-    template: str, voice_output: bool, body_capabilities: tuple[str, ...]
+    template: str, audio_replies: bool, body_capabilities: tuple[str, ...]
 ) -> None:
-    """The realtime agent's templates (specs/realtime-agent.md, "Testing"): its voice output, the
-    body's own voice only when the agent's is off, no `hearing` (the agent hears), the speaker
-    activated when the agent speaks."""
+    """The realtime agent's templates (specs/realtime-agent.md, "Testing"): its reply mode, the
+    body's own `speech` only with text replies, no `hearing` (the agent hears), the speaker
+    activated when the agent plays its replies."""
     cfg = WicaInteractionConfig.from_json_file(str(REPO / template))
     assert cfg.agent is not None and cfg.agent.name == "realtime"
-    assert cfg.agent.settings.voice_output is voice_output
+    assert cfg.agent.settings.reply_mode == ("audio" if audio_replies else "text")
     assert cfg.wica.agent is None
     assert cfg.body.capabilities == body_capabilities
     assert "hearing" not in {d.name for d in cfg.capabilities}
-    assert ("speaker" in cfg.body.slots) is voice_output
+    assert ("speaker" in cfg.body.slots) is audio_replies
 
 
 @pytest.mark.parametrize(

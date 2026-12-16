@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, TypeVar
 
 from wica_interaction.device import Device
 
@@ -160,6 +160,18 @@ class ExternalAgent:
     @property
     def output_command_name(self) -> str | None:
         """The name of the output Command it was given, ``None`` without one."""
+        return None
+
+    @property
+    def current_reply_mode(self) -> Literal["audio", "text"]:
+        """How its replies come right now: ``"text"``, handed to the output Command, or
+        ``"audio"``, played by the agent itself, which then takes no output Command (so an app
+        adds none of its own). ``"text"`` by default."""
+        return "text"
+
+    def notice(self) -> str | None:
+        """A line for the page once it has started, that is not an error (replies nobody will
+        hear); ``None`` by default."""
         return None
 
     def capabilities(self) -> Sequence[Capability]:

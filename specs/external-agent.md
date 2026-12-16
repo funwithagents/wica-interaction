@@ -103,9 +103,11 @@ class ExternalAgentContext:
 ```
 
 - **`parse`** turns the definition's `config` into the type's own settings and raises a `ValueError` on a wrong one, as a capability's does; the loader names the agent in front of it (`agent 'realtime': …`). `ParseContext` is the capabilities' ([capability.md](capability.md)).
-- **`needs(settings)` and `stands_for(settings)` read the settings**, since they may depend on them: the realtime agent needs the speaker and stands for `speech` only with its voice output on. Both are empty by default.
+- **`needs(settings)` and `stands_for(settings)` read the settings**, since they may depend on them: the realtime agent needs the speaker and stands for `speech` only when its replies are set to audio. Both are empty by default.
 - **`from_definition`** builds the agent once the body is entered and the `Wica` exists. It takes its devices from the context. It opens nothing: `start()` does.
 - **`capabilities()`** is what the agent brings for the session to add like any other: the realtime agent brings the `speech_input` entry it writes what it heard to. The session adds them first, before the body's, under `agent.<name>`.
+- **`current_reply_mode`** says how its replies come right now: `"text"`, handed to the session's output Command, or `"audio"`, played by the agent itself, which then takes no output Command. An app reads it to know whether to add an output Command of its own. `"text"` by default.
+- **`notice()`** is a line for the page once the agent has started, that is not an error: replies nobody will hear. The session adds it to what is missing as `Agent: <line>`. `None` by default.
 - **`start()` and `stop()`** run on the session's loop. `start()` raising is an `Agent: <why>` line, and the session then runs as it does without an agent.
 - **The agent Events are the agent's to emit**, on `context.wica` (`on_agent_trigger`, `on_agent_command`, `on_agent_reaction_ended` and the others), with WICA's records. What the page and the latency view read is then the same whichever agent runs. An agent emits those that mean something for it.
 - **`error()`** says why an agent stopped by itself (the server closed its session), as a device's `error` does. The page shows it in the speech panel's status line ([app.md](app.md), "With an external agent").
@@ -122,7 +124,7 @@ class ExternalAgentContext:
       "server": {
         "url": "ws://127.0.0.1:8765/v1/realtime"
       },
-      "voice_output": false
+      "reply_mode": "text"
     }
   },
   "embodiments": { "…": "…" },
@@ -152,7 +154,7 @@ Rules added to [configuration.md](configuration.md), "Rules":
 | every slot the agent needs is one the body fills and `activated.embodiment.devices` turns on, with a device of that kind | An agent cannot run without its hardware: `agent 'realtime' needs a microphone; embodiment 'nao' has none activated` |
 | no activated capability, the body's own or a definition, is of a type the agent stands for | Two would read the same microphone, or speak at once: `agent 'realtime' does the job of 'hearing' itself; 'hearing' cannot be activated with it` (a body's own is named `<body>.<capability>`) |
 
-- **The last rule refuses; it does not set aside.** A body's own capability wins silently over a definition of its type ([device.md](device.md), "What is active"), because the file cannot mean anything else. Here it can: a `speech` activated next to a realtime agent whose voice output is on may mean either voice. The ways out are the agent's to document: turn its voice output off, or leave `speech` out.
+- **The last rule refuses; it does not set aside.** A body's own capability wins silently over a definition of its type ([device.md](device.md), "What is active"), because the file cannot mean anything else. Here it can: a `speech` activated next to a realtime agent set to audio replies may mean either. The ways out are the agent's to document: set its replies to text, or leave `speech` out.
 - **The names an agent stands for count as held** when a capability's `requires` is checked: a capability that requires `hearing` is added with an agent that hears. `Session.find(HearingCapability)` still returns `None`: the class is not there.
 - `config_problems` reports these with the others.
 

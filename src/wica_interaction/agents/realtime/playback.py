@@ -2,9 +2,9 @@
 
 The server sends a reply faster than it is heard, so only what says it knows how far it got:
 
-- with voice output **on**, the server's audio is played by a ``SpeakerPlayer`` on the body's
+- with **audio** replies, the server's audio is played by a ``SpeakerPlayer`` on the body's
   speaker, which keeps the clock of what was played (``ClockPlayer``);
-- with voice output **off**, the reply's text goes to the session's output Command through a
+- with **text** replies, the reply's text goes to the session's output Command through a
   ``CommandVoice``, which estimates what was heard at a speaking rate (``ClockVoice``): a voice
   reports nothing of its position.
 
@@ -369,7 +369,7 @@ class ClockVoice:
 
 
 class CommandVoice(ClockVoice):
-    """Replies in text, said by the session's output Command (voice output off).
+    """Replies in text, said by the session's output Command (text replies).
 
     Each item is one call of *output*: its text streamed as it arrives (an ``OutputStream``) to a
     Command that takes one, or the whole text, once complete, to one that takes a ``str``. A reply

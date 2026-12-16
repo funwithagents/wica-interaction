@@ -74,7 +74,7 @@ class Harness:
     def __init__(
         self,
         *,
-        voice_output: bool = False,
+        audio_replies: bool = False,
         judge: InterruptJudge | None = None,
         **settings: Any,
     ) -> None:
@@ -90,7 +90,7 @@ class Harness:
         self.now = 0.0
         self.voice = Voice()
         output: ClockPlayer | CommandVoice
-        if voice_output:
+        if audio_replies:
             output = ClockPlayer(lambda: self.now)
         else:
             # 10 characters a second, from 0.5 s after the first text.
@@ -102,12 +102,13 @@ class Harness:
             self.server,
             RealtimeSettings(
                 server=ServerSettings(url="ws://fake"),
-                voice_output=voice_output,
+                reply_mode="audio" if audio_replies else "text",
                 coalescing_window_s=WINDOW,
                 **settings,
             ),
             output,
             judge=judge,
+            audio_replies=audio_replies,
         )
         self.engine.set_persona("You are a small robot.")
         self.triggers: list[WorldEntry] = []

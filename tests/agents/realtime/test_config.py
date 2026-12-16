@@ -12,9 +12,9 @@ from wica_interaction.device import MicrophoneDevice, SpeakerDevice
 LOCAL = {"server": {"url": "ws://127.0.0.1:8765/v1/realtime"}}
 
 
-def test_defaults_are_voice_output_off_and_typed_text_as_the_persons_words() -> None:
+def test_defaults_are_the_auto_reply_mode_and_typed_text_as_the_persons_words() -> None:
     settings = parse_settings(LOCAL)
-    assert not settings.voice_output and not settings.barge_in
+    assert settings.reply_mode == "auto" and not settings.barge_in
     assert settings.person_entries == ("typed_input",)
     assert settings.interrupt_judge is None
     assert settings.coalescing_window_s == 0.2 and settings.session_timeout_s == 90.0
@@ -47,7 +47,11 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
         ),
         ({"server": {"hosted": "huggingface"}}, "needs 'token_env'"),
         ({**LOCAL, "voice": "robot"}, "unknown key"),
-        ({**LOCAL, "voice_output": "yes"}, "'voice_output' must be true or false"),
+        (
+            {**LOCAL, "reply_mode": "voice"},
+            "'reply_mode' must be one of 'audio', 'text', 'auto'",
+        ),
+        ({**LOCAL, "voice_output": True}, "unknown key"),
         (
             {**LOCAL, "interrupt_judge": {"model": "m"}},
             "'interrupt_judge.url' is required",
@@ -63,17 +67,17 @@ def test_a_wrong_setting_is_refused_by_name(
         parse_settings(config)
 
 
-@pytest.mark.parametrize("voice_output", [False, True])
-def test_what_it_needs_and_does_the_job_of_follow_its_voice_output(
-    voice_output: bool,
-) -> None:
-    settings = parse_settings({**LOCAL, "voice_output": voice_output})
+@pytest.mark.parametrize("mode", ["audio", "text", "auto"])
+def test_what_it_needs_and_does_the_job_of_follow_its_reply_mode(mode: str) -> None:
+    """Forced to audio it needs the speaker and is the only thing that speaks; in "text" and in
+    "auto" a `speech` may be activated beside it, and the speaker is not needed."""
+    settings = parse_settings({**LOCAL, "reply_mode": mode})
     expected: dict[str, type] = {"microphone": MicrophoneDevice}
-    if voice_output:
+    if mode == "audio":
         expected["speaker"] = SpeakerDevice
     assert dict(needs(settings)) == expected
     assert stands_for(settings) == (
-        ("hearing", "speech") if voice_output else ("hearing",)
+        ("hearing", "speech") if mode == "audio" else ("hearing",)
     )
 
 
@@ -104,12 +108,12 @@ def test_extra_session_fields_are_kept_for_the_server() -> None:
     [
         ({"instructions": "x"}, "the persona"),
         ({"tools": []}, "the session's Commands"),
-        ({"output_modalities": ["text"]}, "'voice_output'"),
+        ({"output_modalities": ["text"]}, "'reply_mode'"),
         ({"audio": {"input": {"format": {"type": "audio/pcm"}}}}, "'audio_rate'"),
         ({"audio": {"output": {"format": {"rate": 16000}}}}, "'audio_rate'"),
         (
             {"audio": {"input": {"turn_detection": {"create_response": True}}}},
-            "'voice_output'",
+            "'reply_mode'",
         ),
         (
             {"audio": {"input": {"turn_detection": {"interrupt_response": True}}}},

@@ -7,7 +7,7 @@
         "url": "ws://127.0.0.1:8765/v1/realtime"
       },
       "audio_rate": 16000,
-      "voice_output": true,
+      "reply_mode": "audio",
       "barge_in": false,
       "mute_while_speaking": false
     }

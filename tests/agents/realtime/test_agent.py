@@ -7,6 +7,7 @@ import asyncio
 import threading
 from typing import Any
 
+import pytest
 from asr_engine.audio import AudioFormat
 from wica import WicaConfig
 
@@ -60,7 +61,7 @@ def test_a_spoken_question_is_heard_answered_and_said_through_the_sessions_voice
     source = FakeAudioSource(AudioFormat(sample_rate=48000, channels=1))
     try:
         settings = RealtimeAgent.parse({"server": {"url": server.url}}, None)  # type: ignore[arg-type]
-        # The body's own voice speaks the replies: voice output off.
+        # The body's own voice speaks the replies: text replies.
         body = FakeEmbodiment(mic=source)
         config = app_config(
             WicaConfig(),
@@ -96,25 +97,49 @@ def test_a_spoken_question_is_heard_answered_and_said_through_the_sessions_voice
         server.close()
 
 
-def test_with_voice_output_on_an_output_command_is_refused() -> None:
+def _agent(mode: str, *, speaker: bool) -> RealtimeAgent:
     settings = RealtimeAgent.parse(
-        {"server": {"url": "ws://x"}, "voice_output": True},
+        {"server": {"url": "ws://x"}, "reply_mode": mode},
         None,  # type: ignore[arg-type]
     )
-    agent = RealtimeAgent(
-        settings, wica=None, microphone=FakeMicrophoneDevice(), speaker=None
+    return RealtimeAgent(
+        settings,
+        wica=None,
+        microphone=FakeMicrophoneDevice(),
+        speaker=FakeSpeakerDevice() if speaker else None,
     )
 
-    async def say(text: str) -> str:
-        return text
 
-    try:
-        agent.set_output_command(say)
-    except ValueError as exc:
-        assert "voice output is on" in str(exc)
-    else:  # pragma: no cover - the assertion above is the test
-        raise AssertionError("an output Command was taken with voice output on")
+async def _say(text: str) -> str:
+    return text
+
+
+def test_forced_to_audio_it_refuses_an_output_command() -> None:
+    agent = _agent("audio", speaker=True)
+    with pytest.raises(ValueError, match="'reply_mode' is \"audio\""):
+        agent.set_output_command(_say)
+    assert agent.current_reply_mode == "audio"
     assert agent.output_command_name == "say"
+
+
+def test_forced_to_text_it_stays_in_text_whatever_the_body_has() -> None:
+    agent = _agent("text", speaker=True)
+    assert agent.current_reply_mode == "text"
+    assert agent.output_command_name is None
+    agent.set_output_command(_say)
+    assert agent.current_reply_mode == "text"
+    assert agent.output_command_name == "_say"
+
+
+def test_in_auto_an_output_command_means_text_and_a_speaker_alone_means_audio() -> None:
+    with_speaker = _agent("auto", speaker=True)
+    assert with_speaker.current_reply_mode == "audio"  # nothing else speaks
+    with_speaker.set_output_command(_say)
+    assert with_speaker.current_reply_mode == "text"  # something else does
+    with_speaker.set_output_command(None)
+    assert with_speaker.current_reply_mode == "audio"
+    # Neither an output Command nor a speaker: text, which nobody will hear.
+    assert _agent("auto", speaker=False).current_reply_mode == "text"
 
 
 class _Sink:
@@ -130,7 +155,7 @@ class _Sink:
         return None
 
 
-def test_with_voice_output_on_the_servers_audio_is_played_on_the_speaker() -> None:
+def test_forced_to_audio_the_servers_audio_is_played_on_the_speaker() -> None:
     server = _ServerThread(
         {"transcripts": ["Sing"], "responses": [{"text": "La la la.", "audio_s": 0.4}]}
     )
@@ -138,7 +163,7 @@ def test_with_voice_output_on_the_servers_audio_is_played_on_the_speaker() -> No
     sink = _Sink()
     try:
         settings = RealtimeAgent.parse(
-            {"server": {"url": server.url}, "voice_output": True},
+            {"server": {"url": server.url}, "reply_mode": "audio"},
             None,  # type: ignore[arg-type]
         )
         # No voice of the body's own: the server's speaks.
@@ -167,6 +192,8 @@ def test_with_voice_output_on_the_servers_audio_is_played_on_the_speaker() -> No
             assert b"".join(sink.fed)[: len(reply)] == reply
             assert body.speaker.bound == [24000]
             assert session.output_command_name == "say"
+            # Nobody else teaches the model where it is heard, so the agent does.
+            assert "through the fake speaker" in server.servers[0].instructions
         finally:
             session.close()
     finally:
@@ -208,3 +235,68 @@ def test_the_latency_view_reads_a_reply_to_speech_from_the_agents_spans() -> Non
     finally:
         server.close()
         install_tracing(LatencyCollector(), environ={})
+
+
+def test_in_auto_the_agent_takes_the_bodys_output_command_or_speaks_by_its_speaker() -> (
+    None
+):
+    """The same file, two bodies: one whose `speech` gives an output Command (text replies, said
+    by it), one with a speaker and nothing that speaks (the server's audio)."""
+    for own_voice, expected in ((True, "text"), (False, "audio")):
+        server = _ServerThread(
+            {"transcripts": ["Hello"], "responses": [{"text": "Hi.", "audio_s": 0.3}]}
+        )
+        source = FakeAudioSource(AudioFormat(sample_rate=16000, channels=1))
+        try:
+            settings = RealtimeAgent.parse({"server": {"url": server.url}}, None)  # type: ignore[arg-type]
+            assert settings.reply_mode == "auto"
+            body = FakeEmbodiment(mic=source, voice=own_voice)
+            config = app_config(
+                WicaConfig(),
+                body=body,
+                agent=AgentDefinition("realtime", RealtimeAgent, settings),
+            )
+            session = Session.from_config(config, embodiment=body)
+            try:
+                agent = session.external_agent
+                assert isinstance(agent, RealtimeAgent)
+                assert agent.current_reply_mode == expected
+                session.start()
+                assert session.missing == []
+                update = server.servers[0].sent("session.update")[0]["session"]
+                detection = update["audio"]["input"]["turn_detection"]
+                # In audio the server answers the person itself; in text the agent does.
+                assert detection["create_response"] is (expected == "audio")
+            finally:
+                session.close()
+        finally:
+            server.close()
+
+
+def test_text_replies_with_no_output_command_are_a_line_not_a_failure() -> None:
+    server = _ServerThread({})
+    source = FakeAudioSource(AudioFormat(sample_rate=16000, channels=1))
+    try:
+        settings = RealtimeAgent.parse(
+            {"server": {"url": server.url}, "reply_mode": "text"},
+            None,  # type: ignore[arg-type]
+        )
+        body = FakeEmbodiment(mic=source, voice=False)
+        config = app_config(
+            WicaConfig(),
+            body=body,
+            agent=AgentDefinition("realtime", RealtimeAgent, settings),
+        )
+        session = Session.from_config(config, embodiment=body)
+        try:
+            session.start()
+            line = (
+                "Agent: replies are text and no capability gives an output Command: "
+                "nobody will hear them"
+            )
+            assert session.missing == [line]
+            assert session.wica is not None and session.wica.is_running
+        finally:
+            session.close()
+    finally:
+        server.close()

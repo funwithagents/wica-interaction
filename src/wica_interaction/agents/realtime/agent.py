@@ -1,8 +1,8 @@
 """``RealtimeAgent``: the session's agent held on a realtime server (specs/realtime-agent.md).
 
 An external agent (specs/external-agent.md): the session calls it as it calls WICA's own, it reads
-the body's microphone, says its replies through the session's voice (voice output off) or plays
-the server's on the body's speaker (voice output on), and brings the ``speech_input`` entry it
+the body's microphone, says its replies through the session's voice (text replies) or plays
+the server's on the body's speaker (audio replies), and brings the ``speech_input`` entry it
 writes what the person said to.
 """
 
@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from wica import Command, Content, TextPart
 
@@ -40,6 +40,7 @@ from wica_interaction.speech_input import (
     SPEECH_INPUT_TTL,
     speech_input_label,
 )
+from wica_interaction.voice import speaking_prompt_section
 
 _logger = logging.getLogger(__name__)
 
@@ -90,8 +91,9 @@ class RealtimeAgent(ExternalAgent):
         self._microphone: Microphone | None = None
         self._player: SpeakerPlayer | None = None
         self._judge: ChatCompletionsJudge | None = None
-        # A line for the page that is not an error: voice output off with nobody to speak.
-        self.warning: str | None = None
+        # The mode in effect, settled when it starts; and a line for the page that is not an error.
+        self._mode: Literal["audio", "text"] | None = None
+        self._notice: str | None = None
 
     # --- The config ------------------------------------------------------------------------------
 
@@ -113,9 +115,13 @@ class RealtimeAgent(ExternalAgent):
     def from_definition(
         cls, settings: RealtimeSettings, context: ExternalAgentContext
     ) -> RealtimeAgent:
-        speaker = (
-            context.device("speaker", SpeakerDevice) if settings.voice_output else None
-        )
+        speaker: SpeakerDevice | None = None
+        if settings.reply_mode == "audio":
+            speaker = context.device("speaker", SpeakerDevice)
+        elif settings.reply_mode == "auto":
+            # Used when it is there: in "auto" the speaker is not needed.
+            found = context.embodiment.devices.get("speaker")
+            speaker = found if isinstance(found, SpeakerDevice) else None
         return cls(
             settings,
             wica=context.wica,
@@ -170,10 +176,14 @@ class RealtimeAgent(ExternalAgent):
             raise ValueError(f"no prompt section named {name!r}")
 
     def set_output_command(self, fn: Callable[..., Any] | Command | None) -> None:
-        if self.settings.voice_output and fn is not None:
+        if self.settings.reply_mode == "audio" and fn is not None:
             raise ValueError(
-                "the realtime agent speaks with the server's voice (voice output is on): "
+                "the realtime agent plays the server's audio ('reply_mode' is \"audio\"): "
                 "it takes no output Command"
+            )
+        if self.engine is not None:
+            raise ValueError(
+                "the realtime agent takes its output Command before it starts only"
             )
         if isinstance(fn, Command):
             # A ValueError: what the session refuses a capability on.
@@ -187,8 +197,24 @@ class RealtimeAgent(ExternalAgent):
         return self.engine.commands if self.engine is not None else dict(self._commands)
 
     @property
+    def current_reply_mode(self) -> Literal["audio", "text"]:
+        """The mode in effect, ``"auto"`` resolved: text when an output Command is set, else
+        audio when the body has a speaker, else text. Fixed once the agent has started."""
+        if self._mode is not None:
+            return self._mode
+        mode = self.settings.reply_mode
+        if mode != "auto":
+            return mode
+        if self._output is not None:
+            return "text"
+        return "audio" if self._speaker is not None else "text"
+
+    def notice(self) -> str | None:
+        return self._notice
+
+    @property
     def output_command_name(self) -> str | None:
-        if self.settings.voice_output:
+        if self.current_reply_mode == "audio":
             return SERVER_VOICE
         if self._output is None:
             return None
@@ -219,17 +245,27 @@ class RealtimeAgent(ExternalAgent):
     async def start(self) -> None:
         connection = await self._connect()
         output: ClockPlayer | ClockVoice
-        if self.settings.voice_output:
+        # The mode is settled here, for the run: every output Command has been given by now.
+        self._mode = self.current_reply_mode
+        sections = dict(self._sections)
+        if self._mode == "audio":
             assert self._speaker is not None
             self._player = SpeakerPlayer(
                 self._speaker.play_stream, rate=self._audio_rate
             )
             output = self._player
+            # Nobody else teaches the model where it is heard: no `speech` capability is there.
+            sections.setdefault(
+                "agent.speech", speaking_prompt_section(self._speaker.played)
+            )
         elif self._output is not None:
             output = CommandVoice(self._output)
         else:
-            self.warning = "voice output is off and no capability has a voice"
-            _logger.warning("realtime agent: %s", self.warning)
+            self._notice = (
+                "replies are text and no capability gives an output Command: nobody "
+                "will hear them"
+            )
+            _logger.warning("realtime agent: %s", self._notice)
             output = ClockVoice()
         judge = self.settings.interrupt_judge
         if judge is not None:
@@ -246,9 +282,10 @@ class RealtimeAgent(ExternalAgent):
             output,
             judge=self._judge,
             output_name=self.output_command_name or SERVER_VOICE,
+            audio_replies=self._mode == "audio",
         )
         engine.set_persona(self._persona)
-        for name, text in self._sections.items():
+        for name, text in sections.items():
             engine.add_section(name, text)
         for command in self._commands.values():
             engine.register_command(command)

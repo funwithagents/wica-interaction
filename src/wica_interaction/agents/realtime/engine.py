@@ -211,8 +211,8 @@ def _ns(at: datetime) -> int:
 class RealtimeEngine:
     """The session logic over *connection*, reading and writing *wica*'s World and emitting on
     its agent Events. What says the replies is *output*: a ``ClockPlayer`` of the server's audio
-    (voice output on) or a ``ClockVoice`` of its text (voice output off: a ``CommandVoice``
-    calling the session's output Command)."""
+    (*audio_replies*) or a ``ClockVoice`` of its text (a ``CommandVoice`` calling the session's
+    output Command)."""
 
     def __init__(
         self,
@@ -224,6 +224,7 @@ class RealtimeEngine:
         judge: InterruptJudge | None = None,
         output_name: str = "say",
         speech_key: str = SPEECH_INPUT,
+        audio_replies: bool = False,
     ) -> None:
         self._wica = wica
         self._world = wica.world
@@ -234,7 +235,8 @@ class RealtimeEngine:
         self._output_name = output_name
         self._speech_key = speech_key
         self._audio_rate = settings.audio_rate
-        self._text_replies = not settings.voice_output
+        # The mode in effect for this session: the agent resolves the setting's "auto".
+        self._text_replies = not audio_replies
         if isinstance(output, CommandVoice):
             output.span_for = self._span_of_item
             output.on_said = self._on_said
@@ -390,7 +392,7 @@ class RealtimeEngine:
                     "format": {"type": "audio/pcm", "rate": rate},
                     "turn_detection": {
                         "type": "server_vad",
-                        # With voice output off the agent answers the person itself.
+                        # With text replies the agent answers the person itself.
                         "create_response": not self._text_replies,
                         "interrupt_response": self._settings.barge_in,
                     },
@@ -745,7 +747,7 @@ class RealtimeEngine:
             started = request.sent_at or now
             from_speech = False
         else:
-            # The server answered the person by itself (voice output on).
+            # The server answered the person by itself (audio replies).
             triggers = (
                 [self._speech_trigger] if self._speech_trigger is not None else []
             )

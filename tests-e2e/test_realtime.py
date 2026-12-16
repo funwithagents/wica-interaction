@@ -79,7 +79,7 @@ def _computer(
     devices: Devices,
     out: Path,
     *,
-    voice_output: bool,
+    audio_replies: bool,
     script: dict[str, Any],
     room: _Room | None = None,
 ) -> Iterator[Realtime]:
@@ -89,7 +89,7 @@ def _computer(
         config_path = realtime_config(
             "computer.json",
             url=url or (fake.url if fake is not None else ""),
-            voice_output=voice_output,
+            audio_replies=audio_replies,
             values={
                 "embodiments.computer.config.microphone.device": devices.mic,
                 "embodiments.computer.config.speaker.device": devices.speaker,
@@ -127,7 +127,7 @@ def conversation(
     devices: Devices, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[Realtime]:
     out = tmp_path_factory.mktemp("realtime-conversation")
-    yield from _computer(devices, out, voice_output=False, script=SCRIPT, room=ROOM)
+    yield from _computer(devices, out, audio_replies=False, script=SCRIPT, room=ROOM)
 
 
 def _fake(app: Realtime) -> Any:
@@ -143,7 +143,7 @@ def _asked(app: Realtime) -> int:
 
 
 class TestTextMode:
-    """Voice output off: the replies said by the app's `speech` capability (phonon), one app for
+    """Text replies: the replies said by the app's `speech` capability (phonon), one app for
     the four points, in order, observed through WICA's tester."""
 
     def test_1_a_spoken_question_is_heard_and_answered(
@@ -197,14 +197,14 @@ class TestTextMode:
         conversation.checks(since)
 
 
-def test_voice_output_on_plays_the_servers_reply_on_the_speaker(
+def test_audio_replies_play_the_servers_reply_on_the_speaker(
     devices: Devices, tmp_path: Path
 ) -> None:
     script = {
         "transcripts": [QUESTION],
         "responses": [{"text": "I am a test agent.", "audio_s": 1.5}],
     }
-    for app in _computer(devices, tmp_path, voice_output=True, script=script):
+    for app in _computer(devices, tmp_path, audio_replies=True, script=script):
         since = app.begin("a question, the server's voice")
         t = time.monotonic()
         app.person.say(QUESTION)

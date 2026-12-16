@@ -71,7 +71,7 @@ def test_a_touch_on_the_head_reaches_the_agent(naoqi: E2E, naoqi_target: Any) ->
 
 # --- The realtime agent (specs/realtime-agent.md, "Testing") ----------------------------------------
 #
-# On the fake realtime server, voice output off: the Nao's microphone (silent while it speaks)
+# On the fake realtime server, text replies: the Nao's microphone (silent while it speaks)
 # heard by the agent, the reply said by NAOqi's own voice. One NAOqi version is enough: the path is
 # the same on the others.
 
@@ -106,7 +106,7 @@ def test_realtime_voice_off_the_robot_says_the_reply(
         config_path = realtime_config(
             "naoqi.json",
             url=fake.url,
-            voice_output=False,
+            audio_replies=False,
             values={"embodiments.naoqi.config.bridge": bridge},
             out=tmp_path / "config.json",
         )

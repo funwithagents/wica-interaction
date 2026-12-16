@@ -47,7 +47,7 @@ def test_a_burst_of_events_is_one_background_item_and_one_request() -> None:
         await settle()
         assert h.server.user_items() == [f"{BACKGROUND_MARKER} Ada waved."]
         assert len(h.server.sent("response.create")) == 1
-        # Voice output off: the reply is asked for as text.
+        # Text replies: the reply is asked for as text.
         assert h.server.sent("response.create")[0]["response"] == {
             "output_modalities": ["text"]
         }
@@ -159,7 +159,7 @@ def test_commands_are_taken_before_start_only_and_reserved_names_refused() -> No
     asyncio.run(main())
 
 
-# --- Speaking, voice output off -------------------------------------------------------------------
+# --- Speaking, text replies -------------------------------------------------------------------
 
 
 def test_a_reply_goes_to_the_output_command_and_is_complete_when_the_call_returns() -> (
@@ -293,7 +293,7 @@ def test_the_person_speaking_over_a_reply_cuts_it_with_barge_in_only(
     run(scenario, barge_in=barge_in)
 
 
-# --- Voice output on ----------------------------------------------------------------------------
+# --- Audio replies ----------------------------------------------------------------------------
 
 
 def test_with_the_servers_voice_audio_is_played_and_a_cut_is_truncated_where_heard() -> (
@@ -315,7 +315,7 @@ def test_with_the_servers_voice_audio_is_played_and_a_cut_is_truncated_where_hea
         update = h.server.sent("session.update")[0]["session"]
         assert update["audio"]["input"]["turn_detection"]["create_response"] is True
 
-    run(scenario, voice_output=True)
+    run(scenario, audio_replies=True)
 
 
 def test_with_the_servers_voice_a_reply_is_complete_once_all_was_played() -> None:
@@ -327,7 +327,7 @@ def test_with_the_servers_voice_a_reply_is_complete_once_all_was_played() -> Non
         h.now = 0.6
         await until(lambda: next(iter(h.says().values())).state == "complete")
 
-    run(scenario, voice_output=True)
+    run(scenario, audio_replies=True)
 
 
 # --- Reactions ----------------------------------------------------------------------------------
