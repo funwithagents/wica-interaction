@@ -182,6 +182,11 @@ class RealtimeAgent(ExternalAgent):
         self._output = fn
 
     @property
+    def commands(self) -> dict[str, Command]:
+        """The Commands it was given: what a tester mirrors."""
+        return self.engine.commands if self.engine is not None else dict(self._commands)
+
+    @property
     def output_command_name(self) -> str | None:
         if self.settings.voice_output:
             return SERVER_VOICE

@@ -252,7 +252,7 @@ tests-e2e/
 
 ### The realtime agent
 
-The realtime agent's end-to-end tests ([realtime-agent.md](realtime-agent.md), "Testing") use the tier's devices with **no key**: by default each starts the fake realtime server the package ships, so they prove the wiring with no model. `tests-e2e/test_realtime.py` holds the computer's two (voice output off, the four points; on, one); `test_reachy.py` and `test_naoqi.py` hold the robots' (the Nao's on NAOqi 2.8 only). With `WICA_E2E_REALTIME_URL` set, the computer's run against that server instead. WICA's tester needs a `Wica` with an agent of its own, so these read the World and the agent Events directly (`conftest.realtime_config`, `run_realtime`). Their configs turn `mute_while_speaking` on: the fake server hears by loudness, and the room returns the app's voice.
+The realtime agent's end-to-end tests ([realtime-agent.md](realtime-agent.md), "Testing") use the tier's devices with **no key**: by default each starts the fake realtime server the package ships, so they prove the wiring with no model. `tests-e2e/test_realtime.py` holds the computer's two (voice output off, the four points; on, one); `test_reachy.py` and `test_naoqi.py` hold the robots' (the Nao's on NAOqi 2.8 only). With `WICA_E2E_REALTIME_URL` set, the computer's run against that server instead. They are observed through WICA's tester like the others, given the agent's Commands and its voice's name, since the `Wica` holds no agent of its own (`conftest.realtime_config`, `run_realtime`): its expectations wait on the replies and the Commands, and the framework's checks run over each step. Their configs turn `mute_while_speaking` on: the fake server hears by loudness, and the room returns the app's voice.
 
 ### Skips and failures
 

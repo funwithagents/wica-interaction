@@ -116,6 +116,7 @@ def test_realtime_voice_off_the_robot_says_the_reply(
         stage = SimStage(sim.props)
         person = Person(None, stage, speak=SimVoice(sim.fake_audio))
         for app in run_realtime(system, person, fake):
+            since = app.begin("a question")
             t = time.monotonic()
             app.person.say(REALTIME_QUESTION)
             heard = app.inputs.wait_for(
@@ -125,6 +126,7 @@ def test_realtime_voice_off_the_robot_says_the_reply(
                 after=t,
             )
             assert heard is not None, app.inputs.delivered("speech_input")
-            assert app.spoken(0, REALTIME_WITHIN_S), app.ended
+            app.said(REALTIME_WITHIN_S)
+            app.checks(since)
     finally:
         fake.close()

@@ -144,11 +144,12 @@ def _asked(app: Realtime) -> int:
 
 class TestTextMode:
     """Voice output off: the replies said by the app's `speech` capability (phonon), one app for
-    the four points, in order."""
+    the four points, in order, observed through WICA's tester."""
 
     def test_1_a_spoken_question_is_heard_and_answered(
         self, conversation: Realtime
     ) -> None:
+        since = conversation.begin("a question")
         t = time.monotonic()
         conversation.person.say(QUESTION)
         heard = conversation.inputs.wait_for(
@@ -158,34 +159,42 @@ class TestTextMode:
             after=t,
         )
         assert heard is not None, conversation.inputs.delivered(SPEECH_INPUT)
-        assert conversation.spoken(0, SPOKEN_WITHIN_S), conversation.ended
+        conversation.said(SPOKEN_WITHIN_S)
+        conversation.checks(since)
 
     def test_2_a_standing_entry_is_in_the_instructions_and_asks_for_nothing(
         self, conversation: Realtime
     ) -> None:
         session = _fake(conversation)
+        since = conversation.begin("a standing entry")
         asked = _asked(conversation)
         assert conversation.system.wica is not None
         conversation.system.wica.world.update("weather", "It is sunny.")
         assert wait_until(lambda: "It is sunny." in session.instructions, 5.0)
         time.sleep(1.0)
         assert _asked(conversation) == asked
+        conversation.checks(since)
 
     def test_3_a_world_event_is_answered(self, conversation: Realtime) -> None:
-        said = conversation.replies_said()
+        since = conversation.begin("a world event")
         assert conversation.system.wica is not None
         conversation.system.wica.world.update("doorbell", "The doorbell rang.")
-        assert conversation.spoken(said, SPOKEN_WITHIN_S), conversation.ended
+        conversation.said(SPOKEN_WITHIN_S)
+        conversation.checks(since)
 
     def test_4_a_tool_call_runs_the_command_and_a_reply_follows(
         self, conversation: Realtime
     ) -> None:
-        said = conversation.replies_said()
+        since = conversation.begin("a tool call")
         assert conversation.system.wica is not None
         conversation.system.wica.world.update("doorbell", "The doorbell rang again.")
-        assert wait_until(lambda: ROOM.waved == 1, SPOKEN_WITHIN_S), conversation.ended
-        assert ("wave", "complete") in conversation.ended
-        assert conversation.spoken(said, SPOKEN_WITHIN_S), conversation.ended
+        waved = conversation.run.expect_action(
+            "wave", state="complete", within=SPOKEN_WITHIN_S
+        )
+        assert waved.ok, waved.detail
+        assert ROOM.waved == 1
+        conversation.said(SPOKEN_WITHIN_S)
+        conversation.checks(since)
 
 
 def test_voice_output_on_plays_the_servers_reply_on_the_speaker(
@@ -196,6 +205,7 @@ def test_voice_output_on_plays_the_servers_reply_on_the_speaker(
         "responses": [{"text": "I am a test agent.", "audio_s": 1.5}],
     }
     for app in _computer(devices, tmp_path, voice_output=True, script=script):
+        since = app.begin("a question, the server's voice")
         t = time.monotonic()
         app.person.say(QUESTION)
         heard = app.inputs.wait_for(
@@ -203,7 +213,8 @@ def test_voice_output_on_plays_the_servers_reply_on_the_speaker(
         )
         assert heard is not None, app.inputs.delivered(SPEECH_INPUT)
         # Played to its end on the speaker, with no error from the player.
-        assert app.spoken(0, SPOKEN_WITHIN_S), app.ended
+        app.said(SPOKEN_WITHIN_S)
+        app.checks(since)
         session = app.system.session
         assert session is not None and session.external_agent is not None
         assert session.external_agent.error() is None

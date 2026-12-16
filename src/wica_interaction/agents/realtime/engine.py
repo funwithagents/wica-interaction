@@ -700,7 +700,6 @@ class RealtimeEngine:
         self._refresh_instructions()
         request.sent_at = _now()
         self._create_in_flight = request
-        self._emit_prompt()
         if self._text_replies:
             self._send(
                 {"type": "response.create", "response": {"output_modalities": ["text"]}}
@@ -769,6 +768,9 @@ class RealtimeEngine:
                 "wica.trigger_count": len(triggers),
             },
         )
+        # One prompt per reaction, as WICA's agent emits one before each reaction's model call: what
+        # the panels show, and what a tester counts reactions in flight by.
+        self._emit_prompt()
         self._reactions[response_id] = _Reaction(
             id=self._reaction_counter,
             span=span,
@@ -832,7 +834,18 @@ class RealtimeEngine:
         )
         reaction.span.end(end_time=_ns(ended))
         if not reaction.triggers:
-            return  # nothing to attribute it to: WICA's record needs a trigger
+            # WICA's record needs a trigger: the person's turn for a reply the server started, else
+            # the agent going on by itself (a stop acknowledged aloud), as WICA's `<next>` note is.
+            key = self._speech_key if reaction.from_speech else "agent:next"
+            reaction.triggers = [
+                TriggerTrace(
+                    key=key,
+                    version_id=0,
+                    written_at=reaction.window_closed_at,
+                    arrived_at=reaction.window_closed_at,
+                    is_command_completion=False,
+                )
+            ]
         context = reaction.span.get_span_context()
         self._wica.on_agent_reaction_ended.emit(
             ReactionTrace(

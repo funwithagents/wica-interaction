@@ -89,5 +89,5 @@ Configs, specs, docs:
 
 - Steps 1 to 14 are built. Step 15, the runs by hand on a real speech-to-speech server, is not: no local server was at hand. A first run against OpenAI's own Realtime service follows as a spike (the spec's open question).
 - Speaker playback is a method of the core's `SpeakerDevice` (`play_stream`), which the Reachy Mini's speaker overrides, rather than the agent's own sink adapter: it is device behaviour, and any body can give it.
-- WICA's tester needs a `Wica` with an agent of its own, so the realtime end-to-end tests read the World and the agent Events directly.
+- The realtime end-to-end tests are observed through WICA's tester, given the agent's Commands and its voice's name: first written around it, since the tester refused a `Wica` without an agent of its own, then moved onto it once the framework's PR #44 let it follow one. For the tester to see a reaction in flight, the agent emits one prompt per reaction and a record for every reaction, a stand-in trigger for one that has none.
 - The computer's end-to-end tests ran on a Mac with one BlackHole cable for microphone and speaker and the room's echo off; CI's runs, with the echo on and the robots' simulators, come with the pull request.

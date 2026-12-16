@@ -16,6 +16,7 @@ import asyncio
 import json
 import os
 import tempfile
+import time
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -38,9 +39,12 @@ from support import (
     EchoRecorder,
     InputLog,
     echo_device,
+    failed_checks,
+    forget_earlier,
     missing,
     require_device,
     require_env,
+    settled,
     wait_until,
 )
 from wica.contrib.gradio import TranscriptLog
@@ -446,34 +450,40 @@ class FakeRealtime:
 
 @dataclass
 class Realtime:
-    """A running app with the realtime agent: what the scenarios drive and read."""
+    """A running app with the realtime agent: what the scenarios drive and read. *run* is WICA's
+    tester on it, given the agent's Commands and its voice's name, since the `Wica` holds no agent
+    of its own."""
 
     system: AppSystem
+    run: TestRun
     inputs: InputLog
     person: Person
-    # The fake server's session, None against a real server.
+    # The fake server's sessions (`FakeRealtime`), None against a real server.
     server: Any
-    # The agent's Commands as they end (name, state), in order: replies (`say`) included.
-    ended: list[tuple[str, str]]
 
-    def spoken(self, after: int, within: float) -> bool:
-        """Whether a reply beyond the first *after* was said to its end within *within* s."""
-        return wait_until(
-            lambda: (
-                sum(
-                    1
-                    for name, state in self.ended
-                    if name == "say" and state == "complete"
-                )
-                > after
-            ),
-            within,
-        )
+    @property
+    def voice(self) -> str:
+        name = self.run.probe.output_command_name
+        assert name is not None, "the agent has no voice"
+        return name
 
-    def replies_said(self) -> int:
-        return sum(
-            1 for name, state in self.ended if name == "say" and state == "complete"
-        )
+    def begin(self, step: str, within: float = 30.0) -> float:
+        """Start a step once the agent has settled, its expectations matching only what follows;
+        returns its wall-clock start, for the checks over its own window."""
+        assert wait_until(lambda: settled(self.run), within), "the agent never settled"
+        self.run.note(f"step: {step}")
+        forget_earlier(self.run)
+        return time.time()
+
+    def said(self, within: float) -> None:
+        """A reply was said to its end within *within* s, since the step began."""
+        spoken = self.run.expect_action(self.voice, state="complete", within=within)
+        assert spoken.ok, spoken.detail
+
+    def checks(self, since: float) -> None:
+        """The framework's checks over the run since *since* (a step's wall-clock start)."""
+        failed = failed_checks(self.run, since=since)
+        assert not failed, [f"{f.expectation}: {f.detail}" for f in failed]
 
 
 def realtime_config(
@@ -535,23 +545,33 @@ def run_realtime(
     server: Any,
     *,
     extra: Any = None,
+    scenario: str = "realtime",
 ) -> Iterator[Realtime]:
-    """Add *extra* (a capability of the test's own), start *system*, yield it, tear it down."""
+    """Add *extra* (a capability of the test's own), open WICA's tester on *system*, start it,
+    yield it, tear it all down."""
+    run: TestRun | None = None
     try:
-        assert system.session is not None
+        session = system.session
+        assert session is not None
         if extra is not None:
-            system.session.add(extra)
+            session.add(extra)
         assert not system.missing, system.missing
         assert system.wica is not None
-        ended: list[tuple[str, str]] = []
-        system.wica.on_agent_command_ended.subscribe(
-            lambda trace: ended.append((trace.name, trace.state))
+        agent = session.external_agent
+        assert agent is not None
+        run = TestRun(
+            system.wica,
+            scenario=scenario,
+            commands=getattr(agent, "commands", {}),
+            output_command_name=lambda: session.output_command_name,
         )
         world = system.wica.world
         inputs = InputLog(world, [k for k in INPUT_KEYS if world.is_registered(k)])
         _start(system)
         assert not system.missing, system.missing
-        yield Realtime(system, inputs, person, server, ended)
+        yield Realtime(system, run, inputs, person, server)
     finally:
+        if run is not None:
+            run.close()
         person.close()
         _shutdown(system)

@@ -14,7 +14,7 @@ import pytest
 import scenarios
 from conftest import FakeRealtime, Realtime, realtime_config, run_realtime
 from person import Person, SceneStage
-from support import E2E, missing, wait_until
+from support import E2E, missing
 
 from wica_interaction.app.system import build_system
 from wica_interaction.config import WicaInteractionConfig
@@ -141,18 +141,19 @@ def test_realtime_voice_off_the_robot_says_the_reply_after_running_its_command(
     for app in _realtime(
         devices, live_daemon, sim_scene, tmp_path, voice_output=False, script=script
     ):
+        since = app.begin("a question, a robot Command")
         t = time.monotonic()
         app.person.say(REALTIME_QUESTION)
         heard = app.inputs.wait_for(
             "speech_input", lambda value: bool(value), within=REALTIME_WITHIN_S, after=t
         )
         assert heard is not None, app.inputs.delivered("speech_input")
-        ended = app.ended
-        assert wait_until(
-            lambda ended=ended: ("get_motors_state", "complete") in ended,
-            REALTIME_WITHIN_S,
-        ), ended
-        assert app.spoken(0, REALTIME_WITHIN_S), app.ended
+        ran = app.run.expect_action(
+            "get_motors_state", state="complete", within=REALTIME_WITHIN_S
+        )
+        assert ran.ok, ran.detail
+        app.said(REALTIME_WITHIN_S)
+        app.checks(since)
 
 
 def test_realtime_voice_on_the_servers_reply_plays_on_the_robots_speaker(
@@ -169,13 +170,15 @@ def test_realtime_voice_on_the_servers_reply_plays_on_the_robots_speaker(
     for app in _realtime(
         devices, live_daemon, sim_scene, tmp_path, voice_output=True, script=script
     ):
+        since = app.begin("a question, the server's voice")
         t = time.monotonic()
         app.person.say(REALTIME_QUESTION)
         heard = app.inputs.wait_for(
             "speech_input", lambda value: bool(value), within=REALTIME_WITHIN_S, after=t
         )
         assert heard is not None, app.inputs.delivered("speech_input")
-        assert app.spoken(0, REALTIME_WITHIN_S), app.ended
+        app.said(REALTIME_WITHIN_S)
+        app.checks(since)
         session = app.system.session
         assert session is not None and session.external_agent is not None
         assert session.external_agent.error() is None

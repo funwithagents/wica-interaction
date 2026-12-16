@@ -273,9 +273,9 @@ The agent emits WICA's agent Events on the session's `Wica`, with WICA's records
 |---|---|
 | `on_agent_trigger` | An entry enters an event item; the person's transcript is written to `speech_input` |
 | `on_agent_trigger_dropped` | A request whose reasons lapsed is not sent |
-| `on_agent_prompt` | A reply is requested or starts: the instructions and the items the agent added since the last one, as messages |
+| `on_agent_prompt` | Once per reaction, as it starts: the instructions and the items the agent added since the last one, as messages |
 | `on_agent_command_started`, `on_agent_command`, `on_agent_command_ended` | A tool call, and a reply being said (`is_output`), at its start, once its text is complete, and at its terminal state |
-| `on_agent_reaction_ended` | A response ends, whatever its outcome |
+| `on_agent_reaction_ended` | A response ends, whatever its outcome. One with no trigger of its own is attributed to the person's turn (a reply the server started) or to the agent going on by itself (`agent:next`, as WICA's note is) |
 | `on_agent_private_text`, `on_agent_response_rejected` | Never: there is no private text and no guard |
 
 **The Events are not enough for the latency view.** It joins its records by trace spans, by parentage only ([latency-view.md](latency-view.md), "Where the stamps come from"): WICA's reaction span, its Command spans, and under those the voice's own. So the agent opens the same spans WICA's agent does, under the same names and attributes, which the core names for both:
