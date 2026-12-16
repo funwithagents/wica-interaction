@@ -74,7 +74,7 @@ What the framework does not do is fixed there first, as a plan of its own, and `
 1. `embodiment.py`: `description`, `on_activation`, `on_deactivation`, no-ops; `enter` after an `exit`. `capability.py`: `rebind`.
 2. `session.py`, holding:
    - `HeldBody` and the bodies by name; `add_embodiment`; `enter` naming the starting body;
-   - `add(body=)`; `body` and `suspended` on `Held`;
+   - `add(body=)`; `body` and `suspended` on `Held`; a body's own capabilities off and unavailable while another body is activated, and which of them are on kept per body;
    - `activate` refused for what cannot run with the activated body, and resuming a suspended capability whose reason is gone; `deactivate` of a suspended one;
    - the persona kept as a character and a part per body.
 3. `embodiment_switch.py`: `EmbodimentSwitchPlan`, computed from plain records of what is held (names, kinds, states, needs, requires, bodies, Commands, who carries an output), so it is tested without a session.
