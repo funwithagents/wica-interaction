@@ -352,9 +352,16 @@ def test_a_reaction_is_recorded_per_response_with_its_trigger_and_its_reply() ->
     run(scenario)
 
 
-def _speech_record(clock: Any, *, start_ms: int | None, end_ms: int | None) -> Any:
+def _speech_record(
+    clock: Any,
+    *,
+    start_ms: int | None,
+    end_ms: int | None,
+    metadata: dict[str, str] | None = None,
+) -> Any:
     """The latency record of one spoken turn answered, the server placing its speech at
-    *start_ms* and *end_ms* of the input audio (or not saying), the engine given *clock*."""
+    *start_ms* and *end_ms* of the input audio (or not saying), the engine given *clock*, the
+    finished response carrying *metadata*."""
     from wica_interaction.latency import LatencyCollector, install_tracing
 
     collector = LatencyCollector()
@@ -369,7 +376,7 @@ def _speech_record(clock: Any, *, start_ms: int | None, end_ms: int | None) -> A
         await until(lambda: h.server.sent("response.create"))
         h.server.start_response()
         h.server.write("Hi!")
-        h.server.finish_response()
+        h.server.finish_response(metadata=metadata)
         await until(lambda: collector.snapshot().records)
         records.extend(collector.snapshot().records)
 
@@ -381,34 +388,78 @@ def _speech_record(clock: Any, *, start_ms: int | None, end_ms: int | None) -> A
     return record
 
 
+def _clock_from(seconds_ago: float) -> Any:
+    """A clock whose audio at 0 ms of the stream was captured *seconds_ago*."""
+    import time
+
+    base = time.time_ns() - round(seconds_ago * 1e9)
+    return lambda ms: base + round(ms * 1_000_000)
+
+
+def _seconds(step: Any) -> float:
+    return (step.ended_at - step.started_at).total_seconds()
+
+
 def test_where_the_server_placed_the_speech_starts_the_measure_and_shows_the_wait() -> (
     None
 ):
-    import time
-
-    # The audio at 0 ms of the stream was captured 3 s ago.
-    base = time.time_ns() - 3_000_000_000
-    record = _speech_record(
-        lambda ms: base + round(ms * 1_000_000), start_ms=1000, end_ms=2400
-    )
+    record = _speech_record(_clock_from(3.0), start_ms=1000, end_ms=2400)
     head = {s.name: s for s in record.steps}
     assert record.origin_measured
     assert record.origin_at == head["you speaking"].ended_at
-    assert (
-        head["you speaking"].ended_at - head["you speaking"].started_at
-    ).total_seconds() == pytest.approx(1.4)
-    waiting = head["waiting for end of turn"]
+    assert _seconds(head["you speaking"]) == pytest.approx(1.4)
+    waiting = head["the server confirming the end of your turn"]
     assert (waiting.lane, waiting.kind) == ("Hearing", "wait")
     # From the end of the speech (2.4 s into the stream, 0.6 s ago) to the server's message.
-    assert (waiting.ended_at - waiting.started_at).total_seconds() == pytest.approx(
-        0.6, abs=0.1
+    assert _seconds(waiting) == pytest.approx(0.6, abs=0.1)
+    assert head["the server transcribing"].kind == "work"
+
+
+def test_the_servers_own_account_of_a_turn_replaces_the_single_wait() -> None:
+    # As Hugging Face's speech-to-speech server reports a spoken reply.
+    latency = {
+        "source": "speech",
+        "vad_decision_s": 0.10,
+        "hold_s": 0.05,
+        "stt_s": 0.12,
+        "llm_first_tts_s": 0.20,
+        "llm_s": 0.9,
+        "tts_ttfa_s": 0.08,
+        "e2e_s": 0.58,
+        "version": 2,
+    }
+    record = _speech_record(
+        _clock_from(3.0),
+        start_ms=1000,
+        end_ms=2400,
+        metadata={"speech_to_speech.turn_latency": json.dumps(latency)},
     )
+    steps = [s for s in record.steps if s.started_at >= record.origin_at]
+    head = [(s.name, s.lane, s.kind) for s in steps[:6]]
+    assert head == [
+        ("deciding you had finished", "Hearing", "wait"),
+        ("confirming the end of your turn", "Hearing", "wait"),
+        ("the server transcribing", "Hearing", "work"),
+        ("the server's model", "Agent", "work"),
+        ("the server's voice starting", "Voice", "work"),
+        ("not reported by the server", "Hearing", "not_measured"),
+    ]
+    # The server's durations, end to end from the end of the speech; the model's is its time to
+    # the first sentence, not its whole generation.
+    assert [round(_seconds(s), 2) for s in steps[:5]] == [0.10, 0.05, 0.12, 0.20, 0.08]
+    assert steps[0].started_at == record.origin_at
+    # What is left of the 0.6 s before the server's events arrived.
+    assert _seconds(steps[5]) == pytest.approx(0.05, abs=0.1)
+    names = [s.name for s in record.steps]
+    assert "the server confirming the end of your turn" not in names
+    assert names.count("the server transcribing") == 1
 
 
 def test_a_server_that_places_no_speech_is_measured_from_its_message() -> None:
     record = _speech_record(lambda ms: 0, start_ms=None, end_ms=None)
     names = [s.name for s in record.steps]
-    assert "you speaking" not in names and "waiting for end of turn" not in names
+    assert "you speaking" not in names
+    assert "the server confirming the end of your turn" not in names
     assert names[0] == "the server transcribing"
 
 

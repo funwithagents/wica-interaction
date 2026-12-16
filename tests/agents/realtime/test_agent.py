@@ -232,7 +232,7 @@ def test_the_latency_view_reads_a_reply_to_speech_from_the_agents_spans() -> Non
             assert record.effect_command == "say"
             head = {s.name: s for s in record.steps}
             speaking = head["you speaking"]
-            waiting = head["waiting for end of turn"]
+            waiting = head["the server confirming the end of your turn"]
             assert (speaking.lane, speaking.kind) == ("You", "work")
             assert (waiting.lane, waiting.kind) == ("Hearing", "wait")
             # The tone lasted 0.3 s; the speech ends at the origin, where the wait begins.

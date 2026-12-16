@@ -216,14 +216,16 @@ class FakeServer:
         )
         return call_id
 
-    def finish_response(self, status: str = "completed") -> None:
+    def finish_response(
+        self, status: str = "completed", metadata: dict[str, str] | None = None
+    ) -> None:
+        """End the response; *metadata* is what a server adds to a finished response (its own
+        account of the turn, for one that gives it)."""
         self.active = False
-        self._emit(
-            {
-                "type": "response.done",
-                "response": {"id": self.response_id, "status": status},
-            }
-        )
+        response: dict[str, Any] = {"id": self.response_id, "status": status}
+        if metadata is not None:
+            response["metadata"] = metadata
+        self._emit({"type": "response.done", "response": response})
         for ack in self._deferred:
             self._emit(ack)
         self._deferred = []
