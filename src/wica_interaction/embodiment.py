@@ -95,6 +95,9 @@ class Embodiment:
     # Its catalogue: the capabilities it can provide, by name, with their classes. What each gives
     # (`description`) and needs activated (`requires`) is its class's, read without building.
     catalogue: ClassVar[Mapping[str, type[Capability]]] = {}
+    # One line, what this body is: what the agent's section and the page say of it
+    # (specs/embodiment-switch.md, "The hooks").
+    description: ClassVar[str] = ""
 
     def __init__(self, display_name: str) -> None:
         # "computer", "Reachy Mini": the page title, and the banner line when `enter` raises.
@@ -199,6 +202,15 @@ class Embodiment:
 
     async def disconnect(self) -> None:
         """The body's own way out."""
+
+    async def on_activation(self) -> None:
+        """This body was just activated: it is the agent's body now (specs/embodiment-switch.md,
+        "The hooks"). Run on the loop, bounded, at a switch and once the session has started for
+        the starting body. Nothing by default; a raise is logged."""
+
+    async def on_deactivation(self) -> None:
+        """This body was just deactivated: run at a switch before the body is exited, and at
+        the session's close. Nothing by default; a raise is logged."""
 
     # --- What it provides and shows --------------------------------------------------------------
 

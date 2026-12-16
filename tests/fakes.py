@@ -557,6 +557,12 @@ class FakeEmbodiment(Embodiment):
         # What the page is shown of this body; settable mid-test (the camera publishing a frame).
         self.shown = view if view is not None else EmbodimentView()
         self._built = False
+        # Its hooks as the session ran them, how many times it connected, and what its hooks do
+        # besides recording: raise, or hang past their bound.
+        self.hooks: list[str] = []
+        self.connects = 0
+        self.hook_fault: str | None = None
+        self.hook_hang = False
 
     @property
     def cameras(self) -> list[ScriptedCameraFeed]:
@@ -578,6 +584,8 @@ class FakeEmbodiment(Embodiment):
             raise RuntimeError(self._raise_on_enter)
         self.loop = asyncio.get_running_loop()
         self.entered = True
+        self.exited = False
+        self.connects += 1
         self.missing.extend(self._missing)
         # Its own, added with the call anyone else's is added with.
         if not self._built:  # built once, held for the body's lifetime
@@ -588,7 +596,22 @@ class FakeEmbodiment(Embodiment):
     async def disconnect(self) -> None:
         if self._log is not None:
             self._log.append("embodiment.exit")
+        self.hooks.append("exit")
         self.exited = True
+        self.entered = False
+
+    async def _hook(self, name: str) -> None:
+        self.hooks.append(name)
+        if self.hook_hang:
+            await asyncio.sleep(3600)
+        if self.hook_fault is not None:
+            raise RuntimeError(self.hook_fault)
+
+    async def on_activation(self) -> None:
+        await self._hook("on_activation")
+
+    async def on_deactivation(self) -> None:
+        await self._hook("on_deactivation")
 
     def _build_capabilities(self) -> list[Capability]:
         self.capabilities_built += 1
@@ -787,6 +810,11 @@ class FakeExternalAgent(ExternalAgent):
         self.refuse_once_started: set[str] = set()
         self.cancelled: list[str] = []
         self._running = False
+        # A switch: the bodies it refuses, by display name, with why; each body it changed to,
+        # with whether a voice was coming; what it stands for now (None: as at start).
+        self.refused_bodies: dict[str, str] = {}
+        self.moved: list[tuple[str, bool]] = []
+        self.now: tuple[str, ...] | None = None
 
     def _refuse(self, call: str) -> None:
         if self._running and call in self.refuse_once_started:
@@ -861,6 +889,18 @@ class FakeExternalAgent(ExternalAgent):
             if isinstance(self.output, Command)
             else self.output.__name__
         )
+
+    def refuses_embodiment(self, embodiment: Embodiment) -> str | None:
+        return self.refused_bodies.get(embodiment.display_name)
+
+    async def change_embodiment(self, context: ExternalAgentContext) -> None:
+        self.devices = {
+            slot: context.device(slot, _KINDS[slot]) for slot in self.settings.needs
+        }
+        self.moved.append((context.embodiment.display_name, context.voice))
+
+    def stands_for_now(self) -> tuple[str, ...] | None:
+        return self.now
 
     def capabilities(self) -> Sequence[Capability]:
         return [

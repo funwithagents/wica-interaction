@@ -417,13 +417,17 @@ def _body(config: dict) -> dict:
     ("change", "expected"),
     [
         (
-            lambda c: c["embodiments"].update(robot={"type": "reachy"}),
-            "exactly one definition",
+            lambda c: c.update(embodiments={}),
+            "at least one definition",
         ),
         (lambda c: c.pop("activated"), "'activated' is required"),
         (
-            lambda c: c["activated"].update(embodiment="laptop"),
-            "'activated.embodiment' must be an object",
+            lambda c: c["activated"].update(embodiment="robot"),
+            "names 'robot', which 'embodiments' does not define",
+        ),
+        (
+            lambda c: c["activated"].update(embodiment=["laptop"]),
+            "'activated.embodiment' must name the embodiment activated at start",
         ),
         (
             lambda c: _body(c).update(name="robot"),
