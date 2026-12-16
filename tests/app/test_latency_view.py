@@ -140,7 +140,7 @@ def test_the_timeline_draws_what_still_runs_up_to_now() -> None:
 
 def test_the_timeline_marks_a_dropped_input() -> None:
     markup = timeline(snap(now=30.0, dropped=(at(15.0),)))
-    assert 'title="input dropped"' in markup and "left:50.0%" in markup
+    assert 'title="input lapsed"' in markup and "left:50.0%" in markup
 
 
 def test_the_table_indents_a_follow_up_under_its_parent() -> None:

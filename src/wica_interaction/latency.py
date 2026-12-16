@@ -417,6 +417,10 @@ class LatencyCollector:
         # span carries it: integer nanoseconds), for the "transcribing as you speak" bar.
         self._partials: OrderedDict[int, datetime] = OrderedDict()
         self._dropped: list[datetime] = []
+        # The reaction that ended last, and how many triggers lapsed right after each: a trigger
+        # kept while a reaction ran is reported lapsed when that reaction ends.
+        self._last_ended: int | None = None
+        self._lapsed_after: dict[int, int] = {}
         self._final: dict[int, ReactionRecord] = {}
         self._cold_id: int | None = None
         self._stats = Statistics()
@@ -508,11 +512,13 @@ class LatencyCollector:
     def _on_reaction_ended(self, reaction: ReactionTrace) -> None:
         with self._lock:
             self._reactions[reaction.reaction_id] = reaction
+            self._last_ended = reaction.reaction_id
             if self._cold_id is None and reaction.model_started_at is not None:
                 self._cold_id = reaction.reaction_id
             while len(self._reactions) > self._max_records:
                 old, _ = self._reactions.popitem(last=False)
                 self._final.pop(old, None)
+                self._lapsed_after.pop(old, None)
 
     def _on_command_ended(self, command: CommandTrace) -> None:
         with self._lock:
@@ -533,6 +539,11 @@ class LatencyCollector:
         with self._lock:
             self._dropped.append(datetime.now(UTC))
             del self._dropped[:-_MAX_DROPPED]
+            rid = self._last_ended
+            if rid is not None:
+                # Kept while that reaction ran, lapsed when it ended: its record says so.
+                self._lapsed_after[rid] = self._lapsed_after.get(rid, 0) + 1
+                self._final.pop(rid, None)
 
     def reset_statistics(self) -> None:
         with self._lock:
@@ -613,7 +624,10 @@ class LatencyCollector:
         kind, origin, measured, head_steps, parent_rid = self._head(
             reaction, trigger, head
         )
-        steps = list(head_steps) + self._middle(reaction, trigger)
+        before = self._reactions.get(reaction.reaction_id - 1)
+        steps = list(head_steps) + self._middle(
+            reaction, trigger, before.ended_at if before is not None else None
+        )
         effect_at: datetime | None = None
         effect_command: str | None = None
         effect_note = ""
@@ -860,7 +874,9 @@ class LatencyCollector:
         return start, measured, steps
 
     @staticmethod
-    def _middle(reaction: ReactionTrace, trigger: TriggerTrace) -> list[Step]:
+    def _middle(
+        reaction: ReactionTrace, trigger: TriggerTrace, before_ended: datetime | None
+    ) -> list[Step]:
         steps = [
             Step(
                 "reaching the agent",
@@ -868,15 +884,34 @@ class LatencyCollector:
                 trigger.written_at,
                 trigger.arrived_at,
                 "work",
-            ),
+            )
+        ]
+        gathering_from = reaction.window_opened_at
+        if (
+            before_ended is not None
+            and reaction.window_opened_at < before_ended <= reaction.window_closed_at
+        ):
+            # A follow-up reaction: its triggers arrived while the reaction before ran, and waited
+            # for it to end. That is the agent busy, not a wait anyone configured.
+            steps.append(
+                Step(
+                    "waiting for the reaction before",
+                    "Agent",
+                    reaction.window_opened_at,
+                    before_ended,
+                    "work",
+                )
+            )
+            gathering_from = before_ended
+        steps.append(
             Step(
                 "gathering inputs",
                 "Agent",
-                reaction.window_opened_at,
+                gathering_from,
                 reaction.window_closed_at,
                 "wait",
-            ),
-        ]
+            )
+        )
         if reaction.prompt_ready_at is not None:
             steps.append(
                 Step(
@@ -1031,10 +1066,8 @@ class LatencyCollector:
             flags.append("uncached")
         if reaction.reaction_id == self._cold_id:
             flags.append("first (cold)")
-        if any(
-            reaction.window_closed_at <= t <= reaction.ended_at for t in self._dropped
-        ):
-            flags.append("input dropped")
+        if reaction.reaction_id in self._lapsed_after:
+            flags.append("input lapsed")
         for call_id in call_ids:
             span_id = self._command_span.get(call_id)
             if span_id is None:

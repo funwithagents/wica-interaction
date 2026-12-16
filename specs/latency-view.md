@@ -95,12 +95,13 @@ A reaction has a head (what led to the World write), a middle (the agent) and a 
 
 **Transcribing as you speak** is a context step: a streaming recognizer starts as the voice detector opens and sends partial transcripts while the person speaks, so recognition overlaps the speech. The ASR bridge reports when each stretch of speech's first partial was emitted (`on_speech`, [asr-bridge.md](asr-bridge.md)), and the collector joins it to the segment by its exact start of speech, the integer nanoseconds `asr-engine` puts in `asr_engine.speech_started_unix_ns`. It is drawn thinner and lighter, under the steps it overlaps, and counts in no share. A recognizer that sends no partial before the end of turn has none.
 
-**Middle, from the `ReactionTrace`.** Lane `Agent`, all *work* but the gathering of inputs.
+**Middle, from the `ReactionTrace`.** Lane `Agent`, all *work* but the gathering of inputs. The wait for the reaction before is *work*: the agent was busy, nobody configured it.
 
 | Step | From → to |
 |---|---|
 | reaching the agent | the World write → the trigger reaching the loop |
-| gathering inputs (*wait*) | WICA's coalescing window opening → closing |
+| waiting for the reaction before | a follow-up reaction's window opening → the reaction before it ending: its triggers arrived while that one ran and were kept for this one; only when the reaction before ended inside the window |
+| gathering inputs (*wait*) | WICA's coalescing window opening (or the reaction before ending) → closing |
 | building the prompt | the window closed → the prompt ready |
 | model: first token | the model started → the first streamed text or tool call |
 | model: first words to say | the first token → the first words handed to the output Command, when the reaction opened one (WICA checks the first 80 characters for garbled text before) |
@@ -170,7 +171,7 @@ The names are the published contract of `tts-engine` (`specs/utterance-timing.md
 
 Two sources, joined per reaction.
 
-**1. WICA's events**, subscribed before the agent starts: `on_agent_reaction_ended` (the middle), `on_agent_command_ended` (each Command's start and end), `on_agent_trigger` (the triggering entry, labelled for the table), `on_agent_trigger_dropped` (a flag and a timeline mark).
+**1. WICA's events**, subscribed before the agent starts: `on_agent_reaction_ended` (the middle), `on_agent_command_ended` (each Command's start and end), `on_agent_trigger` (the triggering entry, labelled for the table), `on_agent_trigger_dropped` (a lapsed input: the flag on the reaction that just ended, and a timeline mark).
 
 **2. OpenTelemetry spans.** The chain for one reaction is:
 
@@ -282,7 +283,7 @@ class ReactionRecord:
 | `model error`, `model timeout`, `rejected`, `cancelled` | the reaction's outcome |
 | `uncached` | the usage reports 0 cached tokens read (unknown is no flag) |
 | `first (cold)` | the run's first reaction that called the model |
-| `input dropped` | a trigger was dropped between the reaction's window closing and its end |
+| `input lapsed` | a trigger kept while this reaction ran lapsed when it ended (its value reset by its time-to-live, or written again), reported on `on_agent_trigger_dropped` right after this reaction's end |
 | `queued` | a `tts_engine.utterance` under one of its Commands was admitted 50 ms or more after it started |
 | `origin unknown` | `origin_measured` is false |
 | `noop` | the reaction chose not to react |
@@ -301,7 +302,7 @@ Four parts, drawn by pure functions from a `LatencySnapshot` to markup (`app/lat
 First on the page, full width above the Conversation and Camera row, under a **Latency** heading:
 
 1. **The glance line.** For the newest record with a total: the total, one bar split into input, agent and output, the waits lighter, the three phases in seconds with the input's and the agent's waits, and the median and 90th percentile of its trigger kind.
-2. **The live timeline.** The last 30 seconds, one row per lane, named after who does what: `You` (the person speaking, from the recognizer's speech stamps, the first interim opening a stretch and the final ending it), `Hearing` (the recognizer), `Seeing` (the hand pipeline, the robot's people), `Agent`, `Voice`, `Actions`. A step still running is drawn up to now and grows. A dropped input is a red mark on the `Agent` row. A legend names the kinds.
+2. **The live timeline.** The last 30 seconds, one row per lane, named after who does what: `You` (the person speaking, from the recognizer's speech stamps, the first interim opening a stretch and the final ending it), `Hearing` (the recognizer), `Seeing` (the hand pipeline, the robot's people), `Agent`, `Voice`, `Actions`. A step still running is drawn up to now and grows. An input that lapsed while kept is a red mark on the `Agent` row. A legend names the kinds.
 
 On the page's **Latency** tab, next to the **Interaction** tab that holds everything else:
 

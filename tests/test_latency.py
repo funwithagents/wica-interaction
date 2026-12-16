@@ -605,13 +605,11 @@ def test_the_flags_explain_a_slow_reaction(
     assert records[2].flags == ("2 attempts", "guards 80 ms", "uncached", "queued")
 
 
-def test_an_input_dropped_while_a_reaction_ran_is_flagged(
+def test_an_input_that_lapsed_while_a_reaction_ran_flags_that_reaction(
     collector: LatencyCollector, wica: FakeWica
 ) -> None:
     now = datetime.now(UTC)
-    w = (
-        now - T0
-    ).total_seconds() - 0.3  # the drop lands inside the reaction's busy time
+    w = (now - T0).total_seconds() - 0.7
     update = span("wica.world.update", w, end=w)
     span(
         "wica.agent.reaction",
@@ -620,11 +618,49 @@ def test_an_input_dropped_while_a_reaction_ran_is_flagged(
         attributes={"wica.reaction_id": 1},
         end=w + 0.62,
     )
-    wica.on_agent_trigger_dropped.emit(entry("speech_input", "too soon"))
     wica.on_agent_reaction_ended.emit(reaction_trace(1, written=w, noop=True))
+    # Kept while reaction 1 ran, lapsed when it ended: reported right after its end.
+    wica.on_agent_trigger_dropped.emit(entry("hand_gesture_1", "stop"))
     record = only(collector)
-    assert {"input dropped", "noop"} <= set(record.flags)
+    assert {"input lapsed", "noop"} <= set(record.flags)
     assert collector.snapshot().dropped
+
+
+def test_a_follow_up_reaction_waited_for_the_one_before_not_for_its_window(
+    collector: LatencyCollector, wica: FakeWica
+) -> None:
+    for rid, w in ((1, 0.0), (2, 0.3)):
+        update = span("wica.world.update", w, end=w)
+        span(
+            "wica.agent.reaction",
+            w + 0.21,
+            parent=update,
+            attributes={"wica.reaction_id": rid},
+            end=w + 0.62,
+        )
+    wica.on_agent_reaction_ended.emit(reaction_trace(1, written=0.0, noop=True))
+    # Written at 0.3 s while reaction 1 ran (to 0.62 s): kept, its window opening with its
+    # arrival and closing when reaction 1 ended.
+    wica.on_agent_reaction_ended.emit(
+        reaction_trace(
+            2,
+            written=0.3,
+            noop=True,
+            window_opened_at=at(0.31),
+            window_closed_at=at(0.62),
+            prompt_ready_at=at(0.63),
+            model_started_at=at(0.63),
+            first_content_at=at(0.8),
+            model_ended_at=at(1.0),
+            ended=1.0,
+        )
+    )
+    records = {r.reaction_id: r for r in collector.snapshot().records}
+    waited = step(records[2], "waiting for the reaction before")
+    assert (seconds(waited), waited.kind) == (0.31, "work")
+    assert seconds(step(records[2], "gathering inputs")) == 0.0
+    # A reaction that started on its own has no such step.
+    assert "waiting for the reaction before" not in [s.name for s in records[1].steps]
 
 
 # --- Statistics -------------------------------------------------------------------------------------

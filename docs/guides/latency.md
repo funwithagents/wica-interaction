@@ -34,7 +34,7 @@ A reaction that speaks and acts ends at whichever comes first. A reaction that d
 ### At the top of the page
 
 - **The glance line**: the last reaction's total, as one bar split into input (to the World write), agent (to the start of the command that took effect) and output (to its effect). Configured waits are lighter, and the input's and the agent's waits are given apart: the end of turn or a sign's hold is not the agent gathering its inputs. The median and 90th percentile of its kind of trigger sit beside it.
-- **The timeline**: the last 30 seconds, one row per lane. *You* is the person speaking, *Hearing* the speech recognizer, *Seeing* the hand pipeline and the robot's people, *Agent* the model, *Voice* and *Actions* what the body did. A step still running grows, a command whose effect is not known yet included (shown *in progress*). A red mark on the *Agent* row is an input dropped because the agent was busy.
+- **The timeline**: the last 30 seconds, one row per lane. *You* is the person speaking, *Hearing* the speech recognizer, *Seeing* the hand pipeline and the robot's people, *Agent* the model, *Voice* and *Actions* what the body did. A step still running grows, a command whose effect is not known yet included (shown *in progress*). A red mark on the *Agent* row is an input that waited while the agent was busy and was gone by the time it was free.
 
 Each step is drawn as one of three kinds:
 
@@ -55,6 +55,7 @@ In the waterfall each row reads `<lane> · <step> · <detail>`:
 | Hearing · waiting for end of turn | the wait after your last word until something decided you had finished: `silence 300 ms` (the voice detector, `min_silence_duration_ms`), or `the recognizer's end of turn` (Deepgram Flux decides on its own, often sooner) |
 | Hearing · final transcript | producing the final transcript once the end of turn is decided. About zero when the recognizer decided, since its decision and its final arrive together; the whole transcription with a batch recognizer, which waits for the end of turn to start |
 | Hearing · handed to the agent | the transcript written to the agent's World |
+| Agent · waiting for the reaction before | the agent was still answering something else when this arrived; it answers it right after |
 | Agent · gathering inputs | the agent waits 200 ms for anything arriving with it, a sign shown as you finish a sentence |
 | Agent · building the prompt, model: first token, model: first words to say | the agent's prompt, then the model: its first token, then the first words it wrote inside `<say>` |
 | Voice · waiting for the first sentence, synthesis, opening the audio device, device latency | the voice: waiting until the model has written a first sentence, turning it into audio, starting the sound device, and the latency the device reports |
@@ -88,7 +89,7 @@ A step named after a library's event is shown in plain words; the hover text kee
 | `model error`, `model timeout`, `rejected`, `cancelled` | how the reaction ended |
 | `uncached` | the model read nothing from its prompt cache |
 | `first (cold)` | the run's first reaction that called the model |
-| `input dropped` | an input arrived while this reaction ran and was dropped |
+| `input lapsed` | an input arrived while this reaction ran and was gone by its end, so nothing answered it: a sign no longer shown, or something said again |
 | `queued` | the voice waited behind another utterance |
 | `origin unknown` | the start could not be stamped |
 | `noop` | the agent chose not to react |
