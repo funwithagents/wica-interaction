@@ -138,4 +138,22 @@ Installing your package is then all it takes for a config to say `"type": "acme_
 
 ## Changing what the agent has while it runs
 
-`add` works on a running session too: a capability added after `start()` is in the agent's next step. Taking one away, changing a body's devices once it is entered, changing agent, and moving the agent to another body are not offered yet. The realtime agent takes no new Command once it has started.
+A session holds each capability either **activated** (on the agent) or **ready** (built, off). `add(capability, activated=False)` holds one ready; `activate(name)` and `deactivate(name)` turn it on and off while the session runs, its Commands, entries, section and producer with it; `remove(name)` forgets it. The name is the one the session gives it: its section's name (`reachy.speech` for the robot's voice). A refusal is not an exception: the call returns an `Outcome` whose `message` says why, one sentence the person or the model can read.
+
+```python
+session.add(
+    HandSignsCapability(camera=body.device("camera", CameraDevice)), activated=False
+)
+session.start()
+...
+outcome = session.activate("hand_signs", by="person")
+if not outcome.done:
+    print(
+        outcome.message
+    )  # "hand_signs needs …", "… is on and is a hand_signs too; turn it off first"
+session.on_change(lambda change: print(change.name, change.activated, change.by))
+```
+
+Every change runs on the session's loop, one at a time. From a Command, which runs on that loop, await `aactivate`, `adeactivate`, `aadd` or `aremove`; the plain calls would block the loop, and raise saying so. `session.held` lists what is held and its state, `session.unavailable` what could not be built and why. A capability whose `refuses_deactivation()` returns a sentence stays on (`hearing` during a dictation), unless `force=True`. The page's text-only voice is a fallback: the session uses it while no capability with a voice is on.
+
+From a config, `Session.from_config` holds everything the file lists, activated or ready, and `self_setup` gives the agent the two Commands ([turning-capabilities-on-and-off.md](turning-capabilities-on-and-off.md)). Changing a body's devices once it is entered, changing agent, and moving the agent to another body, are not offered yet.

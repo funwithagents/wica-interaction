@@ -484,6 +484,23 @@ The hand-sign input over the body's camera ([guides/hand-signs.md](../guides/han
 
 The camera itself is the body's: the computer's `camera`, the robot's own camera. The `vision` extra must be installed; its first run downloads the models ([install.md](install.md#first-run-downloads)).
 
+### `self_setup`: the agent turns its abilities on and off
+
+```json
+"self_setup": {
+  "type": "self_setup",
+  "config": {
+    "locked": []
+  }
+}
+```
+
+Activated, it gives the agent two Commands, `activate_capability` and `deactivate_capability`, and a section of its prompt listing what is on and what is ready to turn on, by name and description ([agent.md](agent.md#the-commands)). The agent then turns a capability on when the person asks for what it gives ("turn your voice on"), and off when asked. It cannot be turned off itself. Without it, nothing changes while the app runs unless the person ticks a box on the page ([guides/turning-capabilities-on-and-off.md](../guides/turning-capabilities-on-and-off.md)).
+
+| Field | Default | What it does |
+|---|---|---|
+| `locked` | `[]` | names the agent may not turn on or off, as the page shows them (`hearing`, `reachy.speech`); the page is not bound by it. A name that is not a capability of the run is a banner line |
+
 ## `activated`: what runs
 
 ```json
@@ -507,7 +524,27 @@ The camera itself is the body's: the computer's `camera`, the robot's own camera
 
 `embodiment` names the body and, under it, what of the body is on: its `devices` and the `capabilities` of its catalogue. The top-level `capabilities` names the definitions that are on. **A list left out is empty**: nothing of that kind is on. **The order is the order of the persona's sections** ([agent.md](agent.md#the-persona-what-is-appended-at-startup)): the body's first, in their order, then the definitions, in theirs.
 
-A definition left out of `activated` stays in the file and is not loaded: that is how you keep a second recognizer at hand. At most one definition of a type is activated at a time. To run without one of the body's capabilities, remove it from `activated.embodiment.capabilities`. A definition of the type of a capability the body activates itself (a defined `speech` next to the robot's own) is set aside: the body's own is the one that runs.
+**`activated` is what is on at start.** Everything else the file lists is **ready**: checked when the file loads and built when the app starts, but off. The person turns it on from the page, or the agent with `self_setup`, and it is in the agent's next step ([guides/turning-capabilities-on-and-off.md](../guides/turning-capabilities-on-and-off.md)). So the body builds its whole catalogue, and every definition is built, whether or not it is listed here; a second recognizer kept in the file is ready to replace the first.
+
+A definition that is not activated and cannot run in this file is **unavailable**, with why, instead of refusing the file: one that needs a device the body has not activated (`hand_signs` with the camera off), one written for another body type, one whose job an external agent does. The same definition activated refuses the file. A capability of the body's catalogue its config cannot serve (the robot's `people` with no face detection) is unavailable the same way.
+
+At most one capability of a kind is on at a time: activated at start, and turned on later alike. A definition of the type of a capability the body activates itself (a defined `speech` next to the robot's own) is ready, not on: the body's own is the one that runs, and the definition can be turned on once the body's is off.
+
+### An activation file
+
+```
+uv run wica-interaction --config my.local.json --activated on.local.json
+```
+
+`--activated` names a file holding what the `activated` block holds, one object with `embodiment` and `capabilities`. It **replaces the block whole**: the main file's own `activated`, when there is one, is ignored, and may be left out. The rules are the same, and a message names both files. It is read once, at start; a change made while the app runs is not written to it.
+
+## Checking a file
+
+```
+uv run wica-interaction check --config my.local.json [--activated on.local.json]
+```
+
+Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready or unavailable and why, its kind, what it gives, the device it needs, what it requires), then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A body or capability whose extra is not installed is a problem naming the extra.
 
 ## Keys stay in the environment
 
@@ -520,13 +557,15 @@ A variable that is unset does not fail the load: it fails that capability's buil
 Everything a loader can raise for a bad file is one `ValueError`, so the app opens in degraded mode with the message in the banner rather than crashing:
 
 - a file that is missing, unreadable, not JSON, or not a JSON object;
-- a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the five (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
+- a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the six (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
+- a definition whose `config` is wrong, whether it is activated or not: every definition is checked;
+- an activated definition whose type requires a capability that is not activated, the message naming it;
 - a shape that does not hold: not exactly one body under `embodiments`, a definition without a `type` or with a key beside `type` and `config`, an `activated` missing or naming another body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated, `page` defined (the app builds it);
 - capabilities that do not go together: `tracking` without `people`;
-- a device the body does not have (`speaker` on a Nao), or a capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own;
+- a device the body does not have (`speaker` on a Nao), or an activated capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own (not activated, it is unavailable instead);
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;
-- a capability written for another type of body than the activated one, the message naming both types;
-- a body capability its config cannot serve: the Reachy Mini's `speech` with no `tts`, its `people` with no detector or with detection off; a NAOqi robot's `microphone`, `camera` or `people` with the bridge's stream or perception off;
+- an activated capability written for another type of body than the activated one, the message naming both types;
+- an activated body capability its config cannot serve: the Reachy Mini's `speech` with no `tts`, its `people` with no detector or with detection off; a NAOqi robot's `microphone`, `camera` or `people` with the bridge's stream or perception off;
 - a `type` no installed body or capability type provides, the message naming the installed ones;
 - a body whose extra is not installed: a `reachy` body without the `reachy` extra, a `naoqi` body without the `naoqi` extra, the message naming it;
 - a block its owner rejects, with the owner's own message: an unknown `agent` key, a `daemon.spawn` on the `fake` backend, a `face_detection` enabled with no detector; `hearing` holding an `audio_source`, `speech` holding a `player`;

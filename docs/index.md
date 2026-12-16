@@ -32,6 +32,7 @@ Three ways in, then every page by what you want to do.
 | I want to… | Read |
 |---|---|
 | show the agent hand signs | [guides/hand-signs.md](guides/hand-signs.md) |
+| turn the agent's voice, hearing, hand signs or a robot's abilities on and off while it runs, or let the agent do it when asked | [guides/turning-capabilities-on-and-off.md](guides/turning-capabilities-on-and-off.md) |
 | dictate a longer passage | [guides/dictation.md](guides/dictation.md) |
 | see how long the agent takes to react, and where the time goes | [guides/latency.md](guides/latency.md) |
 | compare models on this app (planned, not built yet) | [guides/benchmarking.md](guides/benchmarking.md) |
