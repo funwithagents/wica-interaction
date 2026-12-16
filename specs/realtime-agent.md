@@ -310,12 +310,17 @@ The agent emits WICA's agent Events on the session's `Wica`, with WICA's records
 
 - **a reaction span** around each response, carrying its reaction id;
 - **a Command span** around each tool call and around each reply's call to the output Command, carrying its call id and name. The voice is called inside it, so the voice's spans nest under it and its `EffectStart` is found as today;
-- **a perception span** for the person's speech, the one this app already opens for its own inputs: backdated to the moment the server reported that **the person stopped speaking**, current while the transcript is written to `speech_input`, with one step, the server's transcription.
+- **a perception span** for the person's speech, the one this app already opens for its own inputs, current while the transcript is written to `speech_input`. It starts when **the person stopped speaking**: where the server places the end of their speech in the input audio (`audio_end_ms` of `input_audio_buffer.speech_stopped`), turned back into the time that audio was captured; else, from a server that does not say, the moment its message arrives. Its steps:
+  - **you speaking** (lane *You*, *work*): from `audio_start_ms` of `speech_started` to the end, as the server's voice detector placed them, its padding included;
+  - **waiting for end of turn** (*wait*): from the end of the speech to the server's message, the silence it waits before deciding the person has finished;
+  - **the server transcribing** (*work*): from that message to the transcript.
+  The first two need both positions and the microphone's clock; without them the span holds the transcription only.
+- **The microphone's clock** turns a position back into a time. The microphone sends one continuous stream (silence in place of what is heard while muted), so a position is an amount of audio sent. Each chunk is recorded with when its last sample was captured: when it was read, and, for chunks read in a burst, no sooner than the previous one's end plus its own length, since audio is never captured faster than it lasts. The last 20 000 chunks are kept.
 
 What follows:
 
 - **A reaction is one response of the server.** One the agent asked for has its triggers. One the server started by itself (audio replies) has the person's turn as its origin.
-- **The person's input ends when they stop speaking**, not when the transcript arrives: the measure then includes the server's time to transcribe, as the person lives it.
+- **The person's input ends when they stop speaking**, not when the transcript arrives nor when the server says it heard them stop: the measure then includes the server's wait for the end of the turn and its time to transcribe, as the person lives it. Measured on 16 December with a spoken question streamed in real time: OpenAI placed the end about 0.36 s after the voice ended and said so 0.14 s later; Hugging Face's hosted server placed it about 0.2 s after and said so 0.93 s later. Both put the start 0.3 to 0.5 s before the voice, their padding.
 - **The steps**: the server's transcription (inside the perception span); then one step from the request to the first text or audio, the server's thinking, work the app does not see inside; then the voice's own start.
 - **A reaction to a World event** (a hand sign) starts in the context its trigger carries, so it joins that input's perception span as with WICA's agent. To check when built: that the World hands the trigger over inside that context.
 - **The panels show** the event items and the person's transcripts on one side, the replies and the Commands on the other, and each request's instructions in the reaction history.
@@ -420,7 +425,7 @@ The hosted server is never the tier's target: its allocator limits sessions.
   - **Cost**: billed on the audio both ways, which makes a live job run on demand or nightly, not on every pull request.
 - **Reconnection.** A session that drops loses its history.
 - **The hosted server's limits**: one refusal was met after about 17 sessions in 15 minutes. The live tier stays off it except for a check.
-- **How late the server reports the end of speech.** The origin is the server's "speech stopped" message, which arrives after its own silence threshold: the measure starts that much late, by an amount the server's settings fix.
+- **Where the server places the end of speech.** Each server pads differently: the end it reports falls a little after the voice, by an amount its detector's settings fix (about 0.36 s on OpenAI, 0.2 s on the hosted server), so the measure starts that much late. Correcting it would need each server's padding, configured or measured.
 - **The fake server in the end-to-end tier hears by loudness.** In the tier's room the app's own voice comes back on the microphone; the test's config has to keep it from being heard as a turn (the echo canceller, or `mute_while_speaking`).
 
 ## As built

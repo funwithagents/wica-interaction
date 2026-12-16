@@ -47,7 +47,9 @@ from wica_interaction.agents.realtime.playback import (
     CutItem,
 )
 from wica_interaction.latency import (
+    ATTR_STEP_DETAIL,
     ATTR_STEP_KIND,
+    ATTR_STEP_LANE,
     ATTR_STEP_NAME,
     ATTR_TRIGGER,
     SPAN_PERCEPTION,
@@ -293,10 +295,19 @@ class RealtimeEngine:
         # end of their speech, ended once its transcript is written.
         self._hearing: trace.Span | None = None
         self._hearing_stopped_ns = 0
+        # When the audio at a position of the session's input was captured (the microphone's
+        # clock), and where the server last heard speech start in it.
+        self._audio_clock: Callable[[float], int | None] | None = None
+        self._speech_started_ms: float | None = None
         self._speech_context: otel_context.Context | None = None
         self._speech_trigger: TriggerTrace | None = None
 
     # --- Set-up ----------------------------------------------------------------------------------
+
+    def set_audio_clock(self, clock: Callable[[float], int | None] | None) -> None:
+        """How to turn a position in the input audio (``audio_start_ms``, ``audio_end_ms``) back
+        into the time it was captured: the microphone's clock."""
+        self._audio_clock = clock
 
     def set_persona(self, text: str) -> None:
         self.persona = text
@@ -556,10 +567,15 @@ class RealtimeEngine:
             self._first_content(event.get("response_id") or "")
             self._on_function_call(event)
         elif kind == "input_audio_buffer.speech_started":
+            start = event.get("audio_start_ms")
+            self._speech_started_ms = (
+                float(start) if isinstance(start, int | float) else None
+            )
             if self._settings.barge_in:
                 self._cut_speech(keep_response=None)
         elif kind == "input_audio_buffer.speech_stopped":
-            self._open_hearing()
+            end = event.get("audio_end_ms")
+            self._open_hearing(float(end) if isinstance(end, int | float) else None)
         elif kind in (
             "response.output_audio_transcript.delta",
             "response.audio_transcript.delta",
@@ -600,22 +616,81 @@ class RealtimeEngine:
 
     # --- The person's speech ---------------------------------------------------------------------
 
-    def _open_hearing(self) -> None:
-        """The server heard the person stop speaking: their input ends now (the latency view's
-        origin). A perception span opens, current while what was heard is written."""
+    def _open_hearing(self, audio_end_ms: float | None = None) -> None:
+        """The server heard the person stop speaking. A perception span opens, current while what
+        was heard is written, from the end of their speech (the latency view's origin): where the
+        server placed it in the input audio, turned back into the time it was captured, else the
+        moment the server said so. With both ends placed, the person speaking and the server's wait
+        for the end of their turn are its steps."""
         if self._hearing is not None:
             self._hearing.end()
-        self._hearing_stopped_ns = time.time_ns()
+        now = time.time_ns()
+        self._hearing_stopped_ns = now
+        clock = self._audio_clock
+        ended = (
+            clock(audio_end_ms)
+            if clock is not None and audio_end_ms is not None
+            else None
+        )
+        started = (
+            clock(self._speech_started_ms)
+            if clock is not None and self._speech_started_ms is not None
+            else None
+        )
+        self._speech_started_ms = None
+        origin = ended if ended is not None and ended <= now else now
         self._hearing = _tracer().start_span(
             SPAN_PERCEPTION,
             context=otel_context.Context(),
-            start_time=self._hearing_stopped_ns,
+            start_time=origin,
             attributes={ATTR_TRIGGER: "speech"},
         )
         self._speech_context = trace.set_span_in_context(
             self._hearing, otel_context.Context()
         )
         self._speech_trigger = None
+        if origin == now:
+            return
+        if started is not None and started < origin:
+            self._step(
+                "you speaking",
+                started,
+                origin,
+                "work",
+                lane="You",
+                detail="where the server's voice detector placed your speech, its padding included",
+            )
+        self._step(
+            "waiting for end of turn",
+            origin,
+            now,
+            "wait",
+            detail="the server's silence before it decided you had finished",
+        )
+
+    def _step(
+        self,
+        name: str,
+        start_ns: int,
+        end_ns: int,
+        kind: str,
+        *,
+        lane: str | None = None,
+        detail: str = "",
+    ) -> None:
+        """One step of the person's turn, under its perception span."""
+        assert self._hearing is not None
+        attributes: dict[str, str] = {ATTR_STEP_NAME: name, ATTR_STEP_KIND: kind}
+        if lane is not None:
+            attributes[ATTR_STEP_LANE] = lane
+        if detail:
+            attributes[ATTR_STEP_DETAIL] = detail
+        _tracer().start_span(
+            SPAN_STEP,
+            context=trace.set_span_in_context(self._hearing, otel_context.Context()),
+            start_time=start_ns,
+            attributes=attributes,
+        ).end(end_time=max(start_ns, end_ns))
 
     def _on_transcript(self, transcript: Any) -> None:
         if not isinstance(transcript, str) or not transcript.strip():

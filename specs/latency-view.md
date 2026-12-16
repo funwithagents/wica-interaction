@@ -196,13 +196,15 @@ The recognizer opens its own span. For what this app perceives itself, it opens 
 |---|---|---|
 | Tracer | `wica_interaction` | every span this app opens |
 | Span | `wica_interaction.perception` | one delivered perception, from its origin to the end of its World write. Always a root span, whatever is current |
-| Attribute | `wica_interaction.trigger` | the trigger kind: `hand sign`, `person event` |
+| Attribute | `wica_interaction.trigger` | the trigger kind: `hand sign`, `person event`, `speech` (the realtime agent's) |
 | Span | `wica_interaction.step` | one step of the head, a child of the perception span, with explicit start and end times |
 | Attribute | `wica_interaction.step.name`, `wica_interaction.step.kind` | the step's name; its kind |
+| Attribute | `wica_interaction.step.lane`, `wica_interaction.step.detail` | optional: the step's lane, else the perception's own (`Hearing` for `speech`, `Seeing` otherwise); a line saying how it was measured, shown on hover |
 
 - The producer opens it when it delivers, **backdated to the origin**, current during the World write, so the reaction descends from it.
 - **Hand signs.** `HoldFilter` keeps with a candidate the `FrameStamp` of its first observation: the frame's `ts`, the result's `StageTiming`s, and when the watcher read it ([gesture-input.md](gesture-input.md)). When the hold elapses on a sign, `GestureInput` opens the span with, per stage, **waiting for \<stage\>** (*wait*, the stage's pacing) and the stage's work (`hand detection`, `classification`; another stage under its own name), then **read by the app** (*work*, the watcher reading the result) and **holding the sign** (*wait*, to the delivery). A stage's start a few microseconds before the previous stamp is the clock's resolution, floored at it. A release (`None`) wakes nobody and opens no span.
 - **The robot's people.** `PeopleInput` opens it around each `person_event` write ([reachy-embodiment.md](reachy-embodiment.md)).
+- **The realtime agent's hearing.** The agent opens it for each turn the server heard, from the end of the speech as the server placed it, with *you speaking*, *waiting for end of turn* and *the server transcribing* ([realtime-agent.md](realtime-agent.md), "What the page shows").
 - **Continuous work gets no span.** Frames, detections and stage results are stamps on values, read when a perception is delivered.
 
 **Clocks.** Every stamp in a record is wall-clock UTC, the clock of WICA's records and of OpenTelemetry. `vision-modules` and the bridge stamp on `time.perf_counter()`; `wall_clock_ns` converts such a stamp by reading `time.perf_counter()` and the wall clock together, and the people input uses the bridge's own `tracing.wall_clock`. The hold filter's logic stays on `time.monotonic()`: it answers "has enough time passed?", not "when did this happen?".

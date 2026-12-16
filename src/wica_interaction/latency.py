@@ -62,6 +62,10 @@ SPAN_STEP = "wica_interaction.step"
 ATTR_TRIGGER = "wica_interaction.trigger"
 ATTR_STEP_NAME = "wica_interaction.step.name"
 ATTR_STEP_KIND = "wica_interaction.step.kind"
+# Optional on a step: its lane (else the perception's own: Hearing for speech, Seeing otherwise),
+# and a line saying how it was measured.
+ATTR_STEP_LANE = "wica_interaction.step.lane"
+ATTR_STEP_DETAIL = "wica_interaction.step.detail"
 
 # Adds an exporter on top of the in-process collection: `console` or `otlp`.
 TRACES_ENV = "WICA_INTERACTION_TRACES"
@@ -722,13 +726,15 @@ class LatencyCollector:
         if head is not None:
             kind = str(head.attr(ATTR_TRIGGER) or "perception")
             origin = _dt(head.start_ns)
+            own: Lane = "Hearing" if kind == "speech" else "Seeing"
             steps = [
                 Step(
                     name=str(child.attr(ATTR_STEP_NAME) or "step"),
-                    lane="Seeing",
+                    lane=_lane(child.attr(ATTR_STEP_LANE), own),
                     started_at=_dt(child.start_ns),
                     ended_at=_dt(child.end_ns or child.start_ns),
                     kind=_kind(child.attr(ATTR_STEP_KIND)),
+                    detail=str(child.attr(ATTR_STEP_DETAIL) or ""),
                 )
                 for child in sorted(
                     (self._spans[c] for c in head.children if c in self._spans),
@@ -738,7 +744,7 @@ class LatencyCollector:
             ]
             last = steps[-1].ended_at if steps and steps[-1].ended_at else origin
             steps.append(
-                Step("handed to the agent", "Seeing", last, max(last, written), "work")
+                Step("handed to the agent", own, last, max(last, written), "work")
             )
             return kind, origin, True, steps, None
         kind = _KIND_OF_KEY.get(trigger.key)
@@ -1109,6 +1115,10 @@ class LatencyCollector:
 def _trim(items: OrderedDict[Any, Any], size: int) -> None:
     while len(items) > size:
         items.popitem(last=False)
+
+
+def _lane(value: Any, default: Lane) -> Lane:
+    return value if value in LANES else default
 
 
 def _kind(value: Any) -> StepKind:

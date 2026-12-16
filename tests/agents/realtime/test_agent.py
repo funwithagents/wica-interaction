@@ -226,10 +226,21 @@ def test_the_latency_view_reads_a_reply_to_speech_from_the_agents_spans() -> Non
 
             asyncio.run_coroutine_threadsafe(recorded(), session.loop).result(10)
             (record,) = collector.snapshot().records
-            # The person's speech is the origin: measured from when they stopped speaking.
+            # The person's speech is the origin: where the server placed its end in the audio sent,
+            # turned back into when that audio was captured.
             assert record.trigger == "speech" and record.origin_measured
             assert record.effect_command == "say"
-            assert next(s.name for s in record.steps) == "the server transcribing"
+            head = {s.name: s for s in record.steps}
+            speaking = head["you speaking"]
+            waiting = head["waiting for end of turn"]
+            assert (speaking.lane, speaking.kind) == ("You", "work")
+            assert (waiting.lane, waiting.kind) == ("Hearing", "wait")
+            # The tone lasted 0.3 s; the speech ends at the origin, where the wait begins.
+            assert speaking.ended_at == record.origin_at == waiting.started_at
+            assert speaking.ended_at is not None
+            spoke = (speaking.ended_at - speaking.started_at).total_seconds()
+            assert spoke == pytest.approx(0.3, abs=0.02)
+            assert head["the server transcribing"].lane == "Hearing"
         finally:
             session.close()
     finally:

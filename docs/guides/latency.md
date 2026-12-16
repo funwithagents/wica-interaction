@@ -55,6 +55,7 @@ In the waterfall each row reads `<lane> · <step> · <detail>`:
 | Hearing · waiting for end of turn | the wait after your last word until something decided you had finished: `silence 300 ms` (the voice detector, `min_silence_duration_ms`), or `the recognizer's end of turn` (Deepgram Flux decides on its own, often sooner) |
 | Hearing · final transcript | producing the final transcript once the end of turn is decided. About zero when the recognizer decided, since its decision and its final arrive together; the whole transcription with a batch recognizer, which waits for the end of turn to start |
 | Hearing · handed to the agent | the transcript written to the agent's World |
+| With the realtime agent | the server hears for the agent: *you speaking* and *waiting for end of turn* are where the server placed your speech in the audio it was sent, its padding included, then *the server transcribing* until its transcript. A server that does not say where speech started and stopped shows only the transcription, measured from its message |
 | Agent · waiting for the reaction before | the agent was still answering something else when this arrived; it answers it right after |
 | Agent · gathering inputs | the agent waits 200 ms for anything arriving with it, a sign shown as you finish a sentence |
 | Agent · building the prompt, model: first token, model: first words to say | the agent's prompt, then the model: its first token, then the first words it wrote inside `<say>` |
