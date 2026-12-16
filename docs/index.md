@@ -7,6 +7,7 @@ The documentation of WICA Interaction, by what you want to do. The [README](../R
 | I want to… | Read |
 |---|---|
 | run the app for the first time | [getting-started.md](getting-started.md): install, a template, the keys, the computer app, then the robot in the simulator and on a Reachy Mini |
+| understand how the agent, the bodies, the devices and the capabilities fit together | [architecture.md](architecture.md): the pieces in diagrams, the three bodies side by side, the two agent types, the path from the config file to one reaction |
 | install only what I run, or know what my platform supports | [reference/install.md](reference/install.md): the install recipes, every extra, the platforms, the system packages, the first-run downloads |
 | understand or change a field of the config file | [reference/configuration.md](reference/configuration.md): the whole file section by section, the templates, what a loader rejects |
 | choose the LLM, the speech recognizer or the voice | [reference/configuration.md](reference/configuration.md): each section names its providers and links to the engine's own pages |
