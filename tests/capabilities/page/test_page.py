@@ -23,26 +23,29 @@ from wica_interaction.capabilities.page.capability import (
 )
 
 
-def test_with_another_output_the_page_adds_only_typed_text() -> None:
-    page = PageCapability(has_output=True)
-    assert page.output is None
+def test_without_a_fallback_the_page_adds_only_typed_text() -> None:
+    page = PageCapability(fallback=False)
+    assert page.output is None and page.fallback is None
+    assert page.pinned
     assert page.instructions == TYPED_TEXT_SECTION
     (entry,) = page.entries
     assert entry.key == TYPED_INPUT
     assert entry.triggers_llm_call and entry.ttl == TYPED_INPUT_TTL
 
 
-def test_without_another_output_the_page_is_the_voice_and_says_its_replies_are_read() -> (
-    None
-):
-    page = PageCapability(has_output=False)
-    voice = page.output
-    assert voice is not None
+def test_the_pages_fallback_is_a_text_voice_that_says_its_replies_are_read() -> None:
+    page = PageCapability()
+    assert (
+        page.output is None
+    )  # only a fallback: the session uses it while no voice is on
+    assert page.fallback is not None
+    voice = page.fallback.output
     assert voice.__name__ == "say"  # the tag the persona teaches
     assert output_signature(voice).streams
     doc = voice.__doc__ or ""
     assert "text" in doc and "spoken aloud to the user" not in doc  # read, not heard
-    assert TEXT_ONLY_SECTION in page.instructions
+    assert page.fallback.instructions == TEXT_ONLY_SECTION
+    assert page.instructions == TYPED_TEXT_SECTION
     assert "<say>" not in TEXT_ONLY_SECTION and "tag" not in TEXT_ONLY_SECTION
     assert (
         asyncio.run(asyncio.wait_for(voice(utterance("hello", " there")), 2.0)) == "OK"
@@ -53,13 +56,14 @@ def test_without_another_output_the_page_is_the_voice_and_says_its_replies_are_r
 def test_the_text_only_say_answers_an_empty_tag_with_an_error(
     pieces: tuple[str, ...],
 ) -> None:
-    voice = PageCapability(has_output=False).output
-    assert voice is not None
+    fallback = PageCapability().fallback
+    assert fallback is not None
+    voice = fallback.output
     assert asyncio.run(asyncio.wait_for(voice(utterance(*pieces)), 2.0)) == EMPTY_TEXT
 
 
 def test_a_typed_line_renders_as_typed_and_none_renders_nothing() -> None:
-    (entry,) = PageCapability(has_output=True).entries
+    (entry,) = PageCapability().entries
     (part,) = entry.serialize_fn("hello", None)
     assert isinstance(part, TextPart) and part.text == 'Someone typed: "hello"'
     assert entry.serialize_fn(None, "hello") == []

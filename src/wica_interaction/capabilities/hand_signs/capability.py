@@ -150,6 +150,7 @@ class HandSignsCapability(Capability):
     end here. ``gesture`` is the ``GestureInput`` (its status, the last sign of each hand)."""
 
     type_name = "hand_signs"
+    description = "See the hand signs a camera detects (stop, like, ok, counts…)"
     needs: ClassVar[Mapping[str, type[Device]]] = {"camera": CameraDevice}
 
     def __init__(
@@ -195,7 +196,6 @@ class HandSignsCapability(Capability):
         )
         super().__init__(
             name,
-            "See the hand signs a camera detects (stop, like, ok, counts…)",
             entries=entries,
             instructions=hand_signs_prompt_section(),
             producer=producer,

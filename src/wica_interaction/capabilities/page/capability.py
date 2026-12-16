@@ -5,9 +5,10 @@ app always and is never listed in the config; another app with a page of its own
 
 - **Typed text**: the typed-text box writes ``typed_input``, the page's own one-shot input, so a
   typed line is never told to the model as heard.
-- **The fallback output**: when no activated capability carries an output Command (no ``speech``),
-  a ``say`` that plays nothing, so the model still has a way to address the person (WICA teaches
-  it) and the replies are read on the page, whatever the body.
+- **The fallback output**: a ``say`` that plays nothing, which the session makes the output
+  Command while no activated capability carries one (no ``speech``), so the model still has a way
+  to address the person (WICA teaches it) and the replies are read on the page, whatever the body
+  (specs/activation.md, "The fallback output").
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from typing import Any
 
 from wica import Content, OutputStream, TextPart
 
-from wica_interaction.capability import Capability, Deliver, InputEntry
+from wica_interaction.capability import Capability, Deliver, Fallback, InputEntry
 
 TYPED_INPUT = "typed_input"
 
@@ -92,13 +93,14 @@ class PageCapability(Capability):
     """Typed text from a page, and the replies shown there. ``typed`` is the producer the page's
     text box writes through (``submit``)."""
 
-    def __init__(self, *, has_output: bool, name: str = "page") -> None:
-        """With *has_output* false (no other capability carries an output Command), it carries the
-        text-only ``say`` and the section telling the model its replies are read."""
+    pinned = True
+
+    def __init__(self, *, fallback: bool = True, name: str = "page") -> None:
+        """With *fallback* (the default), it carries the text-only ``say`` as its fallback, with
+        the section telling the model its replies are read: the session uses it while no activated
+        capability has a voice. Without, it gives typed text only (an external agent that plays its
+        replies itself)."""
         self.typed = TypedText()
-        instructions = TYPED_TEXT_SECTION
-        if not has_output:
-            instructions += "\n\n" + TEXT_ONLY_SECTION
         super().__init__(
             name,
             "Typed text from the page, and the replies shown there",
@@ -112,9 +114,9 @@ class PageCapability(Capability):
                     display_fn=lambda value: f'⌨️ "{value}"',
                 ),
             ),
-            output=None if has_output else TextVoice().say,
-            instructions=instructions,
+            instructions=TYPED_TEXT_SECTION,
             producer=self.typed,
+            fallback=Fallback(TextVoice().say, TEXT_ONLY_SECTION) if fallback else None,
         )
 
     def submit(self, text: str) -> None:

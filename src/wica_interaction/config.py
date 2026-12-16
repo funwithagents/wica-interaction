@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from wica.config import WicaConfig
@@ -109,6 +109,11 @@ class WicaInteractionConfig:
     set_aside: tuple[str, ...] = ()
     # The external agent the file names (``None``: WICA's own, configured by ``wica.agent``).
     agent: AgentDefinition | None = None
+    # The definitions not activated that can run in this file, in the file's order: held ready
+    # (specs/activation.md, "The config").
+    ready: Sequence[CapabilityDefinition] = ()
+    # The definitions that cannot run in this file, by name, with why.
+    unavailable: Mapping[str, str] = field(default_factory=dict)
 
     def embodiment(self) -> Embodiment:
         """The body this config describes, constructed through its class (no I/O: whoever runs

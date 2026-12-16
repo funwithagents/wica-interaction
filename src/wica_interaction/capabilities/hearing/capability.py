@@ -115,6 +115,7 @@ class HearingCapability(Capability):
 
     type_name = "hearing"
     needs: ClassVar[Mapping[str, type[Device]]] = {"microphone": MicrophoneDevice}
+    description = "Hear what people say, and take a longer dictated passage on request"
 
     def __init__(
         self,
@@ -160,7 +161,6 @@ class HearingCapability(Capability):
         self.mic: MutableMic = wrapper
         super().__init__(
             name,
-            "Hear what people say, and take a longer dictated passage on request",
             entries=(
                 InputEntry(
                     key=SPEECH_INPUT,
@@ -175,6 +175,12 @@ class HearingCapability(Capability):
             instructions=DICTATION_SECTION,
             producer=producer,
         )
+
+    def refuses_deactivation(self) -> str | None:
+        """While a dictation runs: turning hearing off would lose the passage."""
+        if self.bridge.status().get("dictating"):
+            return "a dictation is in progress; stop it first"
+        return None
 
     @classmethod
     def parse(

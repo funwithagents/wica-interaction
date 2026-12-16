@@ -83,7 +83,7 @@ def test_a_session_built_in_code_answers_what_it_hears(session: Session) -> None
             engine_factory=asr_factory(engine),
         )
     )
-    assert session.add(PageCapability(has_output=session.output is not None))
+    assert session.add(PageCapability())
     assert session.missing == []
     hearing = session.find(HearingCapability)
     assert hearing is not None and hearing.bridge is not None
@@ -156,7 +156,7 @@ def test_a_command_name_taken_refuses_that_capability_and_undoes_it(
     assert "Never seen" not in agent_of(wica).system_prompt
     assert [a.capability.name for a in session.capabilities] == ["speech", "actions"]
 
-    page = PageCapability(has_output=True)
+    page = PageCapability()
     assert session.add(page)
     session.start()
     typed = session.find(PageCapability)
@@ -189,7 +189,7 @@ def test_a_second_output_is_refused_and_the_rest_added(session: Session) -> None
     )
     assert session.output == body.say
     assert session.missing == [
-        "loud: a second output; 'speech' is the voice, 'loud''s output is not used"
+        "loud: a second output; 'fake.speech' is the voice, 'loud''s output is not used"
     ]
     assert session.wica is not None
     assert "loud" in session.wica.prompt_sections
@@ -201,7 +201,7 @@ def test_without_an_agent_a_capability_is_held_and_nothing_runs() -> None:
         body = FakeEmbodiment()
         assert session.enter(body)
         producer = ScriptedInput()
-        typed_page = PageCapability(has_output=False)
+        typed_page = PageCapability()
         assert session.add(
             Capability(
                 "senses", "Perceive", entries=producer.entries, producer=producer
@@ -225,7 +225,7 @@ def test_a_capability_added_to_a_running_session_reaches_the_next_step(
     of the next step. (The scripted model checks its script against the tools bound at its first
     call, so the late Command is checked registered rather than called.)"""
     _with_body(session, [{"text": "<noop/>"}, {"text": "<noop/>"}])
-    assert session.add(PageCapability(has_output=True))
+    assert session.add(PageCapability())
     wica = session.wica
     assert wica is not None
     prompts: list[str] = []

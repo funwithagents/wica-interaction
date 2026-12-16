@@ -121,12 +121,11 @@ def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSy
     tracing = install_tracing(latency)
     session = Session.from_config(config, embodiment=embodiment, latency=latency)
     session.missing.extend(tracing)
-    # The page gives its text-only output Command when no capability gives one: not when an external
-    # agent plays its replies itself (specs/realtime-agent.md, "The reply mode").
+    # The page's text-only output Command is the fallback while no capability has a voice: not when
+    # an external agent plays its replies itself (specs/realtime-agent.md, "The reply mode").
     agent = session.external_agent
     page = PageCapability(
-        has_output=session.output is not None
-        or (agent is not None and agent.current_reply_mode == "audio")
+        fallback=not (agent is not None and agent.current_reply_mode == "audio")
     )
     session.add(page, section="page")
 

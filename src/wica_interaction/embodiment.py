@@ -95,6 +95,8 @@ class Embodiment:
     # Its catalogue: the capabilities it can provide, and which of them need another.
     provides: ClassVar[Sequence[str]] = ()
     requires: ClassVar[Mapping[str, Sequence[str]]] = {}
+    # One line per capability of its catalogue: what it gives, listed without building.
+    describes: ClassVar[Mapping[str, str]] = {}
 
     def __init__(self, display_name: str) -> None:
         # "computer", "Reachy Mini": the page title, and the banner line when `enter` raises.
@@ -104,6 +106,9 @@ class Embodiment:
         self._devices: dict[str, Device] = {}
         # The capabilities bound to it, in the order added: its own and anyone else's.
         self._capabilities: list[Capability] = []
+        # What of its catalogue it did not build, and why: read after `enter()`
+        # (specs/activation.md, "The body's catalogue").
+        self.unavailable: dict[str, str] = {}
         self._entered = False
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -214,6 +219,15 @@ class Embodiment:
                 f"{self.display_name} is a {self.type_name or type(self).__name__}"
             )
         self._capabilities.append(capability)
+
+    def remove_capability(self, name: str) -> Capability:
+        """Stop holding the capability *name*, and return it (``KeyError`` for one it does not
+        hold). Taking it off the agent is the session's ``remove``, done first."""
+        for held in self._capabilities:
+            if held.name == name:
+                self._capabilities.remove(held)
+                return held
+        raise KeyError(name)
 
     def capabilities(self) -> Sequence[Capability]:
         """What the body holds for the agent, in the order added: what it provides itself (its
