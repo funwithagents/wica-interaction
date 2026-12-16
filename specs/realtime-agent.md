@@ -427,6 +427,6 @@ The hosted server is never the tier's target: its allocator limits sessions.
 Built on 16 December by `plans/202612152307_realtime-agent.md`.
 
 - **The session's audio rate** is the protocol's 24 kHz by default; the templates for Hugging Face's server set its native 16 kHz, the rate that server was run at. That it also works at 24 kHz was seen accepted by the prototype, not run through.
-- **The fast tier** runs the engine, the agent in a real session over a real websocket to the fake server (both voice modes), the latency view's record of a reply to speech, the resampler, the judge's client, the hosted allocation and the fake server itself.
-- **The computer's end-to-end tests** (both voice modes, on the fake server) were run on a Mac, with one BlackHole cable as both microphone and speaker and the room's echo off, since one cable would feed itself back. The robots' run in CI.
-- **Not run yet**: a local speech-to-speech server with a real model, the interrupt judge on one, and either voice mode with a real microphone and speaker.
+- **The fast tier** runs the engine, the agent in a real session over a real websocket to the fake server (both reply modes), the latency view's record of a reply to speech, the resampler, the judge's client, the hosted allocation and the fake server itself.
+- **The computer's end-to-end tests** (both reply modes, on the fake server) were run on a Mac, with one BlackHole cable as both microphone and speaker and the room's echo off, since one cable would feed itself back. The robots' run in CI.
+- **Not run yet**: a local speech-to-speech server with a real model, the interrupt judge on one, and either reply mode with a real microphone and speaker.
