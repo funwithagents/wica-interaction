@@ -2,12 +2,14 @@
 
 WICA Interaction is made of four kinds of elements. This page names them and shows how they connect. Each has a page of its own, with one diagram and its examples.
 
+WICA Interaction itself is the part that assembles. It runs any embodiment, device, capability or agent that an installed package declares, from one config file. The ones in this repository are the reference ones: what the project is developed and tested with, and examples to copy. They are planned to move to packages of their own.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/overview-dark.png">
   <img src="diagrams/overview.png" alt="A person, an embodiment with its devices, the capabilities built over them, and the agent: the microphone feeds hearing, which writes what was said into the World; the camera feeds hand signs; the agent's say Command goes through speech to the speaker; a robot adds its own capabilities.">
 </picture>
 
-| Element | What it is | The ones that exist | Its page |
+| Element | What it is | Shipped here | Its page |
 |---|---|---|---|
 | **Agent** | What decides. It reads the World, the state of what is happening now, and acts by calling Commands. One per run | WICA's own, on any language model; `realtime`, a speech-to-speech session | [agents](architecture/agents.md) |
 | **Embodiment** | The agent's body: where it lives. It holds the devices and brings the capabilities only it can provide. One per run | `computer`, `reachy` (a Reachy Mini), `naoqi` (a Nao or a Pepper) | [embodiments](architecture/embodiments.md) |

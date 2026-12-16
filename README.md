@@ -2,27 +2,31 @@
 
 **Talk to an AI agent, and it talks back, sees you, and moves when its body can.** One command runs the same agent on your computer, in a Reachy Mini, or in a Nao or a Pepper. It is built on the [WICA](https://github.com/funwithagents/wica-framework) agentic framework.
 
+Those bodies, and what the agent can do in them, are plug-ins: wica-interaction runs any embodiment and any capability you install or write, and ships a first set to start from.
+
 https://github.com/user-attachments/assets/a8a545ef-6e8d-4e8c-93e6-c19f0771d48c
 
 ## How it works
 
-Four kinds of elements, and one config file that says which ones run.
+Four kinds of elements, and one config file that says which ones run. The examples in the diagram are the ones this repository ships; yours plug in the same way.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.png">
   <img src="docs/diagrams/overview.png" alt="A person, an embodiment with its devices, the capabilities built over them, and the agent: the microphone feeds hearing, which writes what was said into the World; the camera feeds hand signs; the agent's say Command goes through speech to the speaker; a robot adds its own capabilities.">
 </picture>
 
-| Element | What it does | What exists |
+| Element | What it does | Shipped here |
 |---|---|---|
 | **Agent** | Decides. It reads the **World** (the state of what is happening now) and acts by calling **Commands**. A change in the World wakes it: nobody has to prompt it | WICA's own, on any language model. Or `realtime`, one speech-to-speech session |
 | **Embodiment** | The agent's body: where it lives. It holds the devices and adds what only it can do | `computer`, `reachy` (a Reachy Mini), `naoqi` (a Nao or a Pepper) |
 | **Device** | One piece of hardware of the embodiment | `microphone`, `camera`, `speaker` |
-| **Capability** | One thing the agent can perceive or do, as one package: World entries that can wake the agent, Commands, and the instructions to use them | `hearing`, `speech`, `hand_signs` in every embodiment. `robot_control`, `people`, `tracking`, `touch` on the robots. Yours |
+| **Capability** | One thing the agent can perceive or do, as one package: World entries that can wake the agent, Commands, and the instructions to use them | `hearing`, `speech`, `hand_signs` in every embodiment. `robot_control`, `people`, `tracking`, `touch` on the robots |
 
 A capability is built over a device, not over an embodiment. So the same hearing, voice and hand signs run on a laptop and in a robot, and each robot adds what only it can do.
 
 Each element has its page, with a diagram and examples: [docs/architecture.md](docs/architecture.md).
+
+WICA Interaction itself is the part that assembles. It runs any embodiment, device, capability or agent that an installed package declares, from one config file. The ones in this repository are the reference ones: what the project is developed and tested with, and examples to copy. They are planned to move to packages of their own.
 
 ## Try it
 
@@ -63,68 +67,112 @@ Everything is one config file. Each change below is an edit of that file, not of
 | turn hand signs, the voice or the robot's moves off | remove one name from `activated` | [what runs](docs/reference/configuration.md#activated-what-runs) |
 | change who the agent is | edit a Markdown file | [personas](docs/guides/personas.md) |
 
-## Add your own capability
+## Make it yours
 
-A capability is more than a tool the model calls. It can also perceive, and wake the agent when something happens. This timer has all three parts: a Command, a World entry that wakes the agent, and the instructions to use them.
+Everything shipped here is written against the same four base classes you would use: `Capability`, `Embodiment`, `Device`, `ExternalAgent`.
+
+### A capability
+
+A capability is more than a tool the model calls: it can also perceive, and wake the agent when something happens. This front door has all three parts: an entry for the bell, a Command for the lock, and the instructions that tie them.
 
 ```python
-import asyncio
+from wica import TextPart
 
 from wica_interaction import Capability, InputEntry, Session, WicaInteractionConfig
 
 
-class Timer(Capability):
-    def __init__(self) -> None:
-        super().__init__(
-            "timer",
-            "A timer the agent starts, and that wakes it when it rings",
-            # What the agent perceives: an entry that wakes it when it changes.
-            entries=[
-                InputEntry(
-                    "timer_event", str, lambda value, _: value, triggers_llm_call=True
-                )
-            ],
-            # What the agent can do.
-            commands=[self.start_timer],
-            # How to use both: a section of its prompt.
-            instructions="## Timer\n\nCall `start_timer` when asked. When `timer_event` says one rang, tell the person.",
-            producer=self,
+def open_door() -> str:
+    """Unlock the front door."""
+    return "The door is open."
+
+
+doorbell = Capability(
+    "doorbell",
+    "The front door: its bell and its lock",
+    # What the agent perceives: an entry that wakes it when it changes.
+    entries=[
+        InputEntry(
+            "door_event",
+            str,
+            lambda value, _: [TextPart(value)] if value else [],
+            triggers_llm_call=True,
         )
-
-    async def start(self, deliver) -> None:
-        self.ring = deliver  # how the capability writes its own entries
-
-    async def stop(self) -> None: ...
-
-    async def start_timer(self, seconds: int, label: str) -> str:
-        """Start a timer that rings after a number of seconds."""
-        loop = asyncio.get_running_loop()
-        loop.call_later(seconds, self.ring, "timer_event", f"The {label} timer rang.")
-        return f"Started: {label}, {seconds} seconds."
-
+    ],
+    # What the agent can do.
+    commands=[open_door],
+    # How to use both: a section of its prompt.
+    instructions="## The front door\n\nWhen `door_event` says someone rang, tell the person and ask whether to open. Call `open_door` only when they say yes.",
+)
 
 config = WicaInteractionConfig.from_json_file("examples/configs/computer.json")
 session = Session.from_config(config)  # the embodiment, hearing, the voice, hand signs
-session.add(Timer())
+session.add(doorbell)
 session.start()
-input("Say: set a timer for ten seconds, for my tea. Press Enter to quit.\n")
+while input("Enter rings the doorbell, q quits: ") != "q":
+    session.wica.world.update("door_event", "Someone is ringing the doorbell.")
 session.close()
 ```
 
-Ask for the timer and the agent confirms. Ten seconds later it speaks first, with nobody asking: the entry changed, and that woke it. `hearing` works the same way (the entry is what you said), and so does a robot's `people` (the entry is who just arrived).
+Press Enter. The agent speaks first: someone is at the door, should it open? Answer aloud: it opens only on a yes. The bell and your voice come from two capabilities that never heard of each other; the agent ties them through the World.
 
-The same way, you can write a capability for one robot, a device, an embodiment or an agent of your own, and have a config name it ([docs/guides/library.md](docs/guides/library.md)).
+More: [a capability of your own](docs/guides/extending/capability.md), over a device, for one robot, or named by a config.
 
-## What is in the box
+### An embodiment
 
-| | |
-|---|---|
-| **Embodiments** | The computer (microphone, speakers, webcam). The Reachy Mini, real or simulated. A Nao or a Pepper, real or simulated |
-| **Capabilities, in every embodiment** | `hearing`: live speech recognition, with dictation. `speech`: a voice, hosted or local. `hand_signs`: stop, like, ok, counts, from the camera |
-| **Capabilities of the robots** | Emotions, postures, dances and motors. The people in front of the robot, and whom its head follows. A touch on a Nao's or a Pepper's head |
-| **Agents** | WICA's own, on any model: Anthropic, OpenAI, Gemini, Mistral, the Hugging Face Hub, or a local server. Or a realtime speech-to-speech session |
-| **A page to watch it work** | The conversation with every action live, the camera, what the agent sees and reads, and how long each reaction took and where the time went ([latency](docs/guides/latency.md)) |
-| **Robust start** | A missing key, extra or robot is one line on the page, and what still works keeps working ([troubleshooting](docs/guides/troubleshooting.md)) |
+An embodiment holds devices and connects the hardware. A capability built over one of its devices then runs in it.
+
+```python
+class DoorEmbodiment(Embodiment):
+    def __init__(self) -> None:
+        super().__init__("front door")
+        self.add_device("bell", ButtonDevice())  # a kind of device of your own
+        self.add_device(
+            "microphone", IntercomMicrophone()
+        )  # a MicrophoneDevice: `hearing` runs over it
+
+    async def connect(self) -> None: ...  # start your hardware
+```
+
+More: [an embodiment of your own](docs/guides/extending/embodiment.md), with the whole example and its devices.
+
+### An agent, a package
+
+- **An agent that is not WICA's own**, such as a speech-to-speech session: [an agent of your own](docs/guides/extending/agent.md).
+- **A package that a config can name**: declare your classes as entry points, and a config file says `"type": "yours"` ([the registry](docs/guides/library.md#the-registry-your-types-in-a-config)).
+
+## What ships here
+
+The reference elements, all usable as they are.
+
+**Embodiments**
+
+- `computer`: this machine's microphone, speakers and webcam
+- `reachy`: a Reachy Mini, real or simulated
+- `naoqi`: a Nao or a Pepper, real or simulated
+
+**Capabilities, in any embodiment that has the device**
+
+- `hearing` (a microphone): live speech recognition, with dictation
+- `speech` (a speaker): a voice, hosted or local
+- `hand_signs` (a camera): stop, like, ok, counts
+
+**Capabilities of the robots**
+
+- `robot_control`: emotions, postures, dances and motors
+- `people`: who is in front of the robot
+- `tracking`: whom its head follows
+- `touch`: a touch on a Nao's or a Pepper's head
+- `speech`: the robot's own voice
+
+**Agents**
+
+- WICA's own, on any model: Anthropic, OpenAI, Gemini, Mistral, the Hugging Face Hub, or a local server
+- `realtime`: one session on a speech-to-speech server
+
+**The app**
+
+- A page to watch it work: the conversation with every action live, the camera, what the agent sees and reads, and how long each reaction took and where the time went ([latency](docs/guides/latency.md))
+- A robust start: a missing key, extra or robot is one line on the page, and what still works keeps working ([troubleshooting](docs/guides/troubleshooting.md))
 
 ## Documentation
 
@@ -136,6 +184,7 @@ The same way, you can write a capability for one robot, a device, an embodiment 
 | [docs/reference/configuration.md](docs/reference/configuration.md) | The config file, section by section |
 | [docs/reference/install.md](docs/reference/install.md) | Installing only what you run: every extra, the platforms |
 | [docs/guides/library.md](docs/guides/library.md) | Building your own program on the embodiments and the capabilities |
+| [docs/guides/extending/](docs/guides/extending/capability.md) | Your own [capability](docs/guides/extending/capability.md), [embodiment](docs/guides/extending/embodiment.md) or [agent](docs/guides/extending/agent.md) |
 
 ## Project status
 

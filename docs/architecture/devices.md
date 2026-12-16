@@ -4,7 +4,9 @@ A device is one piece of hardware of the embodiment that a capability reads or d
 
 [Back to the four elements](../architecture.md).
 
-## The three kinds
+## The three kinds shipped here
+
+A kind is a class, and a slot is a name: an embodiment of yours can add both. These three are what the shipped capabilities ask for.
 
 | Slot | Kind | What it gives | Used by |
 |---|---|---|---|
@@ -43,4 +45,4 @@ A slot that is not listed is not opened, and nothing can use it ([reference](../
 
 ## A device of your own
 
-A new kind is a subclass of `Device`; an embodiment of yours puts it in a slot, and a capability of yours asks for it ([the library guide](../guides/library.md#your-own-hardware)).
+A new kind is a subclass of `Device`; an embodiment of yours puts it in a slot, and a capability of yours asks for it ([an embodiment of your own](../guides/extending/embodiment.md#a-kind-of-device-of-your-own)).

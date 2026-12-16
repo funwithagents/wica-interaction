@@ -23,7 +23,9 @@ Behind them, a **producer** runs while the agent runs and writes the entries: th
 
 Every part is optional. A capability with only a Command is valid, and so is one with only instructions. A capability that is not activated brings no entry, no Command and no line of the prompt ([what the agent has](../reference/agent.md)).
 
-## The capabilities that exist
+## The capabilities shipped here
+
+A capability is a class any package can provide. These are the reference ones.
 
 | Capability | What the agent gets | Needs | Runs in |
 |---|---|---|---|
@@ -61,6 +63,6 @@ A definition is a `type` and that capability's own `config`. It runs only when `
 
 ## A capability of your own
 
-- **A few lines of Python** make one with an entry that wakes the agent, a Command and its instructions: the README's [timer example](../../README.md#add-your-own-capability).
-- **Written for one embodiment**, it reads the robot through its bridge and is held by the body next to the body's own, without changing the robot's code ([the library guide](../guides/library.md#a-capability-for-one-body)).
+- **A few lines of Python** make one with an entry that wakes the agent, a Command and its instructions: [a capability of your own](../guides/extending/capability.md).
+- **Written for one embodiment**, it reads the robot through its bridge and is held by the body next to the body's own, without changing the robot's code ([written for one embodiment](../guides/extending/capability.md#written-for-one-embodiment)).
 - **Named by a config**, it declares a `type_name` and an entry point ([the library guide](../guides/library.md#the-registry-your-types-in-a-config)).

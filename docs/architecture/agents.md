@@ -46,4 +46,4 @@ The settings, the servers and the templates are in [the realtime agent's guide](
 
 `realtime` is an **external agent**: an agent that is not WICA's own, named in the config by its `type`. An external agent declares which devices it needs and which capability types it stands for, and the config is checked against that: a file that activates `hearing` next to the realtime agent is refused, since the agent hears for itself.
 
-An agent of your own is a subclass of `ExternalAgent` ([the library guide](../guides/library.md#an-agent-of-your-own)).
+An agent of your own is a subclass of `ExternalAgent` ([an agent of your own](../guides/extending/agent.md)).

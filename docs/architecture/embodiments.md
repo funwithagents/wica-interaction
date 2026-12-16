@@ -8,7 +8,9 @@ An embodiment is the agent's body: the thing it lives in. A run has exactly one.
 
 [Back to the four elements](../architecture.md).
 
-## The three embodiments
+## The three embodiments shipped here
+
+An embodiment is a class any package can provide. These three are the reference ones.
 
 | | `computer` | `reachy` | `naoqi` |
 |---|---|---|---|
@@ -49,4 +51,4 @@ The `config` is the embodiment's own document; a robot's is its bridge's config,
 
 ## An embodiment of your own
 
-Subclass `Embodiment`, add your devices in its constructor, and open the hardware in `connect` ([the library guide](../guides/library.md#your-own-hardware)).
+Subclass `Embodiment`, add your devices in its constructor, and open the hardware in `connect`: [an embodiment of your own](../guides/extending/embodiment.md) has a whole example.
