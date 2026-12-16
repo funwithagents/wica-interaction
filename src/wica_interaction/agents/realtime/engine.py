@@ -360,19 +360,46 @@ class RealtimeEngine:
         return dict(self._sections)
 
     def register_command(self, command: Command) -> None:
-        if self._started:
-            raise ValueError("the realtime agent takes Commands before it starts only")
+        """Take a Command, before or while the session runs: while it runs, the server is sent the
+        tools as they now are (specs/activation.md, "With an external agent")."""
         if command.name in (CANCEL_COMMAND, STOP_SPEAKING, self._output_name):
             raise ValueError(f"{command.name!r} is the realtime agent's own")
         if command.name in self._commands:
             raise ValueError(f"a Command named {command.name!r} is already registered")
         self._commands[command.name] = command
+        self._refresh_tools()
 
     def unregister_command(self, name: str) -> None:
-        if self._started:
-            raise ValueError("the realtime agent drops Commands before it starts only")
+        """Drop a Command, before or while the session runs. A call already running runs to its
+        end; one the server makes to it afterwards fails as an unknown Command."""
         if self._commands.pop(name, None) is None:
             raise ValueError(f"no Command named {name!r}")
+        self._refresh_tools()
+
+    def set_voice(self, fn: Callable[..., Any] | None) -> None:
+        """Hand the replies to another output Command (``None``: to nobody), while text replies
+        run; a reply being said keeps the voice it started with."""
+        if not self._text_replies:
+            if fn is None:
+                return  # there was none to clear
+            raise ValueError("the server's audio says the replies: no output Command")
+        if fn is None:
+            self._output = ClockVoice()
+            return
+        voice = CommandVoice(fn)
+        voice.span_for = self._span_of_item
+        voice.on_said = self._on_said
+        self._output = voice
+
+    def _refresh_tools(self) -> None:
+        if not self._started or self._stopping:
+            return
+        self._send(
+            {
+                "type": "session.update",
+                "session": {"type": "realtime", "tools": self._tool_schemas()},
+            }
+        )
 
     @property
     def commands(self) -> dict[str, Command]:
