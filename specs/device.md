@@ -277,14 +277,14 @@ A file with `wica` alone is still the computer with nothing activated: no device
 
 ## What is active
 
-Three rules, applied when the file loads, to the activated body:
+Three rules, applied when the file loads, to the activated body, and again at each activation while the app runs ([activation.md](activation.md)):
 
-1. **A capability whose needed slot the body does not fill is refused** ("Needs"). With one body per file, activating it is a mistake, so the file says so.
-2. **One capability of a type.** A definition whose `type` is the name of a capability the body's own list activates is **set aside**: it is checked, not built, and the body's own is the one added. So a file that defines `speech` and activates it next to the robot's own `speech` runs the robot's. The loader keeps the names set aside (`WicaInteractionConfig.set_aside`), and the app logs them. The existing rule, at most one activated definition per type, is unchanged.
+1. **A capability whose needed slot the body does not fill is refused** ("Needs"), when it is activated: with one body per file, activating it is a mistake, so the file says so. Not activated, it is **unavailable**, with the reason.
+2. **One capability of a kind.** A definition whose `type` is the name of a capability the body's own list activates is **set aside** at start: checked and built, held ready, and the body's own is the one on. So a file that defines `speech` and activates it next to the robot's own `speech` runs the robot's, and the defined one can be turned on once the robot's is off. The loader keeps the names set aside (`WicaInteractionConfig.set_aside`), and the app logs them. At most one activated definition per type at start; at runtime, activating a second of a kind is refused with a sentence.
 
-3. **A capability written for another body type is refused**: `capability 'faces' is for a reachy embodiment; embodiment 'laptop' is a computer` ([capability.md](capability.md), "Capabilities bound to a body").
+3. **A capability written for another body type is refused** when it is activated, unavailable otherwise: `capability 'faces' is for a reachy embodiment; embodiment 'laptop' is a computer` ([capability.md](capability.md), "Capabilities bound to a body").
 
-Rule 3 is applied first, before the definition is parsed, since such a capability's `parse` reads the body's config. Rule 2 is applied before rule 1: a definition set aside is not checked for its needs.
+Rule 3 is applied first, before the definition is parsed, since such a capability's `parse` reads the body's config. Rule 2 is applied before rule 1: a definition set aside is not checked for its needs at start.
 
 Why these now, with one body per run: they are what makes a body switch free of conflicts ("Later"), and they shape what a config and a capability may assume.
 

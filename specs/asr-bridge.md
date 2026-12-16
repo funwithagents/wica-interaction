@@ -188,7 +188,8 @@ Semantics (a thin wrapper over the ASR engine's dictation — `asr-engine/specs/
   - `commands`: `start_dictation`, `stop_dictation`;
   - `instructions`: the "Dictation" section, moved verbatim from the two persona files;
   - `producer`: starts the bridge, whose finals are delivered as `speech_input`, and stops it;
-  - its `bridge` and `mic`, which the page's ASR panel and mute button read ([app.md](app.md), "What the user sees").
+  - its `bridge` and `mic`, which the page's ASR panel and mute button read ([app.md](app.md), "What the user sees");
+  - `refuses_deactivation()`: while a dictation runs, `"a dictation is in progress; stop it first"`, so turning hearing off never loses a passage ([activation.md](activation.md), "What `Capability` gains"). Turned off, its producer stops the engine; turned on again, it starts it again.
 - **Without a body** there is no microphone, so `hearing` is not built, and nothing else is said: the banner already names the body's failure. A microphone device that failed to open leaves its slot empty: `hearing` is not built either, with its own banner line.
 
 ## Status for the UI

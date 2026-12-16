@@ -41,7 +41,9 @@ The `tests/` tier mirrors `src/wica_interaction/`: `test_<module>.py` for each s
 - **Drive the public API like a real caller.** Prefer exercising the public surface the way a consumer would over reaching into internals; assert on the observable result.
 - **In the e2e tier, assert on behavior, not exact output.** Real service responses vary run to run, so a live test asserts a robust property ("a non-empty result came back", "the side effect happened"), never a specific string.
 
-**An external agent** is tested over `FakeExternalAgent` (`tests/fakes.py`), a type added to a registry from code that records what the session gives it ([external-agent.md](external-agent.md), "Testing").
+**An external agent** is tested over `FakeExternalAgent` (`tests/fakes.py`), a type added to a registry from code that records what the session gives it ([external-agent.md](external-agent.md), "Testing"), and can be told to refuse a call once started and records what it is asked to cancel ([activation.md](activation.md), "Testing").
+
+**A capability activated while the agent runs** binds Commands after WICA's scripted model has checked its script against the tools bound at its first call; `allow_late_commands(wica)` (`tests/fakes.py`) lets that model call them. `app_config(..., ready=…)` holds definitions ready.
 
 **The realtime agent** is tested on the fake realtime server its package ships (`agents/realtime/fake_server.py`): in-process for the fast tier, as a websocket server for its end-to-end tests ([realtime-agent.md](realtime-agent.md), "Testing").
 

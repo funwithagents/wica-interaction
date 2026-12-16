@@ -1,10 +1,18 @@
 # Activation at runtime
 
-**Status:** Todo
+**Status:** Done
 
 Implements [specs/activation.md](../specs/activation.md): a capability held ready or activated, the session's `activate`, `deactivate` and `remove` on its loop, the body's whole catalogue built, every definition parsed and built, the `self_setup` capability, the page's controls, the activation file and the check that reports, for WICA's own agent and for the realtime one. It leaves out what the spec lists under "Later": idle deactivation, hooks, building at runtime, devices at runtime, a change written back, the body switch.
 
-The spec is `Draft` until it is reviewed. This plan starts once it is `Stable`.
+The spec was reviewed when the pull request was opened (Draft PR #61) and implemented on the same branch.
+
+## As built
+
+- **Step 2**: every call held on a running WICA agent from its loop (registration, removal, sections, guards, the output, `cancel_command`); nothing changed in the framework. WICA's scripted model checks its script against the tools bound at its first call, so the tests let it call a Command activated later (`allow_late_commands`).
+- **Step 1 came last**: the other specs were brought in line once the code had settled, in the same pull request, so none was left `Updated`.
+- **`fake_server.py` needed no change**: it already takes the tools of a later `session.update`.
+- **Where the spec moved while building** (recorded in it): `add` takes `pinned`; `Session.update_instructions`; a robot config's `unavailable` read from its bridge's config; a definition whose extra is missing unavailable when not activated; a name in `locked` that is not a capability a banner line, not a refusal; a call to a dropped Command fails as an unknown one; `config_report` takes `source`.
+- **The end-to-end scenario** passed against Claude Haiku, Deepgram and phonon on the virtual cable, and the whole computer and realtime tiers with it (17 passed). The robots' tiers were not run.
 
 ## Scope
 

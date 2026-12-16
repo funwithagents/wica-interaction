@@ -40,6 +40,7 @@ WICA Interaction's own app ([app.md](app.md)) is one consumer: it reads the conf
 - **The session is Gradio-free.** `session.py` imports no UI. A UI reads the session (`wica`, `embodiment`, the capabilities' attributes) and feeds it (a producer's own methods, such as the page's typed text).
 - **Adding a capability wires it at once.** Its entries, its prompt section, its Commands, its guards, its output and its effects are all registered by `add`, not in a later wiring step. WICA accepts each of them before and after `start()`. So an app adds what it has and starts, and stage 2's activation at runtime ([capability.md](capability.md), "Later") is the same `add` on a running session: a capability added once the session is started has its producer started at once.
 - **A capability that fails to be added costs only itself.** A key the World already holds, a Command or section name already taken, a required capability not added: one line in `missing`, everything that capability had registered undone, the rest up. Before this spec, a Command name taken twice raised during wiring and stopped the app.
+- **A capability is held activated or ready, and changes while the session runs.** `add(..., activated=False)` holds one ready, nothing registered; `activate`, `deactivate` and `remove` change it later, on the session's loop, one change at a time, a refusal being a sentence ([activation.md](activation.md), "The session").
 - **A capability is added after the ones it requires.** `requires` is checked against what the session already holds. The app adds the body's capabilities first, then its definitions in the order of `activated`.
 - **What is bound to a body is added to the body first, then to the session.** The body holds it for its lifetime; the agent has it while the session holds it. The body holds its own capabilities and the ones added to it (`add_capability`, `capabilities()`); the session adds to the agent what the body holds ([capability.md](capability.md), "Capabilities bound to a body"). The session keeps no record of whose a capability is: the body does.
 - **The session degrades like the app.** A body that cannot be entered, an agent that cannot be built: a line in `missing`, and the session goes on without it. Without an agent, a capability is still held (its parts are there for the page) but nothing is registered.
@@ -68,13 +69,22 @@ class Session:
 
     def enter(self, embodiment: Embodiment) -> bool: ...
     def init_agent(self, config: WicaConfig, *, persona: str = "") -> bool: ...
-    def add(self, capability: Capability, *, section: str | None = None) -> bool: ...
+    def add(
+        self,
+        capability: Capability,
+        *,
+        section: str | None = None,
+        activated: bool = True,
+        pinned: bool | None = None,
+    ) -> bool: ...
+    # activate, deactivate, remove, their coroutines, held, unavailable, on_change and
+    # update_instructions: specs/activation.md, "The session"
     def start(self) -> None: ...
     def close(self) -> None: ...
 
-    # What was added, in order; the one output Command and the name of the capability that
-    # carries it; how a transcript labels the entries (key → display_fn); the first capability
-    # added of a class.
+    # The activated capabilities, in order; the one output Command and the name of the capability
+    # that carries it; how a transcript labels the entries (key → display_fn); the first capability
+    # held of a class.
     @property
     def capabilities(self) -> tuple[Added, ...]: ...
     @property
@@ -95,9 +105,9 @@ class Added:
 - **Construction** creates the loop and starts its thread. WICA exposes no accessor for a loop it creates, so the session owns it and hands it to `Wica.init` ([app.md](app.md), "One event loop").
 - **`enter(embodiment)`** runs `embodiment.enter()` on the loop. Any exception is `<display_name>: <exc>` in `missing`, `embodiment` stays `None`, and it returns `False`. After a successful enter, the body's own `missing` lines are appended.
 - **`init_agent(config, persona=...)`** runs `Wica.init(config, loop=…)` and `set_persona_prompt(persona)`, then attaches the latency collector. `MissingSecretError` is `Agent: environment variable '<name>' is not set`. Any other `ConfigError`, and an `ImportError` (a provider's extra not installed), is `Agent: <exc>`. It returns whether the agent was built. Reading a persona file is the app's: the session takes the text.
-- **`add(capability, section=None)`** adds one capability, its prompt section named `section` or, by default, after the capability. In order:
+- **`add(capability, section=None)`** holds one capability under its name in the session, `section` or, by default, the capability's own, which is also its prompt section's name, and activates it: the steps below, which `activate` runs as well. With `activated=False` it is held ready and none of them runs; `pinned` overrides the capability's own. A name already held is refused with its line. In order:
   1. **`requires`**: a required name the session does not hold is `<name>: needs <required>`, and nothing is added.
-  2. **A second output**: when the session already has an output Command, this capability's is left unused (the capability is not changed), with `<name>: a second output; '<first>' is the voice, '<name>''s output is not used`. The rest of the capability is added.
+  2. **A second output**: when an activated capability already carries the output Command, this capability's is left unused (a fallback gives way to it: [activation.md](activation.md), "The fallback output") (the capability is not changed), with `<name>: a second output; '<first>' is the voice, '<name>''s output is not used`. The rest of the capability is added.
   3. **Without an agent**, the capability is held with no `deliver`, and nothing more happens.
   4. **The entries** are registered as declared, `include_in_prompt` included, with a `deliver` that writes only those keys and only while the agent runs (another key is logged and dropped).
   5. **The Commands** are registered, then **the guards**, each named `<capability>:<index>`.
@@ -107,10 +117,10 @@ class Added:
   9. **Its producer**, when the session is already started, is started on the loop with its `deliver`, as `start()` would have. One that raises is logged and stays silent; the capability stays added.
 
   A `ValueError` at steps 4 to 6 (a key, a Command name or a section name already held) is `<name>: <exc>`. Whatever this capability had registered is undone: entries unregistered, Commands removed with `unregister_command`, guards removed. The section is the last of these steps, so a refusal never leaves one. It returns `False`. A kept capability's entries' `display_fn` join `entry_labels`.
-- **`start()`** starts the agent, then each capability's producer with its `deliver`, in the order added, on the loop. Without an agent nothing starts. A producer that raises is logged and stays silent, and the next one still starts.
-- **`close()`** tears down, each step isolated and bounded by 5 s: `wica.close()`, then each producer's `stop()` in reverse order, then `embodiment.exit()`, then the loop stops. A second call does nothing. It runs from any thread but the loop's.
+- **`start()`** starts the agent, then each activated capability's producer with its `deliver`, in the order added, on the loop. Without an agent nothing starts. A producer that raises is logged and stays silent, and the next one still starts.
+- **`close()`** tears down, each step isolated and bounded by 5 s: `wica.close()`, then each running producer's `stop()` in reverse order, then `embodiment.exit()`, then the loop stops. A second call does nothing. It runs from any thread but the loop's.
 - **`Added.deliver`** is `None` for a capability held without an agent.
-- **`find(kind)`** returns the first capability added that is an instance of `kind`, else `None`. It is how a UI that did not build a capability reaches its parts: `session.find(HearingCapability).bridge`.
+- **`find(kind)`** returns the first capability held, activated or ready, that is an instance of `kind`, else `None`. It is how a UI that did not build a capability reaches its parts: `session.find(HearingCapability).bridge`.
 
 ### An app on the session
 
@@ -127,7 +137,7 @@ hearing = HearingCapability(
 )
 session.add(hearing)
 session.add(GameCapability(session.wica.world, categories=…))  # an app's own, once the World exists
-session.add(PageCapability(has_output=session.output is not None))
+session.add(PageCapability())
 session.start()
 ...  # the app's own UI reads hearing.bridge, hearing.mic, session.wica, body.view()
 session.close()
@@ -200,11 +210,11 @@ class Session:
 
 What a config describes, built: the steps the app's build took, without its page. In order:
 
-1. **Prepare**: each activated definition's class `prepare`s it, on the calling thread ([capability.md](capability.md), "Capabilities a config can define").
-2. **The body**: `embodiment` when given, else `config.embodiment()`, the body the config describes constructed through its class. A body is given when the app changed it first, its devices added or removed ([device.md](device.md), "The embodiment"). Then each activated definition's `before_enter(settings, body)`, on the loop, in order: one that raises is `<name>: <why>`, and that capability is not built. Then `enter` the body.
-3. **The capabilities**, built: the body's activated ones from `capabilities()`, then each activated definition through its class's `from_definition`. One that raises is its banner line. A definition whose class is written for the body's type (`embodiment`) is added to the body with `add_capability`; a refusal there (a name the body already holds) is its banner line too.
+1. **Prepare**: each definition that can run, activated or ready, is `prepare`d by its class, on the calling thread ([capability.md](capability.md), "Capabilities a config can define").
+2. **The body**: `embodiment` when given, else `config.embodiment()`, the body the config describes constructed through its class. A body is given when the app changed it first, its devices added or removed ([device.md](device.md), "The embodiment"). Then each such definition's `before_enter(settings, body)`, on the loop, in order: one that raises is `<name>: <why>`, and that capability is not built. Then `enter` the body.
+3. **The capabilities**, built: every one the body holds, from `capabilities()` (its whole catalogue its config can serve), then every definition that can run through its class's `from_definition`, the `BuildContext` carrying the session. One that raises is its banner line and its name in `unavailable`. A definition whose class is written for the body's type (`embodiment`) is added to the body with `add_capability`; a refusal there (a name the body already holds) is its banner line too.
 4. **The agent**: the persona file read (`config.persona_file`; an unreadable one is an `Agent: …` line and no agent), then `init_agent`, or `init_external_agent` when the config names an external agent ([external-agent.md](external-agent.md), "The session").
-5. **Each capability added**, in that order, the body's under `<body>.<capability>`, a definition added to the body included; an external agent's own capabilities first, under `agent.<name>`.
+5. **Each capability added**: an external agent's own first, pinned, under `agent.<name>`; then the activated ones, the body's under `<body>.<capability>`, then the definitions, in the order of `activated`; then the rest held ready, the body's then the definitions ([activation.md](activation.md), "A session from a config"). What the config, the body and the build could not make is in `unavailable`.
 
 The session comes back entered and wired, **not started**, with its `missing` lines. Nothing is added that the config does not name: the page's capability, an app's own, are added by the app, before `start()`.
 
@@ -212,7 +222,7 @@ The session comes back entered and wired, **not started**, with its `missing` li
 config = WicaInteractionConfig.from_json_file("my.json")
 session = Session.from_config(config)
 session.add(GameCapability(session.wica.world, …))  # the app's own, on top
-session.add(PageCapability(has_output=session.output is not None))
+session.add(PageCapability())
 session.start()
 ```
 
@@ -232,7 +242,7 @@ Each capability is built by its class's constructor, with typed arguments: the c
 |---|---|---|
 | `HearingCapability` (`capabilities/hearing/capability.py`) | the recognizer's `ASREngineConfig`; `microphone`, a `MicrophoneDevice`; optionally the latency collector, an engine factory, a name | `bridge`, the `AsrBridge` (partial text, status, dictation); `mic`, the `MutableMic` (the mute) |
 | `HandSignsCapability` (`capabilities/hand_signs/capability.py`) | a `CameraDevice`; a `HandSignsConfig` (its defaults when left out); optionally the gesture models and a name | `gesture`, the `GestureInput` (its status, the last sign of each hand) |
-| `PageCapability` (`capabilities/page/capability.py`) | `has_output`: whether another capability has the voice | `submit(text)`, the typed line; `typed`, its producer |
+| `PageCapability` (`capabilities/page/capability.py`) | `fallback`: whether it carries the text-only `say` for when no voice is on (`True` by default) | `submit(text)`, the typed line; `typed`, its producer |
 | `SpeechCapability` (`capabilities/speech/capability.py`) | a TTS engine's `TTSEngineConfig`; `speaker`, a `SpeakerDevice`; optionally a name | `engine`, the `TTSEngine` |
 | `RobotSpeechCapability` (`embodiments/reachy/embodiment.py`) | the robot's `say` | — |
 | `RobotControlCapability`, `TrackingCapability` (`embodiments/reachy/robot_control.py`) | the robot's `RobotControl`; the emotion names | `control` |
@@ -271,4 +281,4 @@ The body's capabilities are built by the body in `enter()`, added with `add_capa
 ## Open questions
 
 1. **Shared UI pieces.** The ASR panel, the camera view and the latency view could become Gradio functions taking a capability, for an app to place in its own page. Deferred until a second app wants one.
-2. **`remove`.** Taking a capability off a running session is the other half of stage 2. The framework has every primitive for it (`unregister`, `unregister_command`, `remove_prompt_section`, `remove_response_guard`). What is missing is the app's: a producer stopped on its own, and registration from any thread (`add` on a running session, its producer's start included, is still called from the thread that built the session). Deferred to stage 2.
+2. ~~**`remove`.**~~ Settled by [activation.md](activation.md): `deactivate` and `remove`, every change on the session's loop.

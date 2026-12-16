@@ -24,7 +24,7 @@ tests:
 
 # Activation at runtime
 
-**Status:** Draft
+**Status:** Implemented
 
 ## Purpose
 
@@ -102,6 +102,7 @@ class Session:
         *,
         section: str | None = None,
         activated: bool = True,
+        pinned: bool | None = None,
     ) -> bool: ...
     def activate(self, name: str, *, by: str = "app") -> Outcome: ...
     def deactivate(
@@ -117,10 +118,11 @@ class Session:
     @property
     def held(self) -> tuple[Held, ...]: ...  # in the order added
     def on_change(self, callback: Callable[[Change], None]) -> Callable[[], None]: ...
+    def update_instructions(self, name: str, text: str) -> None: ...  # on the loop
 ```
 
 - **A capability's name in the session is its section's name**: `section`, else the capability's own name. It is unique in the session, where a capability's own name is not: the robot's `speech` is `reachy.speech`, a definition named `speech` is `speech`. `activate`, `deactivate`, `remove`, the catalog and the page use it. `requires` still names a capability by its own name ([capability.md](capability.md), "The unit").
-- **`add(..., activated=False)`** holds a capability ready: nothing is registered. `add` as it was, `activated=True`, holds it and activates it. A name the session already holds is refused, with its line in `missing`.
+- **`add(..., activated=False)`** holds a capability ready: nothing is registered. `add` as it was, `activated=True`, holds it and activates it; one whose activation is refused is not held, its line in `missing`, as before. A name the session already holds is refused, with its line in `missing`. `pinned` overrides the capability's own: what an external agent brings is added pinned.
 - **`activate(name)`** puts a ready capability on the agent: what `add` did, steps 1 to 9 of [session.md](session.md), "The session". It is refused, with a sentence, when:
   - the name is not held, or is unavailable (the sentence gives the reason it could not be built);
   - it is already activated (`done` is true: nothing to do);
@@ -143,6 +145,7 @@ class Session:
 - **`remove(name)`** deactivates a capability, with `force`, and forgets it. A pinned one can be removed: it is the app's own decision. It returns whether the session held it.
 - **`unavailable`** is filled by whoever builds: `Session.from_config` records there each definition and each capability of the body's catalogue that was not built. An app in code may record its own.
 - **`on_change(callback)`** is called on the loop after each activation and deactivation, with who asked. It returns the call that unsubscribes. `by` is `"agent"` for the agent's Commands, `"person"` for the page, `"app"` for code.
+- **`update_instructions(name, text)`**, on the loop, replaces a held capability's instructions and, when it is activated, its section in place: how `self_setup` rewrites its catalog.
 - **Before `start()`**, `activate` and `deactivate` work the same way, the producer aside: it starts with the session.
 - **Without an agent**, a capability is marked activated or ready and nothing is registered, as `add` does today.
 
@@ -195,7 +198,7 @@ The page provides a text-only `say` when no capability has a voice ([capability.
 ## The body's catalogue
 
 - **A body builds every capability of its catalogue its config can serve**, on its first `connect()`, and holds them for its lifetime ([capability.md](capability.md), "Capabilities bound to a body").
-- **Its config says which it can serve.** `BodyConfig` gains `unavailable`, a mapping from a catalogue name to why the config cannot serve it: the robot's `speech` with no `tts`, its `people` with face detection off, a NAOqi robot's `people` with people perception off. The body's `parse` fills it.
+- **Its config says which it can serve.** `BodyConfig` gains `unavailable`, a mapping from a catalogue name to why the config cannot serve it: the robot's `speech` with no `tts`, its `people` with face detection off, a NAOqi robot's `people` with people perception off, and `tracking` with them. The robots' configs read it from their bridge's config (a property), so a config built in code says the same as one the loader built.
 - **An activated capability the config cannot serve still refuses the file**, as today. One that is not activated is unavailable, with the same words.
 - **`tracking` is built when `people` is**, and requires it at runtime: it is activated only while `people` is.
 - **A capability that fails while the body connects** (the people input that raises) is unavailable, with its `missing` line as today.
@@ -233,7 +236,7 @@ The page provides a text-only `say` when no capability has a voice ([capability.
 Here `hearing` is on at start, and `speech` and `hand_signs` are ready: the agent answers in text until it is asked to speak.
 
 - **`activated` is the state at start.** Its shape does not change.
-- **Every definition is parsed when the file loads.** A broken `config` refuses the file whether the definition is activated or not, and so does a `type` nothing installed provides.
+- **Every definition is parsed when the file loads.** A broken `config` refuses the file whether the definition is activated or not, and so does a `type` nothing installed provides. A type whose class cannot be loaded (its extra not installed) refuses the file when activated, and is unavailable otherwise.
 - **A definition that is not activated and cannot run in this file is unavailable, not refused**:
   - it needs a slot the body does not fill, or fills with another kind of device: `needs a camera; embodiment 'laptop' has none activated`;
   - its class is written for another body type: `is for a reachy embodiment`. Its `parse` is not called, since it may read the body's config as that type's;
@@ -287,11 +290,11 @@ class ConfigReport:
 
 
 def config_report(
-    data, *, registry=None, activated=None, base_dir=None
+    data, *, registry=None, activated=None, base_dir=None, source=None
 ) -> ConfigReport: ...
 ```
 
-- **It reads what the loader reads and raises nothing**: every problem is collected, each tied to the place in the file that causes it. The loader stops at the first; `config_problems` keeps returning the shape's problems as sentences.
+- **It reads what the loader reads and raises nothing**: every problem is collected, each tied to the part of the file it comes from (`file`, `wica`, `agent`, `embodiments.<name>`, `capabilities.<name>`, `activated…`). The loader and the report share one reading of the file, so they cannot disagree: the loader raises the first problem the report would list. The loader stops at the first; `config_problems` keeps returning the shape's problems as sentences.
 - **It goes further than the shape**: each definition's `parse` is run, and the body's, so a wrong setting is one more problem and not a stop.
 - **It builds nothing and enters no body.** A state is what the file says: a definition that will fail to build (a key unset) is still listed as ready.
 - **A body or a capability whose extra is not installed** is a problem naming the extra, not a failure of the check.
@@ -312,7 +315,7 @@ A capability a config defines, of type `self_setup`, in `capabilities/self_setup
 - **It is pinned.**
 - **The Commands call the session** (`aactivate`, `adeactivate`, `by="agent"`) and return the outcome's sentence. On success the sentence says what the agent now has, from the capability's description: `hand_signs is on: See the hand signs people show.` A refusal is the session's sentence. Neither raises.
 - **A locked name is refused by the Command**: `hearing is not yours to turn on or off; the person does it on the page`. The page and the app's code are not bound by `locked`.
-- **A name in `locked` that the file does not define** refuses the file.
+- **A name in `locked` that is not a capability of the session**, held or unavailable, is a banner line once the session starts: `locked` names capabilities by their names in the session (`reachy.speech`), which the loader does not know.
 - **The catalog** is the end of its section, rewritten with `update_prompt_section` after every change:
 
   ```
@@ -340,7 +343,7 @@ A capability a config defines, of type `self_setup`, in `capabilities/self_setup
 - **What the agent brings is pinned**: its own capabilities, added under `agent.<name>`.
 - **The realtime agent** ([realtime-agent.md](realtime-agent.md)):
   - a Command registered or removed while it runs is sent as one `session.update` with the tools as they now are;
-  - a tool call the server makes for a Command that was removed in between is answered with an error output, `no such Command`, and the conversation goes on;
+  - a tool call the server makes for a Command that was removed in between fails as an unknown Command (`failed: unknown command '<name>'`), and the conversation goes on;
   - with text replies, the output Command can be set while it runs: the next reply is said by the new one. With audio replies it still takes none;
   - the reply mode stays settled at start: a voice activated later on an agent that plays its own audio is refused by the kind rule.
 
