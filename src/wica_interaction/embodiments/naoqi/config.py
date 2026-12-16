@@ -72,6 +72,12 @@ class NaoqiConfig:
     microphone: MicrophoneConfig = field(default_factory=MicrophoneConfig)
 
     @property
+    def unavailable(self) -> Mapping[str, str]:
+        """What of its catalogue the bridge's config cannot serve, with why: not built, not
+        activatable (specs/activation.md, "The body's catalogue")."""
+        return _unavailable(self.bridge)
+
+    @property
     def slots(self) -> Mapping[str, type[Device]]:
         """The slots the robot fills, and their kinds: its activated devices."""
         return {name: DEVICES[name] for name in self.devices}
@@ -109,6 +115,19 @@ def from_definition(
             block.get("microphone", {}), f"{where}, 'microphone'", path=path
         ),
     )
+
+
+def _unavailable(bridge: NaoqiBridgeConfig) -> dict[str, str]:
+    """What of the robot's catalogue *bridge* cannot serve, with why (specs/activation.md, "The
+    body's catalogue")."""
+    unavailable: dict[str, str] = {}
+    if not bridge.perception.people.enabled:
+        unavailable["people"] = (
+            "does not run people perception: set 'bridge.perception.people.enabled' in its "
+            "config"
+        )
+        unavailable["tracking"] = "needs people, which is not available"
+    return unavailable
 
 
 def _check_activated(

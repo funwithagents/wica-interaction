@@ -189,8 +189,8 @@ class Capability:
 
 class BodyConfig(Protocol):
     """A body's parsed config, as the rest of the app reads it: the definition's name, the
-    activated capabilities of its catalogue, and the slots the body will fill, with their kinds:
-    its activated devices."""
+    activated capabilities of its catalogue, the slots the body will fill, with their kinds (its
+    activated devices), and what of its catalogue it cannot serve."""
 
     @property
     def name(self) -> str: ...
@@ -200,6 +200,11 @@ class BodyConfig(Protocol):
 
     @property
     def slots(self) -> Mapping[str, type[Device]]: ...
+
+    # What of the body's catalogue its config cannot serve, with why (specs/activation.md, "The
+    # body's catalogue").
+    @property
+    def unavailable(self) -> Mapping[str, str]: ...
 
 
 @dataclass(frozen=True)

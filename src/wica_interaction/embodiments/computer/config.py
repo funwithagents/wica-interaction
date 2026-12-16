@@ -168,6 +168,8 @@ class ComputerConfig:
     speaker: SpeakerConfig
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
+    # Its catalogue is empty: nothing it cannot serve.
+    unavailable: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def slots(self) -> Mapping[str, type[Device]]:

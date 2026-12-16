@@ -307,12 +307,20 @@ class ReachyEmbodiment(Embodiment):
         "tracking",
     )
     requires: ClassVar[Mapping[str, Sequence[str]]] = {"tracking": ("people",)}
+    describes: ClassVar[Mapping[str, str]] = {
+        "speech": "Speak aloud, out of the robot's speaker",
+        "robot_control": "Move: play emotions, read and set the motors",
+        "people": "Know who is in front of you, and who comes close",
+        "tracking": "Follow a person with your head",
+    }
 
     def __init__(
         self, config: ReachyConfig, *, bridge: ReachyMiniBridge | None = None
     ) -> None:
         super().__init__("Reachy Mini")
         self._config = config
+        # What its config cannot serve is never built (specs/activation.md, "The body's catalogue").
+        self.unavailable.update(config.unavailable)
         self._bridge: ReachyMiniBridge | None = bridge
         self._injected = bridge is not None
         self._running = False
@@ -375,7 +383,9 @@ class ReachyEmbodiment(Embodiment):
             ):
                 await bridge.set_face_detection(True)
             return
-        listed = self._config.capabilities
+        # Its whole catalogue its config can serve, activated or not: the session holds what the
+        # file does not activate ready (specs/activation.md, "The body's catalogue").
+        listed = self._servable()
         # The voice degrades independently of the rest of the robot: the bridge records a failed
         # synthesizer build rather than raising. Skipped for an injected fake (it carries its own
         # `say`, with nothing to report here).
@@ -401,9 +411,14 @@ class ReachyEmbodiment(Embodiment):
             self.add_capability(capability)
         self._built = True
 
+    def _servable(self) -> tuple[str, ...]:
+        """Its catalogue, minus what its config cannot serve."""
+        return tuple(n for n in self.provides if n not in self.unavailable)
+
     def _build_capabilities(self, bridge: ReachyMiniBridge) -> tuple[Capability, ...]:
-        """Each activated capability that came up (specs/reachy-embodiment.md, "The members")."""
-        listed = self._config.capabilities
+        """Each capability of its catalogue that came up (specs/reachy-embodiment.md, "The
+        members")."""
+        listed = self._servable()
         built: list[Capability] = []
         control = RobotControl(
             bridge, emotions=self._emotions, tracking=self._people is not None
@@ -443,6 +458,8 @@ class ReachyEmbodiment(Embodiment):
             self._people = PeopleInput(bridge)
         except Exception as exc:  # noqa: BLE001 - the people degrade alone, never the robot
             self.missing.append(f"People: {exc}")
+            self.unavailable["people"] = str(exc)
+            self.unavailable["tracking"] = "needs people, which is not available"
 
     async def disconnect(self) -> None:
         """Stop the bridge's session: the motion loop, the camera feed, the media session, the

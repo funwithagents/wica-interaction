@@ -390,6 +390,13 @@ class NaoqiEmbodiment(Embodiment):
         "touch",
     )
     requires: ClassVar[Mapping[str, Sequence[str]]] = {"tracking": ("people",)}
+    describes: ClassVar[Mapping[str, str]] = {
+        "speech": "Speak aloud, in the robot's own voice",
+        "robot_control": "Move: wake up and rest, stand, the eyes, reactions, dances",
+        "people": "Know who is in front of you",
+        "tracking": "Follow a person with your head",
+        "touch": "Feel a touch on your head",
+    }
 
     def __init__(
         self, config: NaoqiConfig, *, bridge: NaoqiBridge | None = None
@@ -398,6 +405,8 @@ class NaoqiEmbodiment(Embodiment):
         # then, and for a robot that does not say, the family's.
         super().__init__(_UNKNOWN_ROBOT)
         self._config = config
+        # What its config cannot serve is never built (specs/activation.md, "The body's catalogue").
+        self.unavailable.update(config.unavailable)
         self._bridge: NaoqiBridge | None = bridge
         self._running = False
         self._gate = SpeechGate(
@@ -448,7 +457,9 @@ class NaoqiEmbodiment(Embodiment):
                 raise
             raise RuntimeError(f"{exc} {_OFFLINE_HINT}") from exc
         self._running = True
-        listed = self._config.capabilities
+        # Its whole catalogue its config can serve, activated or not (specs/activation.md, "The
+        # body's catalogue").
+        listed = self._servable()
         language = self._config.voice.language
         if "speech" in listed and language is not None:
             try:
@@ -484,10 +495,17 @@ class NaoqiEmbodiment(Embodiment):
             self._people = PeopleInput(bridge)
         except Exception as exc:  # noqa: BLE001 - the people degrade alone, never the robot
             self.missing.append(f"People: {exc}")
+            self.unavailable["people"] = str(exc)
+            self.unavailable["tracking"] = "needs people, which is not available"
+
+    def _servable(self) -> tuple[str, ...]:
+        """Its catalogue, minus what its config cannot serve."""
+        return tuple(n for n in self.provides if n not in self.unavailable)
 
     def _build_capabilities(self, bridge: NaoqiBridge) -> tuple[Capability, ...]:
-        """Each activated capability that came up (specs/naoqi-embodiment.md, "The members")."""
-        listed = self._config.capabilities
+        """Each capability of its catalogue that came up (specs/naoqi-embodiment.md, "The
+        members")."""
+        listed = self._servable()
         built: list[Capability] = []
         # The catalog is read at the session's start: what this robot has installed.
         control = RobotControl(

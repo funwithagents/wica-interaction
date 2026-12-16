@@ -650,6 +650,7 @@ class FakeBodyConfig:
     name: str = "fake"
     capabilities: tuple[str, ...] = ()
     slots: Mapping[str, type[Device]] = field(default_factory=_all_slots)
+    unavailable: Mapping[str, str] = field(default_factory=dict)
 
 
 def app_config(

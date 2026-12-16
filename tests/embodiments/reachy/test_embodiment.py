@@ -57,7 +57,10 @@ _ALL = ("speech", "robot_control", "people", "tracking")
 def _config(
     capabilities: tuple[str, ...] = ("speech", "robot_control"), **reachy: Any
 ) -> ReachyConfig:
-    """A ReachyConfig on the fake backend activating *capabilities*."""
+    """A ReachyConfig on the fake backend activating *capabilities*; with `speech`, a voice in its
+    config, as a file that activates it must have (the injected fake bridge speaks by itself)."""
+    if "speech" in capabilities:
+        reachy.setdefault("tts", {"module": {"type": "no_such_tts"}})
     return ReachyConfig(
         name="reachy",
         reachy=ReachyMiniConfig(backend="fake", **reachy),
@@ -121,14 +124,21 @@ def test_enter_brings_the_robot_up_and_wires_every_member() -> None:
     assert [c.name for c in embodiment.capabilities()] == ["speech", "robot_control"]
 
 
-def test_a_capability_not_listed_is_not_built() -> None:
-    """Without `robot_control` no emotion library is fetched and no action is given; without
-    `speech` there is no voice, by choice: no `TTS:` line."""
+def test_what_is_not_activated_is_built_and_what_cannot_be_served_is_unavailable() -> (
+    None
+):
+    """Nothing activated, the robot builds its whole catalogue its config can serve, for the
+    session to hold ready: `robot_control`, its emotions fetched. With no `tts` and no face
+    detection in its config, `speech`, `people` and `tracking` are unavailable, each with why, and
+    nothing is missing (specs/activation.md, "The body's catalogue")."""
     bridge = FakeReachyMiniBridge()
     embodiment = _entered(bridge, ())
-    assert embodiment.capabilities() == ()
-    assert bridge.emotion_fetches == 0
+    assert [c.name for c in embodiment.capabilities()] == ["robot_control"]
+    assert bridge.emotion_fetches == 1
     assert embodiment.missing == []
+    assert sorted(embodiment.unavailable) == ["people", "speech", "tracking"]
+    assert "'tts'" in embodiment.unavailable["speech"]
+    assert "face detection" in embodiment.unavailable["people"]
 
 
 def test_construction_does_no_io() -> None:
@@ -171,22 +181,20 @@ def test_robot_controls_instructions_name_every_emotion_and_the_command() -> Non
 
 
 def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
-    """With `people` and `tracking` activated, `enter()` runs detection for the session even when
-    the bridge's config left it off (the people the agent is told about exist only while it runs),
-    and the body provides `people` — the people input, its section — and `tracking`, the tracking
-    pair, requiring `people`."""
+    """With face detection in the bridge's config, the body provides `people` — the people input,
+    its section — and `tracking`, the tracking pair, requiring `people`."""
 
     async def scenario() -> None:
         config = ReachyConfig(
             name="reachy",
-            reachy=seeing_config(ScriptedFaces(), enabled=False),
+            reachy=seeing_config(ScriptedFaces(), enabled=True),
             capabilities=tuple(_ALL),
         )
         embodiment = ReachyEmbodiment(config)
         await embodiment.enter()
         try:
             bridge = embodiment.bridge  # the bridge it built, to read back
-            assert bridge.face_detection  # turned on despite the config
+            assert bridge.face_detection
             for _ in range(200):  # the detector builds, then reports its first frame
                 if bridge.people.value.active:
                     break
@@ -289,6 +297,7 @@ def test_a_capability_from_another_package_gives_the_robot_its_detector_and_is_h
             assert [c.name for c in embodiment.capabilities()] == [
                 "robot_control",
                 "people",
+                "tracking",  # not activated, built all the same
                 "greeter",
             ]
             assert embodiment.bridge.face_detector is not None

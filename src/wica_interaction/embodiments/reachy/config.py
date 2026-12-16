@@ -49,6 +49,12 @@ class ReachyConfig:
     devices: tuple[str, ...] = ()
 
     @property
+    def unavailable(self) -> Mapping[str, str]:
+        """What of its catalogue the bridge's config cannot serve, with why: not built, not
+        activatable (specs/activation.md, "The body's catalogue")."""
+        return _unavailable(self.reachy)
+
+    @property
     def slots(self) -> Mapping[str, type[Device]]:
         """The slots the robot fills, and their kinds: its activated devices."""
         return {name: DEVICES[name] for name in self.devices}
@@ -72,23 +78,34 @@ def from_definition(
             "(the bridge's config)"
         )
     bridge = ReachyMiniConfig.from_dict(dict(config))
-    if "speech" in capabilities and bridge.tts is None:
-        raise ValueError(
-            f"config file {path!r}: 'speech' is activated but embodiment {name!r} has no "
-            "'tts' in its config: the voice the robot speaks with"
-        )
-    detection = bridge.face_detection
-    if "people" in capabilities and (
-        detection.detector is None or not detection.enabled
-    ):
-        raise ValueError(
-            f"config file {path!r}: 'people' is activated but embodiment {name!r} runs no "
-            "face detection: set 'face_detection.detector' and 'face_detection.enabled' in "
-            "its config"
-        )
+    unavailable = _unavailable(bridge)
+    for capability in ("speech", "people"):
+        if capability in capabilities and capability in unavailable:
+            raise ValueError(
+                f"config file {path!r}: {capability!r} is activated but embodiment {name!r} "
+                f"{unavailable[capability]}"
+            )
     return ReachyConfig(
         name=name,
         reachy=bridge,
         capabilities=tuple(capabilities),
         devices=tuple(devices),
     )
+
+
+def _unavailable(bridge: ReachyMiniConfig) -> dict[str, str]:
+    """What of the robot's catalogue *bridge* cannot serve, with why (specs/activation.md, "The
+    body's catalogue")."""
+    unavailable: dict[str, str] = {}
+    if bridge.tts is None:
+        unavailable["speech"] = (
+            "has no 'tts' in its config: the voice the robot speaks with"
+        )
+    detection = bridge.face_detection
+    if detection.detector is None or not detection.enabled:
+        unavailable["people"] = (
+            "runs no face detection: set 'face_detection.detector' and "
+            "'face_detection.enabled' in its config"
+        )
+        unavailable["tracking"] = "needs people, which is not available"
+    return unavailable
