@@ -86,8 +86,8 @@ tts-phonon = ["tts-engine[phonon]"]
 tts-qwen3 = ["tts-engine[qwen3]"]
 tts-kokoro = ["tts-engine[kokoro]"]
 tts-piper = ["tts-engine[piper]"]
-# The `realtime` agent (specs/realtime-agent.md): its websocket to the server and its judge's
-# Chat Completions client. websockets below 16, as reachy-mini (the robot's SDK) requires.
+# The `realtime` agent (specs/realtime-agent.md): its websocket to the server and the hosted
+# session's allocation. websockets below 16, as reachy-mini (the robot's SDK) requires.
 realtime = ["websockets>=13,<16", "httpx"]
 # Sending the spans to a tracing backend (`WICA_INTERACTION_TRACES=otlp`, specs/latency-view.md),
 # over OTLP/HTTP; the page needs none of it.

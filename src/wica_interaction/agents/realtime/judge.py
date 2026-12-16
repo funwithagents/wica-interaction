@@ -1,9 +1,8 @@
 """Deciding, beside the session, whether to stop talking (specs/realtime-agent.md, "Interrupting").
 
 While a reply is being generated the session's own model cannot be asked anything. The judge is a
-second, stateless model call the agent makes in that window: one request to any OpenAI-compatible
-Chat Completions endpoint (the speech server's own model, through its proxy, or a router), with
-its own small client: the package does not go through WICA's providers.
+second, stateless model call the agent makes in that window, on any model WICA's providers build:
+the speech server's own model through its proxy, a hosted one, or WICA's scripted fake.
 """
 
 from __future__ import annotations
@@ -11,7 +10,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-import httpx
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import HumanMessage, SystemMessage
 
 
 @dataclass(frozen=True)
@@ -48,44 +48,15 @@ def question_text(question: InterruptQuestion) -> str:
     return "\n\n".join(parts)
 
 
-class ChatCompletionsJudge:
-    """An ``InterruptJudge`` on an OpenAI-compatible Chat Completions endpoint."""
+class ModelJudge:
+    """An ``InterruptJudge`` on a chat model, as WICA's ``build_chat_model`` makes one."""
 
-    def __init__(
-        self,
-        base_url: str,
-        model: str = "default",
-        *,
-        api_key: str | None = None,
-        timeout_s: float = 10.0,
-        transport: httpx.AsyncBaseTransport | None = None,
-    ) -> None:
-        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        self._client = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"),
-            headers=headers,
-            timeout=timeout_s,
-            transport=transport,
-        )
+    def __init__(self, model: BaseChatModel) -> None:
         self._model = model
 
     async def __call__(self, question: InterruptQuestion) -> bool:
-        response = await self._client.post(
-            "/chat/completions",
-            json={
-                "model": self._model,
-                "messages": [
-                    {"role": "system", "content": _SYSTEM},
-                    {"role": "user", "content": question_text(question)},
-                ],
-                "max_tokens": 8,
-                "temperature": 0,
-            },
+        message = await self._model.ainvoke(
+            [SystemMessage(_SYSTEM), HumanMessage(question_text(question))]
         )
-        response.raise_for_status()
-        answer = response.json()["choices"][0]["message"]["content"] or ""
         # Anything but a clear STOP lets the agent go on.
-        return answer.strip().upper().startswith("STOP")
-
-    async def aclose(self) -> None:
-        await self._client.aclose()
+        return message.text.strip().upper().startswith("STOP")

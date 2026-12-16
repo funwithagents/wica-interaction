@@ -24,14 +24,21 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
     settings = parse_settings(
         {
             "server": {"hosted": "huggingface", "token_env": "HF_TOKEN"},
-            "interrupt_judge": {"url": "http://127.0.0.1:8765/v1", "timeout_s": 5},
+            "interrupt_judge": {
+                "provider": "openai-chat-completions-compatible",
+                "model": "default",
+                "base_url": "http://127.0.0.1:8765/v1",
+                "model_timeout": 5,
+            },
             "reaction_deadlines": {"hand_gesture_1": 3, "person_event": None},
         }
     )
     assert settings.server.hosted == "huggingface"
     assert settings.interrupt_judge is not None
-    assert settings.interrupt_judge.model == "default"
-    assert settings.interrupt_judge.timeout_s == 5.0
+    # A WICA model definition, read by WICA: the provider's own fields, its deadline.
+    assert settings.interrupt_judge.provider == "openai-chat-completions-compatible"
+    assert settings.interrupt_judge.base_url == "http://127.0.0.1:8765/v1"
+    assert settings.interrupt_judge.model_timeout == 5.0
     assert settings.reaction_deadlines == {"hand_gesture_1": 3.0, "person_event": None}
 
 
@@ -54,7 +61,31 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
         ({**LOCAL, "voice_output": True}, "unknown key"),
         (
             {**LOCAL, "interrupt_judge": {"model": "m"}},
-            "'interrupt_judge.url' is required",
+            "'interrupt_judge': .*missing required key 'provider'",
+        ),
+        (
+            # WICA's rule across fields: an address is for the compatible server only.
+            {
+                **LOCAL,
+                "interrupt_judge": {
+                    "provider": "openai",
+                    "model": "gpt-4.1-mini",
+                    "base_url": "http://x/v1",
+                },
+            },
+            "'interrupt_judge': .*'base_url' is only for provider",
+        ),
+        (
+            # What only a conversation needs is not a judge's.
+            {
+                **LOCAL,
+                "interrupt_judge": {
+                    "provider": "openai",
+                    "model": "gpt-4.1-mini",
+                    "history_budget": 0.5,
+                },
+            },
+            "unknown key",
         ),
         ({**LOCAL, "person_entries": "typed_input"}, "'person_entries' must be a list"),
         ({**LOCAL, "reaction_deadlines": {"x": -1}}, "'reaction_deadlines.x'"),

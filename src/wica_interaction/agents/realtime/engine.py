@@ -964,10 +964,11 @@ class RealtimeEngine:
             speech=self._speech_so_far.strip(),
             person_said=self._person_said,
         )
+        # The judge's own deadline, as for any WICA model call; None waits for its answer.
         timeout = (
-            self._settings.interrupt_judge.timeout_s
+            self._settings.interrupt_judge.model_timeout
             if self._settings.interrupt_judge is not None
-            else 10.0
+            else None
         )
         try:
             stop = await asyncio.wait_for(judge(question), timeout)

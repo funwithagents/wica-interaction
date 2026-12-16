@@ -14,6 +14,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Literal
 
 from wica import Command, Content, TextPart
+from wica.agent import build_chat_model
+from wica.config import ConfigError
 
 from wica_interaction.agents.realtime.audio import Microphone, MuteSwitch, target_format
 from wica_interaction.agents.realtime.config import (
@@ -25,7 +27,7 @@ from wica_interaction.agents.realtime.config import (
 from wica_interaction.agents.realtime.connection import Connection, WebsocketConnection
 from wica_interaction.agents.realtime.engine import RealtimeEngine
 from wica_interaction.agents.realtime.huggingface import allocate_hosted_session
-from wica_interaction.agents.realtime.judge import ChatCompletionsJudge
+from wica_interaction.agents.realtime.judge import ModelJudge
 from wica_interaction.agents.realtime.playback import (
     ClockPlayer,
     ClockVoice,
@@ -90,7 +92,7 @@ class RealtimeAgent(ExternalAgent):
         self.engine: RealtimeEngine | None = None
         self._microphone: Microphone | None = None
         self._player: SpeakerPlayer | None = None
-        self._judge: ChatCompletionsJudge | None = None
+        self._judge: ModelJudge | None = None
         # The mode in effect, settled when it starts; and a line for the page that is not an error.
         self._mode: Literal["audio", "text"] | None = None
         self._notice: str | None = None
@@ -243,6 +245,14 @@ class RealtimeAgent(ExternalAgent):
     # --- Running ---------------------------------------------------------------------------------
 
     async def start(self) -> None:
+        judge = self.settings.interrupt_judge
+        if judge is not None:
+            try:
+                # WICA's providers build it, its key read from the variable the file names: before
+                # connecting, so a judge that cannot be built leaves no session open.
+                self._judge = ModelJudge(build_chat_model(judge))
+            except (ConfigError, ImportError) as exc:
+                raise RuntimeError(f"interrupt judge: {exc}") from exc
         connection = await self._connect()
         output: ClockPlayer | ClockVoice
         # The mode is settled here, for the run: every output Command has been given by now.
@@ -267,14 +277,6 @@ class RealtimeAgent(ExternalAgent):
             )
             _logger.warning("realtime agent: %s", self._notice)
             output = ClockVoice()
-        judge = self.settings.interrupt_judge
-        if judge is not None:
-            self._judge = ChatCompletionsJudge(
-                judge.url,
-                judge.model,
-                api_key=_secret(judge.api_key_env) if judge.api_key_env else None,
-                timeout_s=judge.timeout_s,
-            )
         engine = RealtimeEngine(
             self._wica,
             connection,
@@ -305,8 +307,6 @@ class RealtimeAgent(ExternalAgent):
             await self._microphone.stop()
         if self.engine is not None:
             await self.engine.stop()
-        if self._judge is not None:
-            await self._judge.aclose()
 
     def error(self) -> str | None:
         for part in (self.engine, self._microphone, self._player):

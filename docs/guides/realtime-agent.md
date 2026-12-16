@@ -10,7 +10,7 @@ It has been run against Hugging Face's speech-to-speech server, locally and host
 uv sync --extra realtime
 ```
 
-The extra brings the websocket client and the HTTP client the interrupt judge uses ([../reference/install.md](../reference/install.md#extras)).
+The extra brings the websocket client and the HTTP client the hosted session uses (an interrupt judge needs its provider's extra, as an agent does: [../reference/install.md](../reference/install.md#extras)).
 
 ## Choose who speaks
 
@@ -61,7 +61,7 @@ The realtime agent hears for itself, so a file that uses it activates no `hearin
 | `extra_session` | fields of the protocol's `session` object that one server needs and another does not, merged into what the agent sends: on OpenAI, a transcription model (`audio.input.transcription`; without it OpenAI sends no transcript of you, and with text replies the agent never answers) and a voice (`audio.output.voice`). The fields the agent writes itself are refused here, with the setting that says them |
 | `barge_in` | whether your voice cuts the agent while it speaks. Off by default: where the microphone hears the agent, it would cut itself |
 | `mute_while_speaking` | the microphone sends silence while the agent speaks: the fallback when its own voice comes back through the microphone |
-| `interrupt_judge` | `{"url": …, "model": …}` (an OpenAI-compatible Chat Completions base URL, an optional `api_key_env` and `timeout_s`): a second, short model call that decides whether something happening around the agent should stop a reply still being generated. A speech-to-speech server started with its model proxy offers one at `http://127.0.0.1:8765/v1` |
+| `interrupt_judge` | a model, named as WICA's `agent` block names one (`provider`, `model`, and as that provider takes them `api_key_env`, `base_url`, `model_kwargs`; `model_timeout`, 10 seconds by default): a second, short model call that decides whether something happening around the agent should stop a reply still being generated. A speech-to-speech server started with its model proxy offers one: `{"provider": "openai-chat-completions-compatible", "model": "default", "base_url": "http://127.0.0.1:8765/v1"}` |
 | `person_entries` | the World entries that hold your own words, sent as a message from you rather than as something the agent noticed: `["typed_input"]` by default, the page's text box |
 | `reaction_deadlines` | how long, in seconds by entry, an event still deserves a reply once the agent is free |
 

@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from wica.config import AgentConfig, ConfigError
+
 from wica_interaction.device import Device, MicrophoneDevice, SpeakerDevice
 
 _KEYS = frozenset(
@@ -48,7 +50,18 @@ _OWNED: dict[tuple[str, ...], str] = {
     ("audio", "input", "turn_detection", "interrupt_response"): "'barge_in'",
 }
 _SERVER_KEYS = frozenset({"url", "token_env", "hosted"})
-_JUDGE_KEYS = frozenset({"url", "model", "api_key_env", "timeout_s"})
+# What a judge takes of a WICA `agent` block: the model and its deadline, nothing of a conversation.
+_JUDGE_KEYS = frozenset(
+    {
+        "provider",
+        "model",
+        "api_key_env",
+        "base_url",
+        "model_kwargs",
+        "hf_provider",
+        "model_timeout",
+    }
+)
 HOSTED = ("huggingface",)
 ReplyMode = Literal["audio", "text", "auto"]
 REPLY_MODES: tuple[ReplyMode, ...] = ("audio", "text", "auto")
@@ -66,14 +79,6 @@ class ServerSettings:
 
 
 @dataclass(frozen=True)
-class JudgeSettings:
-    url: str
-    model: str = "default"
-    api_key_env: str | None = None
-    timeout_s: float = 10.0
-
-
-@dataclass(frozen=True)
 class RealtimeSettings:
     server: ServerSettings
     # How replies come: "audio" (the server's, played on the speaker), "text" (handed to the
@@ -82,7 +87,8 @@ class RealtimeSettings:
     reply_mode: ReplyMode = "auto"
     barge_in: bool = False
     mute_while_speaking: bool = False
-    interrupt_judge: JudgeSettings | None = None
+    # The judge's model, a WICA model definition (provider, model, key, deadline); None: no judge.
+    interrupt_judge: AgentConfig | None = None
     person_entries: tuple[str, ...] = DEFAULT_PERSON_ENTRIES
     reaction_deadlines: Mapping[str, float | None] = field(default_factory=dict)
     coalescing_window_s: float = 0.2
@@ -123,23 +129,16 @@ def parse_settings(config: Mapping[str, Any]) -> RealtimeSettings:
         )
 
     judge = config.get("interrupt_judge")
-    judge_settings: JudgeSettings | None = None
+    judge_settings: AgentConfig | None = None
     if judge is not None:
         if not isinstance(judge, Mapping):
             raise ValueError("'interrupt_judge' must be an object")
         _known(judge, _JUDGE_KEYS, "interrupt_judge.")
-        judge_url = _optional_str(judge, "url", "interrupt_judge.")
-        if judge_url is None or not judge_url.startswith(("http://", "https://")):
-            raise ValueError(
-                "'interrupt_judge.url' is required: an OpenAI-compatible Chat Completions "
-                "base URL (http:// or https://)"
-            )
-        judge_settings = JudgeSettings(
-            url=judge_url,
-            model=_optional_str(judge, "model", "interrupt_judge.") or "default",
-            api_key_env=_optional_str(judge, "api_key_env", "interrupt_judge."),
-            timeout_s=_positive(judge, "timeout_s", 10.0, "interrupt_judge."),
-        )
+        try:
+            # WICA's own reading of a model definition: its providers, its checks, its messages.
+            judge_settings = AgentConfig.from_dict(dict(judge))
+        except ConfigError as exc:
+            raise ValueError(f"'interrupt_judge': {exc}") from exc
 
     entries = config.get("person_entries", list(DEFAULT_PERSON_ENTRIES))
     if not isinstance(entries, list) or not all(

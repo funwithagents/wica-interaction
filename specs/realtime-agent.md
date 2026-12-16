@@ -56,7 +56,7 @@ Most of this design was run as a prototype, against Hugging Face's speech-to-spe
 - **The agent hears by itself.** It needs the `microphone` slot and stands for `hearing` in every mode. With `reply_mode` `"audio"` it also needs `speaker` and stands for `speech`.
 - **A World event can cut a reply that is still being generated**, through a second, short model call: the interrupt judge.
 - **The agent emits WICA's agent Events and its trace spans**, so the page's panels and the latency view show it as they show WICA's own agent.
-- **The package stands on its own.** It imports the core and nothing else of this package, and brings its own small parts where another package has one: its resampler, its muting, its judge's client. It may be split out later.
+- **The package stands on its own.** It imports the core and nothing else of this package, and brings its own small parts where another package has one: its resampler, its muting. Its judge's model comes from WICA, which the agent drives anyway. It may be split out later.
 - **No response guards.** Nothing stands between the model and what is said; a capability carrying a guard is refused ([external-agent.md](external-agent.md), "The interface the session calls").
 
 ## From the World to the session
@@ -216,7 +216,8 @@ Two different things cut a reply.
 - On STOP, if that response is still active, the agent cancels it, cuts what is being said and corrects the history. The reply to the event, already waiting at the gate, is then asked for: the model acknowledges aloud.
 - On CONTINUE, an error, or after `timeout_s` (10 s), nothing is cut.
 - A Command's completion never goes to the judge.
-- **The judge has its own small client**: one request to an OpenAI-compatible Chat Completions endpoint, configured by a URL, a model and, when the endpoint wants one, the variable naming its key. On a local speech-to-speech server started with its model proxy, that endpoint is the server's own model, so no second model and no key are needed; elsewhere it is any such endpoint. It does not go through WICA's providers: the package stands on its own.
+- **The judge's model is built by WICA's providers**: `interrupt_judge` is a WICA model definition, the fields of an `agent` block that name a model (`provider`, `model`, `api_key_env`, `base_url`, `model_kwargs`, `hf_provider`) and its deadline (`model_timeout`, 10 s by default, `null` for none), read by WICA's own reader and built by its `build_chat_model`. Any provider WICA has can judge, its key resolved as WICA resolves an agent's, its extra installed as for an agent. On a local speech-to-speech server started with its model proxy, the `openai-chat-completions-compatible` provider pointed at the server's own model needs no second model and no key. This keeps one way of naming a model across WICA Interaction, and the judge ready to move into WICA if WICA's own agent comes to need it.
+- **The judge is built at `start()`, before the session is opened**: a key unset or a provider's extra missing is an `Agent: interrupt judge: …` line, with no session left open.
 
 Measured on the prototype: the judge answered in 0.6 to 0.9 s; without one, a stop sign shown 3 s into a long story cut it after 32 to 34 s.
 
@@ -261,8 +262,9 @@ Behaviour the design depends on, seen on that server only:
     "barge_in": false,
     "mute_while_speaking": false,
     "interrupt_judge": {
-      "url": "http://127.0.0.1:8765/v1",
-      "model": "default"
+      "provider": "openai-chat-completions-compatible",
+      "model": "default",
+      "base_url": "http://127.0.0.1:8765/v1"
     },
     "person_entries": [
       "typed_input"
@@ -278,7 +280,7 @@ Behaviour the design depends on, seen on that server only:
 | `reply_mode` | no, `"auto"` | How the replies come: `"text"`, `"audio"` or `"auto"` ("The reply mode") |
 | `barge_in` | no, `false` | Whether the person's voice cuts a reply |
 | `mute_while_speaking` | no, `false` | Silence to the server while a reply is said |
-| `interrupt_judge` | no | `url` (an OpenAI-compatible Chat Completions base URL), `model`, an optional `api_key_env`, and `timeout_s` (10). Without it, no judge |
+| `interrupt_judge` | no | A WICA model definition: `provider`, `model`, and as that provider takes them `api_key_env`, `base_url`, `model_kwargs`, `hf_provider`; `model_timeout` (10). The other fields of WICA's `agent` block are refused. Without it, no judge |
 | `person_entries` | no, `["typed_input"]` | The triggering entries that hold the person's own words: sent as plain user messages |
 | `reaction_deadlines` | no | Seconds a triggering entry still deserves a reply, by key; `null` for never lapsing |
 | `audio_rate` | no, `24000` | The session's PCM rate, both ways: the protocol's 24 kHz, or `16000`, Hugging Face's server's native rate, sent as no rate |
@@ -331,7 +333,7 @@ What follows:
 | `connection.py` | `Connection` and the websocket one |
 | `huggingface.py` | What is that server's own: the hosted allocation, its refusal codes |
 | `playback.py` | What is being said and how much of it was heard: the estimate for a voice; for audio, the player (a sink, or an output device it opens) and its clock |
-| `judge.py` | The interrupt judge and its Chat Completions client |
+| `judge.py` | The interrupt judge: the question, and the answer read from a model WICA's providers build |
 | `audio.py` | The microphone read, resampled and sent; muting; `mute_while_speaking` |
 | `fake_server.py` | The scripted server, in-process and as a websocket server |
 
@@ -360,7 +362,7 @@ One plan, in this order:
 - the Reachy Mini's speaker device: its slot, its sink feeding the robot's playback, a file that activates it and one that does not;
 - the resampler: each case of "Hearing", and an encoding it refuses;
 - muting, and `mute_while_speaking`, send silence of the same length;
-- the judge is asked only while a response is active; STOP cancels and cuts, CONTINUE does not, an error does not; its client's request and its reading of the answer;
+- the judge is asked only while a response is active; STOP cancels and cuts, CONTINUE does not, an error does not; the question it asks a model and its reading of the answer, on WICA's scripted model; its definition read by WICA's reader, a key unset failing the start before any session is opened;
 - barge-in on and off;
 - the Events and the spans for a reply to speech, for one to a World event, and for a Command; the latency collector builds a record from them with the person's speech as its origin;
 - `register_command` after `start()` raises; a guard raises;
@@ -427,6 +429,6 @@ The hosted server is never the tier's target: its allocator limits sessions.
 Built on 16 December by `plans/202612152307_realtime-agent.md`.
 
 - **The session's audio rate** is the protocol's 24 kHz by default; the templates for Hugging Face's server set its native 16 kHz, the rate that server was run at. That it also works at 24 kHz was seen accepted by the prototype, not run through.
-- **The fast tier** runs the engine, the agent in a real session over a real websocket to the fake server (both reply modes), the latency view's record of a reply to speech, the resampler, the judge's client, the hosted allocation and the fake server itself.
+- **The fast tier** runs the engine, the agent in a real session over a real websocket to the fake server (both reply modes), the latency view's record of a reply to speech, the resampler, the judge, the hosted allocation and the fake server itself.
 - **The computer's end-to-end tests** (both reply modes, on the fake server) were run on a Mac, with one BlackHole cable as both microphone and speaker and the room's echo off, since one cable would feed itself back. The robots' run in CI.
 - **Not run yet**: a local speech-to-speech server with a real model, the interrupt judge on one, and either reply mode with a real microphone and speaker.

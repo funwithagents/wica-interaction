@@ -300,3 +300,40 @@ def test_text_replies_with_no_output_command_are_a_line_not_a_failure() -> None:
             session.close()
     finally:
         server.close()
+
+
+def test_a_judge_whose_key_is_unset_fails_the_start_with_a_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("WICA_TEST_JUDGE_KEY", raising=False)
+    server = _ServerThread({})
+    try:
+        settings = RealtimeAgent.parse(
+            {
+                "server": {"url": server.url},
+                "interrupt_judge": {
+                    "provider": "openai-chat-completions-compatible",
+                    "model": "default",
+                    "base_url": "http://127.0.0.1:1/v1",
+                    "api_key_env": "WICA_TEST_JUDGE_KEY",
+                },
+            },
+            None,  # type: ignore[arg-type]
+        )
+        body = FakeEmbodiment(mic=FakeAudioSource(AudioFormat(16000, 1)))
+        config = app_config(
+            WicaConfig(),
+            body=body,
+            agent=AgentDefinition("realtime", RealtimeAgent, settings),
+        )
+        session = Session.from_config(config, embodiment=body)
+        try:
+            session.start()
+            # WICA's providers read the key, and say which variable is missing.
+            (line,) = session.missing
+            assert line.startswith("Agent: interrupt judge:")
+            assert "WICA_TEST_JUDGE_KEY" in line
+        finally:
+            session.close()
+    finally:
+        server.close()
