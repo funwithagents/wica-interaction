@@ -382,6 +382,7 @@ class NaoqiEmbodiment(Embodiment):
 
     type_name = "naoqi"
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
+    description: ClassVar[str] = "A humanoid robot, a Nao or a Pepper"
     catalogue: ClassVar[Mapping[str, type[Capability]]] = {
         "speech": RobotSpeechCapability,
         "robot_control": RobotControlCapability,
@@ -533,6 +534,13 @@ class NaoqiEmbodiment(Embodiment):
         self._running = False
         if self._bridge is not None:
             await self._bridge.stop()
+
+    async def on_deactivation(self) -> None:
+        """The agent's body is another one now: the robot goes to rest, a safe crouch with its
+        motors off (specs/embodiment-switch.md, "The hooks"). Nothing wakes it when it is
+        activated: waking a robot makes it stand, and the app never does it on its own."""
+        if self._running and self._bridge is not None:
+            await self._bridge.rest()
 
     async def say(self, text: OutputStream) -> str:
         """Your voice: spoken aloud to the person, in the robot's own voice."""

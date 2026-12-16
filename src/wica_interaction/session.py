@@ -128,6 +128,8 @@ class EmbodimentSwitch:
     target: str
     by: By
     plan: EmbodimentSwitchPlan
+    # The outcome's sentence: the body, what is on, what is suspended.
+    message: str = ""
 
 
 @dataclass(frozen=True)
@@ -1480,13 +1482,14 @@ class Session:
             await self._ends(source, self._bodies[name])
         finally:
             self._switching = False
-        event = EmbodimentSwitch(plan.source, name, by, plan)
+        message = self._switched(plan, lines)
+        event = EmbodimentSwitch(plan.source, name, by, plan, message)
         for callback in list(self._switch_listeners):
             try:
                 callback(event)
             except Exception:
                 logger.exception("an embodiment-switch listener failed")
-        return Outcome(True, self._switched(plan, lines))
+        return Outcome(True, message)
 
     def _switched(self, plan: EmbodimentSwitchPlan, lines: list[str]) -> str:
         """The outcome's sentence: the body, what is on, what is suspended, what failed."""

@@ -848,3 +848,33 @@ def test_the_speaker_plays_audio_it_is_given_through_the_robots_playback() -> No
 def test_a_file_that_does_not_activate_the_speaker_has_no_speaker() -> None:
     embodiment = _entered(FakeReachyMiniBridge())
     assert "speaker" not in embodiment.devices
+
+
+# --- The hooks (specs/embodiment-switch.md, "The hooks") ----------------------------------------
+
+
+def test_activated_it_plays_a_welcoming_emotion_of_its_library() -> None:
+    bridge = FakeReachyMiniBridge()
+    bridge.emotions = ("sad1", "cheerful1", "happy2")
+    embodiment = _entered(bridge)
+    run(embodiment.on_activation())
+    assert bridge.played == ["cheerful1"]
+    run(embodiment.on_deactivation())
+    assert bridge.played == ["cheerful1"]
+
+
+def test_with_no_welcoming_emotion_it_plays_nothing() -> None:
+    bridge = FakeReachyMiniBridge()
+    bridge.emotions = ("sad1", "curious1")
+    embodiment = _entered(bridge)
+    run(embodiment.on_activation())
+    assert bridge.played == []
+
+
+def test_entered_again_it_holds_the_capabilities_it_built() -> None:
+    bridge = FakeReachyMiniBridge()
+    embodiment = _entered(bridge)
+    first = list(embodiment.capabilities())
+    run(embodiment.exit())
+    run(embodiment.enter())
+    assert list(embodiment.capabilities()) == first
