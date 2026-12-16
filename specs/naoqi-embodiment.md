@@ -270,7 +270,7 @@ The entry and the producer of the `touch` capability (`TouchCapability`). A Nao'
 
 | Entry | Kind | Wakes the agent | Rendered |
 |---|---|---|---|
-| `touch_event` | transient (2 s), a `Touch` (`places`, `touch`, `whole_head`) | on a new touch | `Someone touched the front of your head.` · `… the front and the top of your head.` · `Someone laid a hand on your head, over all three of its sensors at once.` |
+| `touch_event` | transient (3 s, a hand sign's: long enough to outlive a step the agent is in), a `Touch` (`places`, `touch`, `whole_head`) | on a new touch | `Someone touched the front of your head.` · `… the front and the top of your head.` · `Someone laid a hand on your head, over all three of its sensors at once.` |
 
 - A **press** is a touch; a release is nothing, but the input keeps which sensors are down.
 - **A stroke is one touch**: presses within `TOUCH_JOIN_S` (1 s) of the previous one are appended to it and do not wake the agent again. A stroke over all three sensors names the three places: a finger sliding from front to back is not a hand laid on the head.

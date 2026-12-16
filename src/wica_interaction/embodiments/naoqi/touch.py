@@ -30,8 +30,10 @@ from wica_interaction.latency import perception
 
 TOUCH_EVENT = "touch_event"
 
-# How long a touch stays in the World: one-shot, like speech_input.
-TOUCH_EVENT_TTL = timedelta(seconds=2)
+# How long a touch stays in the World: one-shot, like a hand sign, and as long, so a touch felt
+# while the agent is in a step (a hand laid on the head to stop it) still holds when that step
+# ends, and is answered.
+TOUCH_EVENT_TTL = timedelta(seconds=3)
 # Presses closer together than this are one touch (a stroke over the head).
 TOUCH_JOIN_S = 1.0
 # How long a new touch waits before it is written, so a hand landing on the three sensors a few
