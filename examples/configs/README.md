@@ -1,0 +1,16 @@
+# Config templates
+
+One file stands up the app: `uv run wica-interaction --config <file>`. These are templates: copy the one for what you have **next to it**, as `<name>.local.json` (git ignores `*.local.json`), and point the command at your copy. Kept in this folder, a copy keeps the `persona_file` path working, since a file's relative paths resolve against its own folder (`../../prompts/…`). Every field is in [docs/reference/configuration.md](../../docs/reference/configuration.md).
+
+| Template | Body | Agent | Keys |
+|---|---|---|---|
+| [computer.json](computer.json) | this computer: its microphone, speaker and webcam | WICA's, on the Hugging Face Hub; speech in and the voice on this machine | `WICA_HF_TOKEN` |
+| [reachy.json](reachy.json) | a Reachy Mini, in its simulator | as above | `WICA_HF_TOKEN` |
+| [naoqi.json](naoqi.json) | a Nao or a Pepper, at the address you set | as above, the robot's own voice | `WICA_HF_TOKEN` |
+| [computer-realtime.json](computer-realtime.json) | this computer | the realtime agent, on a speech-to-speech server on this machine | none |
+| [computer-realtime-openai.json](computer-realtime-openai.json) | this computer | the realtime agent, on OpenAI's Realtime API, with an interrupt judge | `WICA_OPENAI_API_KEY` |
+| [reachy-realtime.json](reachy-realtime.json) | a Reachy Mini, in its simulator | the realtime agent, on a speech-to-speech server on this machine | none |
+| [reachy-realtime-hosted.json](reachy-realtime-hosted.json) | a Reachy Mini, in its simulator | the realtime agent, on Hugging Face's hosted speech-to-speech server | `HF_TOKEN` |
+| [naoqi-realtime.json](naoqi-realtime.json) | a Nao or a Pepper | the realtime agent, on a speech-to-speech server on this machine; the robot's own voice | none |
+
+How to run each body is in [docs/guides/embodiments/](../../docs/guides/embodiments/), the realtime agent in [docs/guides/realtime-agent.md](../../docs/guides/realtime-agent.md).

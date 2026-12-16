@@ -184,9 +184,9 @@ def test_the_configuration_page_lists_the_app_owned_fields(
 @pytest.mark.parametrize(
     "template",
     [
-        "config.computer.example.json",
-        "config.reachy.example.json",
-        "config.naoqi.example.json",
+        "examples/configs/computer.json",
+        "examples/configs/reachy.json",
+        "examples/configs/naoqi.json",
     ],
 )
 def test_the_configuration_page_has_a_heading_per_template_key_and_capability(

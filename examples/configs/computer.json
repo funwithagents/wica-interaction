@@ -1,5 +1,5 @@
 {
-  "persona_file": "prompts/naoqi.md",
+  "persona_file": "../../prompts/computer.md",
   "wica": {
     "agent": {
       "provider": "huggingface-hub",
@@ -11,51 +11,42 @@
     }
   },
   "embodiments": {
-    "naoqi": {
-      "type": "naoqi",
+    "computer": {
+      "type": "computer",
       "config": {
-        "bridge": {
-          "backend": "real",
-          "robot": {
-            "ip": "192.168.1.42",
-            "port": 9559,
-            "connect_timeout_s": 5.0
-          },
-          "streams": {
-            "audio": {
-              "enabled": true,
-              "channel": "front"
-            },
-            "cameras": {
-              "top": {
-                "enabled": true,
-                "resolution": "qvga",
-                "fps": 10
-              }
-            }
-          },
-          "perception": {
-            "people": {
-              "enabled": true
-            }
-          },
-          "awareness": {
-            "enabled": false,
-            "engagement_mode": "SemiEngaged",
-            "tracking_mode": "Head"
-          }
-        },
-        "voice": {
-          "language": "English"
-        },
         "microphone": {
-          "while_speaking": false,
-          "resume_after_s": 0.5
+          "type": "input-device",
+          "device": null
+        },
+        "speaker": {
+          "device": null
+        },
+        "camera": {
+          "device": 0
+        },
+        "audio_processing": {
+          "echo_cancellation": {
+            "enabled": true,
+            "stream_delay_ms": 50
+          },
+          "noise_suppression": {
+            "enabled": false,
+            "level": 2
+          }
         }
       }
     }
   },
   "capabilities": {
+    "speech": {
+      "type": "speech",
+      "config": {
+        "module": {
+          "type": "phonon",
+          "voice": "Miles"
+        }
+      }
+    },
     "hearing": {
       "type": "hearing",
       "config": {
@@ -84,20 +75,16 @@
   },
   "activated": {
     "embodiment": {
-      "name": "naoqi",
+      "name": "computer",
       "devices": [
         "microphone",
+        "speaker",
         "camera"
       ],
-      "capabilities": [
-        "speech",
-        "robot_control",
-        "people",
-        "tracking",
-        "touch"
-      ]
+      "capabilities": []
     },
     "capabilities": [
+      "speech",
       "hearing",
       "hand_signs"
     ]

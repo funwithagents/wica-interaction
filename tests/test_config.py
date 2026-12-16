@@ -285,20 +285,20 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("template", "audio_replies", "body_capabilities"),
     [
-        ("config.computer-realtime.example.json", True, ()),
-        ("config.computer-realtime-openai.example.json", True, ()),
+        ("examples/configs/computer-realtime.json", True, ()),
+        ("examples/configs/computer-realtime-openai.json", True, ()),
         (
-            "config.reachy-realtime.example.json",
+            "examples/configs/reachy-realtime.json",
             True,
             ("robot_control", "people", "tracking"),
         ),
         (
-            "config.reachy-realtime-hosted.example.json",
+            "examples/configs/reachy-realtime-hosted.json",
             True,
             ("robot_control", "people", "tracking"),
         ),
         (
-            "config.naoqi-realtime.example.json",
+            "examples/configs/naoqi-realtime.json",
             False,
             ("speech", "robot_control", "people", "tracking", "touch"),
         ),
@@ -320,15 +320,20 @@ def test_each_realtime_template_loads(
 
 
 @pytest.mark.parametrize(
-    "template", ["config.computer.example.json", "config.reachy.example.json"]
+    "template", ["examples/configs/computer.json", "examples/configs/reachy.json"]
 )
 def test_each_committed_template_loads(template: str) -> None:
     cfg = WicaInteractionConfig.from_json_file(str(REPO / template))
     # Each template activates every capability of its body (the computer has none, and defines
     # its voice), and `hearing` and `hand_signs`.
     catalogue = {
-        "config.computer.example.json": (),
-        "config.reachy.example.json": ("speech", "robot_control", "people", "tracking"),
+        "examples/configs/computer.json": (),
+        "examples/configs/reachy.json": (
+            "speech",
+            "robot_control",
+            "people",
+            "tracking",
+        ),
     }
     assert cfg.body.capabilities == catalogue[template]
     assert {"hearing", "hand_signs"} <= {d.name for d in cfg.capabilities}

@@ -151,7 +151,9 @@ def test_tracking_without_people_is_refused_by_the_loader() -> None:
 
 
 def test_the_committed_template_loads() -> None:
-    cfg = WicaInteractionConfig.from_json_file(str(REPO / "config.naoqi.example.json"))
+    cfg = WicaInteractionConfig.from_json_file(
+        str(REPO / "examples/configs/naoqi.json")
+    )
 
     assert isinstance(cfg.body, NaoqiConfig)
     assert cfg.body.bridge.backend == "real"

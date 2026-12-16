@@ -1,5 +1,5 @@
 {
-  "persona_file": "prompts/computer.md",
+  "persona_file": "../../prompts/computer.md",
   "agent": {
     "type": "realtime",
     "config": {

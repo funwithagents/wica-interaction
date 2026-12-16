@@ -1,15 +1,13 @@
 {
-  "persona_file": "prompts/naoqi.md",
-  "agent": {
-    "type": "realtime",
-    "config": {
-      "server": {
-        "url": "ws://127.0.0.1:8765/v1/realtime"
-      },
-      "audio_rate": 16000,
-      "reply_mode": "text",
-      "barge_in": false,
-      "mute_while_speaking": false
+  "persona_file": "../../prompts/naoqi.md",
+  "wica": {
+    "agent": {
+      "provider": "huggingface-hub",
+      "model": "openai/gpt-oss-120b",
+      "hf_provider": "cerebras",
+      "api_key_env": "WICA_HF_TOKEN",
+      "context_window": 128000,
+      "history_budget": 0.5
     }
   },
   "embodiments": {
@@ -58,6 +56,20 @@
     }
   },
   "capabilities": {
+    "hearing": {
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "mlx-audio",
+          "model": "mlx-community/parakeet-tdt-0.6b-v3",
+          "interim_interval_s": 0.5
+        },
+        "vad": {
+          "type": "silero",
+          "min_silence_duration_ms": 300
+        }
+      }
+    },
     "hand_signs": {
       "type": "hand_signs",
       "config": {
@@ -86,6 +98,7 @@
       ]
     },
     "capabilities": [
+      "hearing",
       "hand_signs"
     ]
   }

@@ -68,7 +68,7 @@ One config file stands up the app, and says which body it runs in; the committed
 
 ```
 export WICA_HF_TOKEN=hf_...            # the agent
-uv run wica-interaction --config config.computer.example.json
+uv run wica-interaction --config examples/configs/computer.json
 ```
 
 Open the address Gradio prints and talk. Each thing you say shows as 🗣️ on the left; the agent's reply is a **🗣️ say** item that stays running while you hear it. Without a key the page still opens, says what to set, and the text box drives the agent wherever its own key is set.
@@ -77,7 +77,7 @@ The robot, in the simulator the bridge spawns for you (the MuJoCo viewer opens; 
 
 ```
 export WICA_HF_TOKEN=hf_...            # the agent
-uv run wica-interaction --config config.reachy.example.json
+uv run wica-interaction --config examples/configs/reachy.json
 ```
 
 The first run downloads the speech recognizer's model and the voice. Another agent, recognizer or voice is a change of one block plus its extra; [docs/reference/configuration.md](docs/reference/configuration.md#what-the-templates-run-and-the-other-choices) says where each provider is documented. For a Reachy Mini Lite plugged in over USB, set `reachy.backend` to `"real"`; the complete walk-through, the simulator's options and the robot's, continues in [docs/getting-started.md](docs/getting-started.md).

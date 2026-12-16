@@ -10,7 +10,7 @@ The robot's side of the config file is its definition under `embodiments`: `type
 
 ## The simulator
 
-The committed template, [config.reachy.example.json](../../../config.reachy.example.json), targets the MuJoCo simulator: `backend` is `sim` and the `daemon` block has `spawn: "auto"` and `headless: false`, so the bridge starts a simulator daemon itself and opens the MuJoCo viewer window. The viewer needs an unlocked GUI session and, on macOS, `mjpython` on the `PATH`, which the MuJoCo wheel installs. The simulator is the `reachy-sim` extra, next to `reachy`: part of `uv sync --dev`, added by name to an install of your own ([install.md](../../reference/install.md#recipes)).
+The committed template, [examples/configs/reachy.json](../../../examples/configs/reachy.json), targets the MuJoCo simulator: `backend` is `sim` and the `daemon` block has `spawn: "auto"` and `headless: false`, so the bridge starts a simulator daemon itself and opens the MuJoCo viewer window. The viewer needs an unlocked GUI session and, on macOS, `mjpython` on the `PATH`, which the MuJoCo wheel installs. The simulator is the `reachy-sim` extra, next to `reachy`: part of `uv sync --dev`, added by name to an install of your own ([install.md](../../reference/install.md#recipes)).
 
 The template makes your **webcam** the simulated robot's camera (`daemon.camera.source: "webcam"`), shown in the corner of the viewer window with the `sim_displays` overlays on: the face detector then sees you and the simulated head turns to follow you, and your hand signs reach the agent through the same picture. Set `camera.source` to `"sim"` for the rendered scene instead; nothing is in it to detect unless the bridge's test scene puts a portrait there.
 
@@ -67,7 +67,7 @@ Presence, breathing and wobbling are the bridge's own aliveness between actions,
 ## Running it
 
 ```
-uv run wica-interaction --config config.reachy.example.json
+uv run wica-interaction --config examples/configs/reachy.json
 ```
 
 The template needs `WICA_HF_TOKEN` for the agent; the speech recognizer (`mlx-audio`, Apple silicon) and the `phonon` voice run on this machine and need no key ([keys](../../reference/configuration.md#keys-stay-in-the-environment)). The `reachy` section keeps to the fields that matter here, every motion switch shown, and leaves the rest at the bridge's defaults; another provider, or another machine, is in [configuration.md](../../reference/configuration.md#what-the-templates-run-and-the-other-choices). The page is titled `WICA Interaction — Reachy Mini` and laid out as the computer's ([computer.md](computer.md#running-it)); the speech recognizer listens through the robot's microphone, which the app hands the engine itself.

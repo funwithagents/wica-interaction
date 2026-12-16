@@ -1627,7 +1627,7 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
 
     repo = Path(__file__).resolve().parents[2]
     loaded = WicaInteractionConfig.from_json_file(
-        str(repo / "config.computer.example.json")
+        str(repo / "examples/configs/computer.json")
     )
     assert loaded.persona_file is not None
     persona = Path(loaded.persona_file).read_text(encoding="utf-8")

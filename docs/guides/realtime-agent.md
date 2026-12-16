@@ -28,13 +28,13 @@ In text mode, the server replies in text and your voice reads it, on any body. I
 
 | Template | Body | Voice |
 |---|---|---|
-| `config.computer-realtime.example.json` | the computer | the server's |
-| `config.reachy-realtime.example.json` | the Reachy Mini, in its simulator | the server's, on the robot's speaker |
-| `config.reachy-realtime-hosted.example.json` | the same, on Hugging Face's hosted speech-to-speech server (`HF_TOKEN`) | the server's, on the robot's speaker |
-| `config.naoqi-realtime.example.json` | a Nao or a Pepper | the robot's own |
-| `config.computer-realtime-openai.example.json` | the computer, on OpenAI's Realtime API | the server's |
+| `examples/configs/computer-realtime.json` | the computer | the server's |
+| `examples/configs/reachy-realtime.json` | the Reachy Mini, in its simulator | the server's, on the robot's speaker |
+| `examples/configs/reachy-realtime-hosted.json` | the same, on Hugging Face's hosted speech-to-speech server (`HF_TOKEN`) | the server's, on the robot's speaker |
+| `examples/configs/naoqi-realtime.json` | a Nao or a Pepper | the robot's own |
+| `examples/configs/computer-realtime-openai.json` | the computer, on OpenAI's Realtime API | the server's |
 
-Each names the server as `ws://127.0.0.1:8765/v1/realtime`, a speech-to-speech server running on this machine. For the computer with your own voice instead, take `config.computer-realtime.example.json`, set `reply_mode` to `"text"`, add a `speech` definition as in `config.computer.example.json`, and activate it.
+Each names the server as `ws://127.0.0.1:8765/v1/realtime`, a speech-to-speech server running on this machine. For the computer with your own voice instead, take `examples/configs/computer-realtime.json`, set `reply_mode` to `"text"`, add a `speech` definition as in `examples/configs/computer.json`, and activate it.
 
 The realtime agent hears for itself, so a file that uses it activates no `hearing`; the loader refuses one that does, and one that activates a `speech` with audio replies ([../reference/configuration.md](../reference/configuration.md#agent-an-external-agent)).
 
