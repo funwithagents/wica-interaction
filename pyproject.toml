@@ -220,7 +220,7 @@ filterwarnings = [
 ]
 
 [tool.pyright]
-include = ["src", "tests", "tests-e2e"]  # type-check test code too, not just src
+include = ["src", "tests", "tests-e2e", "examples"]  # test and example code too, not just src
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.12"

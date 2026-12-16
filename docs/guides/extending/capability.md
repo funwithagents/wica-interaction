@@ -4,30 +4,23 @@ A capability gives the agent one thing it can perceive or do: World entries, Com
 
 ## A whole example
 
-A front door. The capability watches the bell itself, keeps the agent informed of whether the door is open, and gives it two Commands.
+A front door, in one file you can run: [examples/front_door/front_door.py](../../../examples/front_door/front_door.py). The capability watches the bell itself, keeps the agent informed of whether the door is open, and gives it two Commands.
+
+```
+uv run python examples/front_door/front_door.py
+```
+
+Its constructor declares every part:
 
 ```python
-import threading
-from datetime import timedelta
-
-from wica import TextPart
-
-from wica_interaction import Capability, InputEntry, Session, WicaInteractionConfig
-
-
-def as_text(value, _):
-    return [TextPart(value)] if value else []
-
-
 class FrontDoorCapability(Capability):
-    def __init__(self) -> None:
+    def __init__(self, wait_for_ring: Callable[[], None] = wait_for_enter) -> None:
+        self.wait_for_ring = wait_for_ring
         super().__init__(
             "front_door",
             "The front door: its bell, its lock, and whether it is open",
             entries=[
-                # A state the agent always knows. A change does not wake it.
                 InputEntry("door_state", str, as_text),
-                # An event: it wakes the agent, and lapses after 30 seconds.
                 InputEntry(
                     "door_event",
                     str,
@@ -37,42 +30,33 @@ class FrontDoorCapability(Capability):
                 ),
             ],
             commands=[self.open_door, self.close_door],
-            instructions="## The front door\n\n`door_state` says whether the door is open. When `door_event` says someone rang, tell the person and ask whether to open. Call `open_door` only on a yes, and `close_door` when asked or once the visitor is in.",
+            instructions=INSTRUCTIONS,
             producer=self,
         )
+```
 
-    # The producer: the capability's own perception, running while the agent runs.
-    async def start(self, deliver) -> None:
-        self.deliver = deliver  # writes one of this capability's entries
-        deliver("door_state", "closed")
-        threading.Thread(target=self.watch_bell, daemon=True).start()
+The producer is the capability's own perception. The session calls `start` when it starts, and hands it `deliver`:
 
-    async def stop(self) -> None: ...
-
-    def watch_bell(self) -> None:
-        while True:  # the keyboard stands in for the bell's driver
-            input("Press Enter to ring the doorbell.\n")
-            self.deliver("door_event", "Someone is ringing the doorbell.")
-
-    async def open_door(self) -> str:
-        """Unlock and open the front door."""
-        self.deliver("door_state", "open")
-        return "The door is open."
-
-    async def close_door(self) -> str:
-        """Close and lock the front door."""
-        self.deliver("door_state", "closed")
-        return "The door is closed."
+```python
+async def start(self, deliver: Deliver) -> None:
+    self.deliver = deliver
+    deliver("door_state", "closed")
+    threading.Thread(target=self.watch_bell, daemon=True).start()
 
 
-config = WicaInteractionConfig.from_json_file("examples/configs/computer.json")
-session = Session.from_config(config)  # the embodiment, hearing, the voice, hand signs
-session.add(FrontDoorCapability())
-session.start()
-try:
-    threading.Event().wait()  # until Ctrl-C
-except KeyboardInterrupt:
-    session.close()
+def watch_bell(self) -> None:
+    while True:
+        self.wait_for_ring()
+        self.deliver("door_event", "Someone is ringing the doorbell.")
+```
+
+A Command is a method. It acts, keeps the state true, and returns what the model reads as the result:
+
+```python
+async def open_door(self) -> str:
+    """Unlock and open the front door."""
+    self.deliver("door_state", "open")
+    return "The door is open."
 ```
 
 | Part | What to know |
