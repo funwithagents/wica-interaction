@@ -393,7 +393,7 @@ One plan, in this order:
 
 The hosted server is never the tier's target: its allocator limits sessions.
 
-**The templates**: `config.computer-realtime.example.json` (the computer, audio replies), `config.reachy-realtime.example.json` (the Reachy Mini, audio replies) and `config.naoqi-realtime.example.json` (a Nao or a Pepper, text replies, speaking with the robot's own voice). Each is loaded by the fast tier, as every committed template is. Text replies on the computer have no template of their own: the guide shows the lines that change.
+**The templates**: `config.computer-realtime.example.json` (the computer, audio replies), `config.reachy-realtime.example.json` (the Reachy Mini, audio replies), `config.reachy-realtime-hosted.example.json` (the same on the hosted server, `hf-speech-to-speech`) and `config.naoqi-realtime.example.json` (a Nao or a Pepper, text replies, speaking with the robot's own voice). Each is loaded by the fast tier, as every committed template is. Text replies on the computer have no template of their own: the guide shows the lines that change.
 
 ## Open questions
 

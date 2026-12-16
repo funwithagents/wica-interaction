@@ -293,6 +293,11 @@ def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
             ("robot_control", "people", "tracking"),
         ),
         (
+            "config.reachy-realtime-hosted.example.json",
+            True,
+            ("robot_control", "people", "tracking"),
+        ),
+        (
             "config.naoqi-realtime.example.json",
             False,
             ("speech", "robot_control", "people", "tracking", "touch"),

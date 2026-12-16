@@ -30,6 +30,7 @@ In text mode, the server replies in text and your voice reads it, on any body. I
 |---|---|---|
 | `config.computer-realtime.example.json` | the computer | the server's |
 | `config.reachy-realtime.example.json` | the Reachy Mini, in its simulator | the server's, on the robot's speaker |
+| `config.reachy-realtime-hosted.example.json` | the same, on Hugging Face's hosted speech-to-speech server (`HF_TOKEN`) | the server's, on the robot's speaker |
 | `config.naoqi-realtime.example.json` | a Nao or a Pepper | the robot's own |
 | `config.computer-realtime-openai.example.json` | the computer, on OpenAI's Realtime API | the server's |
 
