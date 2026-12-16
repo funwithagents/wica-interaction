@@ -96,11 +96,11 @@ An app speaks by itself, and often listens. Anything the agent says or does on t
 ```json
 "exclusive": {
   "kinds": ["app"],
-  "dances": ["taichi-dance-free"]
+  "behaviors": ["taichi-dance-free", "my-company-demo"]
 }
 ```
 
-`kinds` takes whole kinds (`app`, `dance`, `reaction`, `body_action`); `apps`, `dances`, `reactions` and `body_actions` add single names, for the one dance that talks. Nothing plays alone by default.
+`kinds` takes whole kinds (`app`, `dance`, `reaction`, `body_action`). `behaviors` adds behaviors by the names NAOqi gives them, as you installed them: a package's name covers every behavior in it, and `package/path` names one, for the one dance that talks. Nothing plays alone by default.
 
 While such an item plays:
 

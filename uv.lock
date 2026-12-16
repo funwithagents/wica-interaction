@@ -2809,7 +2809,7 @@ wheels = [
 [[package]]
 name = "naoqi-bridge"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/naoqi-bridge?rev=exclusive-behaviors#fc982b06d9d4081b9c1a0f519c83ca383bc7475f" }
+source = { git = "https://github.com/funwithagents/naoqi-bridge?rev=exclusive-behaviors#54017f436a63a59dec7e06201ce97d15f7999ec9" }
 dependencies = [
     { name = "mcp" },
     { name = "numpy" },

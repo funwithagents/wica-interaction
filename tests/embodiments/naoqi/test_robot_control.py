@@ -278,6 +278,11 @@ def test_run_app_names_the_apps_and_what_plays_alone_is_marked() -> None:
             assert f"{control.apps[0]} (plays alone)" in section
             assert f"{control.dances[0]} (plays alone)" not in section
             assert "only wait for its command to complete or cancel it" in section
+        # A dance named by its NAOqi name, as installed: that one only.
+        async with started(exclusive={"behaviors": ["eagle-dance"]}) as (bridge, _):
+            section = moves_prompt_section(_control(bridge))
+            assert "eagle-dance (plays alone)" in section
+            assert "gangnam-style (plays alone)" not in section
         async with started() as (bridge, _):
             # The bridge's default: nothing plays alone, nothing is marked.
             assert "plays alone" not in moves_prompt_section(_control(bridge))

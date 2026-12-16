@@ -236,8 +236,9 @@ class RobotControl:
         self._gate = gate
 
     def alone(self, kind: ExclusiveKind, name: str) -> bool:
-        """Whether the bridge's config has the catalog item *name* of *kind* play alone."""
-        return self._bridge.config.exclusive.covers(kind, name)
+        """Whether the catalog item *name* of *kind* plays alone, as the bridge's ``exclusive``
+        block says: by its kind, or by its behavior's or package's Naoqi name."""
+        return self._bridge.plays_alone(kind, name)
 
     def commands(self) -> tuple[Command | Callable[..., Any], ...]:
         """The Commands to register, in order: the motors and postures (``sit_down`` only on a
