@@ -33,4 +33,4 @@ The capability is the same class. It is given the door's bell device instead of 
 
 - [docs/guides/extending/capability.md](../../docs/guides/extending/capability.md) walks through the capability.
 - [docs/guides/extending/embodiment.md](../../docs/guides/extending/embodiment.md) walks through the embodiment and its devices.
-- `tests/examples/` runs both on a scripted agent.
+- `tests/examples/` runs both on a scripted agent, and `tests-e2e/test_front_door.py` runs the embodiment with a real model.
