@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WICA Interaction: how the pieces fit</title>
+<link rel="stylesheet" href="diagram.css">
+<script>if (location.search.includes("dark")) document.documentElement.classList.add("dark");</script>
+<style>
+  body { width: 1400px; padding: 30px 36px 34px; }
+  .grid {
+    display: grid;
+    grid-template-columns: 116px 40px 176px 90px 232px 172px 226px 54px 148px;
+    grid-template-rows: auto 74px 74px 74px 30px 104px auto;
+    row-gap: 14px;
+    position: relative;
+  }
+  .panel { grid-row: 1 / 8; margin: -16px -16px; z-index: 0; }
+  .panel.person { grid-column: 1; margin: 84px -8px 48px; }
+  .panel.body { grid-column: 3; }
+  .panel.caps { grid-column: 5; }
+  .panel.agent { grid-column: 7 / 10; }
+  .grid > :not(.panel) { z-index: 1; }
+  .head { grid-row: 1; padding-bottom: 8px; }
+  .foot { grid-row: 7; font-size: 13px; color: var(--muted); padding-top: 4px; }
+  .foot b { color: var(--ink); font-weight: 650; }
+  .who { font-size: 14px; text-align: center; align-self: center; }
+  .who b { display: block; font-size: 15px; }
+  .divider { grid-row: 5; align-self: center; display: flex; align-items: center; gap: 10px; }
+  .divider::before, .divider::after { content: ""; flex: 1; border-top: 1.5px dashed var(--line); }
+  .divider span { font-size: 11px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+  .stack { display: grid; gap: 6px; }
+  .stack .chip { padding: 5px 12px; }
+  .stack .chip b { font-size: 14.5px; }
+  .pair { display: grid; grid-template-rows: 1fr 1fr; gap: 6px; }
+  .pair .chip { padding: 4px 12px; flex-direction: row; align-items: center; justify-content: space-between; }
+  .pair .chip b { font-size: 14px; }
+  .chip .tag { margin-bottom: 1px; }
+  .twoarrows { display: grid; grid-template-rows: 1fr 1fr; gap: 6px; }
+  .model { grid-column: 9; grid-row: 2 / 7; }
+  .model b { font-size: 18px; }
+  .model span { font-size: 13px; line-height: 1.35; margin-top: 8px; }
+  .loop { grid-column: 8; grid-row: 2 / 7; display: grid; grid-template-rows: 74px 74px 74px 30px 104px; row-gap: 14px; }
+</style>
+</head>
+<body>
+<div class="grid">
+  <div class="panel person"></div>
+  <div class="panel body"></div>
+  <div class="panel caps"></div>
+  <div class="panel agent"></div>
+
+  <!-- headers -->
+  <div class="head" style="grid-column:1"></div>
+  <div class="head body" style="grid-column:3">
+    <div class="kind">Embodiment</div>
+    <div class="title">A body</div>
+    <div class="what">Where the agent lives. It has devices.</div>
+  </div>
+  <div class="head caps" style="grid-column:5">
+    <div class="kind">Capabilities</div>
+    <div class="title">What it can do</div>
+    <div class="what">Each turns a device into something the agent perceives or does.</div>
+  </div>
+  <div class="head agent" style="grid-column:7 / 10">
+    <div class="kind">Agent</div>
+    <div class="title">Who decides</div>
+    <div class="what">It reads the World, the state of what is happening now, and acts through Commands.</div>
+  </div>
+
+  <!-- row 1: hearing -->
+  <div class="who" style="grid-row:2;grid-column:1"><b>speaks</b></div>
+  <div class="arrow r" style="grid-row:2;grid-column:2"><div></div><div class="line"></div><div></div></div>
+  <div class="chip device" style="grid-row:2;grid-column:3"><div class="tag">Device</div><b>microphone</b></div>
+  <div class="arrow r" style="grid-row:2;grid-column:4"><div class="label">audio</div><div class="line"></div><div></div></div>
+  <div class="chip cap" style="grid-row:2;grid-column:5"><b>hearing</b><span>speech recognition</span></div>
+  <div class="arrow r" style="grid-row:2;grid-column:6"><div class="label">what was said</div><div class="line"></div><div></div></div>
+  <div class="chip entry" style="grid-row:2;grid-column:7"><div class="tag">World entry</div><b class="mono">speech_input</b></div>
+
+  <!-- row 2: hand signs -->
+  <div class="who" style="grid-row:3;grid-column:1"><b>shows a hand</b></div>
+  <div class="arrow r" style="grid-row:3;grid-column:2"><div></div><div class="line"></div><div></div></div>
+  <div class="chip device" style="grid-row:3;grid-column:3"><div class="tag">Device</div><b>camera</b></div>
+  <div class="arrow r" style="grid-row:3;grid-column:4"><div class="label">frames</div><div class="line"></div><div></div></div>
+  <div class="chip cap" style="grid-row:3;grid-column:5"><b>hand_signs</b><span>stop, like, ok, counts</span></div>
+  <div class="arrow r" style="grid-row:3;grid-column:6"><div class="label">a sign shown</div><div class="line"></div><div></div></div>
+  <div class="chip entry" style="grid-row:3;grid-column:7"><div class="tag">World entry</div><b class="mono">hand_gesture_1</b></div>
+
+  <!-- row 3: speech -->
+  <div class="who" style="grid-row:4;grid-column:1"><b>listens</b></div>
+  <div class="arrow l" style="grid-row:4;grid-column:2"><div></div><div class="line"></div><div></div></div>
+  <div class="chip device" style="grid-row:4;grid-column:3"><div class="tag">Device</div><b>speaker</b></div>
+  <div class="arrow l" style="grid-row:4;grid-column:4"><div class="label">sound</div><div class="line"></div><div></div></div>
+  <div class="chip cap" style="grid-row:4;grid-column:5"><b>speech</b><span>a voice</span></div>
+  <div class="arrow l" style="grid-row:4;grid-column:6"><div class="label">the words to say</div><div class="line"></div><div></div></div>
+  <div class="chip command" style="grid-row:4;grid-column:7"><div class="tag">Command</div><b class="mono">say</b></div>
+
+  <!-- divider -->
+  <div class="divider" style="grid-column:3 / 8"><span>and what only a robot has</span></div>
+
+  <!-- row 4: the robot's own -->
+  <div class="who" style="grid-row:6;grid-column:1"><b>comes close, touches, watches</b></div>
+  <div class="arrow both" style="grid-row:6;grid-column:2"><div></div><div class="line"></div><div></div></div>
+  <div class="chip hardware" style="grid-row:6;grid-column:3"><div class="tag">The robot itself</div><b>motors, face detection, touch sensors</b></div>
+  <div class="arrow both" style="grid-row:6;grid-column:4"><div></div><div class="line"></div><div></div></div>
+  <div class="stack" style="grid-row:6;grid-column:5;grid-template-columns:1fr 1fr">
+    <div class="chip cap"><b>robot_control</b></div>
+    <div class="chip cap"><b>people</b></div>
+    <div class="chip cap"><b>tracking</b></div>
+    <div class="chip cap"><b>touch</b></div>
+  </div>
+  <div class="twoarrows" style="grid-row:6;grid-column:6">
+    <div class="arrow r"><div class="label">who is there, a touch</div><div class="line"></div><div></div></div>
+    <div class="arrow l"><div class="label">move, follow</div><div class="line"></div><div></div></div>
+  </div>
+  <div class="pair" style="grid-row:6;grid-column:7">
+    <div class="chip entry"><b class="mono">person_event</b><div class="tag">entry</div></div>
+    <div class="chip command"><b class="mono">play_emotion</b><div class="tag">command</div></div>
+  </div>
+
+  <!-- the model -->
+  <div class="loop">
+    <div class="arrow r"><div></div><div class="line"></div><div></div></div>
+    <div class="arrow r"><div></div><div class="line"></div><div></div></div>
+    <div class="arrow l"><div></div><div class="line"></div><div></div></div>
+    <div></div>
+    <div class="arrow both"><div></div><div class="line"></div><div></div></div>
+  </div>
+  <div class="chip model">
+    <b>The model</b>
+    <span>A change in the World wakes it.</span>
+    <span>It reads the whole World, then speaks and acts.</span>
+  </div>
+
+  <!-- footers -->
+  <div class="foot" style="grid-column:3"><b>One per run:</b><br>the computer, a Reachy Mini, a Nao or a Pepper</div>
+  <div class="foot" style="grid-column:5"><b>Activated in the config.</b><br>The first three run on every body. Add your own.</div>
+  <div class="foot" style="grid-column:7 / 10"><b>One of two:</b> WICA's own agent, on any language model, or one session on a realtime speech-to-speech server.</div>
+</div>
+</body>
+</html>

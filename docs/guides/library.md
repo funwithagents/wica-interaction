@@ -190,7 +190,8 @@ Installing your package is then all it takes for a config to say `"type": "acme_
 
   ```python
   registry = Registry.installed()
-  registry.add_capability(MyGameCapability)  # under its type_name; add_embodiment and add_agent likewise
+  # under its type_name; add_embodiment and add_agent likewise
+registry.add_capability(MyGameCapability)
   config = WicaInteractionConfig.from_json_file("my.json", registry=registry)
   ```
 

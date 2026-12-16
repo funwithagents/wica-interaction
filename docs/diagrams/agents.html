@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WICA Interaction: the two agent types</title>
+<link rel="stylesheet" href="diagram.css">
+<script>if (location.search.includes("dark")) document.documentElement.classList.add("dark");</script>
+<style>
+  body { width: 1400px; padding: 30px 36px 30px; }
+  .lane { padding: 18px 22px 22px; }
+  .lane + .lane { margin-top: 22px; }
+  .lane .title { font-size: 19px; }
+  .lane .title code { font-size: 0.9em; font-weight: 600; opacity: 0.8; margin-left: 8px; }
+  .row {
+    display: grid; margin-top: 16px; height: 86px;
+    grid-template-columns: 140px 56px 172px 112px 140px 40px 176px 72px 172px 56px 140px;
+  }
+  .wide { grid-column: 3 / 10; flex-direction: row; align-items: center; gap: 26px; padding: 0 22px; }
+  .wide .name b { font-size: 17px; display: block; }
+  .wide .name span { font-size: 13px; display: block; margin-top: 3px; }
+  .does { display: flex; gap: 10px; margin-left: auto; }
+  .does div { border: 1.5px solid currentColor; border-radius: 999px; padding: 6px 16px; font-weight: 650; font-size: 15px; }
+  .under { display: grid; grid-template-columns: 140px 56px 1fr 56px 140px; margin-top: 8px; }
+  .under .link { grid-column: 3; display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 13px; color: var(--muted); }
+  .under .chip { padding: 7px 16px; }
+  .updown { font-size: 18px; color: var(--line); }
+  .same { margin-top: 20px; text-align: center; font-size: 14.5px; color: var(--muted); }
+  .same b { color: var(--ink); }
+</style>
+</head>
+<body>
+
+<div class="panel agent lane">
+  <div class="kind">Agent type 1</div>
+  <div class="title">WICA's own agent <code>"wica": {"agent": …}</code></div>
+  <div class="what">Three parts you choose separately: a recognizer, a language model, a voice.</div>
+  <div class="row">
+    <div class="chip device"><div class="tag">Device</div><b>microphone</b></div>
+    <div class="arrow r"><div></div><div class="line"></div><div></div></div>
+    <div class="chip cap"><div class="tag">Capability</div><b>hearing</b><span>a recognizer</span></div>
+    <div class="arrow r"><div class="label">what was said</div><div class="line"></div><div></div></div>
+    <div class="chip entry"><b>World</b><span>entries</span></div>
+    <div class="arrow r"><div></div><div class="line"></div><div></div></div>
+    <div class="chip model"><b>a language model</b><span>called from the app</span></div>
+    <div class="arrow r"><div class="label">say</div><div class="line"></div><div></div></div>
+    <div class="chip cap"><div class="tag">Capability</div><b>speech</b><span>a voice</span></div>
+    <div class="arrow r"><div></div><div class="line"></div><div></div></div>
+    <div class="chip device"><div class="tag">Device</div><b>speaker</b></div>
+  </div>
+</div>
+
+<div class="panel agent lane">
+  <div class="kind">Agent type 2</div>
+  <div class="title">The realtime agent <code>"agent": {"type": "realtime", …}</code></div>
+  <div class="what">One session on a speech-to-speech server does all three. No <code>hearing</code>, and no <code>speech</code> when the server's own voice plays.</div>
+  <div class="row">
+    <div class="chip device"><div class="tag">Device</div><b>microphone</b></div>
+    <div class="arrow r"><div class="label">audio</div><div class="line"></div><div></div></div>
+    <div class="chip model wide">
+      <div class="name"><b>one realtime session</b><span>on a server of the OpenAI Realtime protocol</span></div>
+      <div class="does"><div>hears</div><div>thinks</div><div>speaks</div></div>
+    </div>
+    <div class="arrow r"><div class="label">audio</div><div class="line"></div><div></div></div>
+    <div class="chip device"><div class="tag">Device</div><b>speaker</b></div>
+  </div>
+  <div class="under">
+    <div class="link">
+      <span class="updown">&#8645;</span>
+      <div class="chip entry"><b>World</b></div>
+      <span>rendered into the session's instructions; the Commands are its tools</span>
+    </div>
+  </div>
+</div>
+
+<div class="same"><b>The same with both:</b> the World, the Commands, every other capability (hand signs, a robot's own), and the page.</div>
+
+</body>
+</html>

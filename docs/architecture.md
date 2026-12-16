@@ -20,40 +20,12 @@ Two rules hold the design together:
 
 A person on one side, the agent on the other. The body's devices carry sound and images. Capabilities turn them into World entries on the way in, and Commands into sound and movement on the way out.
 
-```mermaid
-flowchart LR
-    person(["A person"])
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/overview-dark.png">
+  <img src="diagrams/overview.png" alt="A person, a body with its devices, the capabilities built over them, and the agent: the microphone feeds hearing, which writes what was said into the World; the camera feeds hand signs; the agent's say Command goes through speech to the speaker; a robot adds its own capabilities.">
+</picture>
 
-    subgraph body["Embodiment: the body"]
-        mic["microphone device"]
-        cam["camera device"]
-        spk["speaker device"]
-        own["what only this body has:<br/>motors, face detection, touch sensors"]
-    end
-
-    subgraph caps["Capabilities"]
-        hearing["hearing"]
-        signs["hand_signs"]
-        speech["speech"]
-        bodycaps["the body's own:<br/>robot_control, people, tracking, touch"]
-        page["page"]
-    end
-
-    subgraph agent["Agent"]
-        world[("World")]
-        model["the model"]
-        commands["Commands"]
-    end
-
-    person -- "voice" --> mic --> hearing -- "speech_input" --> world
-    person -- "hands" --> cam --> signs -- "hand_gesture_n" --> world
-    own <--> bodycaps
-    bodycaps -- "person_event, touch_event" --> world
-    person -- "typed text" --> page -- "typed_input" --> world
-    world -- "a change wakes it" --> model --> commands
-    commands -- "say" --> speech --> spk -- "sound" --> person
-    commands -- "play_emotion, start_tracking" --> bodycaps
-```
+The page's typed text enters the same way, through the `page` capability and its `typed_input` entry.
 
 What the agent hears, sees and can do is the sum of the capabilities activated for the run, and nothing else. A capability that is not activated brings no entry, no Command and no line of the prompt ([reference/agent.md](reference/agent.md)).
 
@@ -177,23 +149,10 @@ A package of yours can add a capability to a robot without changing the robot's 
 
 A run has exactly one agent. WICA always owns the World and the page's Events. What changes is who thinks, and who hears and speaks.
 
-```mermaid
-flowchart TB
-    subgraph own["WICA's own agent"]
-        direction LR
-        mic1["microphone"] --> hearing1["hearing:<br/>a recognizer"] --> world1[("World")]
-        world1 --> model1["a language model,<br/>called from the app"]
-        model1 --> speech1["speech:<br/>a voice"] --> spk1["speaker"]
-    end
-
-    subgraph ext["The realtime agent, an external agent"]
-        direction LR
-        mic2["microphone"] --> session2["one session on a realtime speech server:<br/>it hears, thinks and may speak"]
-        session2 <--> world2[("World")]
-        session2 -- "audio replies" --> spk2["speaker"]
-        session2 -- "text replies" --> speech2["speech, or the robot's voice"]
-    end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/agents-dark.png">
+  <img src="diagrams/agents.png" alt="The two agent types: WICA's own agent, with hearing, a language model and speech as three parts; the realtime agent, one session on a speech-to-speech server that hears, thinks and speaks.">
+</picture>
 
 | | WICA's own agent | The `realtime` agent |
 |---|---|---|

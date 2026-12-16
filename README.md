@@ -6,42 +6,24 @@ https://github.com/user-attachments/assets/a8a545ef-6e8d-4e8c-93e6-c19f0771d48c
 
 ## How it works
 
-```mermaid
-flowchart LR
-    person(["A person"])
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.png">
+  <img src="docs/diagrams/overview.png" alt="A person, a body with its devices, the capabilities built over them, and the agent: the microphone feeds hearing, which writes what was said into the World; the camera feeds hand signs; the agent's say Command goes through speech to the speaker; a robot adds its own capabilities.">
+</picture>
 
-    subgraph body["Embodiment: the computer, a Reachy Mini, a Nao or a Pepper"]
-        devices["devices:<br/>microphone, camera, speaker"]
-        own["what only this body has:<br/>motors, face detection, touch sensors"]
-    end
-
-    subgraph caps["Capabilities"]
-        shared["on every body:<br/>hearing, speech, hand_signs"]
-        bodycaps["the body's own:<br/>robot_control, people, tracking, touch"]
-    end
-
-    subgraph agent["Agent: one of two"]
-        direction TB
-        own_agent["WICA's own:<br/>World, a language model, Commands"]
-        realtime["realtime:<br/>one speech-to-speech session<br/>that hears, thinks and speaks"]
-    end
-
-    person <--> devices
-    devices <-. "the microphone and the speaker, directly" .-> realtime
-    devices <--> shared
-    own <--> bodycaps
-    shared -- "what was said, a hand sign" --> agent
-    bodycaps -- "who is there, a touch" --> agent
-    agent -- "say" --> shared
-    agent -- "play an emotion, follow a person" --> bodycaps
-```
-
-- **An agent** reads what happens and decides what to say and do. It is WICA's own, on any language model, with `hearing` in front of it and `speech` behind it. Or it is one session on a realtime speech-to-speech server, which hears and speaks for itself and keeps every other capability.
+- **An agent** reads what happens and decides what to say and do.
 - **A body** (an embodiment) is where it lives: the computer, a Reachy Mini, a Nao or a Pepper.
 - **Devices** are the body's microphone, camera and speaker.
 - **A capability** gives the agent one thing: hearing, a voice, hand signs, a robot's emotions, the people it sees.
 
 A capability is built over a device, not over a body. So the same hearing, voice and hand signs run on a laptop and in a robot, and each robot adds what only it can do. One JSON file says which body, which capabilities and which model.
+
+The agent itself is one of two types, chosen in the same file:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/agents-dark.png">
+  <img src="docs/diagrams/agents.png" alt="The two agent types: WICA's own agent, with hearing, a language model and speech as three parts; the realtime agent, one session on a speech-to-speech server that hears, thinks and speaks.">
+</picture>
 
 [docs/architecture.md](docs/architecture.md) has the full picture in diagrams.
 
