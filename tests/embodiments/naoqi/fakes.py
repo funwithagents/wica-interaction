@@ -27,9 +27,14 @@ from wica_interaction.embodiments.naoqi.config import (
 ALL = ("speech", "robot_control", "people", "tracking", "touch")
 
 
-def bridge_config(*, people: bool = False, camera: bool = False) -> NaoqiBridgeConfig:
-    """The fake backend streaming its microphone, its top camera with *camera*, and perceiving
-    people with *people*."""
+def bridge_config(
+    *,
+    people: bool = False,
+    camera: bool = False,
+    exclusive: dict[str, Any] | None = None,
+) -> NaoqiBridgeConfig:
+    """The fake backend streaming its microphone, its top camera with *camera*, perceiving
+    people with *people*, and playing alone what the *exclusive* block names."""
     return NaoqiBridgeConfig.from_dict(
         {
             "backend": "fake",
@@ -38,6 +43,7 @@ def bridge_config(*, people: bool = False, camera: bool = False) -> NaoqiBridgeC
                 "cameras": {"top": {"enabled": camera}},
             },
             "perception": {"people": {"enabled": people}},
+            "exclusive": exclusive or {},
         }
     )
 
@@ -48,12 +54,15 @@ def naoqi_config(
     camera: bool = False,
     voice: VoiceConfig | None = None,
     microphone: MicrophoneConfig | None = None,
+    exclusive: dict[str, Any] | None = None,
 ) -> NaoqiConfig:
     """A NaoqiConfig on the fake backend activating *capabilities*, the microphone and, with
     *camera*, the top camera."""
     return NaoqiConfig(
         name="naoqi",
-        bridge=bridge_config(people="people" in capabilities, camera=camera),
+        bridge=bridge_config(
+            people="people" in capabilities, camera=camera, exclusive=exclusive
+        ),
         capabilities=tuple(capabilities),
         devices=("microphone", "camera") if camera else ("microphone",),
         voice=voice or VoiceConfig(),
@@ -83,10 +92,15 @@ def a_pepper() -> Iterator[None]:
 
 @asynccontextmanager
 async def started(
-    *, people: bool = False, camera: bool = False
+    *,
+    people: bool = False,
+    camera: bool = False,
+    exclusive: dict[str, Any] | None = None,
 ) -> AsyncIterator[tuple[NaoqiBridge, FakeNaoqiRobot]]:
     """A started fake bridge and its robot, stopped on the way out."""
-    bridge = NaoqiBridge(bridge_config(people=people, camera=camera))
+    bridge = NaoqiBridge(
+        bridge_config(people=people, camera=camera, exclusive=exclusive)
+    )
     await bridge.start()
     try:
         yield bridge, instant(bridge.robot)

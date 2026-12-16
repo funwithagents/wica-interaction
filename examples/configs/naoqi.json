@@ -43,6 +43,11 @@
             "enabled": false,
             "engagement_mode": "SemiEngaged",
             "tracking_mode": "Head"
+          },
+          "exclusive": {
+            "kinds": [
+              "app"
+            ]
           }
         },
         "voice": {
