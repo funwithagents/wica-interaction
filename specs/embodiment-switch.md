@@ -44,7 +44,7 @@ This spec lets the agent's body be changed while the session runs:
 
 - a file **defines several bodies** and says which one is activated at start;
 - a body is **defined**, **ready** or **activated**: the next body is made ready first, while the current one is still activated;
-- a switch is **planned, checked, then applied at once**: the plan says what is suspended, what is resumed and what is rebound, and a plan with a problem changes nothing;
+- a switch is **planned, checked, then applied at once**: the plan says what is deactivated with the old body, activated with the new one, suspended, resumed and rebound, and a plan with a problem changes nothing;
 - applying it is **the old body deactivated, then the new one activated**, back to back;
 - a capability that reads a device is **one object, rebound** to the new body's device: `hearing` to its microphone, `hand_signs` to its camera;
 - the persona is **a character and the body's own part**, the second replaced at a switch;
@@ -64,8 +64,9 @@ It is built on activation at runtime ([activation.md](activation.md)).
 - **A switch is a plan, checked before anything changes.** With a problem in it, the switch is refused with a sentence. Without one, it is applied in one go, under the session's lock.
 - **Applying it is deactivating the old body, then activating the new one**, with nothing in between. Nothing in it can refuse: what could was in the plan.
 - **A capability is one object for the whole run.** One that reads a device is rebound to the new body's device at a switch (`Capability.rebind`): the recognizer, the hand models, the mute and the Commands are kept. Nothing is built twice.
-- **A capability is activated or suspended.** Suspended is turned on and not able to run with the activated body, with the reason: a slot the body does not fill, a kind the body's own capability holds, a capability of a body that is not the activated one. It is on again, by itself, at the switch that removes the reason.
-- **The switch waits for the Commands it would disturb**, those of the capabilities it suspends or rebinds, and for the output Command when it changes. It waits until none is running, up to a timeout, then is refused.
+- **A capability is activated or suspended.** Suspended is turned on and not able to run with the activated body, with the reason: a slot the body does not fill, a kind the body's own capability holds. It is on again, by itself, at the switch that removes the reason.
+- **A body's own capabilities are activated and deactivated with it.** With a body that is not the activated one they are not activated at all, and not suspended: suspended is for a capability that stays turned on and does not fit the body. Which of them are on is kept per body: as the file says the first time, as they were when the body was last deactivated afterwards.
+- **The switch waits for the Commands it would disturb**, those of the capabilities it deactivates, suspends or rebinds, and for the output Command when it changes. It waits until none is running, up to a timeout, then is refused.
 - **The activation block names the starting body and holds each body's lists.** Today's form, one object, stays valid for a file with one body.
 - **The persona is two files**: the top-level `persona_file`, the character, shared by every body; and a `persona_file` in a body's definition, that body's part. A file with one body and one persona file runs as before.
 - **The agent switches through `self_setup`**: one more Command, `switch_embodiment(name)`, and the bodies listed in its section.
@@ -90,7 +91,7 @@ For a capability, next to **ready** and **unavailable** of [activation.md](activ
 | Word | Meaning |
 |---|---|
 | **activated** | On the agent |
-| **suspended** | Turned on, and off the agent because it cannot run with the activated body. A reason goes with it. A switch that removes the reason puts it back on |
+| **suspended** | Activated, and off the agent because something of it does not fit the activated body. A reason goes with it. A switch that removes the reason puts it back on. Never said of a body's own capability |
 | **rebound** | Given the devices of another body, while it stays the same object under the same name |
 
 **A switch** is one body deactivated and another activated: one plan, applied at once.
@@ -320,7 +321,8 @@ class EmbodimentSwitch:
 - **`add_embodiment(name, embodiment, persona="")`** holds a body, defined, with its part of the persona. A name already held is refused.
 - **`add(..., body=name)`** holds a capability as **that body's own**: it can be on the agent only while that body is activated. Without `body`, it belongs to no body, as today.
 - **`Held` gains `body` and `suspended`**: the body it belongs to (`None`: none), and the reason it is suspended (`None` when it is not). `activated` stays "on the agent": a suspended capability has `activated` false and a reason.
-- **`activate`** of a capability that cannot run with the activated body is refused with the reason it would be suspended for. Of a suspended one whose reason is gone (the body's own `speech` was turned off), it puts it on. Nothing comes on by itself outside a switch.
+- **A body's own capability is unavailable while its body is not the activated one**, with the reason: `reachy is not the activated body`. `Held.activated` is false for it; whether it comes on with its body is the session's own record, per body.
+- **`activate`** of a capability that cannot run with the activated body is refused with the reason it would be suspended for, and of another body's own with the reason above. Of a suspended one whose reason is gone (the body's own `speech` was turned off), it puts it on. Nothing comes on by itself outside a switch.
 - **`deactivate`** of a suspended capability makes it ready: it does not come back at a switch.
 - **The lock is the one of activation**: a switch and a change of capability never interleave.
 
@@ -347,6 +349,8 @@ class EmbodimentSwitch:
 class EmbodimentSwitchPlan:
     source: str
     target: str
+    deactivated: tuple[str, ...]  # the source's own that are on: off with their body
+    activated: tuple[str, ...]  # the target's own that come on with it
     suspended: Mapping[str, str]  # on now, suspended by the switch: name → why
     resumed: tuple[str, ...]  # suspended now, on afterwards
     rebound: tuple[str, ...]  # on now and afterwards, given the target's devices
@@ -363,22 +367,23 @@ class EmbodimentSwitchPlan:
 
 `plan_embodiment_switch(name)` computes it and changes nothing. It is a pure function of what the session holds, in `embodiment_switch.py`.
 
-- **What is suspended**, with the reason the agent and the page read:
-  - the source's own capabilities that are on: `laptop is not the activated body`;
+- **What is deactivated**: the source's own capabilities that are on. The session records which, for the next time this body is activated.
+- **What is activated**: the target's own capabilities, as the file's `activated.embodiments` says the first time, and as they were when the body was last deactivated afterwards.
+- **What is suspended**, among the capabilities that belong to no body, with the reason the agent and the page read:
   - a capability whose slot the target does not fill: `needs a camera; reachy has none`;
   - a capability written for another body type: `is for a reachy embodiment`;
   - a capability of a kind one of the target's own holds, the body's own winning: `reachy's own speech is on`;
-  - a capability that requires one that is suspended: `needs robot_control`.
-- **What is resumed**: each suspended capability whose reason the switch removes. The target's own, as the file's `activated.embodiments` says the first time, and as they were when the body was last deactivated afterwards. One that needs a slot is rebound first.
+  - a capability that requires one that is deactivated or suspended: `needs robot_control`.
+- **What is resumed**: each suspended capability whose reason the switch removes. One that needs a slot is rebound first.
 - **What is rebound**: each capability that is on, stays on, and needs a slot.
-- **The Commands waited for**: those of the capabilities that are suspended or rebound, and the output Command when its holder changes.
+- **The Commands waited for**: those of the capabilities that are deactivated, suspended or rebound, and the output Command when its holder changes.
 - **Problems**, any of which refuses the switch:
   - the target is not held, is unavailable, or is already the activated body (`done` is true for the last);
   - the target is not ready, when the plan is asked for alone; `switch_embodiment` prepares it first;
-  - a capability that is suspended or rebound refuses its deactivation (`hearing`, during a dictation), unless `force`;
+  - a capability that is deactivated, suspended or rebound refuses its deactivation (`hearing`, during a dictation), unless `force`;
   - the external agent refuses the target ("With an external agent");
   - another switch is in progress.
-- **A pinned capability of a body is suspended with it**: pinning forbids turning it off, not changing body.
+- **A pinned capability of a body is deactivated with it**: pinning forbids turning it off, not changing body.
 
 ### Applying it
 
@@ -386,22 +391,22 @@ class EmbodimentSwitchPlan:
 
 1. **It waits until none of the plan's Commands is running**, read from the World. Past `wait_s`, the switch is refused and nothing has changed: `still running: say, play_emotion`. With `force`, it does not wait: they are cancelled. So "I am switching to the robot" is said whole, by the voice it started with.
 2. **The old body is deactivated**:
-   - the producers of what is suspended or rebound are stopped;
-   - what is suspended is taken off the agent, in reverse order: sections, guards, Commands and entries removed ([activation.md](activation.md), "The session"). The output is cleared without a fallback being set in between.
+   - the producers of what is deactivated, suspended or rebound are stopped;
+   - what is deactivated or suspended is taken off the agent, in reverse order: sections, guards, Commands and entries removed ([activation.md](activation.md), "The session"). The output is cleared without a fallback being set in between.
 3. **The new body is activated**:
    - the persona is set: the character and the target's part;
    - `session.embodiment` and `embodiment_name` become the target;
    - the external agent changes body ("With an external agent");
    - what is rebound is rebound, and its producer started;
-   - what is resumed is put on the agent, in order: the body's own, then the definitions. One the agent or the World refuses stays suspended, with its line;
+   - what is activated and what is resumed is put on the agent, in order: the body's own, then the others. One the agent or the World refuses is left off, with its line;
    - the output is settled once: the capability that carries one, else a fallback ([activation.md](activation.md), "The fallback output").
 4. **The bodies' own ends**, side by side: the old body's `on_deactivation()`, then its exit (devices closed, `disconnect()`); the new body's `on_activation()` ("The hooks").
-5. **`on_embodiment_switch` callbacks** are called, once, with the plan. The `on_change` callbacks are not called for what a switch suspends and resumes.
+5. **`on_embodiment_switch` callbacks** are called, once, with the plan. The `on_change` callbacks are not called for what a switch deactivates, activates, suspends and resumes.
 
 - **Steps 2 and 3 are back to back**, under the lock, and wait on no network and no person: the agent's next step has the new body whole.
 - **The old body's disconnection comes after them, not between them.** The agent cannot be paused: a robot takes seconds to disconnect, and a step taken in that time would find no body at all. Deactivated, the old body has nothing on the agent and nothing reading its devices; step 4 is what is left of it.
 - **Nothing after step 1 can refuse.** A `rebind` that raises suspends that capability; a hook or an exit that raises or hangs is logged and bounded like a teardown step. The switch is done all the same.
-- **The outcome's sentence says the body and what changed**: `Your body is now reachy. On: reachy.speech, reachy.robot_control, reachy.people, reachy.tracking, hearing, hand_signs. Suspended: speech (reachy's own speech is on).`
+- **The outcome's sentence says the body and what changed**: `Your body is now reachy. On: reachy.speech, reachy.robot_control, reachy.people, reachy.tracking, hearing, hand_signs. Suspended: speech (reachy's own speech is on).` The old body's own capabilities are not named: they went with it.
 - **Before `start()`**, a switch works the same way, the producers aside.
 - **`close()`** exits every body that is entered, the activated one last.
 
@@ -443,7 +448,7 @@ class Embodiment:
   ```
 
   with the rule: switch when the person asks; say that you are switching before you call it; it can take up to a minute. An unavailable body is not listed.
-- **The catalog gains a heading for what is suspended**, with why: `Suspended with this body`.
+- **The catalog gains a heading for what is suspended**, with why: `Suspended with this body`. Another body's own capabilities are not in the catalog: the agent has them by switching.
 - **`locked` may name a body**: the agent may not switch to it, nor from it. The page and the app's code are not bound.
 - **`embodiment_change`** is a one-shot entry, like `capability_change`: `The person switched your body to reachy.` followed by the outcome's sentence. Written for a switch whose `by` is not `"agent"`.
 - **Without `self_setup`**, the session's calls work all the same.
@@ -477,7 +482,7 @@ A section **"The agent's body"** on the Interaction tab, above "What the agent c
 - **A button per body that can be switched to**: "Use this body" (`switch_embodiment`, `by="person"`). While the body gets ready the row says so and the page stays usable.
 - **A refusal is shown under the list**, as the session's sentence.
 - **The page shows the activated body**: its title names it, the camera view and its status are `session.embodiment.view()`, read at each tick. The speech and vision panels read the same capabilities as before the switch: they are the same objects.
-- **"What the agent can do"** has one row per capability over every body, fixed when the page is built from what the config lists. A suspended one reads "paused: <reason>".
+- **"What the agent can do"** has one row per capability over every body, fixed when the page is built from what the config lists. A suspended one reads "paused: <reason>", and one of a body that is not the activated one "comes with <body>".
 - **`AppSystem.embodiment` and `display_name`** become what the session says at the moment they are read.
 
 ## A session from a config
@@ -533,20 +538,20 @@ Fast tier, over two `FakeEmbodiment`s with different slots and catalogues, and W
 
 - a body added is defined and not entered; prepared, it is entered, its own capabilities are built and held, and nothing of it is on the agent: no Command offered, no section in the prompt, no producer started;
 - a prepare whose `connect` raises leaves the body defined with the reason, the agent untouched with its body, and a second prepare can succeed;
-- the plan, computed and nothing changed: what is suspended, each with its reason (the old body's own, a slot not filled, a kind the body's own holds, a requirement suspended), what is resumed, rebound and kept, the Commands waited for, the output's holder; each problem with its sentence;
+- the plan, computed and nothing changed: what is deactivated with the old body and activated with the new one, what is suspended, each with its reason (a slot not filled, a kind the body's own holds, a requirement that went), what is resumed, rebound and kept, the Commands waited for, the output's holder; each problem with its sentence;
 - a switch applied: the next step's prompt holds the character, the new body's part and the new sections, and none of the old body's; the old body's Commands are gone and the new one's are callable; history still shows what was observed and called before;
 - a rebound capability is the same object before and after; its producer was stopped, `rebind` called with the new body's context, its producer started; what it delivers lands in the World under the same key; its Commands were never unregistered; a kept one had its producer running throughout;
 - a `rebind` that raises suspends that capability with its line and the switch is done; the next switch rebinds it;
 - a capability that needs a slot and has no `rebind` is built again over the new body, under its name; one built in code is suspended;
 - the wait: a switch asked while a Command of a rebound capability runs applies only once it has ended; the output Command is waited for when its holder changes, and not when it stays; a Command of a kept capability is not waited for; past the timeout the switch is refused, naming what runs, and nothing has changed; `force` cancels and applies;
 - the output: the new body's voice is the output afterwards; a body with no voice gets the fallback, its section added once;
-- a suspended capability is on again after the switch back, without anyone asking; turned off while suspended, it does not come back; `activate` of one that cannot run with the activated body is refused with the reason;
+- a suspended capability is on again after the switch back, without anyone asking; turned off while suspended, it does not come back; `activate` of one that cannot run with the activated body is refused with the reason; a body's own capability is never suspended: off and unavailable while another body is activated, `activate` refused;
 - a body's own capability turned off is still off when its body is activated again;
 - a definition suspended with the starting body is built when the first body that fills its slot is made ready, and on after the switch;
 - a capability that refuses deactivation refuses the switch, nothing changed; `force` passes it;
 - the order: the old body's capabilities off before the new one's are on, with no step of the agent in between; `on_deactivation` of the old then its exit, `on_activation` of the new; a hook that raises or hangs does not undo the switch; `on_activation` once at start; `close` exits every entered body;
 - a switch and an activation asked together run one after the other; a second switch asked during one is refused;
-- `on_embodiment_switch` called once with who asked; `on_change` not called for what the switch suspended and resumed;
+- `on_embodiment_switch` called once with who asked; `on_change` not called for what the switch changed;
 - a switch to the activated body, to an unknown or an unavailable one: each its sentence.
 
 `tests/capabilities/hearing/test_hearing.py`, `hand_signs/test_hand_signs.py`, `speech/test_speech.py`: each capability rebound to a second device reads or plays there and no longer on the first; `hearing` keeps its mute and its bridge, and has its engine built again only for another format; `hand_signs` keeps its models; `speech` says the new place in its section.
