@@ -12,15 +12,24 @@ uv run python examples/front_door/front_door.py
 
 Its constructor declares every part:
 
+<!-- from examples/front_door/front_door.py -->
 ```python
 class FrontDoorCapability(Capability):
+    """The front door: its bell, its lock, and whether it is open.
+
+    *wait_for_ring* is the bell's driver: a function that blocks until the bell rings."""
+
     def __init__(self, wait_for_ring: Callable[[], None] = wait_for_enter) -> None:
         self.wait_for_ring = wait_for_ring
+        self.watching = False
         super().__init__(
             "front_door",
             "The front door: its bell, its lock, and whether it is open",
             entries=[
+                # A state: in every prompt, so the agent always knows it. A change does not wake it.
                 InputEntry("door_state", str, as_text),
+                # An event: a change wakes the agent. It lapses after 30 seconds, so an old ring
+                # is not read as a new one.
                 InputEntry(
                     "door_event",
                     str,
@@ -29,29 +38,41 @@ class FrontDoorCapability(Capability):
                     ttl=timedelta(seconds=30),
                 ),
             ],
+            # What the agent can do.
             commands=[self.open_door, self.close_door],
+            # How to use all of it: one section of the agent's prompt.
             instructions=INSTRUCTIONS,
+            # What writes the entries while the agent runs: this object, below.
             producer=self,
         )
 ```
 
 The producer is the capability's own perception. The session calls `start` when it starts, and hands it `deliver`:
 
+<!-- from examples/front_door/front_door.py -->
 ```python
 async def start(self, deliver: Deliver) -> None:
+    """Called when the session starts. *deliver* writes one of this capability's entries."""
     self.deliver = deliver
     deliver("door_state", "closed")
+    self.watching = True
     threading.Thread(target=self.watch_bell, daemon=True).start()
+
+
+# ...
 
 
 def watch_bell(self) -> None:
     while True:
         self.wait_for_ring()
+        if not self.watching:
+            return
         self.deliver("door_event", "Someone is ringing the doorbell.")
 ```
 
 A Command is a method. It acts, keeps the state true, and returns what the model reads as the result:
 
+<!-- from examples/front_door/front_door.py -->
 ```python
 async def open_door(self) -> str:
     """Unlock and open the front door."""
@@ -77,7 +98,7 @@ async def open_door(self) -> str:
 
 ## Over a device
 
-A capability that needs hardware takes a device, never an embodiment: `HearingCapability(config, microphone=body.device("microphone", MicrophoneDevice))`. It then runs in every embodiment that has that device ([devices](../../architecture/devices.md)).
+A capability that needs hardware takes a device, never an embodiment: `HearingCapability(config, microphone=body.device("microphone", MicrophoneDevice))`. It then runs in every embodiment that has that device ([devices](../../architecture/devices.md)). The front door does the same with its bell: [an embodiment of your own](embodiment.md) runs this capability over the door's button device.
 
 ## Written for one embodiment
 

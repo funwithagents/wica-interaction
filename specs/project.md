@@ -110,7 +110,7 @@ Structure and tooling for the WICA Interaction project itself: Python version, d
   - `src/wica_interaction/` — the package: the shared modules (`config.py`, `capabilities/hearing/asr_bridge.py`, `capabilities/hand_signs/gesture_input.py`, `embodiment.py`, `app/system.py`, `app/ui.py`) and the `embodiments/computer/`, `embodiments/reachy/` and `embodiments/naoqi/` subpackages.
   - `prompts/` — one persona per embodiment (`computer.md`, `reachy.md`, `naoqi.md`).
   - `examples/configs/` — the config templates, as in the sibling repos: one per embodiment (`computer.json`, `reachy.json`, `naoqi.json`) and the realtime agent's (`*-realtime*.json`), with a `README.md` listing what each is for and needs. A file's relative paths resolve against its own folder, so their `persona_file` reads `../../prompts/…`; a copy kept next to them as `*.local.json` keeps those paths and stays out of commits.
-  - `examples/front_door/` — a capability of your own as one runnable file, quoted by the README and the docs; `tests/examples/` runs it on a scripted agent, and it is type-checked with the rest.
+  - `examples/front_door/` — a capability and an embodiment of your own, each one runnable file, quoted by the README and the docs (a quote is marked `<!-- from <file> -->`); `tests/examples/` runs both on a scripted agent and checks each quote against its file, and they are type-checked with the rest.
   - `specs/` — pre-implementation design docs, one per concept (this folder).
   - `plans/` — implementation plans turning settled specs into buildable steps.
   - `tests/` at repo root, mirroring the package (`tests/embodiments/computer/`, `tests/embodiments/reachy/` mirror the subpackages).

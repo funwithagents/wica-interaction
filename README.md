@@ -69,11 +69,11 @@ Everything is one config file. Each change below is an edit of that file, not of
 
 ## Make it yours
 
-Everything shipped here is written against the same four base classes you would use: `Capability`, `Embodiment`, `Device`, `ExternalAgent`.
+Everything shipped here is written against the same four base classes you would use: `Capability`, `Embodiment`, `Device`, `ExternalAgent`. One example shows a capability and an embodiment of your own, whole and runnable: a front door, in [examples/front_door/](examples/front_door/).
 
 ### A capability
 
-A capability is more than a tool the model calls. It runs its own perception, keeps the agent informed of a state, and wakes it when something happens. The example is a front door, in one file: [examples/front_door/front_door.py](examples/front_door/front_door.py).
+A capability is more than a tool the model calls. It runs its own perception, keeps the agent informed of a state, and wakes it when something happens.
 
 ```
 uv run python examples/front_door/front_door.py
@@ -81,14 +81,18 @@ uv run python examples/front_door/front_door.py
 
 Press Enter to ring. The agent speaks first: someone is at the door, should it open? Answer aloud. It opens only on a yes, and knows the door is open when you later ask it to close it.
 
-What the agent perceives is two World entries, a state and an event:
+What the agent perceives is two World entries, a state and an event. They are declared next to its Commands and its instructions:
 
+<!-- from examples/front_door/front_door.py -->
 ```python
-entries = (
-    [
+super().__init__(
+    "front_door",
+    "The front door: its bell, its lock, and whether it is open",
+    entries=[
         # A state: in every prompt, so the agent always knows it. A change does not wake it.
         InputEntry("door_state", str, as_text),
-        # An event: a change wakes the agent.
+        # An event: a change wakes the agent. It lapses after 30 seconds, so an old ring
+        # is not read as a new one.
         InputEntry(
             "door_event",
             str,
@@ -97,19 +101,28 @@ entries = (
             ttl=timedelta(seconds=30),
         ),
     ],
+    # What the agent can do.
+    commands=[self.open_door, self.close_door],
+    # How to use all of it: one section of the agent's prompt.
+    instructions=INSTRUCTIONS,
+    # What writes the entries while the agent runs: this object, below.
+    producer=self,
 )
-commands = ([self.open_door, self.close_door],)  # what the agent can do
-instructions = (INSTRUCTIONS,)  # how to use all of it: one section of its prompt
-producer = (self,)  # what writes the entries while the agent runs
 ```
 
 The capability watches the bell itself, and its Commands keep the state true:
 
+<!-- from examples/front_door/front_door.py -->
 ```python
 def watch_bell(self) -> None:
     while True:
-        self.wait_for_ring()  # the bell's driver; here, the Enter key
+        self.wait_for_ring()
+        if not self.watching:
+            return
         self.deliver("door_event", "Someone is ringing the doorbell.")
+
+
+# ...
 
 
 async def open_door(self) -> str:
@@ -120,10 +133,10 @@ async def open_door(self) -> str:
 
 Adding it to a session is one line, next to everything the config file brings:
 
+<!-- from examples/front_door/front_door.py -->
 ```python
-session = Session.from_config(config)  # the embodiment, hearing, the voice, hand signs
+session = Session.from_config(config)  # the embodiment and what the file activates
 session.add(FrontDoorCapability())
-session.start()
 ```
 
 The bell and your voice come from two capabilities that never heard of each other; the agent ties them through the World.
@@ -132,20 +145,40 @@ More: [a capability of your own](docs/guides/extending/capability.md), over a de
 
 ### An embodiment
 
-An embodiment holds devices and connects the hardware. A capability built over one of its devices then runs in it.
+An embodiment holds devices, connects the hardware, and brings the capabilities only it can provide. The same example has the door as a body: a bell and a small screen.
 
-```python
-class DoorEmbodiment(Embodiment):
-    def __init__(self) -> None:
-        super().__init__("front door")
-        self.add_device("bell", ButtonDevice())  # a kind of device of your own
-        # A MicrophoneDevice: the shipped `hearing` runs over it.
-        self.add_device("microphone", IntercomMicrophone())
-
-    async def connect(self) -> None: ...  # start your hardware
+```
+uv run python examples/front_door/embodiment.py
 ```
 
-More: [an embodiment of your own](docs/guides/extending/embodiment.md), with the whole example and its devices.
+It all happens in the terminal: Enter rings the bell, a typed line is what you say, and the agent's replies show on the door's screen.
+
+<!-- from examples/front_door/embodiment.py -->
+```python
+class DoorEmbodiment(Embodiment):
+    """The front door: a bell and a screen, and the screen as the agent's voice."""
+
+    def __init__(self) -> None:
+        super().__init__("front door")
+        # Fill the slots: a name of your choice, and a device. No I/O here.
+        self.add_device("bell", ButtonDevice())
+        self.add_device("screen", ScreenDevice())
+
+    async def connect(self) -> None:
+        # Start your hardware here: a raise means "no body". Then add what only this body can
+        # give the agent.
+        self.add_capability(ScreenCapability(self.device("screen", ScreenDevice)))
+```
+
+The front-door capability then runs in it unchanged, because it takes a device and not a body:
+
+<!-- from examples/front_door/embodiment.py -->
+```python
+bell = body.device("bell", ButtonDevice)
+session.add(FrontDoorCapability(wait_for_ring=bell.wait))
+```
+
+More: [an embodiment of your own](docs/guides/extending/embodiment.md), its devices and its own capabilities.
 
 ### An agent, a package
 

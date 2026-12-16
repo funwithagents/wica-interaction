@@ -1,10 +1,12 @@
-"""The front-door example (`examples/front_door/front_door.py`) run as a user would run it: its
-capability added to a session, the bell rung, the agent scripted (WICA's `fake` provider)."""
+"""The front-door example (`examples/front_door/`) run as a user would run it: its capability added
+to a session, then its own embodiment with the capability over its bell; the bell rung, the agent
+scripted (WICA's `fake` provider)."""
 
 from __future__ import annotations
 
 import importlib.util
 import queue
+import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -17,15 +19,23 @@ from tests.fakes import FakeEmbodiment, agent_of, scripted_wica_config
 from wica_interaction.capabilities.page.capability import PageCapability
 from wica_interaction.session import Session
 
-EXAMPLE = Path(__file__).parents[2] / "examples" / "front_door" / "front_door.py"
+FOLDER = Path(__file__).parents[2] / "examples" / "front_door"
 
 
-def _example() -> Any:
-    spec = importlib.util.spec_from_file_location("front_door_example", EXAMPLE)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def _example(name: str = "front_door") -> Any:
+    """One file of the example, loaded as it is when run: its folder first on the path."""
+    sys.path.insert(0, str(FOLDER))
+    try:
+        spec = importlib.util.spec_from_file_location(
+            f"{name}_example", FOLDER / f"{name}.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.path.remove(str(FOLDER))
+        sys.modules.pop("front_door", None)
 
 
 def _wait_until(predicate: Any, timeout: float = 2.0) -> bool:
@@ -119,3 +129,45 @@ def test_a_ring_wakes_the_agent_and_a_yes_opens_the_door(
     assert _wait_until(
         lambda: issued == ["say", "open_door", "say", "close_door", "say"]
     )
+
+
+def test_the_door_embodiment_carries_the_capability_over_its_bell_and_speaks_on_its_screen(
+    session: Session, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The example's own body: its bell device wakes the agent through the same capability, and the
+    reply comes out on its screen device, the body's own voice."""
+    example = _example("embodiment")
+    body = example.DoorEmbodiment()
+    assert session.enter(body)
+    assert session.init_agent(
+        scripted_wica_config(
+            [
+                {"text": "<say>Someone is at the door.</say>"},
+                {"tool_calls": [{"name": "open_door", "args": {}}]},
+                {"text": "<say>It is open.</say>"},
+            ]
+        ),
+        persona=example.PERSONA,
+    )
+    assert [capability.name for capability in body.capabilities()] == ["screen"]
+    for capability in body.capabilities():
+        assert session.add(capability)
+    bell = body.device("bell", example.ButtonDevice)
+    assert session.add(example.FrontDoorCapability(wait_for_ring=bell.wait))
+    page = PageCapability(has_output=True)
+    assert session.add(page)
+    session.start()
+    world = _wica(session).world
+    assert _wait_until(lambda: world.get("door_state") == "closed")
+
+    bell.press()
+
+    assert _wait_until(
+        lambda: "[screen] Someone is at the door." in capsys.readouterr().out
+    )
+
+    page.submit("yes, open")
+
+    assert _wait_until(lambda: world.get("door_state") == "open")
+    assert _wait_until(lambda: "[screen] It is open." in capsys.readouterr().out)
+    assert session.missing == []
