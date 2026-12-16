@@ -192,7 +192,8 @@ def moves_prompt_section(control: RobotControl) -> str:
     for kind, names, intro in catalog:
         if names:
             marked = [
-                name + (_ALONE if control.alone(kind, name) else "") for name in names
+                name + (_ALONE if control.is_exclusive(kind, name) else "")
+                for name in names
             ]
             lines.append(f"{intro}, by exact name: " + ", ".join(marked) + ".")
     if not lines:
@@ -235,10 +236,10 @@ class RobotControl:
         self._awareness = awareness
         self._gate = gate
 
-    def alone(self, kind: ExclusiveKind, name: str) -> bool:
+    def is_exclusive(self, kind: ExclusiveKind, name: str) -> bool:
         """Whether the catalog item *name* of *kind* plays alone, as the bridge's ``exclusive``
         block says: by its kind, or by its behavior's or package's Naoqi name."""
-        return self._bridge.plays_alone(kind, name)
+        return self._bridge.is_exclusive(kind, name)
 
     def commands(self) -> tuple[Command | Callable[..., Any], ...]:
         """The Commands to register, in order: the motors and postures (``sit_down`` only on a
@@ -372,7 +373,7 @@ class RobotControl:
             )
         deaf = (
             self._gate.speaking()
-            if self._gate is not None and self.alone(kind, name)
+            if self._gate is not None and self.is_exclusive(kind, name)
             else contextlib.nullcontext()
         )
         with deaf:

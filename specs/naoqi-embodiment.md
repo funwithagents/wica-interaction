@@ -244,7 +244,7 @@ A behavior can speak by itself, an app above all, and the agent speaking or movi
 - **While an exclusive item plays**, the bridge refuses every verb that speaks or moves with `BusyError`, before anything reaches the robot; `say` and the Commands answer it without raising ("The voice: `say`", "`RobotControl`"). The agent can do two things: wait for the item's Command to complete, or cancel it with `cancel_command`, which stops it on the robot.
 - **An exclusive item starts alone**: started while the robot speaks, moves or plays something else, its Command is refused the same way. It does not wait: the agent decides to start it in a later turn, once it has spoken. Started in the same turn as speech, against the persona's rule, the start is lost unless the agent tries again.
 - **The microphone is fed silence** for the item's whole duration, through the same `SpeechGate` as speech, and `microphone.while_speaking: true` leaves it open as it does for speech.
-- **"What you can play" marks the items that play alone**, as the bridge's `plays_alone` says (a reaction type when every animation of it plays alone), and says what it means: while one plays, nothing else can be done, only waiting or cancelling.
+- **"What you can play" marks the items that play alone**, as the bridge's `is_exclusive` says (a reaction type when every animation of it plays alone), and says what it means: while one plays, nothing else can be done, only waiting or cancelling.
 - **Dances that are not exclusive** keep the robot's voice. "How you move" asks a dancer's manners: a few words at most while dancing, and a cancel first when a real answer, or a stop, is needed.
 
 ## People: `PeopleInput`
