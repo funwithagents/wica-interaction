@@ -459,6 +459,61 @@ def agent_line(session: Session | None) -> str:
     return f"Agent: `{external.type_name}`" if external is not None else ""
 
 
+def capability_rows(system: AppSystem) -> str:
+    """The section "What the agent can do": one row per capability the session holds or could not
+    build, what it gives, and its state in plain words (specs/activation.md, "The page")."""
+    session = system.session
+    if session is None:
+        return "_No session._"
+    rows = ["| Capability | What it gives | State |", "|---|---|---|"]
+    for held in session.held:
+        if held.pinned:
+            state = "always on"
+        else:
+            state = "on" if held.activated else "off"
+        rows.append(f"| {held.name} | {held.capability.description} | {state} |")
+    for name, why in session.unavailable.items():
+        if not any(h.name == name for h in session.held):
+            rows.append(f"| {name} | | not available: {why} |")
+    return "\n".join(rows)
+
+
+def changeable(system: AppSystem) -> list[tuple[str, str]]:
+    """The capabilities the person can turn on and off, as (label, name): every one held but the
+    pinned ones."""
+    session = system.session
+    if session is None:
+        return []
+    return [(h.name, h.name) for h in session.held if not h.pinned]
+
+
+def turned_on(system: AppSystem) -> list[str]:
+    """Which of them are on now: the tick boxes' value."""
+    session = system.session
+    if session is None:
+        return []
+    return [h.name for h in session.held if h.activated and not h.pinned]
+
+
+def apply_ticks(system: AppSystem, ticked: list[str]) -> tuple[list[str], str]:
+    """Turn on what was ticked and off what was unticked, as the person (``by="person"``); returns
+    the boxes as they now are and the refusals, one per line (empty when none)."""
+    session = system.session
+    if session is None:
+        return [], ""
+    refusals: list[str] = []
+    for held in session.held:
+        if held.pinned or (held.name in ticked) == held.activated:
+            continue
+        if held.name in ticked:
+            outcome = session.activate(held.name, by="person")
+        else:
+            outcome = session.deactivate(held.name, by="person")
+        if not outcome.done:
+            refusals.append(f"⚠️ {outcome.message}")
+    return turned_on(system), "\n\n".join(refusals)
+
+
 def build_ui(system: AppSystem) -> gr.Blocks:
     """Assemble the page over an already-built (not yet wired, not yet started) system: Conversation
     + ASR as the main surface, World + Reaction behind a debug toggle, a banner for any missing
@@ -622,6 +677,18 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                                 outputs=snapshot_status,
                             )
 
+                # What the agent can do: each capability's state, and a box to turn it on or off
+                # (specs/activation.md, "The page").
+                gr.Markdown("### What the agent can do")
+                abilities = gr.Markdown(capability_rows(system))
+                ticks = gr.CheckboxGroup(
+                    choices=changeable(system),
+                    value=turned_on(system),
+                    label="On",
+                    visible=bool(changeable(system)),
+                )
+                refused = gr.Markdown("")
+
                 # Debug surface last, on one line: the toggle, then World state and Reaction side by side.
                 # The toggle is visibility only: the contrib panels own their timers and keep ticking while
                 # hidden (see specs/app.md, "Refresh cost").
@@ -668,6 +735,19 @@ def build_ui(system: AppSystem) -> gr.Blocks:
             lambda show: gr.update(visible=show),
             inputs=show_debug,
             outputs=debug_panels,
+        )
+
+        # Only the person's own clicks change anything; the timer below brings the boxes back to
+        # what the session holds when the agent or another tab changed it.
+        ticks.input(  # pyright: ignore[reportAttributeAccessIssue]
+            lambda ticked: apply_ticks(system, ticked),
+            inputs=ticks,
+            outputs=[ticks, refused],
+        )
+        abilities_timer = gr.Timer(0.5)
+        abilities_timer.tick(  # pyright: ignore[reportAttributeAccessIssue]
+            lambda: (capability_rows(system), turned_on(system)),
+            outputs=[abilities, ticks],
         )
 
         latency_reset.click(latency.reset)  # pyright: ignore[reportAttributeAccessIssue]

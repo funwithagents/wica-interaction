@@ -196,7 +196,9 @@ def _serve(system: AppSystem) -> None:
 
 
 def run_app(
-    *, description: str, load: Callable[[str], tuple[WicaInteractionConfig, Embodiment]]
+    *,
+    description: str,
+    load: Callable[..., tuple[WicaInteractionConfig, Embodiment]],
 ) -> None:
     """The whole app, from the command line: the entry point's ``main()`` is one call to this.
 
@@ -218,10 +220,18 @@ def run_app(
         required=True,
         help="Path to the composed app config JSON (copy the example config to start).",
     )
+    parser.add_argument(
+        "--activated",
+        help="An activation file, in place of the config's 'activated' block.",
+    )
     args = parser.parse_args()
 
     try:
-        app_config, embodiment = load(args.config)
+        app_config, embodiment = (
+            load(args.config)
+            if args.activated is None
+            else load(args.config, args.activated)
+        )
     except ValueError as exc:
         # A malformed/missing config still opens the UI with an explanation rather than a traceback.
         system = _degraded_system(str(exc))
