@@ -61,7 +61,7 @@ _JUDGE_KEYS = frozenset(
         "model_timeout",
     }
 )
-HOSTED = ("huggingface",)
+HOSTED = ("hf-speech-to-speech",)
 ReplyMode = Literal["audio", "text", "auto"]
 REPLY_MODES: tuple[ReplyMode, ...] = ("audio", "text", "auto")
 DEFAULT_PERSON_ENTRIES = ("typed_input",)

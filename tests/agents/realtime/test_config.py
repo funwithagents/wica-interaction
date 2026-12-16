@@ -23,7 +23,7 @@ def test_defaults_are_the_auto_reply_mode_and_typed_text_as_the_persons_words() 
 def test_the_judge_and_the_hosted_server_are_read() -> None:
     settings = parse_settings(
         {
-            "server": {"hosted": "huggingface", "token_env": "HF_TOKEN"},
+            "server": {"hosted": "hf-speech-to-speech", "token_env": "HF_TOKEN"},
             "interrupt_judge": {
                 "provider": "openai-chat-completions-compatible",
                 "model": "default",
@@ -32,7 +32,7 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
             },
         }
     )
-    assert settings.server.hosted == "huggingface"
+    assert settings.server.hosted == "hf-speech-to-speech"
     assert settings.interrupt_judge is not None
     # A WICA model definition, read by WICA: the provider's own fields, its deadline.
     assert settings.interrupt_judge.provider == "openai-chat-completions-compatible"
@@ -50,7 +50,7 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
             {"server": {"hosted": "elsewhere", "token_env": "T"}},
             "'server.hosted' must be",
         ),
-        ({"server": {"hosted": "huggingface"}}, "needs 'token_env'"),
+        ({"server": {"hosted": "hf-speech-to-speech"}}, "needs 'token_env'"),
         ({**LOCAL, "voice": "robot"}, "unknown key"),
         (
             {**LOCAL, "reply_mode": "voice"},

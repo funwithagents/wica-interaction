@@ -55,7 +55,7 @@ The realtime agent hears for itself, so a file that uses it activates no `hearin
 
 | Field | What it does |
 |---|---|
-| `server` | `{"url": …}`, a websocket URL, with an optional `token_env` naming the variable whose value is sent as a bearer token; or `{"hosted": "huggingface", "token_env": "HF_TOKEN"}` for a session on Hugging Face's hosted server, which limits how often sessions are asked for |
+| `server` | `{"url": …}`, a websocket URL, with an optional `token_env` naming the variable whose value is sent as a bearer token; or `{"hosted": "hf-speech-to-speech", "token_env": "HF_TOKEN"}` for a session on Hugging Face's hosted server, which limits how often sessions are asked for |
 | `reply_mode` | who speaks (above): `"text"`, `"audio"` or `"auto"`, the default |
 | `audio_rate` | the session's audio rate: `24000` (the protocol's, the default) or `16000` (Hugging Face's server's native rate, which its templates use) |
 | `extra_session` | fields of the protocol's `session` object that one server needs and another does not, merged into what the agent sends: on OpenAI, a transcription model (`audio.input.transcription`; without it OpenAI sends no transcript of you, and with text replies the agent never answers) and a voice (`audio.output.voice`). The fields the agent writes itself are refused here, with the setting that says them |

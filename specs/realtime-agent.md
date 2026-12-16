@@ -238,6 +238,7 @@ class Connection(Protocol):
 What is Hugging Face's speech-to-speech server's own, in one module:
 
 - **A hosted session is allocated first**, with a Hugging Face token: the allocator returns the websocket URL, which carries a short-lived token and is a secret, never logged. A refusal is reported with its status and short code, never its body. The allocator limits how often sessions are asked for.
+- **The hosted form is named after the server, `hf-speech-to-speech`**, not after a body: any body may use it. It is a named form, not a URL, because there is no fixed URL to write: a session must be asked for first, and how is that service's own (its allocator's address, its header, the `connect_url` it answers with). Other services that hand out short-lived credentials each do it their own way, and most do not require it of a server-side client, so no generic allocation form is defined; another such service would be another name and its own module.
 - **Three refusal codes** the gate also waits on (`function_call_output_pending`, `tool_followup_user_turn_open`) or drops on (`tool_followup_already_answered`). Believed to be that server's; not checked against the protocol.
 
 Behaviour the design depends on, seen on that server only:
@@ -275,7 +276,7 @@ Behaviour the design depends on, seen on that server only:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `server` | yes | Either `{"url": …}`, a websocket URL, with an optional `token_env` sent as a bearer token; or `{"hosted": "huggingface", "token_env": …}`, a session allocated on Hugging Face's hosted server |
+| `server` | yes | Either `{"url": …}`, a websocket URL, with an optional `token_env` sent as a bearer token; or `{"hosted": "hf-speech-to-speech", "token_env": …}`, a session allocated on Hugging Face's hosted server |
 | `reply_mode` | no, `"auto"` | How the replies come: `"text"`, `"audio"` or `"auto"` ("The reply mode") |
 | `barge_in` | no, `false` | Whether the person's voice cuts a reply |
 | `mute_while_speaking` | no, `false` | Silence to the server while a reply is said |
