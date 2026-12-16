@@ -73,47 +73,84 @@ Everything shipped here is written against the same four base classes you would 
 
 ### A capability
 
-A capability is more than a tool the model calls: it can also perceive, and wake the agent when something happens. This front door has all three parts: an entry for the bell, a Command for the lock, and the instructions that tie them.
+A capability is more than a tool the model calls. It runs its own perception, keeps the agent informed of a state, and wakes it when something happens. This front door has every part:
+
+- **a state**, `door_state`: open or closed. The agent always knows it;
+- **an event**, `door_event`: the bell. It wakes the agent;
+- **two Commands**, `open_door` and `close_door`;
+- **instructions** that tie them;
+- **a producer**: the capability's own code, which watches the bell while the agent runs.
 
 ```python
+import threading
+from datetime import timedelta
+
 from wica import TextPart
 
 from wica_interaction import Capability, InputEntry, Session, WicaInteractionConfig
 
 
-def open_door() -> str:
-    """Unlock the front door."""
-    return "The door is open."
+def as_text(value, _):
+    return [TextPart(value)] if value else []
 
 
-doorbell = Capability(
-    "doorbell",
-    "The front door: its bell and its lock",
-    # What the agent perceives: an entry that wakes it when it changes.
-    entries=[
-        InputEntry(
-            "door_event",
-            str,
-            lambda value, _: [TextPart(value)] if value else [],
-            triggers_llm_call=True,
+class FrontDoorCapability(Capability):
+    def __init__(self) -> None:
+        super().__init__(
+            "front_door",
+            "The front door: its bell, its lock, and whether it is open",
+            entries=[
+                # A state the agent always knows. A change does not wake it.
+                InputEntry("door_state", str, as_text),
+                # An event: it wakes the agent, and lapses after 30 seconds.
+                InputEntry(
+                    "door_event",
+                    str,
+                    as_text,
+                    triggers_llm_call=True,
+                    ttl=timedelta(seconds=30),
+                ),
+            ],
+            commands=[self.open_door, self.close_door],
+            instructions="## The front door\n\n`door_state` says whether the door is open. When `door_event` says someone rang, tell the person and ask whether to open. Call `open_door` only on a yes, and `close_door` when asked or once the visitor is in.",
+            producer=self,
         )
-    ],
-    # What the agent can do.
-    commands=[open_door],
-    # How to use both: a section of its prompt.
-    instructions="## The front door\n\nWhen `door_event` says someone rang, tell the person and ask whether to open. Call `open_door` only when they say yes.",
-)
+
+    # The producer: the capability's own perception, running while the agent runs.
+    async def start(self, deliver) -> None:
+        self.deliver = deliver  # writes one of this capability's entries
+        deliver("door_state", "closed")
+        threading.Thread(target=self.watch_bell, daemon=True).start()
+
+    async def stop(self) -> None: ...
+
+    def watch_bell(self) -> None:
+        while True:  # the keyboard stands in for the bell's driver
+            input("Press Enter to ring the doorbell.\n")
+            self.deliver("door_event", "Someone is ringing the doorbell.")
+
+    async def open_door(self) -> str:
+        """Unlock and open the front door."""
+        self.deliver("door_state", "open")
+        return "The door is open."
+
+    async def close_door(self) -> str:
+        """Close and lock the front door."""
+        self.deliver("door_state", "closed")
+        return "The door is closed."
+
 
 config = WicaInteractionConfig.from_json_file("examples/configs/computer.json")
 session = Session.from_config(config)  # the embodiment, hearing, the voice, hand signs
-session.add(doorbell)
+session.add(FrontDoorCapability())
 session.start()
-while input("Enter rings the doorbell, q quits: ") != "q":
-    session.wica.world.update("door_event", "Someone is ringing the doorbell.")
-session.close()
+try:
+    threading.Event().wait()  # until Ctrl-C
+except KeyboardInterrupt:
+    session.close()
 ```
 
-Press Enter. The agent speaks first: someone is at the door, should it open? Answer aloud: it opens only on a yes. The bell and your voice come from two capabilities that never heard of each other; the agent ties them through the World.
+Press Enter to ring. The agent speaks first: someone is at the door, should it open? Answer aloud: it opens only on a yes, and it knows the door is open when you later ask it to close it. The bell and your voice come from two capabilities that never heard of each other; the agent ties them through the World.
 
 More: [a capability of your own](docs/guides/extending/capability.md), over a device, for one robot, or named by a config.
 

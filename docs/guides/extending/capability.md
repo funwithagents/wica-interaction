@@ -2,62 +2,94 @@
 
 A capability gives the agent one thing it can perceive or do: World entries, Commands, the instructions to use them, and what feeds the entries ([what a capability is](../../architecture/capabilities.md)). WICA Interaction runs any capability, embodiment, device or agent that an installed package declares. The ones in this repository are built the same way as yours would be: they are the reference ones, and examples to copy.
 
-## The shortest one
+## A whole example
 
-No subclass: build a `Capability` from its parts. This one is a front door. The agent perceives the bell, and can open the lock.
+A front door. The capability watches the bell itself, keeps the agent informed of whether the door is open, and gives it two Commands.
 
 ```python
+import threading
+from datetime import timedelta
+
 from wica import TextPart
 
 from wica_interaction import Capability, InputEntry, Session, WicaInteractionConfig
 
 
-def open_door() -> str:
-    """Unlock the front door."""
-    return "The door is open."
+def as_text(value, _):
+    return [TextPart(value)] if value else []
 
 
-doorbell = Capability(
-    "doorbell",
-    "The front door: its bell and its lock",
-    # What the agent perceives: an entry that wakes it when it changes.
-    entries=[
-        InputEntry(
-            "door_event",
-            str,
-            lambda value, _: [TextPart(value)] if value else [],
-            triggers_llm_call=True,
+class FrontDoorCapability(Capability):
+    def __init__(self) -> None:
+        super().__init__(
+            "front_door",
+            "The front door: its bell, its lock, and whether it is open",
+            entries=[
+                # A state the agent always knows. A change does not wake it.
+                InputEntry("door_state", str, as_text),
+                # An event: it wakes the agent, and lapses after 30 seconds.
+                InputEntry(
+                    "door_event",
+                    str,
+                    as_text,
+                    triggers_llm_call=True,
+                    ttl=timedelta(seconds=30),
+                ),
+            ],
+            commands=[self.open_door, self.close_door],
+            instructions="## The front door\n\n`door_state` says whether the door is open. When `door_event` says someone rang, tell the person and ask whether to open. Call `open_door` only on a yes, and `close_door` when asked or once the visitor is in.",
+            producer=self,
         )
-    ],
-    # What the agent can do.
-    commands=[open_door],
-    # How to use both: a section of its prompt.
-    instructions="## The front door\n\nWhen `door_event` says someone rang, tell the person and ask whether to open. Call `open_door` only when they say yes.",
-)
+
+    # The producer: the capability's own perception, running while the agent runs.
+    async def start(self, deliver) -> None:
+        self.deliver = deliver  # writes one of this capability's entries
+        deliver("door_state", "closed")
+        threading.Thread(target=self.watch_bell, daemon=True).start()
+
+    async def stop(self) -> None: ...
+
+    def watch_bell(self) -> None:
+        while True:  # the keyboard stands in for the bell's driver
+            input("Press Enter to ring the doorbell.\n")
+            self.deliver("door_event", "Someone is ringing the doorbell.")
+
+    async def open_door(self) -> str:
+        """Unlock and open the front door."""
+        self.deliver("door_state", "open")
+        return "The door is open."
+
+    async def close_door(self) -> str:
+        """Close and lock the front door."""
+        self.deliver("door_state", "closed")
+        return "The door is closed."
+
 
 config = WicaInteractionConfig.from_json_file("examples/configs/computer.json")
 session = Session.from_config(config)  # the embodiment, hearing, the voice, hand signs
-session.add(doorbell)
+session.add(FrontDoorCapability())
 session.start()
-while input("Enter rings the doorbell, q quits: ") != "q":
-    session.wica.world.update("door_event", "Someone is ringing the doorbell.")
-session.close()
+try:
+    threading.Event().wait()  # until Ctrl-C
+except KeyboardInterrupt:
+    session.close()
 ```
 
 | Part | What to know |
 |---|---|
-| `InputEntry` | A key, a type, and a function that renders the value for the model as content parts (`TextPart`, `ImagePart`); an empty list renders nothing. `triggers_llm_call=True` makes a change wake the agent; `ttl` makes the value expire |
-| `commands` | Plain functions, sync or async. The name, the signature and the docstring are what the model reads |
+| `InputEntry` | A key, a type, and a function that renders the value for the model as content parts (`TextPart`, `ImagePart`); an empty list renders nothing |
+| a state (`door_state`) | In every prompt, so the agent always knows it. A change does not wake the agent |
+| an event (`door_event`) | `triggers_llm_call=True`: a change wakes the agent. `ttl` makes the value lapse, so an old ring is not read as a new one |
+| `commands` | Plain functions or methods, sync or async. The name, the signature and the docstring are what the model reads |
 | `instructions` | Markdown, added to the prompt as one section, and removed with the capability |
+| the producer | An object with `start(deliver)` and `stop()`, here the capability itself. It is started when the session starts. `deliver(key, value)` writes one of the capability's own entries, from any thread |
 
-## With a producer
+## Good to know
 
-Here the program writes the entry itself. A capability that reads hardware does it from a **producer**: an object with `start(deliver)` and `stop()`, started when the session starts. `deliver(key, value)` writes one of the capability's own entries.
-
-Subclass `Capability`, build your parts in the constructor, keep them as attributes for your page to read, and pass the agent-facing ones to `super().__init__`. Name the class `…Capability`. [An embodiment of your own](embodiment.md#a-whole-example) has a complete one, built over a device.
-
+- **Name the class `…Capability`**, build your parts in the constructor, and keep them as attributes for your page to read.
 - **An entry the model does not need.** Declare it with `include_in_prompt=False`: it is a World entry your parts read and write, and it never reaches the prompt.
-- **Build it once the session holds what it needs**, such as `session.wica.world` or a Command of the robot's.
+- **No perception of its own?** A capability with only Commands, or only instructions, needs no subclass: `Capability("dice", "Roll a dice", commands=[roll_dice])`.
+- **Build it once the session holds what it needs**, such as a Command of the robot's.
 
 ## Over a device
 
