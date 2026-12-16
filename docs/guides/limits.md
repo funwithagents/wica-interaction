@@ -4,11 +4,11 @@ The boundaries of the app as it stands, so a behaviour you meet is read as a kno
 
 ## One reasoning step at a time
 
-The agent handles one model call at a time. A trigger that arrives while a call is in flight is **dropped, not queued**: an utterance that closes, or a sign that is shown, while the model is still thinking is lost. The person says it again, or lowers the hand and shows the sign again, and the next write triggers.
+The agent handles one model call at a time. A trigger that arrives while a call is in flight **waits for it**: an utterance that closes, or a sign that is shown, while the model is still thinking is answered once it is free, together with anything else that arrived meanwhile. It waits only as long as the input lasts in the World (5 s for speech and typed text, 3 s for a sign): past that it lapses, and the person says it again or shows the sign again.
 
-A running `say` is a tracked execution, like a **Command**, not a step: once the model has answered and the voice is playing, the agent is free again, so speech or a sign during playback does wake it. The transcript makes the difference visible: a reaction still spinning is the window in which input is dropped; a 🗣️ say item still spinning is not ([../reference/agent.md](../reference/agent.md#what-the-transcript-shows)).
+A running `say` is a tracked execution, like a **Command**, not a step: once the model has answered and the voice is playing, the agent is free again, so speech or a sign during playback does wake it. The transcript makes the difference visible: a reaction still spinning is the window in which input waits; a 🗣️ say item still spinning is not ([../reference/agent.md](../reference/agent.md#what-the-transcript-shows)).
 
-Because inputs are transient ([../reference/agent.md](../reference/agent.md#inputs-are-transient)), a dropped utterance is gone after two seconds rather than answered late by the next unrelated step.
+Because inputs are transient ([../reference/agent.md](../reference/agent.md#inputs-are-transient)), an utterance that arrives while the agent is thinking is answered once it is free if that comes within 5 s, and gone otherwise, rather than answered late by the next unrelated step.
 
 ## No barge-in
 

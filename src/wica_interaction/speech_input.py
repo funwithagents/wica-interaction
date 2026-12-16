@@ -16,7 +16,9 @@ SPEECH_INPUT = "speech_input"
 # One-shot (specs/app.md, "Inputs are transient"): the step an utterance triggers observes it
 # (the coalescing window is ~200 ms), then the World clears it, so a step woken by something else
 # never re-reads it as if it were current.
-SPEECH_INPUT_TTL = timedelta(seconds=2)
+# Long enough for words said while the agent is in a step to still hold when it ends, so they
+# are answered (specs/app.md, "Inputs are transient").
+SPEECH_INPUT_TTL = timedelta(seconds=5)
 
 
 def speech_input_label(value: Any) -> str:

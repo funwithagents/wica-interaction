@@ -25,10 +25,10 @@ WICA's model is that you do not thread a conversation: you maintain **World stat
 
 The inputs are **one-shot perceptions**, not standing state: the person *said* or *typed* something, a hand *showed* a sign, a person *came into view*. Two World mechanisms make each observed once and then gone:
 
-- **A TTL on each entry.** `speech_input`, `typed_input` and `person_event` reset to `None` **2 s** after the write that set them, each hand entry **3 s** after its sign landed. The reset never triggers a step; the step the input triggered observes it well within the window.
+- **A TTL on each entry.** `speech_input` and `typed_input` reset to `None` **5 s** after the write that set them, `person_event` **2 s** after, each hand entry **3 s** after its sign landed. That is also how long an input that arrives while the agent is thinking waits to be answered: the agent answers it once it is free, unless the reset came first. The reset never triggers a step; the step the input triggered observes it well within the window.
 - **`None` renders nothing.** An entry holding `None` is omitted from the prompt entirely, envelope included. There is no "the person has not said anything" line and no "hand 1 shows no sign" line: a step carries a `speech_input` block only in the step the utterance triggered, and a hand block only while that hand's sign is live.
 
-History keeps what was observed, as each step's own snapshot, so the model still sees earlier utterances and signs in context, just not as current. Two consequences are accepted by design: an utterance whose trigger was dropped because a step was in flight is lost unless a step observes it within 2 s, and a sign the person keeps holding reads as no sign after 1 s, until the hand changes ([../guides/limits.md](../guides/limits.md)).
+History keeps what was observed, as each step's own snapshot, so the model still sees earlier utterances and signs in context, just not as current. Two consequences are accepted by design: an utterance that arrives while a step is in flight is answered by the step after only if that step starts within 5 s, and a sign the person keeps holding reads as no sign after 3 s, until the hand changes ([../guides/limits.md](../guides/limits.md)).
 
 ## The Commands
 

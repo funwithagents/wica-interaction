@@ -536,8 +536,8 @@ def build_ui(system: AppSystem) -> gr.Blocks:
             with gr.Tab("Interaction") as interaction_tab:
                 gr.Markdown(
                     "Speak (or type) a turn; the agent reasons over the World and replies with its **🗣️ "
-                    "say** voice. It handles **one reasoning call at a time** (v1): input arriving mid-step is "
-                    "dropped, not queued. On the left, each step is one collapsible **💬 reaction**; inside it, "
+                    "say** voice. It handles **one reasoning call at a time** (v1): input arriving mid-step "
+                    "waits for the step after, unless it lapses first. On the left, each step is one collapsible **💬 reaction**; inside it, "
                     "items are labelled by channel — **🗣️ say** (what you heard), **💭 private text** (what "
                     "the model wrote outside its `<say>` tag, never heard), **🦾** commands, **🚫 noop** (it "
                     "chose not to react). Every command item shows its **execution state "
