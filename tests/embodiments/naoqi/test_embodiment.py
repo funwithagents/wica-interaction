@@ -677,3 +677,22 @@ def test_while_an_exclusive_app_plays_say_answers_why_and_the_mic_is_silent() ->
             await embodiment.exit()
 
     run(scenario())
+
+
+# --- The hooks (specs/embodiment-switch.md, "The hooks") ----------------------------------------
+
+
+def test_activated_it_does_not_wake_and_deactivated_it_rests() -> None:
+    """Waking a robot makes it stand: the app never does it on its own. Left, it rests."""
+
+    async def scenario() -> list[str]:
+        embodiment, _bridge, robot = await _entered()
+        try:
+            await embodiment.on_activation()
+            assert "wake_up" not in [name for name, _ in robot.commands]
+            await embodiment.on_deactivation()
+            return [name for name, _ in robot.commands]
+        finally:
+            await embodiment.exit()
+
+    assert "rest" in run(scenario())

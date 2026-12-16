@@ -287,6 +287,20 @@ class RobotCameraDevice(CameraDevice):
         return frame.image if frame is not None else None
 
 
+# The emotions that greet, best first: the first one the library holds is played when the robot
+# becomes the agent's body.
+_WELCOMING = ("welcoming", "cheerful", "enthusiastic", "happy", "hello")
+
+
+def welcoming_emotion(names: tuple[str, ...]) -> str | None:
+    """The first of *names* that greets, by the words of ``_WELCOMING``; ``None`` without one."""
+    for word in _WELCOMING:
+        for name in names:
+            if word in name.lower():
+                return name
+    return None
+
+
 class ReachyEmbodiment(Embodiment):
     """The agent embodied in a Reachy Mini (specs/reachy-embodiment.md).
 
@@ -299,6 +313,7 @@ class ReachyEmbodiment(Embodiment):
     """
 
     type_name = "reachy"
+    description: ClassVar[str] = "A Reachy Mini, a small desktop robot"
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
     catalogue: ClassVar[Mapping[str, type[Capability]]] = {
         "speech": RobotSpeechCapability,
@@ -460,6 +475,16 @@ class ReachyEmbodiment(Embodiment):
         self._running = False
         if self._bridge is not None:
             await self._bridge.stop()
+
+    async def on_activation(self) -> None:
+        """The robot is the agent's body now: it plays one short welcoming emotion of its library,
+        when its library has one (specs/embodiment-switch.md, "The hooks"). The bridge puts it to
+        sleep when it stops, so it does nothing when deactivated."""
+        if not self._running or self._bridge is None or not self._emotions:
+            return
+        name = welcoming_emotion(self._emotions)
+        if name is not None:
+            await self._bridge.play_emotion(name)
 
     async def say(self, text: OutputStream) -> str:
         """Your voice: spoken aloud to the person, out of the robot's speaker."""
