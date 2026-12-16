@@ -2809,7 +2809,7 @@ wheels = [
 [[package]]
 name = "naoqi-bridge"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/naoqi-bridge?rev=main#442fb3523bbdc8e153f64a9aa40c29d93c9daffb" }
+source = { git = "https://github.com/funwithagents/naoqi-bridge?rev=exclusive-behaviors#fc982b06d9d4081b9c1a0f519c83ca383bc7475f" }
 dependencies = [
     { name = "mcp" },
     { name = "numpy" },
@@ -5627,8 +5627,8 @@ requires-dist = [
     { name = "asr-engine", extras = ["silero"], marker = "extra == 'asr-silero'", git = "https://github.com/funwithagents/asr-engine?rev=main" },
     { name = "gradio", specifier = ">=6" },
     { name = "httpx", marker = "extra == 'realtime'" },
-    { name = "naoqi-bridge", marker = "extra == 'naoqi'", git = "https://github.com/funwithagents/naoqi-bridge?rev=main" },
-    { name = "naoqi-bridge", extras = ["sim"], marker = "extra == 'naoqi-sim'", git = "https://github.com/funwithagents/naoqi-bridge?rev=main" },
+    { name = "naoqi-bridge", marker = "extra == 'naoqi'", git = "https://github.com/funwithagents/naoqi-bridge?rev=exclusive-behaviors" },
+    { name = "naoqi-bridge", extras = ["sim"], marker = "extra == 'naoqi-sim'", git = "https://github.com/funwithagents/naoqi-bridge?rev=exclusive-behaviors" },
     { name = "numpy" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otlp'", specifier = ">=1.20,<2" },
     { name = "opentelemetry-sdk", specifier = ">=1.20,<2" },
@@ -5668,7 +5668,7 @@ provides-extras = ["audio-processing", "reachy", "reachy-sim", "naoqi", "naoqi-s
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "naoqi-bridge", extras = ["test"], git = "https://github.com/funwithagents/naoqi-bridge?rev=main" },
+    { name = "naoqi-bridge", extras = ["test"], git = "https://github.com/funwithagents/naoqi-bridge?rev=exclusive-behaviors" },
     { name = "pyright", specifier = ">=1.1.411" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "ruff", specifier = ">=0.16.6" },

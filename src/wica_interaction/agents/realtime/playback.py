@@ -42,6 +42,13 @@ SPEAKING_RATE = 14.0
 SPEAKING_LEAD_S = 0.3
 
 
+class NotSaid(Exception):
+    """An output Command answered something other than ``"OK"``: every voice says why it did not
+    speak without raising (``"TTS error: …"``, a body busy with something that plays alone), so
+    the reply was not heard. Its message is that answer (specs/realtime-agent.md, "Text
+    replies")."""
+
+
 @dataclass(frozen=True)
 class CutItem:
     """A reply dropped before it had all been said: how long it was heard and, for a reply said
@@ -377,7 +384,9 @@ class CommandVoice(ClockVoice):
     the call. ``ClockVoice``'s estimate says how much of a cut reply was heard.
 
     *span_for* gives the span an item's call runs in (its Command span), so the voice's own spans
-    nest under it; *on_said* is told when an item's call has returned, and how."""
+    nest under it; *on_said* is told when an item's call has returned, and how: with ``None`` when
+    it answered ``"OK"`` (or nothing but a string), a ``NotSaid`` holding any other answer, the
+    exception it raised, or the cancel of a cut."""
 
     def __init__(
         self,
@@ -470,9 +479,11 @@ class CommandVoice(ClockVoice):
         try:
             if span is not None:
                 with trace.use_span(span, end_on_exit=False):
-                    await self._output(argument)
+                    answer = await self._output(argument)
             else:
-                await self._output(argument)
+                answer = await self._output(argument)
+            if isinstance(answer, str) and answer != "OK":
+                error = NotSaid(answer)
         except asyncio.CancelledError as exc:
             error = exc
         except Exception as exc:  # noqa: BLE001 - a voice failing ends its reply, not the agent

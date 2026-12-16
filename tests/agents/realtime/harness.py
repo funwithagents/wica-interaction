@@ -51,12 +51,14 @@ async def settle(seconds: float = 0.1) -> None:
 
 class Voice:
     """A recording output Command that streams. While ``holding`` it does not return, as a voice
-    still speaking would."""
+    still speaking would. It answers ``answer``: ``"OK"``, every voice's success, unless a test
+    has it refuse."""
 
     def __init__(self) -> None:
         self.said: list[str] = []
         self.holding = False
         self.release = asyncio.Event()
+        self.answer = "OK"
 
     async def say(self, text: OutputStream) -> str:
         """Say something aloud."""
@@ -66,7 +68,7 @@ class Voice:
         self.said.append("".join(pieces))
         if self.holding:
             await self.release.wait()
-        return "said"
+        return self.answer
 
 
 class Harness:

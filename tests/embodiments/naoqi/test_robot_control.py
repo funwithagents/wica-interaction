@@ -37,6 +37,7 @@ def _control(bridge: NaoqiBridge, **kwargs: Any) -> RobotControl:
         reactions=bridge.get_expressive_reaction_types(),
         dances=[d.id for d in bridge.get_dance_behaviors()],
         body_actions=[a.id for a in bridge.get_body_action_behaviors()],
+        apps=[a.id for a in bridge.get_app_behaviors()],
         **kwargs,
     )
 
@@ -65,6 +66,7 @@ def test_commands_follow_the_catalog_and_name_what_it_holds() -> None:
                 "play_reaction",
                 "dance",
                 "body_action",
+                "run_app",
             ]
             by_name = {
                 c.tool.name: c.tool.description
@@ -249,5 +251,79 @@ def test_tracking_starts_awareness_pins_a_person_present_and_stops() -> None:
 
             assert (await control.stop_tracking()).startswith("OK")
             assert not bridge.awareness.value.running
+
+    run(scenario())
+
+
+# --- Exclusive behaviors (specs/naoqi-embodiment.md, "Exclusive behaviors") ----------------------
+
+APPS_ALONE = {"kinds": ["app"]}
+
+
+def _description(control: RobotControl, name: str) -> str:
+    for command in control.commands():
+        if isinstance(command, Command) and command.tool.name == name:
+            return command.tool.description
+    raise AssertionError(f"no {name!r} command")
+
+
+def test_run_app_names_the_apps_and_what_plays_alone_is_marked() -> None:
+    async def scenario() -> None:
+        async with started(exclusive=APPS_ALONE) as (bridge, _):
+            control = _control(bridge)
+            assert control.apps
+            for app in control.apps:
+                assert app in _description(control, "run_app")
+            section = moves_prompt_section(control)
+            assert f"{control.apps[0]} (plays alone)" in section
+            assert f"{control.dances[0]} (plays alone)" not in section
+            assert "only wait for its command to complete or cancel it" in section
+        async with started() as (bridge, _):
+            # The bridge's default: nothing plays alone, nothing is marked.
+            assert "plays alone" not in moves_prompt_section(_control(bridge))
+
+    run(scenario())
+
+
+def test_while_an_exclusive_app_plays_a_move_answers_why_and_sends_nothing() -> None:
+    async def scenario() -> None:
+        async with started(exclusive=APPS_ALONE) as (bridge, robot):
+            control = _control(bridge)
+            await control.wake_up()
+            robot.behavior_duration_s = 30.0
+            app = control.apps[0]
+            running = asyncio.ensure_future(control.run_app(app))
+            assert await until(lambda: robot.running_behaviors)
+            sent = len(robot.commands)
+
+            reply = await control.dance(control.dances[0])
+            assert reply == (
+                f"Can't do that now: app '{app}' is playing and runs alone. Cancel what "
+                "runs with cancel_command, or try again in a later turn, once it has ended."
+            )
+            assert (await control.set_eyes_color("red")).startswith("Can't do that now")
+            assert robot.commands[sent:] == []  # nothing reached the robot
+
+            running.cancel()  # what cancel_command does: the app stops on the robot
+            await asyncio.gather(running, return_exceptions=True)
+            assert robot.running_behaviors == []
+            assert (await control.set_eyes_color("red")).startswith("OK")
+
+    run(scenario())
+
+
+def test_an_exclusive_app_is_refused_while_the_robot_speaks() -> None:
+    async def scenario() -> None:
+        async with started(exclusive=APPS_ALONE) as (bridge, robot):
+            control = _control(bridge)
+            await control.wake_up()
+            robot.speech_duration_s = 30.0
+            speaking = asyncio.ensure_future(bridge.say("let me finish"))
+            assert await until(lambda: robot.speaking)
+            reply = await control.run_app(control.apps[0])
+            assert "runs alone, and the robot is speaking" in reply
+            assert robot.running_behaviors == []
+            speaking.cancel()
+            await asyncio.gather(speaking, return_exceptions=True)
 
     run(scenario())

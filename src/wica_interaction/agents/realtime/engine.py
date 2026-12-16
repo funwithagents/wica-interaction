@@ -276,6 +276,9 @@ class RealtimeEngine:
         # The gate: at most one response at a time, one request waiting.
         self._response_active = False
         self._create_in_flight: _Request | None = None
+        # Text replies the voice did not say, deleted from the server's history once their
+        # response is done.
+        self._unheard: set[str] = set()
         self._overtaken: _Request | None = None
         self._pending: _Request | None = None
         self._retry_timer: asyncio.TimerHandle | None = None
@@ -949,6 +952,11 @@ class RealtimeEngine:
         for item_id, say in self._says.items():
             if self._item_response.get(item_id) == response_id:
                 say.complete = True
+        for item_id in [
+            i for i in self._unheard if self._item_response.get(i) == response_id
+        ]:
+            self._unheard.discard(item_id)
+            self._delete_item(item_id)
         self._close_reaction(response_id, status, spoke, server_stages(response))
         self._pump()
 
@@ -1530,11 +1538,22 @@ class RealtimeEngine:
         self._refresh_instructions()
 
     def _on_said(self, item_id: str, error: BaseException | None) -> None:
-        """The voice returned: the reply has been said, unless it was cut or failed."""
+        """The voice returned: the reply has been said, unless it was cut or not said. One not
+        said (an answer other than "OK", or a raise) fails with why, and is deleted from the
+        server's history, which holds it as said: at once, or once its response is done, since
+        its text may still be arriving."""
         if error is None:
             self._end_say(item_id, "complete")
         elif not isinstance(error, asyncio.CancelledError):
             self._end_say(item_id, "failed", None, str(error))
+            response_id = self._item_response.get(item_id)
+            if self._response_active and response_id == self._active_response_id:
+                self._unheard.add(item_id)
+            else:
+                self._delete_item(item_id)
+
+    def _delete_item(self, item_id: str) -> None:
+        self._send({"type": "conversation.item.delete", "item_id": item_id})
 
     def _end_say(
         self,

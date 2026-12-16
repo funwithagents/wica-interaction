@@ -3,8 +3,8 @@
 A thin, **non-raising** adapter that turns ``NaoqiBridge`` verbs into WICA Commands the agent
 chooses among (specs/naoqi-embodiment.md, "``RobotControl``"): wake the motors and rest them, stand
 up and — on a robot that can, a Nao — sit down, play one of the robot's expressive reactions,
-colour its eyes, and — when the robot has them installed — dance and move its arms, hands or head;
-follow a person with its head through NAOqi's basic awareness. ``say`` is not here: that is the
+colour its eyes, and — when the robot has them installed — dance, move its arms, hands or head, and
+run an app; follow a person with its head through NAOqi's basic awareness. ``say`` is not here: that is the
 ``speech`` capability's output (embodiment.py). Two capabilities give them to the agent:
 ``RobotControlCapability`` (everything but the pair that follows a person) and
 ``TrackingCapability`` (that pair, which requires ``people``).
@@ -19,23 +19,48 @@ is empty is not registered at all — a simulated Nao has reactions and no dance
 
 Like every Command, each maps the bridge's failures onto a readable string instead of raising. A
 verb that moves the body while the motors are off (``MotorsOffError``) answers with the fix,
-``wake_up``: the app never wakes the robot on its own, since waking a robot makes it stand.
+``wake_up``: the app never wakes the robot on its own, since waking a robot makes it stand. One the
+bridge refuses because something plays alone (``BusyError``) answers what plays and the two ways on:
+wait, or cancel it. A catalog item the bridge's ``exclusive`` block names plays alone, the microphone
+gate closed for its duration, as while the robot speaks (specs/naoqi-embodiment.md, "Exclusive
+behaviors").
 """
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
-from naoqi_bridge import MotorsOffError
+from naoqi_bridge import BusyError, MotorsOffError
 from wica import Command
 
 from wica_interaction.capability import Capability
 
 if TYPE_CHECKING:
-    from naoqi_bridge import AwarenessSettings, NaoqiBridge, RobotInfo
+    from naoqi_bridge import AwarenessSettings, ExclusiveKind, NaoqiBridge, RobotInfo
+
+    from wica_interaction.embodiments.naoqi.embodiment import SpeechGate
 
 _MOTORS_OFF = "Can't do that: the motors are off. Call wake_up first."
+
+
+def busy_reason(error: BusyError) -> str:
+    """The bridge's reason for a ``BusyError``, without the verb's name before it nor its own
+    advice after: ``app 'follow-me' is playing and runs alone``."""
+    message = str(error)
+    _, _, reason = message.partition(": ")
+    return (reason or message).split(";")[0]
+
+
+def busy_reply(error: BusyError) -> str:
+    """What a Command answers when the bridge refuses it because something plays alone: the
+    bridge's reason, and the two ways on."""
+    return (
+        f"Can't do that now: {busy_reason(error)}. Cancel what runs with cancel_command, or "
+        "try again in a later turn, once it has ended."
+    )
+
 
 EYE_COLORS = ("white", "red", "green", "blue", "yellow", "magenta", "cyan")
 
@@ -54,6 +79,12 @@ _BODY_ACTION_DESCRIPTION = (
     "Move a part of your body: one of the arm, hand and head movements installed on the "
     "robot. Valid names: {names}. The motors must be on."
 )
+_APP_DESCRIPTION = (
+    "Run an app installed on the robot: it takes your body over while it runs, speaking, "
+    "listening and moving by itself, until it ends or you cancel it. Valid names: {names}. Only "
+    "when asked for it. The motors must be on."
+)
+_ALONE = " (plays alone)"
 
 # What the persona is told of its body, by the model the robot reports. A robot that does not
 # say which it is gets no section: the persona's own words ("a humanoid robot") stand.
@@ -107,11 +138,14 @@ def moving_prompt_section(control: RobotControl) -> str:
         "wake up just to talk: speaking and the colour of your eyes need no motors.\n"
         f"- **Postures.** {postures} several seconds. Change posture when asked to, not on your "
         "own.\n"
-        "- **Reactions, dances, arm, hand and head movements.** What you can play is listed "
-        'under "What you can play" below, with the command for each; use only those names. '
-        "Keep a reaction for a real moment — something delightful, surprising or touching — a "
-        "few times in a conversation at most: most replies have none. Dance only when asked "
-        "to.\n"
+        "- **Reactions, dances, arm, hand and head movements, apps.** What you can play is "
+        'listed under "What you can play" below, with the command for each; use only those '
+        "names. Keep a reaction for a real moment — something delightful, surprising or "
+        "touching — a few times in a conversation at most: most replies have none. Dance, or "
+        "run an app, only when asked to.\n"
+        "- **While you dance.** A dancer keeps dancing: say a few words at most while a dance "
+        "plays. When someone needs a real answer, or asks you to stop, cancel the dance first, "
+        "then answer.\n"
         "- **Eyes.** `set_eyes_color` colours your eyes. Use it when asked, or rarely, to mark "
         "a mood.\n\n"
         "Moving is optional — a good spoken reply alone is fine. Don't narrate your movements "
@@ -141,30 +175,39 @@ def tracking_prompt_section() -> str:
 def moves_prompt_section(control: RobotControl) -> str:
     """The section naming what this robot can play, part of ``robot_control``'s instructions."""
     lines = []
-    if control.reactions:
-        lines.append(
-            "The reactions you can play with `play_reaction`, by exact name: "
-            + ", ".join(control.reactions)
-            + "."
-        )
-    if control.dances:
-        lines.append(
-            "The dances you can do with `dance`, by exact name: "
-            + ", ".join(control.dances)
-            + "."
-        )
-    if control.body_actions:
-        lines.append(
-            "The arm, hand and head movements you can do with `body_action`, by exact name: "
-            + ", ".join(control.body_actions)
-            + "."
-        )
+    catalog: tuple[tuple[ExclusiveKind, tuple[str, ...], str], ...] = (
+        (
+            "reaction",
+            control.reactions,
+            "The reactions you can play with `play_reaction`",
+        ),
+        ("dance", control.dances, "The dances you can do with `dance`"),
+        (
+            "body_action",
+            control.body_actions,
+            "The arm, hand and head movements you can do with `body_action`",
+        ),
+        ("app", control.apps, "The apps you can run with `run_app`"),
+    )
+    for kind, names, intro in catalog:
+        if names:
+            marked = [
+                name + (_ALONE if control.alone(kind, name) else "") for name in names
+            ]
+            lines.append(f"{intro}, by exact name: " + ", ".join(marked) + ".")
     if not lines:
         lines.append(
-            "This robot has no reaction, dance or body movement installed: you have no "
+            "This robot has no reaction, dance, body movement or app installed: you have no "
             "command for any."
         )
     lines.append("These are the only ones; do not invent others.")
+    if any(_ALONE in line for line in lines):
+        lines.append(
+            "One marked (plays alone) takes your whole body while it plays: you can neither "
+            "speak nor move until it ends, only wait for its command to complete or cancel it "
+            "with `cancel_command`. Start it only when nothing else runs, after you have "
+            "spoken, in a turn of its own."
+        )
     return "## What you can play\n\n" + " ".join(lines)
 
 
@@ -178,15 +221,23 @@ class RobotControl:
         reactions: Sequence[str] = (),
         dances: Sequence[str] = (),
         body_actions: Sequence[str] = (),
+        apps: Sequence[str] = (),
         awareness: AwarenessSettings | None = None,
         robot: RobotInfo | None = None,
+        gate: SpeechGate | None = None,
     ) -> None:
         self._bridge = bridge
         self.robot = robot
         self.reactions = tuple(reactions)
         self.dances = tuple(dances)
         self.body_actions = tuple(body_actions)
+        self.apps = tuple(apps)
         self._awareness = awareness
+        self._gate = gate
+
+    def alone(self, kind: ExclusiveKind, name: str) -> bool:
+        """Whether the bridge's config has the catalog item *name* of *kind* play alone."""
+        return self._bridge.config.exclusive.covers(kind, name)
 
     def commands(self) -> tuple[Command | Callable[..., Any], ...]:
         """The Commands to register, in order: the motors and postures (``sit_down`` only on a
@@ -204,6 +255,7 @@ class RobotControl:
             (self.play_reaction, self.reactions, _REACTION_DESCRIPTION),
             (self.dance, self.dances, _DANCE_DESCRIPTION),
             (self.body_action, self.body_actions, _BODY_ACTION_DESCRIPTION),
+            (self.run_app, self.apps, _APP_DESCRIPTION),
         ):
             if names:
                 actions.append(
@@ -223,6 +275,8 @@ class RobotControl:
             await call()
         except MotorsOffError:
             return _MOTORS_OFF
+        except BusyError as exc:
+            return busy_reply(exc)
         except Exception as exc:  # noqa: BLE001 - any bridge failure becomes a readable reply
             return f"{verb} failed: {exc}"
         return done
@@ -272,31 +326,56 @@ class RobotControl:
     async def play_reaction(self, name: str) -> str:
         """Play an expressive reaction: a short animation of the whole body, with its sound."""
         return await self._play(
-            "play_reaction", self._bridge.expressive_reaction, name, self.reactions
+            "play_reaction",
+            "reaction",
+            self._bridge.expressive_reaction,
+            name,
+            self.reactions,
         )
 
     async def dance(self, name: str) -> str:
         """Dance: one of the dances installed on the robot."""
-        return await self._play("dance", self._bridge.dance, name, self.dances)
+        return await self._play("dance", "dance", self._bridge.dance, name, self.dances)
 
     async def body_action(self, name: str) -> str:
         """Move a part of your body: one of the arm, hand and head movements installed."""
         return await self._play(
-            "body_action", self._bridge.body_action, name, self.body_actions
+            "body_action",
+            "body_action",
+            self._bridge.body_action,
+            name,
+            self.body_actions,
         )
 
+    async def run_app(self, name: str) -> str:
+        """Run an app installed on the robot, which takes your body over until it ends."""
+        return await self._play("run_app", "app", self._bridge.run_app, name, self.apps)
+
     async def _play(
-        self, verb: str, play: Callable[[str], Any], name: str, names: Sequence[str]
+        self,
+        verb: str,
+        kind: ExclusiveKind,
+        play: Callable[[str], Any],
+        name: str,
+        names: Sequence[str],
     ) -> str:
         """Play a catalog item to its end; a name the catalog does not hold answers the valid
-        ones, so the model corrects itself without another lookup."""
+        ones, so the model corrects itself without another lookup. One that plays alone closes
+        the microphone gate for its duration: an app speaks in the robot's own voice, which the
+        recognizer would take for the person's."""
         if name not in names:
             return (
                 f"{verb} failed: unknown name {name!r}. Valid names: "
                 + ", ".join(names)
                 + "."
             )
-        return await self._do(verb, lambda: play(name), f"OK — played {name!r}.")
+        deaf = (
+            self._gate.speaking()
+            if self._gate is not None and self.alone(kind, name)
+            else contextlib.nullcontext()
+        )
+        with deaf:
+            return await self._do(verb, lambda: play(name), f"OK — played {name!r}.")
 
     async def start_tracking(self, person: int | None = None) -> str:
         """Follow a person with your head, to show whom you are paying attention to. Give their
@@ -349,7 +428,8 @@ class RobotControlCapability(Capability):
         self.control = control
         super().__init__(
             name,
-            "Wake the robot, change its posture, colour its eyes, play what it has installed",
+            "Wake the robot, change its posture, colour its eyes, play and run what it has "
+            "installed",
             commands=control.commands(),
             instructions=moving_prompt_section(control),
         )

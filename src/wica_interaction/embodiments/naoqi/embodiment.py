@@ -28,7 +28,7 @@ from typing import Any, ClassVar
 import numpy as np
 import numpy.typing as npt
 from asr_engine.audio import AudioFormat, AudioSource
-from naoqi_bridge import CameraFrame, NaoqiBridge
+from naoqi_bridge import BusyError, CameraFrame, NaoqiBridge
 from wica import OutputStream
 
 from wica_interaction.capability import Capability
@@ -53,6 +53,7 @@ from wica_interaction.embodiments.naoqi.robot_control import (
     RobotControl,
     RobotControlCapability,
     TrackingCapability,
+    busy_reason,
 )
 from wica_interaction.embodiments.naoqi.touch import TouchCapability, TouchInput
 from wica_interaction.embodiments.naoqi.view import robot_view
@@ -494,8 +495,10 @@ class NaoqiEmbodiment(Embodiment):
             reactions=bridge.get_expressive_reaction_types(),
             dances=[d.id for d in bridge.get_dance_behaviors()],
             body_actions=[a.id for a in bridge.get_body_action_behaviors()],
+            apps=[a.id for a in bridge.get_app_behaviors()],
             awareness=bridge.config.awareness,
             robot=bridge.robot_info,
+            gate=self._gate,
         )
         if "speech" in listed:
             # It hears nothing while it speaks only when its own microphone is what is heard.
@@ -532,6 +535,13 @@ class NaoqiEmbodiment(Embodiment):
             # robot's microphones hear its loudspeakers.
             with self._gate.speaking():
                 await speak_in_sentences(words, self._bridge.say)
+        except BusyError as exc:
+            # Something plays alone: nothing was said (specs/naoqi-embodiment.md, "Exclusive
+            # behaviors").
+            return (
+                f"Not said: {busy_reason(exc)}. Cancel it with cancel_command, or wait for it "
+                "to end."
+            )
         except Exception as exc:  # noqa: BLE001 - any bridge failure becomes a readable reply
             return f"TTS error: {exc}"
         return "OK"

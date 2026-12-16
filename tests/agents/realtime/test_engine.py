@@ -184,6 +184,47 @@ def test_a_reply_goes_to_the_output_command_and_is_complete_when_the_call_return
     run(scenario)
 
 
+def test_a_reply_the_voice_did_not_say_is_deleted_and_fails_with_why() -> None:
+    async def scenario(h: Harness) -> None:
+        h.voice.answer = "Not said: app 'follow-me' is playing and runs alone."
+        h.voice.holding = True
+        h.server.start_response()
+        h.server.write("Hello ", done=False)
+        await until(lambda: h.says())
+        h.voice.release.set()  # the voice answers while the text is still arriving
+        await asyncio.sleep(0.05)
+        assert h.server.sent("conversation.item.delete") == []  # not mid-response
+        h.server.write("there.", item_id="item_resp_1")
+        h.server.finish_response()
+        await until(lambda: h.server.sent("conversation.item.delete"))
+        assert h.server.sent("conversation.item.delete") == [
+            {"type": "conversation.item.delete", "item_id": "item_resp_1"}
+        ]
+        assert h.server.assistant_items() == []  # nothing counted as heard
+        (say,) = h.says().values()
+        assert say.state == "failed"
+        assert say.error == "Not said: app 'follow-me' is playing and runs alone."
+        assert [(e.name, e.state) for e in h.ended] == [("say", "failed")]
+
+    run(scenario)
+
+
+def test_a_reply_refused_after_its_response_is_deleted_at_once() -> None:
+    async def scenario(h: Harness) -> None:
+        h.voice.answer = "TTS error: the robot is unreachable"
+        h.voice.holding = True
+        h.server.start_response()
+        h.server.write("Hello there.")
+        h.server.finish_response()
+        await until(lambda: h.voice.said)
+        h.voice.release.set()
+        await until(lambda: h.server.sent("conversation.item.delete"))
+        (say,) = h.says().values()
+        assert say.state == "failed"
+
+    run(scenario)
+
+
 def test_a_cut_reply_is_replaced_by_the_words_heard() -> None:
     async def scenario(h: Harness) -> None:
         h.voice.holding = True

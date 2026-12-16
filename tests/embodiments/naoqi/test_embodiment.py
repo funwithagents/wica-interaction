@@ -609,3 +609,54 @@ def test_a_sign_on_the_robots_camera_reaches_the_gesture_input() -> None:
         return delivered
 
     assert run(scenario())[0] == (1, "stop")
+
+
+# --- Exclusive behaviors -------------------------------------------------------------------------
+
+
+def test_while_an_exclusive_app_plays_say_answers_why_and_the_mic_is_silent() -> None:
+    async def scenario() -> None:
+        embodiment, bridge, robot = await _entered(
+            microphone=MicrophoneConfig(resume_after_s=0.0),
+            exclusive={"kinds": ["app"]},
+        )
+        try:
+            control = _capability(embodiment, "robot_control")
+            [run_app] = [
+                c
+                for c in control.commands
+                if isinstance(c, Command) and c.tool.name == "run_app"
+            ]
+            app = bridge.get_app_behaviors()[0].id
+            mic = _mic(embodiment)
+            queue = mic.start()
+            await bridge.wake_up()
+            robot.behavior_duration_s = 30.0
+            playing = asyncio.ensure_future(run_app.tool.ainvoke({"name": app}))
+            assert await until(lambda: robot.running_behaviors)
+
+            reply = await embodiment.say(utterance("Hello!"))
+            assert reply == (
+                f"Not said: app '{app}' is playing and runs alone. Cancel it with "
+                "cancel_command, or wait for it to end."
+            )
+            assert _spoken(robot) == []
+
+            while not queue.empty():
+                queue.get_nowait()
+            _loud(robot)  # the app's voice, back in the robot's microphones
+            await asyncio.sleep(0.1)
+            heard = [queue.get_nowait() for _ in range(queue.qsize())]
+            assert heard and not any(any(chunk) for chunk in heard)
+
+            playing.cancel()
+            await asyncio.gather(playing, return_exceptions=True)
+            _loud(robot)
+            assert await until(
+                lambda: any(any(queue.get_nowait()) for _ in range(queue.qsize()))
+            )
+            mic.stop()
+        finally:
+            await embodiment.exit()
+
+    run(scenario())

@@ -83,10 +83,34 @@ A Nao's microphones hear its own loudspeakers, and nothing on the robot cancels 
 | `stand_up`, `sit_down` | a change of posture, several seconds; they need the motors on. A Pepper has no `sit_down` |
 | `play_reaction(name)` | one of the robot's expressive reactions (`Happy`, `Proud`, `Laugh`, `Sad`, `Surprised`, `Excited`, … as installed), a short animation with its sound |
 | `dance(name)`, `body_action(name)` | a dance, or an arm, hand or head movement, when the robot has some installed |
+| `run_app(name)` | an app installed on the robot, which takes it over (speaking, listening, moving) until it ends or the agent cancels it |
 | `set_eyes_color(color)` | the colour of the eyes; needs no motors |
 | `start_tracking(person)`, `stop_tracking` | follow a person with the head, with `tracking` (which needs `people`) |
 
 What a robot can play is read from it when the session starts and given to the model by name, in each command's description and in `robot_control`'s section of the persona. A command asked with the motors off answers `Can't do that: the motors are off. Call wake_up first.`, which the agent acts on; the app never wakes the robot by itself. The full list, with what the model reads, is in [reference/agent.md](../../reference/agent.md#the-commands).
+
+## What plays alone
+
+An app speaks by itself, and often listens. Anything the agent says or does on top of it collides with it. Name what plays alone in the body's `bridge` block:
+
+```json
+"exclusive": {
+  "kinds": ["app"],
+  "dances": ["taichi-dance-free"]
+}
+```
+
+`kinds` takes whole kinds (`app`, `dance`, `reaction`, `body_action`); `apps`, `dances`, `reactions` and `body_actions` add single names, for the one dance that talks. Nothing plays alone by default.
+
+While such an item plays:
+
+- the robot does nothing else: a command that speaks or moves answers why it cannot, and nothing reaches the robot;
+- the agent can wait for it to end, or cancel it;
+- the microphone hears nothing, so the app's voice is not taken for yours: lay a hand on the robot's head, or show a stop sign, to interrupt it.
+
+An item that plays alone is also refused while the robot speaks or moves: the agent starts it in a later turn, after it has spoken. Its section of the persona marks such items "(plays alone)".
+
+A dance that does not play alone keeps the robot's voice: the agent is asked to say only a few words while it dances, and to cancel the dance first when you need a real answer.
 
 ## A Pepper
 
@@ -112,7 +136,7 @@ Following a person is the agent's choice (`start_tracking`, with `tracking` acti
 
 ## A touch on its head
 
-With `touch` activated, a hand on the head's sensors is a `touch_event` that wakes the agent: it is how you get its attention, and how you interrupt it while it speaks. Its section of the persona tells it to stop what it is doing when touched while speaking, and to say so.
+With `touch` activated, a touch on the head's sensors is a `touch_event` that wakes the agent: it is how you get its attention. A hand laid flat on the head, over its three sensors at once, is a touch of its own, and the persona (`prompts/naoqi.md`) says what it means: usually stop. Since the robot hears nothing while it speaks or while something plays alone, it is how you interrupt it. The agent cancels what is running and says so, unless it had just asked to be patted on the head. To read touches differently, edit your copy of the persona.
 
 ## The page
 

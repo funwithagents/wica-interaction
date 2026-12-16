@@ -392,7 +392,7 @@ The robot's devices are its own microphone and its top camera, on when `activate
 | Capability | Needs in the body's config | What the agent gets |
 |---|---|---|
 | `speech` | nothing (`voice.language` sets its language) | the robot's own voice, and how to speak; with the robot's microphone on, that it hears nothing while it speaks |
-| `robot_control` | nothing | `wake_up`, `rest`, `stand_up`, `sit_down` (a Nao only), `set_eyes_color`, and `play_reaction`, `dance`, `body_action` for what the robot has installed; which body it has and how to move |
+| `robot_control` | nothing | `wake_up`, `rest`, `stand_up`, `sit_down` (a Nao only), `set_eyes_color`, and `play_reaction`, `dance`, `body_action`, `run_app` for what the robot has installed (what plays alone is `bridge.exclusive`); which body it has and how to move |
 | `people` | `bridge.perception.people.enabled: true` | who arrives and leaves, who is present, whom the head follows |
 | `tracking` | `people` activated; how the head follows in `bridge.awareness` | `start_tracking`, `stop_tracking`, and when to follow someone |
 | `touch` | nothing | a hand on the robot's head, and what to make of it |
