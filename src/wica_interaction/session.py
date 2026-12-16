@@ -16,7 +16,10 @@ creates one and hands it to ``Wica.init``) and runs it in a daemon thread from c
 - ``activate(name)`` and ``deactivate(name)`` turn a held capability on and off while the session
   runs, a refusal being a sentence; ``remove(name)`` forgets one;
 - ``start()`` starts the agent then the activated producers; ``close()`` tears everything down;
-- ``find(kind)`` returns the first capability held of a class, for a UI that did not build it.
+- ``find(kind)`` returns the first capability held of a class, for a UI that did not build it;
+- ``add_embodiment`` holds another body, ``prepare_embodiment`` makes it ready,
+  ``plan_embodiment_switch`` says what a switch to it would do and ``switch_embodiment`` does it:
+  the old body deactivated, then the new one activated (specs/embodiment-switch.md).
 
 Every change runs on the loop, one at a time: ``aadd``, ``aactivate``, ``adeactivate`` and
 ``aremove`` for a caller on the loop (a Command), the plain calls for any other thread.
@@ -30,20 +33,32 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from wica import Wica
 from wica.config import ConfigError, MissingSecretError, WicaConfig
 
-from wica_interaction.capability import BuildContext
+from wica_interaction.capability import BuildContext, written_for
 from wica_interaction.embodiment import Embodiment
+from wica_interaction.embodiment_switch import (
+    BodyRecord,
+    CapabilityRecord,
+    EmbodimentSwitchPlan,
+    misfit,
+    plan_switch,
+)
 from wica_interaction.external_agent import ExternalAgentContext
 
 if TYPE_CHECKING:
     from wica_interaction.capability import Capability, Deliver
-    from wica_interaction.config import AgentDefinition, WicaInteractionConfig
+    from wica_interaction.config import (
+        AgentDefinition,
+        BodyDefinition,
+        CapabilityDefinition,
+        WicaInteractionConfig,
+    )
     from wica_interaction.embodiment import Voice
     from wica_interaction.external_agent import AgentSetup, ExternalAgent
     from wica_interaction.latency import EffectStart, LatencyCollector
@@ -58,6 +73,12 @@ _SHUTDOWN_TIMEOUT_S = 5.0
 
 # The World key prefix WICA tracks each running Command under (`agent:command:<call_id>`).
 _COMMAND_KEY = "agent:command:"
+
+# The bound on each of a body's hooks, and on the exit of a body a switch deactivated.
+_HOOK_TIMEOUT_S = 10.0
+_EXIT_TIMEOUT_S = 30.0
+# How often a switch looks again at the Commands it waits for.
+_WAIT_POLL_S = 0.05
 
 # Who asked for a change: the agent's Commands, the page, or the app's own code.
 By = Literal["agent", "person", "app"]
@@ -81,6 +102,32 @@ class Held:
     capability: Capability
     activated: bool
     pinned: bool
+    # The body it belongs to (None: none), and why it is suspended (None: it is not)
+    # (specs/embodiment-switch.md, "The session").
+    body: str | None = None
+    suspended: str | None = None
+
+
+@dataclass(frozen=True)
+class HeldBody:
+    """One body the session holds (specs/embodiment-switch.md, "The session"): its name, the body,
+    its state (``"defined"``, ``"preparing"``, ``"ready"`` or ``"activated"``) and why its last
+    preparation failed."""
+
+    name: str
+    embodiment: Embodiment
+    state: str
+    error: str = ""
+
+
+@dataclass(frozen=True)
+class EmbodimentSwitch:
+    """One switch, as ``on_embodiment_switch`` subscribers are told of it."""
+
+    source: str | None
+    target: str
+    by: By
+    plan: EmbodimentSwitchPlan
 
 
 @dataclass(frozen=True)
@@ -115,9 +162,48 @@ class _Slot:
     guards: list[str] = field(default_factory=list)
     section: bool = False
     producing: bool = False
+    # The body it belongs to (None: none) and why it is suspended (None: it is not).
+    body: str | None = None
+    suspended: str | None = None
+    # The body, and which entry of it, whose devices it reads: (name, entry); None when it reads
+    # none, or when the session does not know.
+    bound: tuple[str, int] | None = None
 
     def held(self) -> Held:
-        return Held(self.name, self.capability, self.activated, self.pinned)
+        return Held(
+            self.name,
+            self.capability,
+            self.activated,
+            self.pinned,
+            self.body,
+            self.suspended,
+        )
+
+
+@dataclass
+class _Body:
+    """What the session keeps of one body."""
+
+    name: str
+    embodiment: Embodiment
+    persona: str = ""
+    state: str = "defined"
+    error: str = ""
+    # How many times it was entered: a capability bound to an earlier entry reads devices that
+    # were closed since.
+    entry: int = 0
+    entered: bool = False
+    # Whether what is its own was built, and its definition from the file (None: built in code).
+    built: bool = False
+    definition: BodyDefinition | None = None
+    # Its own capabilities that come on when it is activated, by name in the session.
+    own_on: list[str] = field(default_factory=list)
+    # The own capabilities on at first, by name in its catalogue (None: all of them).
+    first_on: tuple[str, ...] | None = None
+    lock: asyncio.Lock | None = None
+
+    def held(self) -> HeldBody:
+        return HeldBody(self.name, self.embodiment, self.state, self.error)
 
 
 class _Refused(Exception):
@@ -170,6 +256,22 @@ class Session:
         self._lock: asyncio.Lock | None = None
         self._started = False
         self._closed = False
+        # The bodies, by name, in the order added; the activated one's name; the bodies the file
+        # defines that cannot be held in this run, with why (specs/embodiment-switch.md).
+        self._bodies: dict[str, _Body] = {}
+        self.embodiment_name: str | None = None
+        self.unavailable_bodies: dict[str, str] = {}
+        # The persona's shared part, the character (None: the persona given to `init_agent`).
+        self._character: str | None = None
+        # The file's definitions, what it activates, and those not built yet: name → why it is
+        # suspended when it is activated, None when it is not.
+        self._definitions: dict[str, CapabilityDefinition] = {}
+        self._wanted: set[str] = set()
+        self._unbuilt: dict[str, str | None] = {}
+        self._base_dir = "."
+        self._agent_definition: AgentDefinition | None = None
+        self._switching = False
+        self._switch_listeners: list[Callable[[EmbodimentSwitch], None]] = []
 
     # --- Building --------------------------------------------------------------------------------
 
@@ -179,43 +281,109 @@ class Session:
         config: WicaInteractionConfig,
         *,
         embodiment: Embodiment | None = None,
+        embodiments: Mapping[str, Embodiment] | None = None,
         latency: LatencyCollector | None = None,
     ) -> Session:
         """What *config* describes, built (specs/session.md, "A session from a config";
-        specs/activation.md, "A session from a config"): the body entered, its whole catalogue and
-        every definition that can run built, the agent with the config's persona; what ``activated``
-        names activated, the rest held ready. Entered and wired, **not started**; nothing is added
-        that the config does not name (a page's capability, an app's own: the caller adds them
-        before ``start()``).
+        specs/activation.md, "A session from a config"; specs/embodiment-switch.md, "A session from
+        a config"): every body constructed and held, the starting one entered and activated, its
+        whole catalogue and every definition that can run with it built, the agent with the
+        character and that body's part of the persona; what ``activated`` names activated, the rest
+        held ready. The other bodies stay defined until they are prepared. Entered and wired,
+        **not started**; nothing is added that the config does not name (a page's capability, an
+        app's own: the caller adds them before ``start()``).
 
-        *embodiment* is the body to enter, for a caller that changed it first (its devices added
-        or removed); by default the one the config describes, constructed through its class.
-        Each failure is one line in ``missing``, the rest up."""
+        *embodiment* is the starting body, for a caller that changed it first (its devices added
+        or removed); *embodiments* does the same for any body, by name. By default each is the
+        one the config describes, constructed through its class. Each failure is one line in
+        ``missing``, the rest up."""
         session = cls(latency=latency)
+        session._base_dir = config.base_dir
         session.unavailable.update(config.unavailable)
-        definitions = (*config.capabilities, *config.ready)
-        # What a definition needs on this thread before the body and any worker thread: the hand
+        bodies = config.bodies or {config.body.name: _single_body(config)}
+        start = config.start or next(iter(bodies))
+        session.unavailable_bodies.update(config.unavailable_bodies)
+        definitions = _all_definitions(config)
+        session._definitions = definitions
+        session._wanted = (
+            set(config.activated_names)
+            if config.activated_names
+            else {d.name for d in config.capabilities}
+        )
+        # What a definition needs on this thread before any body and any worker thread: the hand
         # models' imports for `hand_signs` (specs/capability.md, "Capabilities a config can
         # define").
-        for definition in definitions:
+        for definition in definitions.values():
             definition.type.prepare(definition.settings)
 
-        body = embodiment if embodiment is not None else config.embodiment()
+        given = dict(embodiments or {})
+        if embodiment is not None:
+            given[start] = embodiment
+        for name, body_definition in bodies.items():
+            try:
+                body = given[name] if name in given else config.embodiment(name)
+            except Exception as exc:
+                if name == start:
+                    raise
+                session.unavailable_bodies[name] = str(exc)
+                continue
+            part = ""
+            if body_definition.persona_file is not None:
+                try:
+                    part = _read_persona(body_definition.persona_file)
+                except ConfigError as exc:
+                    session.missing.append(f"{name}: {exc}")
+            session.add_embodiment(name, body, persona=part)
+            held = session._bodies[name]
+            held.definition = body_definition
+            held.first_on = tuple(body_definition.config.capabilities)
+
+        first = session._bodies[start]
         # What a definition gives the body before it connects (a face detector handed to the
         # robot's bridge); one that raises is not built (specs/capability.md, "Capabilities a
         # config can define").
-        failed = session._before_enter(config, body)
-        session.enter(body)
-        activated, ready = session._build(config, skip=failed)
+        failed = session._before_enter(first)
+        entered = session.enter(first.embodiment)
+        built: list[_Built] = []
+        if entered:
+            start_definition = bodies[start]
+            built = session._build_body(
+                first,
+                wanted={d.name for d in start_definition.capabilities},
+                suspended=start_definition.suspended,
+                skip=failed,
+                allowed={
+                    d.name
+                    for d in (*start_definition.capabilities, *start_definition.ready)
+                }
+                | set(start_definition.suspended),
+            )
+            first.built = True
+        # What was not built with the starting body waits for the first body it can run with.
+        for name, definition in definitions.items():
+            if definition.type.embodiment is not None or name in failed:
+                continue
+            if any(b.name == name for b in built):
+                continue
+            why = bodies[start].suspended.get(name) or session.unavailable.get(name)
+            if name in session._wanted and why is not None:
+                session._unbuilt[name] = why
+            else:
+                session._unbuilt[name] = None
+            if why is not None:
+                session.unavailable.setdefault(name, why)
 
         # The agent: its persona, read here; then each capability added, which wires it. An external
         # agent's own capabilities come first, pinned (specs/external-agent.md, "The session").
         try:
-            persona = _read_persona(config.persona_file)
+            character = _read_persona(config.persona_file)
         except ConfigError as exc:
             session.missing.append(f"Agent: {exc}")
         else:
+            session._character = character
+            persona = session._persona_for(start)
             if config.agent is not None:
+                session._agent_definition = config.agent
                 session.init_external_agent(
                     config.agent, persona=persona, base_dir=config.base_dir
                 )
@@ -224,95 +392,162 @@ class Session:
         if session.external_agent is not None:
             for capability in session.external_agent.capabilities():
                 session.add(capability, section=f"agent.{capability.name}", pinned=True)
-        for section, capability in activated:
-            if not session.add(capability, section=section):
-                session.unavailable.setdefault(section, session.missing[-1])
-        for section, capability in ready:
-            session.add(capability, section=section, activated=False)
+        for item in built:
+            held = item.wanted and session._run(
+                session._ahold(item, activate=True), "_ahold", default=False
+            )
+            if item.wanted and not held:
+                session.unavailable.setdefault(item.name, session.missing[-1])
+        for item in built:
+            if not item.wanted:
+                session._run(
+                    session._ahold(item, activate=False), "_ahold", default=False
+                )
         return session
 
-    def _before_enter(
-        self, config: WicaInteractionConfig, body: Embodiment
-    ) -> set[str]:
-        """Each definition's ``before_enter``, activated or ready, given *body* on the loop, in
-        order. One that raises is its ``missing`` line; returns their names."""
+    def _before_enter(self, body: _Body) -> set[str]:
+        """``before_enter`` of each definition that can run with *body*'s type, given the body, on
+        the loop, in order. One that raises is its ``missing`` line; returns their names."""
+        return self._run(self._abefore_enter(body), "_abefore_enter", default=set())
+
+    async def _abefore_enter(self, body: _Body) -> set[str]:
         failed: set[str] = set()
-        for definition in (*config.capabilities, *config.ready):
+        for definition in self._definitions.values():
+            if not written_for(definition.type, type(body.embodiment)):
+                continue
             try:
-                asyncio.run_coroutine_threadsafe(
-                    definition.type.before_enter(definition.settings, body), self.loop
-                ).result()
+                await definition.type.before_enter(definition.settings, body.embodiment)
             except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
                 self.missing.append(f"{definition.name}: {exc}")
                 self.unavailable[definition.name] = str(exc)
                 failed.add(definition.name)
         return failed
 
-    def _build(
-        self, config: WicaInteractionConfig, *, skip: set[str] | None = None
-    ) -> tuple[list[tuple[str, Capability]], list[tuple[str, Capability]]]:
-        """The capabilities of *config*, built, each with its name in the session: the activated
-        ones in order (the body's, then the definitions'), and the ready ones (the rest of the
-        body's catalogue, then the other definitions). The body's are taken from what it holds,
-        named after the body, since a definition may share a capability's name; each definition is
-        built through its class's ``from_definition``. Without a body, none: they are built over
-        it."""
-        body = self.embodiment
-        if body is None:
-            return [], []
-        prefix = config.body.name
-        held = {c.name: c for c in body.capabilities()}
-        for name, why in body.unavailable.items():
+    def _build_body(
+        self,
+        body: _Body,
+        *,
+        wanted: set[str],
+        suspended: Mapping[str, str],
+        skip: set[str] | None = None,
+        allowed: set[str] | None = None,
+    ) -> list[_Built]:
+        """What is *body*'s, built once it is entered: its catalogue, as the body holds it, named
+        after the body, since a definition may share a capability's name; then, in the order of
+        the definitions, each one written for its type (the body's too) and each one that belongs
+        to no body, was never built, and can run with it (specs/embodiment-switch.md, "Making a
+        body ready"). Each through its class's ``from_definition``; one that raises is its
+        ``missing`` line. *wanted* are the definitions activated with it, *suspended* those
+        activated and suspended with it, with why; *allowed*, when given, the only definitions
+        considered (the starting body's, as the file lists them)."""
+        embodiment = body.embodiment
+        prefix = body.name
+        for name, why in embodiment.unavailable.items():
             self.unavailable[f"{prefix}.{name}"] = why
-        # A body capability the body did not provide degraded inside it: its line is in `missing`.
-        on = [
-            (f"{prefix}.{name}", held[name])
-            for name in config.body.capabilities
-            if name in held
+        held = {c.name: c for c in embodiment.capabilities()}
+        first_on = body.first_on
+        on = list(first_on) if first_on is not None else list(held)
+        built = [
+            _Built(f"{prefix}.{name}", held[name], body=prefix, wanted=True)
+            for name in on
+            if name
+            in held  # one the body did not provide degraded inside it: its line is in `missing`
         ]
-        off = [
-            (f"{prefix}.{name}", capability)
+        built += [
+            _Built(f"{prefix}.{name}", capability, body=prefix, wanted=False)
             for name, capability in held.items()
-            if name not in config.body.capabilities
+            if name not in on
         ]
-        context = BuildContext(
-            embodiment=body,
+        context = self._context(embodiment)
+        ordered = sorted(self._definitions.values(), key=lambda d: d.name not in wanted)
+        for definition in ordered:
+            name = definition.name
+            if (skip and name in skip) or (allowed is not None and name not in allowed):
+                continue
+            own = definition.type.embodiment is not None
+            if own and not written_for(definition.type, type(embodiment)):
+                continue
+            if not own:
+                why = _needs_misfit(definition.type, embodiment, prefix)
+                if allowed is None and (name not in self._unbuilt or why is not None):
+                    continue  # built already with another body, or cannot run with this one
+                if allowed is not None and name in suspended and why is not None:
+                    continue  # suspended with the starting body: built with another one
+                # With the starting body, one whose slot is empty is tried all the same: its
+                # build fails with its own line, next to the device's.
+            try:
+                capability = definition.type.from_definition(
+                    name, definition.settings, context
+                )
+                # One written for the body is the body's: it holds it with its own, and its
+                # section is named after it (specs/capability.md, "Capabilities bound to a body").
+                if own:
+                    embodiment.add_capability(capability)
+            except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
+                label = f"{prefix}.{name}" if own else name
+                self.missing.append(f"{name}: {exc}")
+                self.unavailable[label] = str(exc)
+                self._unbuilt.pop(name, None)
+                continue
+            if own:
+                built.append(
+                    _Built(
+                        f"{prefix}.{name}",
+                        capability,
+                        body=prefix,
+                        wanted=name in self._wanted,
+                        definition=definition,
+                    )
+                )
+                continue
+            reason = suspended.get(name)
+            if name in self._unbuilt:
+                reason = self._unbuilt[name]
+            built.append(
+                _Built(
+                    name,
+                    capability,
+                    wanted=name in wanted and reason is None,
+                    suspended=reason,
+                    definition=definition,
+                    bound=(prefix, body.entry) if type(capability).needs else None,
+                )
+            )
+        return built
+
+    def _context(self, embodiment: Embodiment) -> BuildContext:
+        return BuildContext(
+            embodiment=embodiment,
             loop=self.loop,
             latency=self.latency,
-            base_dir=config.base_dir,
+            base_dir=self._base_dir,
             session=self,
         )
-        for definitions, into in ((config.capabilities, on), (config.ready, off)):
-            for definition in definitions:
-                name = definition.name
-                if skip and name in skip:
-                    continue
-                try:
-                    capability = definition.type.from_definition(
-                        name, definition.settings, context
-                    )
-                    # One written for the body is the body's: it holds it with its own, and its
-                    # section is named after it (specs/capability.md, "Capabilities bound to a
-                    # body").
-                    if definition.type.embodiment is not None:
-                        body.add_capability(capability)
-                        name = f"{prefix}.{name}"
-                except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
-                    self.missing.append(f"{name}: {exc}")
-                    self.unavailable[name] = str(exc)
-                    continue
-                into.append((name, capability))
-        return on, off
 
     def enter(self, embodiment: Embodiment) -> bool:
-        """Enter *embodiment* on the loop. Any exception is one ``<display_name>: …`` line and no
-        body; after a successful enter, the body's own ``missing`` lines are appended."""
+        """Enter *embodiment* on the loop, and make it the activated body: the one held under a
+        name by ``add_embodiment``, else one held now under its ``display_name``. Any exception is
+        one ``<display_name>: …`` line and no body; after a successful enter, the body's own
+        ``missing`` lines are appended."""
+        body = next(
+            (b for b in self._bodies.values() if b.embodiment is embodiment), None
+        )
+        if body is None:
+            name = embodiment.display_name
+            while name in self._bodies:
+                name += "'"
+            body = self._bodies[name] = _Body(name, embodiment)
         try:
             asyncio.run_coroutine_threadsafe(embodiment.enter(), self.loop).result()
         except Exception as exc:  # noqa: BLE001 - any enter failure degrades, it never crashes
             self.missing.append(f"{embodiment.display_name}: {exc}")
+            body.error = str(exc)
             return False
+        body.entry += 1
+        body.entered = True
+        body.state = "activated"
         self.embodiment = embodiment
+        self.embodiment_name = body.name
         self.missing.extend(embodiment.missing)
         return True
 
@@ -320,6 +555,10 @@ class Session:
         """Build the WICA agent on the session's loop, its persona set to *persona*, and attach the
         latency collector. A key unset, any other WICA config error and a provider whose extra is
         not installed are each one ``Agent: …`` line; returns whether the agent was built."""
+        if self._character is None:
+            # Built in code: the persona given is the character; the body's part joins it.
+            self._character = persona
+            persona = self._persona_for(self.embodiment_name)
         try:
             wica = Wica.init(config, loop=self.loop)
             wica.set_persona_prompt(persona)
@@ -345,6 +584,9 @@ class Session:
         agent over it through its class's ``from_definition``, its persona set, the latency
         collector attached to the ``Wica``. Any failure is one ``Agent: …`` line and no agent;
         returns whether the agent was built."""
+        if self._character is None:
+            self._character = persona
+            persona = self._persona_for(self.embodiment_name)
         try:
             wica = Wica.init(WicaConfig(), loop=self.loop)
         except (ConfigError, ImportError) as exc:
@@ -369,6 +611,7 @@ class Session:
             return False
         self.wica = wica
         self.external_agent = agent
+        self._agent_definition = definition
         self._stands_for = definition.type.stands_for(definition.settings)
         if self.latency is not None:
             self.latency.attach(wica)
@@ -380,6 +623,55 @@ class Session:
             return self.external_agent
         assert self.wica is not None
         return self.wica
+
+    def _persona_for(self, name: str | None) -> str:
+        """The persona with body *name*: the character, then that body's part."""
+        body = self._bodies.get(name) if name is not None else None
+        return _join(self._character or "", body.persona if body is not None else "")
+
+    def _set_persona(self) -> None:
+        """Set the persona again, for the activated body; logged when the agent refuses it."""
+        if self.wica is None:
+            return
+        try:
+            self._setup().set_persona_prompt(self._persona_for(self.embodiment_name))
+        except ValueError:
+            logger.exception("setting the persona failed")
+
+    # --- The bodies --------------------------------------------------------------------------------
+
+    def add_embodiment(
+        self,
+        name: str,
+        embodiment: Embodiment,
+        *,
+        persona: str = "",
+        capabilities: Sequence[str] | None = None,
+    ) -> None:
+        """Hold *embodiment* under *name*, defined, with its part of the persona
+        (specs/embodiment-switch.md, "The session"). *capabilities* are the names, in its
+        catalogue, of its own that are on the first time it is activated (all of them when
+        ``None``). ``ValueError`` for a name or a body already held."""
+        if name in self._bodies:
+            raise ValueError(f"a body named {name!r} is already held")
+        if any(b.embodiment is embodiment for b in self._bodies.values()):
+            raise ValueError(f"{embodiment.display_name} is already held")
+        self._bodies[name] = _Body(
+            name,
+            embodiment,
+            persona=persona,
+            first_on=tuple(capabilities) if capabilities is not None else None,
+        )
+
+    @property
+    def bodies(self) -> tuple[HeldBody, ...]:
+        """Every body held, in the order added, with its state."""
+        return tuple(b.held() for b in self._bodies.values())
+
+    def embodiment_named(self, name: str) -> Embodiment | None:
+        """The body held under *name*, else ``None``."""
+        body = self._bodies.get(name)
+        return body.embodiment if body is not None else None
 
     @property
     def output_command_name(self) -> str | None:
@@ -399,13 +691,22 @@ class Session:
         section: str | None = None,
         activated: bool = True,
         pinned: bool | None = None,
+        body: str | None = None,
     ) -> bool:
         """Hold *capability*, named *section* (else after itself), and activate it unless
         *activated* is false (specs/activation.md, "The session"). *pinned* overrides the
-        capability's own. Returns whether it is held; a refusal is one line in ``missing``, and
-        whatever it had registered is undone."""
+        capability's own. With *body*, it is that body's own: on the agent only while that body is
+        activated, and on when it is if *activated* (specs/embodiment-switch.md, "The session").
+        Returns whether it is held; a refusal is one line in ``missing``, and whatever it had
+        registered is undone."""
         return self._run(
-            self.aadd(capability, section=section, activated=activated, pinned=pinned),
+            self.aadd(
+                capability,
+                section=section,
+                activated=activated,
+                pinned=pinned,
+                body=body,
+            ),
             "aadd",
             default=False,
         )
@@ -460,9 +761,36 @@ class Session:
         section: str | None = None,
         activated: bool = True,
         pinned: bool | None = None,
+        body: str | None = None,
     ) -> bool:
         """``add``, on the loop."""
-        name = section or capability.name
+        if body is not None and body not in self._bodies:
+            self.missing.append(f"{capability.name}: there is no body named {body!r}")
+            return False
+        item = _Built(
+            section or capability.name,
+            capability,
+            body=body,
+            wanted=activated,
+            bound=self._bound_now()
+            if body is None and type(capability).needs
+            else None,
+        )
+        return await self._ahold(item, activate=activated, pinned=pinned)
+
+    def _bound_now(self) -> tuple[str, int] | None:
+        """The activated body's entry: what a capability added now reads."""
+        body = self._bodies.get(self.embodiment_name) if self.embodiment_name else None
+        return (body.name, body.entry) if body is not None else None
+
+    async def _ahold(
+        self, item: _Built, *, activate: bool, pinned: bool | None = None
+    ) -> bool:
+        """Hold *item*, activating it when *activate* and it can be on now: not suspended, and
+        not the own capability of a body that is not the activated one (that body's list then
+        records it)."""
+        capability = item.capability
+        name = item.name
         async with self._locked():
             if self._slot(name) is not None:
                 self.missing.append(
@@ -473,8 +801,14 @@ class Session:
                 name,
                 capability,
                 pinned=capability.pinned if pinned is None else pinned,
+                body=item.body,
+                suspended=item.suspended,
+                bound=item.bound,
             )
-            if activated:
+            elsewhere = item.body is not None and item.body != self.embodiment_name
+            if activate and elsewhere:
+                self._bodies[item.body].own_on.append(name)  # type: ignore[index]
+            elif activate and item.suspended is None:
                 try:
                     await self._activate(slot)
                 except _Refused as refused:
@@ -484,6 +818,9 @@ class Session:
             for entry in capability.entries:
                 if entry.display_fn is not None:
                     self._labels[entry.key] = entry.display_fn
+            if item.definition is not None and item.body is None:
+                self._unbuilt.pop(item.definition.name, None)
+                self.unavailable.pop(item.definition.name, None)
         return True
 
     async def aactivate(self, name: str, *, by: By = "app") -> Outcome:
@@ -497,40 +834,63 @@ class Session:
                 return Outcome(False, f"there is no capability named {name}")
             if slot.activated:
                 return Outcome(True, f"{name} is already on")
+            if slot.body is not None and slot.body != self.embodiment_name:
+                return Outcome(
+                    False,
+                    f"{name} is not available: {slot.body} is not the activated body",
+                )
+            current = self._bodies.get(self.embodiment_name or "")
+            if current is not None and len(self._bodies) > 1 and slot.body is None:
+                why = misfit(slot.capability, current.embodiment, current.name)
+                if why is None and self._needs_rebind(slot, current):
+                    try:
+                        await self._bind(slot, current)
+                    except Exception as exc:  # noqa: BLE001 - a capability degrades alone
+                        why = f"could not change body: {exc}"
+                if why is not None:
+                    return Outcome(
+                        False, f"{name} cannot be turned on with {current.name}: {why}"
+                    )
             try:
                 await self._activate(slot)
             except _Refused as refused:
                 return Outcome(False, refused.sentence)
+            slot.suspended = None
         self._changed(Change(name, True, by))
         return Outcome(True, f"{name} is on")
 
     async def adeactivate(
         self, name: str, *, by: By = "app", force: bool = False
     ) -> Outcome:
-        """``deactivate``, on the loop."""
+        """``deactivate``, on the loop. A suspended capability turned off is ready: it does not
+        come back at a switch."""
         async with self._locked():
             slot = self._slot(name)
             if slot is None:
                 return Outcome(False, f"there is no capability named {name}")
-            if not slot.activated:
-                return Outcome(True, f"{name} is already off")
-            if slot.pinned:
-                return Outcome(False, f"{name} cannot be turned off")
-            own = slot.capability.name
-            for other in self._slots:
-                if (
-                    other.activated
-                    and other is not slot
-                    and own in other.capability.requires
-                ):
-                    return Outcome(
-                        False, f"{other.name} needs {own}; turn {other.name} off first"
-                    )
-            if not force:
-                refusal = slot.capability.refuses_deactivation()
-                if refusal:
-                    return Outcome(False, refusal)
-            await self._deactivate(slot)
+            if slot.suspended is not None:
+                slot.suspended = None
+            else:
+                if not slot.activated:
+                    return Outcome(True, f"{name} is already off")
+                if slot.pinned:
+                    return Outcome(False, f"{name} cannot be turned off")
+                own = slot.capability.name
+                for other in self._slots:
+                    if (
+                        other.activated
+                        and other is not slot
+                        and own in other.capability.requires
+                    ):
+                        return Outcome(
+                            False,
+                            f"{other.name} needs {own}; turn {other.name} off first",
+                        )
+                if not force:
+                    refusal = slot.capability.refuses_deactivation()
+                    if refusal:
+                        return Outcome(False, refusal)
+                await self._deactivate(slot)
         self._changed(Change(name, False, by))
         return Outcome(True, f"{name} is off")
 
@@ -708,10 +1068,11 @@ class Session:
             # Activated on a running session: its producer starts now, as `start()` would have.
             await self._start_producer(slot)
 
-    async def _deactivate(self, slot: _Slot) -> None:
+    async def _deactivate(self, slot: _Slot, *, fall_back: bool = True) -> None:
         """Take *slot* off the agent (specs/activation.md, "Deactivating"): its producer stopped,
         its running Commands cancelled, its section, guards, Commands and entries removed, the
-        output handed to a fallback when it carried it, its effects dropped."""
+        output handed to a fallback when it carried it (cleared only, without *fall_back*: a
+        switch settles it once), its effects dropped."""
         capability = slot.capability
         if slot.producing and capability.producer is not None:
             try:
@@ -725,7 +1086,8 @@ class Session:
         if wica is None:
             if self._output_holder == slot.name:
                 self._clear_output(None)
-                self._fall_back(None)
+                if fall_back:
+                    self._fall_back(None)
             return
         setup = self._setup()
         names = set(slot.commands)
@@ -735,7 +1097,8 @@ class Session:
         self._unwire(slot, setup, wica.world)
         if self._output_holder == slot.name:
             self._clear_output(setup)
-            self._fall_back(setup)
+            if fall_back:
+                self._fall_back(setup)
         for key in capability.effects:
             self._effects.pop(key, None)
         self._push_effects()
@@ -865,6 +1228,454 @@ class Session:
 
         return deliver
 
+    # --- The switch ------------------------------------------------------------------------------
+
+    def prepare_embodiment(self, name: str) -> Outcome:
+        """Make the body *name* ready: entered, what is its own built and held, nothing of it on
+        the agent (specs/embodiment-switch.md, "Making a body ready"). A refusal is a sentence."""
+        return self._run(
+            self.aprepare_embodiment(name),
+            "aprepare_embodiment",
+            default=Outcome(False, "the session is closed"),
+        )
+
+    def plan_embodiment_switch(
+        self, name: str, *, force: bool = False
+    ) -> EmbodimentSwitchPlan:
+        """What a switch to *name* would do, computed now and changing nothing
+        (specs/embodiment-switch.md, "The plan")."""
+        return self._run(
+            self.aplan_embodiment_switch(name, force=force),
+            "aplan_embodiment_switch",
+            default=EmbodimentSwitchPlan(
+                self.embodiment_name, name, problems=("the session is closed",)
+            ),
+        )
+
+    def switch_embodiment(
+        self,
+        name: str,
+        *,
+        by: By = "app",
+        force: bool = False,
+        wait_s: float = 10.0,
+    ) -> Outcome:
+        """Make *name* the agent's body: prepared when it is not ready, then the plan computed,
+        checked and applied at once (specs/embodiment-switch.md, "Applying it"). *force* passes a
+        capability's refusal to be turned off and cancels the Commands the switch would wait for;
+        *wait_s* bounds that wait. A refusal is a sentence, nothing changed."""
+        return self._run(
+            self.aswitch_embodiment(name, by=by, force=force, wait_s=wait_s),
+            "aswitch_embodiment",
+            default=Outcome(False, "the session is closed"),
+        )
+
+    def release_embodiment(self, name: str) -> Outcome:
+        """Exit the ready body *name*, which was not switched to. The activated body cannot be
+        released."""
+        return self._run(
+            self.arelease_embodiment(name),
+            "arelease_embodiment",
+            default=Outcome(False, "the session is closed"),
+        )
+
+    def on_embodiment_switch(
+        self, callback: Callable[[EmbodimentSwitch], None]
+    ) -> Callable[[], None]:
+        """Call *callback* on the loop after each switch; returns the call that unsubscribes."""
+        self._switch_listeners.append(callback)
+
+        def unsubscribe() -> None:
+            if callback in self._switch_listeners:
+                self._switch_listeners.remove(callback)
+
+        return unsubscribe
+
+    async def aprepare_embodiment(self, name: str) -> Outcome:
+        """``prepare_embodiment``, on the loop. It does not take the session's lock while the body
+        enters: the agent goes on with its body meanwhile."""
+        body = self._bodies.get(name)
+        if body is None:
+            return Outcome(False, self._no_body(name))
+        if body.state in ("ready", "activated"):
+            return Outcome(True, f"{name} is ready")
+        if body.lock is None:
+            body.lock = asyncio.Lock()
+        async with body.lock:
+            if body.state in ("ready", "activated"):
+                return Outcome(True, f"{name} is ready")
+            body.state, body.error = "preparing", ""
+            failed = await self._abefore_enter(body)
+            try:
+                await body.embodiment.enter()
+            except Exception as exc:  # noqa: BLE001 - a body that cannot be entered costs nothing
+                body.state, body.error = "defined", str(exc)
+                return Outcome(False, f"could not start {name}: {exc}")
+            body.entry += 1
+            body.entered = True
+            if not body.built:
+                definition = body.definition
+                built = self._build_body(
+                    body,
+                    wanted=set(),
+                    suspended={},
+                    skip=failed,
+                    allowed=None
+                    if definition is None
+                    else {d.name for d in (*definition.capabilities, *definition.ready)}
+                    | set(definition.suspended),
+                )
+                for item in built:
+                    await self._ahold(item, activate=item.wanted)
+                body.built = True
+            body.state = "ready"
+        return Outcome(True, f"{name} is ready")
+
+    async def arelease_embodiment(self, name: str) -> Outcome:
+        """``release_embodiment``, on the loop."""
+        body = self._bodies.get(name)
+        if body is None:
+            return Outcome(False, self._no_body(name))
+        if body.state == "activated":
+            return Outcome(False, f"{name} is the activated body")
+        if body.state != "ready":
+            return Outcome(True, f"{name} is not started")
+        await self._exit_body(body)
+        return Outcome(True, f"{name} is stopped")
+
+    async def aplan_embodiment_switch(
+        self, name: str, *, force: bool = False
+    ) -> EmbodimentSwitchPlan:
+        """``plan_embodiment_switch``, on the loop."""
+        return self._plan(name, force=force, switching=self._switching)
+
+    def _no_body(self, name: str) -> str:
+        why = self.unavailable_bodies.get(name)
+        if why is not None:
+            return f"{name} is not available: {why}"
+        return f"there is no body named {name}"
+
+    def _needs_rebind(self, slot: _Slot, body: _Body) -> bool:
+        """Whether *slot* must be given *body*'s devices before it is on with it."""
+        return (
+            slot.body is None
+            and bool(type(slot.capability).needs)
+            and slot.bound != (body.name, body.entry)
+        )
+
+    def _plan(self, name: str, *, force: bool, switching: bool) -> EmbodimentSwitchPlan:
+        """The plan of a switch to *name*, from what the session holds now."""
+        source = self.embodiment_name
+        target = self._bodies.get(name)
+        if target is None:
+            return EmbodimentSwitchPlan(source, name, problems=(self._no_body(name),))
+        refusals: list[str] = []
+        if target.state != "ready" and name != source:
+            refusals.append(f"{name} is not ready")
+        if switching:
+            refusals.append("another switch is in progress")
+        if self.external_agent is not None and name != source:
+            refusal = self._agent_refusal(target)
+            if refusal:
+                refusals.append(refusal)
+        records = []
+        for slot in self._slots:
+            capability = slot.capability
+            refusal = None
+            if slot.activated:
+                try:
+                    refusal = capability.refuses_deactivation()
+                except Exception:
+                    logger.exception(
+                        "asking %r whether it can be turned off failed", slot.name
+                    )
+            records.append(
+                CapabilityRecord(
+                    name=slot.name,
+                    own_name=capability.name,
+                    kind=kind_of(capability),
+                    body=slot.body,
+                    activated=slot.activated,
+                    suspended=slot.suspended,
+                    pinned=slot.pinned,
+                    misfit=misfit(capability, target.embodiment, name)
+                    if slot.body is None
+                    else None,
+                    rebind=self._needs_rebind(slot, target),
+                    requires=tuple(capability.requires),
+                    commands=tuple(slot.commands),
+                    voice=capability.output is not None,
+                    refusal=refusal,
+                )
+            )
+        return plan_switch(
+            source,
+            BodyRecord(name, target.state, tuple(target.own_on)),
+            records,
+            output_holder=self._output_holder,
+            output_is_fallback=self._output_is_fallback,
+            output_command=self.output_command_name,
+            stands_for=self._stands_for,
+            refusals=refusals,
+            force=force,
+        )
+
+    def _agent_refusal(self, target: _Body) -> str | None:
+        """Why the external agent cannot change to *target*: a slot it needs that the body does not
+        fill with a device of its kind, or the agent's own refusal (specs/embodiment-switch.md,
+        "With an external agent")."""
+        agent = self.external_agent
+        assert agent is not None
+        definition = self._agent_definition
+        if definition is not None:
+            devices = target.embodiment.devices
+            for slot, kind in definition.type.needs(definition.settings).items():
+                if not isinstance(devices.get(slot), kind):
+                    return f"the agent needs a {slot}; {target.name} has none activated"
+        try:
+            return agent.refuses_embodiment(target.embodiment)
+        except Exception as exc:  # noqa: BLE001 - an agent that cannot answer refuses
+            return f"the agent: {exc}"
+
+    async def aswitch_embodiment(
+        self,
+        name: str,
+        *,
+        by: By = "app",
+        force: bool = False,
+        wait_s: float = 10.0,
+    ) -> Outcome:
+        """``switch_embodiment``, on the loop."""
+        if name == self.embodiment_name:
+            return Outcome(True, f"{name} is already your body")
+        if name not in self._bodies:
+            return Outcome(False, self._no_body(name))
+        if self._switching:
+            return Outcome(False, "another switch is in progress")
+        self._switching = True
+        try:
+            prepared = await self.aprepare_embodiment(name)
+            if not prepared.done:
+                return prepared
+            async with self._locked():
+                plan = self._plan(name, force=force, switching=False)
+                if plan.ok:
+                    running = await self._wait_for(plan.commands, wait_s, force=force)
+                    if running:
+                        return Outcome(
+                            False,
+                            f"cannot switch to {name} now: still running: "
+                            + ", ".join(running),
+                        )
+                    # Waiting let what ran end: the plan is taken again over what is held now.
+                    plan = self._plan(name, force=force, switching=False)
+                if not plan.ok:
+                    return Outcome(
+                        False, f"cannot switch to {name}: " + "; ".join(plan.problems)
+                    )
+                source = self._bodies.get(plan.source or "")
+                lines = await self._apply(plan)
+            await self._ends(source, self._bodies[name])
+        finally:
+            self._switching = False
+        event = EmbodimentSwitch(plan.source, name, by, plan)
+        for callback in list(self._switch_listeners):
+            try:
+                callback(event)
+            except Exception:
+                logger.exception("an embodiment-switch listener failed")
+        return Outcome(True, self._switched(plan, lines))
+
+    def _switched(self, plan: EmbodimentSwitchPlan, lines: list[str]) -> str:
+        """The outcome's sentence: the body, what is on, what is suspended, what failed."""
+        on = [s.name for s in self._slots if s.activated and not s.pinned]
+        suspended = [
+            f"{s.name} ({s.suspended})" for s in self._slots if s.suspended is not None
+        ]
+        sentence = f"Your body is now {plan.target}."
+        if on:
+            sentence += f" On: {', '.join(on)}."
+        if suspended:
+            sentence += f" Suspended: {', '.join(suspended)}."
+        if lines:
+            sentence += f" Not turned on: {'; '.join(lines)}."
+        return sentence
+
+    def _running(self, names: set[str]) -> list[str]:
+        """The Commands of *names* that are running, read from the World, by name."""
+        wica = self.wica
+        if wica is None or not names:
+            return []
+        world = wica.world
+        found: list[str] = []
+        for key in world.keys():  # noqa: SIM118 - the World's own method, not a dict's
+            if not key.startswith(_COMMAND_KEY):
+                continue
+            execution = world.get(key)
+            command = getattr(execution, "name", None)
+            if command in names and getattr(execution, "state", None) == "running":
+                found.append(command)
+        return list(dict.fromkeys(found))
+
+    async def _wait_for(
+        self, commands: tuple[str, ...], wait_s: float, *, force: bool
+    ) -> list[str]:
+        """Wait until none of *commands* runs, at most *wait_s*; with *force*, cancel them instead.
+        Returns those still running when the wait gave up."""
+        names = set(commands)
+        if force:
+            if self.wica is not None:
+                self._cancel_running(self.wica, names)
+            return []
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait_s
+        while True:
+            running = self._running(names)
+            if not running or loop.time() >= deadline:
+                return running
+            await asyncio.sleep(_WAIT_POLL_S)
+
+    async def _apply(self, plan: EmbodimentSwitchPlan) -> list[str]:
+        """The old body deactivated, then the new one activated, back to back
+        (specs/embodiment-switch.md, "Applying it", steps 2 and 3). Returns a line per capability
+        that could not be turned on. Never raises for one capability."""
+        source = self._bodies.get(plan.source or "")
+        target = self._bodies[plan.target]
+        slots = {s.name: s for s in self._slots}
+        leaving = {*plan.deactivated, *plan.suspended, *plan.rebound}
+        # A capability's voice, not a fallback: what decides an external agent's reply mode.
+        voice = plan.output is not None
+        lines: list[str] = []
+
+        # The old body deactivated: producers stopped, then what goes taken off.
+        for name in leaving:
+            await self._stop_producer(slots[name])
+        if source is not None:
+            source.own_on = list(plan.deactivated)
+        for slot in reversed(self._slots):
+            if slot.name in plan.deactivated or slot.name in plan.suspended:
+                await self._deactivate(slot, fall_back=False)
+            if slot.name in plan.suspended:
+                slot.suspended = plan.suspended[slot.name]
+            elif slot.name in plan.still_suspended:
+                slot.suspended = plan.still_suspended[slot.name]
+
+        # The new body activated.
+        if source is not None:
+            source.state = "ready"
+        target.state = "activated"
+        self.embodiment = target.embodiment
+        self.embodiment_name = target.name
+        self._set_persona()
+        await self._change_agent(target, voice=voice)
+        for name in plan.rebound:
+            slot = slots[name]
+            try:
+                await self._bind(slot, target)
+            except Exception as exc:
+                logger.exception("rebinding %r failed", name)
+                await self._deactivate(slot, fall_back=False)
+                slot.suspended = f"could not change body: {exc}"
+                lines.append(f"{name}: could not change body: {exc}")
+                continue
+            if self._started and slot.activated:
+                await self._start_producer(slot)
+        for name in (*plan.activated, *plan.resumed):
+            slot = slots[name]
+            if self._needs_rebind(slot, target):
+                try:
+                    await self._bind(slot, target)
+                except Exception as exc:
+                    logger.exception("rebinding %r failed", name)
+                    slot.suspended = f"could not change body: {exc}"
+                    lines.append(f"{name}: could not change body: {exc}")
+                    continue
+            try:
+                await self._activate(slot)
+            except _Refused as refused:
+                lines.append(refused.sentence)
+                if slot.body is None:
+                    slot.suspended = refused.sentence
+                continue
+            slot.suspended = None
+        if self._output_holder is None:
+            self._fall_back(self._setup() if self.wica is not None else None)
+        self._push_effects()
+        return lines
+
+    async def _stop_producer(self, slot: _Slot) -> None:
+        producer = slot.capability.producer
+        if slot.producing and producer is not None:
+            try:
+                await asyncio.wait_for(producer.stop(), _SHUTDOWN_TIMEOUT_S)
+            except Exception:
+                logger.exception("capability %r failed to stop", slot.name)
+        slot.producing = False
+
+    async def _change_agent(self, target: _Body, *, voice: bool) -> None:
+        """The external agent changes body, and what it does the job of is read again."""
+        agent = self.external_agent
+        if agent is None or self.wica is None:
+            return
+        context = ExternalAgentContext(
+            wica=self.wica,
+            embodiment=target.embodiment,
+            loop=self.loop,
+            latency=self.latency,
+            base_dir=self._base_dir,
+            voice=voice,
+        )
+        try:
+            await agent.change_embodiment(context)
+        except Exception as exc:
+            logger.exception("the agent could not change body")
+            self.missing.append(f"Agent: {exc}")
+        now = agent.stands_for_now()
+        if now is not None:
+            self._stands_for = tuple(now)
+
+    async def _bind(self, slot: _Slot, body: _Body) -> None:
+        """Give *slot* the devices of *body*, through its ``rebind``; its section and its output
+        are set again from what it is now. Raises when it cannot."""
+        capability = slot.capability
+        await capability.rebind(self._context(body.embodiment))
+        slot.bound = (body.name, body.entry)
+        if not slot.activated or self.wica is None:
+            return
+        capability = slot.capability
+        setup = self._setup()
+        if slot.section and capability.instructions.strip():
+            setup.update_prompt_section(slot.name, capability.instructions)
+        if self._output_holder == slot.name and capability.output is not None:
+            setup.set_output_command(capability.output)
+            self._output = capability.output
+        self._effects.update(capability.effects)
+
+    async def _ends(self, source: _Body | None, target: _Body) -> None:
+        """The bodies' own ends, side by side: the old body's ``on_deactivation`` then its exit,
+        the new body's ``on_activation`` (specs/embodiment-switch.md, "Applying it", step 4)."""
+
+        async def old() -> None:
+            if source is None:
+                return
+            await _bounded(source.embodiment.on_deactivation(), "on_deactivation")
+            await self._exit_body(source)
+
+        await asyncio.gather(
+            old(), _bounded(target.embodiment.on_activation(), "on_activation")
+        )
+
+    async def _exit_body(self, body: _Body) -> None:
+        """Exit *body*, which nothing on the agent reads any more; bounded."""
+        if body.lock is None:
+            body.lock = asyncio.Lock()
+        async with body.lock:
+            body.state = "defined"
+            if not body.entered:
+                return
+            body.entered = False
+            await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
+
     # --- What the session holds ------------------------------------------------------------------
 
     def _slot(self, name: str) -> _Slot | None:
@@ -929,6 +1740,11 @@ class Session:
             if notice:
                 self.missing.append(f"Agent: {notice}")
         asyncio.run_coroutine_threadsafe(self._start_producers(), self.loop).result()
+        if self.embodiment is not None:
+            # The starting body is the agent's now (specs/embodiment-switch.md, "The hooks").
+            asyncio.run_coroutine_threadsafe(
+                _bounded(self.embodiment.on_activation(), "on_activation"), self.loop
+            ).result()
 
     async def _start_producers(self) -> None:
         async with self._locked():
@@ -970,7 +1786,19 @@ class Session:
             if producer is not None and slot.producing:
                 slot.producing = False
                 self._run_bounded(producer.stop(), step=f"{slot.name}.stop")
+        # Every body entered exits, the activated one last, after its `on_deactivation`.
+        activated = self._bodies.get(self.embodiment_name or "")
+        for body in self._bodies.values():
+            if body.entered and body is not activated:
+                body.entered = False
+                self._run_bounded(body.embodiment.exit(), step=f"{body.name}.exit")
         if self.embodiment is not None:
+            if self._started:
+                self._run_bounded(
+                    self.embodiment.on_deactivation(), step="embodiment.on_deactivation"
+                )
+            if activated is not None:
+                activated.entered = False
             self._run_bounded(self.embodiment.exit(), step="embodiment.exit")
         self.loop.call_soon_threadsafe(self.loop.stop)
 
@@ -1003,3 +1831,82 @@ def _read_persona(path: str | None) -> str:
             return file.read()
     except OSError as exc:
         raise ConfigError(f"could not read persona file {path}: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class _Built:
+    """One capability built for a body, before the session holds it: its name in the session,
+    the body it belongs to, whether it is on at first, why it is suspended, its definition and
+    the body entry it reads."""
+
+    name: str
+    capability: Capability
+    body: str | None = None
+    wanted: bool = False
+    suspended: str | None = None
+    definition: CapabilityDefinition | None = None
+    bound: tuple[str, int] | None = None
+
+
+async def _bounded(
+    coro: Coroutine[Any, Any, Any], step: str, *, timeout: float = _HOOK_TIMEOUT_S
+) -> None:
+    """Await one of a body's own steps, bounded; one that raises or hangs is logged."""
+    try:
+        await asyncio.wait_for(coro, timeout)
+    except Exception:
+        logger.exception("the body's %s failed", step)
+
+
+def _single_body(config: WicaInteractionConfig) -> BodyDefinition:
+    """The one body of a config that lists no bodies (built in code): its fields as one body's."""
+    from wica_interaction.config import BodyDefinition
+
+    return BodyDefinition(
+        name=config.body.name,
+        type=config.body_type,
+        config=config.body,
+        persona_file=None,
+        capabilities=tuple(config.capabilities),
+        ready=tuple(config.ready),
+        suspended={},
+        unavailable=dict(config.unavailable),
+    )
+
+
+def _all_definitions(
+    config: WicaInteractionConfig,
+) -> dict[str, CapabilityDefinition]:
+    """Every definition of *config* that was parsed, the activated ones first, in their order."""
+    found: dict[str, CapabilityDefinition] = {}
+    for definition in (
+        *config.capabilities,
+        *config.ready,
+        *config.definitions.values(),
+    ):
+        found.setdefault(definition.name, definition)
+    return found
+
+
+def _needs_misfit(
+    capability_type: type[Capability], body: Embodiment, name: str
+) -> str | None:
+    """Why a capability of *capability_type* cannot run with *body*, by the slots it needs."""
+    devices = body.devices
+    for slot, kind in capability_type.needs.items():
+        device = devices.get(slot)
+        if device is None:
+            return f"needs a {slot}; {name} has none"
+        if not isinstance(device, kind):
+            return f"needs a {kind.__name__} in the {slot} slot; {name} has a {type(device).__name__}"
+    return None
+
+
+def _join(character: str, part: str) -> str:
+    """The persona: the character, then the body's part, joined by a blank line; either alone
+    when the other is empty, unchanged."""
+    if not part.strip():
+        return character
+    if not character.strip():
+        return part
+    return f"{character.rstrip()}\n\n{part.lstrip()}"

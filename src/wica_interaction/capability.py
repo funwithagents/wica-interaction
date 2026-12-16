@@ -144,6 +144,13 @@ class Capability:
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        # One that reads a body's devices says how it changes body (specs/embodiment-switch.md,
+        # "Rebinding a capability").
+        if cls.needs and cls.rebind is Capability.rebind:
+            raise TypeError(
+                f"capability {cls.__name__} needs {', '.join(cls.needs)} but does not "
+                "implement rebind"
+            )
         if cls.type_name is None:
             return
         missing = [
@@ -162,6 +169,16 @@ class Capability:
         ``None``. Asked on the loop; must not block (specs/activation.md, "What ``Capability``
         gains")."""
         return None
+
+    async def rebind(self, context: BuildContext) -> None:
+        """Take the devices of the body in *context* in place of the ones it was built over, staying
+        the same object under the same name (specs/embodiment-switch.md, "Rebinding a
+        capability"): the same calls on *context* as ``from_definition``. Called on the loop with
+        its producer stopped and none of its Commands running; its entries, Commands, guards and
+        section stay registered, and the session sets its section and its output again afterwards.
+        A raise suspends it. A class that declares ``needs`` must implement it (checked when the
+        class is defined)."""
+        raise NotImplementedError(f"{type(self).__name__} cannot change body")
 
     @classmethod
     def parse(cls, settings: Mapping[str, Any], context: ParseContext) -> Any:

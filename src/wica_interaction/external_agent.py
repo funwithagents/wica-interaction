@@ -61,6 +61,9 @@ class ExternalAgentContext:
     loop: asyncio.AbstractEventLoop
     latency: LatencyCollector | None
     base_dir: str
+    # At a switch: whether a capability will carry the output Command once it is applied
+    # (specs/embodiment-switch.md, "With an external agent").
+    voice: bool = False
 
     def device(self, slot: str, kind: type[D]) -> D:
         """The body's device in *slot*, checked to be a *kind*. ``LookupError`` when the slot is
@@ -80,6 +83,16 @@ class ExternalAgent:
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        # One that reads a body's devices says how it changes body (specs/embodiment-switch.md,
+        # "With an external agent").
+        if (
+            cls.needs.__func__ is not ExternalAgent.needs.__func__  # type: ignore[attr-defined]
+            and cls.change_embodiment is ExternalAgent.change_embodiment
+        ):
+            raise TypeError(
+                f"external agent {cls.__name__} declares needs but does not implement "
+                "change_embodiment"
+            )
         if not cls.type_name:
             return
         missing = [
@@ -193,4 +206,25 @@ class ExternalAgent:
 
     def error(self) -> str | None:
         """Why it stopped by itself (the server closed its session); ``None`` while healthy."""
+        return None
+
+    # --- A switch of body (specs/embodiment-switch.md, "With an external agent") ---------------
+
+    def refuses_embodiment(self, embodiment: Embodiment) -> str | None:
+        """Why it cannot change to *embodiment* (ready, entered), as a sentence, or ``None``: asked
+        when a switch is planned. The session checks the slots ``needs`` names itself; this is for
+        what only the agent knows. Nothing by default."""
+        return None
+
+    async def change_embodiment(self, context: ExternalAgentContext) -> None:
+        """Take the devices of the body in *context* in place of the old one's, as a capability
+        does in ``rebind``: called at a switch, on the loop, once the old body is deactivated and
+        before the new one's capabilities are on. ``context.voice`` says whether one of them will
+        carry the output Command. Nothing by default; a class that overrides ``needs`` must
+        implement it (checked when the class is defined). It must not raise for a body it did not
+        refuse."""
+
+    def stands_for_now(self) -> tuple[str, ...] | None:
+        """The capability types it does the job of at this moment, read again after a switch;
+        ``None`` (the default) for what ``stands_for`` of its settings said at start."""
         return None

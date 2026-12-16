@@ -34,7 +34,7 @@ tests:
 
 # Embodiment switch
 
-**Status:** Draft
+**Status:** Stable
 
 ## Purpose
 
@@ -64,6 +64,7 @@ It is built on activation at runtime ([activation.md](activation.md)).
 - **A switch is a plan, checked before anything changes.** With a problem in it, the switch is refused with a sentence. Without one, it is applied in one go, under the session's lock.
 - **Applying it is deactivating the old body, then activating the new one**, with nothing in between. Nothing in it can refuse: what could was in the plan.
 - **A capability is one object for the whole run.** One that reads a device is rebound to the new body's device at a switch (`Capability.rebind`): the recognizer, the hand models, the mute and the Commands are kept. Nothing is built twice.
+- **What reads a body's devices must say how it changes body.** A capability class that declares `needs` implements `rebind`, and an external agent class that overrides `needs` implements `change_embodiment`: checked when the class is defined, as `parse` and `from_definition` are. A body has nothing to implement: its hooks are optional, and being entered again after an exit is pinned by each body's tests.
 - **A capability is activated or suspended.** Suspended is turned on and not able to run with the activated body, with the reason: a slot the body does not fill, a kind the body's own capability holds. It is on again, by itself, at the switch that removes the reason.
 - **A body's own capabilities are activated and deactivated with it.** With a body that is not the activated one they are not activated at all, and not suspended: suspended is for a capability that stays turned on and does not fit the body. Which of them are on is kept per body: as the file says the first time, as they were when the body was last deactivated afterwards.
 - **The switch waits for the Commands it would disturb**, those of the capabilities it deactivates, suspends or rebinds, and for the output Command when it changes. It waits until none is running, up to a timeout, then is refused.
@@ -250,7 +251,8 @@ class Capability:
 - **The session calls it during a switch**, on the loop, with the capability's producer stopped and none of its Commands running. Its entries, Commands, guards and section stay registered: for the agent nothing happened but where the capability reads or plays.
 - **What it changed in what the agent reads is applied after it**: the session sets the section again from `instructions`, and the output Command again when the capability carries it (a voice's description says where it comes out).
 - **A capability that needs no slot is never rebound.** Neither is a body's own capability: it is its body's.
-- **A capability that needs a slot and does not implement it** is built again through `from_definition` over the new body, and takes the place of the old one under its name, inside the same switch. One built in code, with no definition, is suspended with a body other than its own: `cannot change body`.
+- **A class that declares `needs` and does not implement `rebind` is refused when it is defined**: `TypeError`, naming what it needs.
+- **A capability is rebound whenever the body it reads was entered again since**, even the one it was built over: a body's devices are opened anew at each entry (the computer's echo canceller is built again in `connect`).
 - **A raise suspends the capability**, with its line: `hearing: could not read reachy's microphone: <why>`. The next switch tries again.
 - **A definition is built once**, with the first body it can run with: the starting body, or else the first body made ready that fills its slot. From then on it is rebound.
 
@@ -463,7 +465,7 @@ class ExternalAgent:
 ```
 
 - **`refuses_embodiment(embodiment)`** is asked when the plan is computed, with the ready target: a sentence, or `None`. By default an agent that needs no slot refuses nothing, and one that needs a slot refuses a body that does not fill it: `the agent needs a microphone; nao has none activated`. An agent that cannot change body at all says so.
-- **`change_embodiment(context)`** is called in step 3, with the context of the new body: the agent takes its devices from it, as a capability does in `rebind`. By default it does nothing. It must not raise for a body it did not refuse; one that does is the `Agent: <why>` line, and the session goes on as with an agent that stopped by itself.
+- **`change_embodiment(context)`** is called in step 3, with the context of the new body: the agent takes its devices from it, as a capability does in `rebind`. By default it does nothing; a class that overrides `needs` must implement it. It must not raise for a body it did not refuse; one that does is the `Agent: <why>` line, and the session goes on as with an agent that stopped by itself.
 - **`stands_for_now()`** is what the agent does the job of at this moment, where `stands_for(settings)` is what the file is checked against at start. The kind rule and `requires` read it. By default it is `stands_for` of its settings.
 - **The realtime agent** ([realtime-agent.md](realtime-agent.md)):
   - **its microphone is rebound**: the reading of the old one is stopped, the new body's source is asked for, with a resampler for its format, and reading starts again. The session on the server stays open: the history is kept;

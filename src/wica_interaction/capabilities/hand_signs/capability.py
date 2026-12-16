@@ -32,7 +32,7 @@ from wica_interaction.capability import (
     InputEntry,
     ParseContext,
 )
-from wica_interaction.device import CameraDevice, Device
+from wica_interaction.device import CameraDevice, CameraFeed, Device
 
 # One-shot (specs/app.md, "Inputs are transient"): a sign is what the person *did*, not ambient
 # state, so the World clears it a second after it lands.
@@ -144,6 +144,34 @@ class _HandSigns:
             await asyncio.to_thread(self.gesture.stop)
 
 
+class _SwitchableFeed:
+    """A camera feed whose source changes between a stop and a start: what the gesture input is
+    built over, so the hand models stay loaded when the capability changes body."""
+
+    def __init__(self, feed: CameraFeed) -> None:
+        self.feed = feed
+
+    def open(self) -> None:
+        self.feed.open()
+
+    def close(self) -> None:
+        self.feed.close()
+
+    def latest(self) -> Any:
+        return self.feed.latest()
+
+    @property
+    def published_count(self) -> int:
+        return self.feed.published_count
+
+    @property
+    def capture_error(self) -> str | None:
+        return self.feed.capture_error
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.feed, name)
+
+
 class HandSignsCapability(Capability):
     """The hand signs a camera sees, as a capability. The constructor builds it from code; a
     config definition of type ``hand_signs`` goes through ``parse`` and ``from_definition``, which
@@ -167,8 +195,10 @@ class HandSignsCapability(Capability):
         (specs/gesture-input.md, "App integration")."""
         settings = settings if settings is not None else HandSignsConfig()
         producer = _HandSigns()
+        self._settings = settings
+        self._feed = _SwitchableFeed(camera.feed(fps=settings.fps))
         self.gesture = GestureInput(
-            camera.feed(fps=settings.fps),
+            self._feed,
             on_gesture=producer.on_gesture,
             threshold=settings.threshold,
             fps=settings.fps,
@@ -200,6 +230,13 @@ class HandSignsCapability(Capability):
             instructions=hand_signs_prompt_section(),
             producer=producer,
         )
+
+    async def rebind(self, context: BuildContext) -> None:
+        """Read the camera of the body in *context*: the gesture input, stopped, given that camera's
+        feed; the hand models, the settings and the entries kept (specs/embodiment-switch.md,
+        "Rebinding a capability")."""
+        camera = context.device("camera", CameraDevice)
+        self._feed.feed = camera.feed(fps=self._settings.fps)
 
     @classmethod
     def parse(
