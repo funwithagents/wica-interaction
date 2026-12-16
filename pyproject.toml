@@ -117,6 +117,7 @@ naoqi = "wica_interaction.embodiments.naoqi:NaoqiEmbodiment [naoqi]"
 hearing = "wica_interaction.capabilities.hearing:HearingCapability"
 hand_signs = "wica_interaction.capabilities.hand_signs:HandSignsCapability"
 speech = "wica_interaction.capabilities.speech:SpeechCapability"
+self_setup = "wica_interaction.capabilities.self_setup:SelfSetupCapability"
 
 # The external agents a config can name (specs/external-agent.md, "The registry"): each an
 # `ExternalAgent` subclass; the bracket names the extra it needs.

@@ -548,6 +548,26 @@ class Session:
             self._changed(Change(name, False, "app"))
         return True
 
+    def update_instructions(self, name: str, text: str) -> None:
+        """Replace the held capability *name*'s instructions with *text*, and its section in place
+        when it is activated: how a capability rewrites what it teaches (``self_setup``'s catalog).
+        On the loop. ``KeyError`` for a name not held."""
+        slot = self._slot(name)
+        if slot is None:
+            raise KeyError(name)
+        slot.capability.instructions = text
+        if not slot.activated or self.wica is None:
+            return
+        setup = self._setup()
+        if slot.section and text.strip():
+            setup.update_prompt_section(name, text)
+        elif slot.section:
+            setup.remove_prompt_section(name)
+            slot.section = False
+        elif text.strip():
+            setup.add_prompt_section(name, text)
+            slot.section = True
+
     def on_change(self, callback: Callable[[Change], None]) -> Callable[[], None]:
         """Call *callback* on the loop after each activation and deactivation; returns the call
         that unsubscribes."""

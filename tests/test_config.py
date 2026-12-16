@@ -320,6 +320,15 @@ def test_each_realtime_template_loads(
     assert ("speaker" in cfg.body.slots) is audio_replies
 
 
+def test_the_self_setup_template_starts_with_hearing_and_holds_the_rest_ready() -> None:
+    cfg = WicaInteractionConfig.from_json_file(
+        str(REPO / "examples/configs/computer-self-setup.json")
+    )
+    assert [d.name for d in cfg.capabilities] == ["self_setup", "hearing"]
+    assert [d.name for d in cfg.ready] == ["speech", "hand_signs"]
+    assert cfg.unavailable == {}
+
+
 @pytest.mark.parametrize(
     "template", ["examples/configs/computer.json", "examples/configs/reachy.json"]
 )
