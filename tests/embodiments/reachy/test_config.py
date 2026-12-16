@@ -154,7 +154,7 @@ def test_the_committed_template_loads() -> None:
     """The shipped template must open, seeing people (a detector, detection on) with tracking off:
     tracking is the agent's to start (specs/reachy-embodiment.md, "Configuration")."""
     cfg = WicaInteractionConfig.from_json_file(
-        str(Path(__file__).resolve().parents[3] / "config.reachy.example.json")
+        str(Path(__file__).resolve().parents[3] / "examples/configs/reachy.json")
     )
     assert isinstance(cfg.body, ReachyConfig)
     reachy = cfg.body.reachy

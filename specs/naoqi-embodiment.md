@@ -7,7 +7,7 @@ code:
   - src/wica_interaction/embodiments/naoqi/view.py
   - src/wica_interaction/embodiments/naoqi/config.py
   - prompts/naoqi.md
-  - config.naoqi.example.json
+  - examples/configs/naoqi.json
 tests:
   - tests/embodiments/naoqi/fakes.py
   - tests/embodiments/naoqi/test_embodiment.py
@@ -274,7 +274,7 @@ The entry and the producer of the `touch` capability (`TouchCapability`). A Nao'
 
 No command of its own: `wica-interaction --config <file>` runs every body ([app.md](app.md)). The class is declared by entry point, `naoqi = "wica_interaction.embodiments.naoqi:NaoqiEmbodiment [naoqi]"` in the group `wica_interaction.embodiments`, the bracket naming the extra the loader's message asks for when the package cannot be imported.
 
-`config.naoqi.example.json` is a template to copy and point at a robot: the `real` backend at a placeholder address, the microphone and the top camera streamed and activated, people perception on, awareness left to the agent, English, the whole catalogue activated, `hearing` and `hand_signs` defined and activated. The simulator is one block away (`"backend": "sim"` and a `sim` block, with the `naoqi-sim` extra); the template cannot be it, because a `sim` config loads only where that extra is installed, and the default development environment holds the other robot's simulator ([project.md](project.md), "Two simulators, one at a time").
+`examples/configs/naoqi.json` is a template to copy and point at a robot: the `real` backend at a placeholder address, the microphone and the top camera streamed and activated, people perception on, awareness left to the agent, English, the whole catalogue activated, `hearing` and `hand_signs` defined and activated. The simulator is one block away (`"backend": "sim"` and a `sim` block, with the `naoqi-sim` extra); the template cannot be it, because a `sim` config loads only where that extra is installed, and the default development environment holds the other robot's simulator ([project.md](project.md), "Two simulators, one at a time").
 
 ## Persona
 

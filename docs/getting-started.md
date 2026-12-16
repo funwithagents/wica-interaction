@@ -19,7 +19,7 @@ To install only what you run, pick extras instead ([reference/install.md](refere
 The app is stood up from one JSON file, and `--config` is required. The two committed files are **templates**: copy the one for the body you want, next to it, and point the command at your copy. A `*.local.json` name keeps it out of your commits by convention:
 
 ```
-cp config.computer.example.json config.computer.local.json
+cp examples/configs/computer.json examples/configs/computer.local.json
 ```
 
 Both templates run speech in and the voice **on your machine**, and the agent on the Hugging Face Hub, so they need **one key**: a [Hugging Face token](https://huggingface.co/settings/tokens) in `WICA_HF_TOKEN`. Keys never go in the file: each section names an **environment variable** (`api_key_env`), and you export the variable in the shell that runs the command.
@@ -30,7 +30,7 @@ The local speech recognizer, `mlx-audio`, runs on **Apple silicon** only. On ano
 
 ```
 export WICA_HF_TOKEN=hf_...
-uv run wica-interaction --config config.computer.local.json
+uv run wica-interaction --config examples/configs/computer.local.json
 ```
 
 Open the address Gradio prints (`http://127.0.0.1:7860`) and say something. What happens:
@@ -50,9 +50,9 @@ macOS asks for microphone and camera permission for the terminal that runs the c
 The reachy template targets the **MuJoCo simulator**, which the bridge spawns for you with its viewer window, and uses your **webcam** as the robot's camera, so the simulated robot turns to follow you and reads your hand signs. It needs the simulator, the `reachy-sim` extra, part of `uv sync --dev`, and an unlocked GUI session; on macOS `mjpython`, which the MuJoCo wheel installs.
 
 ```
-cp config.reachy.example.json config.reachy.local.json
+cp examples/configs/reachy.json examples/configs/reachy.local.json
 export WICA_HF_TOKEN=hf_...
-uv run wica-interaction --config config.reachy.local.json
+uv run wica-interaction --config examples/configs/reachy.local.json
 ```
 
 The viewer opens with the webcam picture in its corner, the page opens as before, and the robot speaks with the local `phonon` voice, as the computer does. Ask it to show you it is happy: a **🦾 play_emotion** item runs, the simulated robot moves, and the robot confirms out loud in its next turn. The first emotion loads the recorded-moves library, another first-run download.

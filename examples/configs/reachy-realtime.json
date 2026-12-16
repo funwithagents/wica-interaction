@@ -1,5 +1,5 @@
 {
-  "persona_file": "prompts/reachy.md",
+  "persona_file": "../../prompts/reachy.md",
   "agent": {
     "type": "realtime",
     "config": {

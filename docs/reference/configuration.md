@@ -52,9 +52,9 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 
 | Body | Template | Its `config` holds | Its devices | Its catalogue |
 |---|---|---|---|---|
-| the computer | [config.computer.example.json](../../config.computer.example.json) | `microphone`, `speaker`, `camera`, `audio_processing` | `microphone`, `speaker`, `camera` | none |
-| the Reachy Mini | [config.reachy.example.json](../../config.reachy.example.json) | the bridge's config | `microphone`, `camera` (its own) | `speech`, `robot_control`, `people`, `tracking` |
-| a Nao or a Pepper | [config.naoqi.example.json](../../config.naoqi.example.json) | `bridge` (the bridge's config), `voice`, `microphone` | `microphone`, `camera` (its own) | `speech`, `robot_control`, `people`, `tracking`, `touch` |
+| the computer | [examples/configs/computer.json](../../examples/configs/computer.json) | `microphone`, `speaker`, `camera`, `audio_processing` | `microphone`, `speaker`, `camera` | none |
+| the Reachy Mini | [examples/configs/reachy.json](../../examples/configs/reachy.json) | the bridge's config | `microphone`, `camera` (its own) | `speech`, `robot_control`, `people`, `tracking` |
+| a Nao or a Pepper | [examples/configs/naoqi.json](../../examples/configs/naoqi.json) | `bridge` (the bridge's config), `voice`, `microphone` | `microphone`, `camera` (its own) | `speech`, `robot_control`, `people`, `tracking`, `touch` |
 
 One command runs every body: `uv run wica-interaction --config <file>`. `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`persona_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
 

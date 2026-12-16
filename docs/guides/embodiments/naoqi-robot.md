@@ -20,10 +20,10 @@ No voice extra: the voice is the robot's.
 
 ## A robot on the network
 
-Copy [config.naoqi.example.json](../../../config.naoqi.example.json), set `robot.ip`, in the body's `bridge` block, to the robot's address (it says it when you press its chest button), and run:
+Copy [examples/configs/naoqi.json](../../../examples/configs/naoqi.json), set `robot.ip`, in the body's `bridge` block, to the robot's address (it says it when you press its chest button), and run:
 
 ```
-uv run wica-interaction --config config.naoqi.local.json
+uv run wica-interaction --config examples/configs/naoqi.local.json
 ```
 
 The robot starts at rest, its motors off. It listens and answers at once; it moves only once the agent has woken it up, which it does when you ask it to stand, sit or play something. **Clear the space around it first**: waking a Nao makes it stand, and a Pepper straightens to its full height.

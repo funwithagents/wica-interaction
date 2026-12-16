@@ -201,7 +201,7 @@ def test_the_committed_template_loads() -> None:
     """The shipped template must open, and run without a hosted speech key: a local recognizer and
     a local voice, echo cancellation and hand signs activated, the webcam device 0."""
     cfg = WicaInteractionConfig.from_json_file(
-        str(Path(__file__).resolve().parents[3] / "config.computer.example.json")
+        str(Path(__file__).resolve().parents[3] / "examples/configs/computer.json")
     )
     assert isinstance(cfg.body, ComputerConfig)
     by_name = {d.name: d for d in cfg.capabilities}
