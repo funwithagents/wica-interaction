@@ -6,6 +6,8 @@ Those bodies, and what the agent can do in them, are plug-ins: wica-interaction 
 
 https://github.com/user-attachments/assets/a8a545ef-6e8d-4e8c-93e6-c19f0771d48c
 
+*A short conversation with a Reachy Mini: what it looks like when it runs. How it is built is next.*
+
 ## How it works
 
 Four kinds of elements, and one config file that says which ones run. The examples in the diagram are the ones this repository ships; yours plug in the same way.
