@@ -4,9 +4,9 @@
 
 Those bodies, and what the agent can do in them, are plug-ins: wica-interaction runs any embodiment and any capability you install or write, and ships a first set to start from.
 
-https://github.com/user-attachments/assets/a8a545ef-6e8d-4e8c-93e6-c19f0771d48c
+**See it run:** a short conversation with a Reachy Mini.
 
-*A short conversation with a Reachy Mini: what it looks like when it runs. How it is built is next.*
+https://github.com/user-attachments/assets/a8a545ef-6e8d-4e8c-93e6-c19f0771d48c
 
 ## How it works
 
