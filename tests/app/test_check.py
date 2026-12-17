@@ -66,3 +66,12 @@ def test_an_unreadable_file_is_a_problem(tmp_path: Path) -> None:
     text, code = check(str(tmp_path / "missing.json"))
     assert code == 1
     assert "could not read config file" in text
+
+
+def test_a_file_with_two_bodies_prints_a_block_per_body() -> None:
+    text, code = check(str(REPO / "examples/configs/computer-and-reachy.json"))
+    assert code == 0, text
+    assert "Body: computer (computer)" in text
+    assert "Body: reachy (reachy), defined" in text
+    assert "suspended   hand_signs" in text
+    assert "activated   reachy.speech" in text

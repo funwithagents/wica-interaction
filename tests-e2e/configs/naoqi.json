@@ -1,5 +1,5 @@
 {
-  "persona_file": "../../prompts/naoqi.md",
+  "persona_file": "../../prompts/character.md",
   "wica": {
     "agent": {
       "provider": "anthropic",
@@ -10,6 +10,7 @@
   "embodiments": {
     "naoqi": {
       "type": "naoqi",
+      "persona_file": "../../prompts/naoqi.md",
       "config": {
         "bridge": {},
         "voice": {

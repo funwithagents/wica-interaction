@@ -1,5 +1,5 @@
 {
-  "persona_file": "../../prompts/naoqi.md",
+  "persona_file": "../../prompts/character.md",
   "agent": {
     "type": "realtime",
     "config": {
@@ -15,6 +15,7 @@
   "embodiments": {
     "naoqi": {
       "type": "naoqi",
+      "persona_file": "../../prompts/naoqi.md",
       "config": {
         "bridge": {
           "backend": "real",

@@ -229,6 +229,7 @@ class Bodies:
             for c in self.setup.commands
             if getattr(c, "__name__", "") == "switch_embodiment"
         )
+        assert callable(fn)
         return asyncio.run_coroutine_threadsafe(fn(name), self.session.loop).result()
 
     def section(self) -> str:

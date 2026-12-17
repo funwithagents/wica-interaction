@@ -281,7 +281,7 @@ def test_rebound_to_a_microphone_of_another_format_the_engine_is_built_again() -
     assert capability.bridge is bridge
     assert bridge.engine is engines[-1]
     assert engines[-1].audio_format.sample_rate == 16000
-    assert [c.__name__ for c in capability.commands] == [
+    assert [getattr(c, "__name__", "") for c in capability.commands] == [
         "start_dictation",
         "stop_dictation",
     ]

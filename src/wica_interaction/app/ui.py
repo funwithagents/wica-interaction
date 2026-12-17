@@ -280,7 +280,7 @@ def tick_view(system: AppSystem) -> tuple[npt.NDArray[np.uint8] | None, str]:
     """Refresh the camera and the body's status from ``embodiment.view()``: the frame (``None`` clears the image)
     and the Markdown under it — the body's status, after a one-line note when there is no frame. A
     body whose view fails shows the failure; the page never breaks on it."""
-    body = system.embodiment
+    body = system.body_in_use
     if body is None:
         return None, "_No body._"
     try:
@@ -466,8 +466,13 @@ def capability_rows(system: AppSystem) -> str:
     if session is None:
         return "_No session._"
     rows = ["| Capability | What it gives | State |", "|---|---|---|"]
+    body = session.embodiment_name
     for held in session.held:
-        if held.pinned:
+        if held.body is not None and held.body != body:
+            state = f"comes with {held.body}"
+        elif held.suspended is not None:
+            state = f"paused: {held.suspended}"
+        elif held.pinned:
             state = "always on"
         else:
             state = "on" if held.activated else "off"
@@ -484,15 +489,26 @@ def changeable(system: AppSystem) -> list[tuple[str, str]]:
     session = system.session
     if session is None:
         return []
-    return [(h.name, h.name) for h in session.held if not h.pinned]
+    return [(h.name, h.name) for h in session.held if _changeable(session, h)]
+
+
+def _changeable(session: Session, held: Any) -> bool:
+    """Neither pinned nor another body's own."""
+    return not held.pinned and (
+        held.body is None or held.body == session.embodiment_name
+    )
 
 
 def turned_on(system: AppSystem) -> list[str]:
-    """Which of them are on now: the tick boxes' value."""
+    """Which of them are on now, a suspended one included: the tick boxes' value."""
     session = system.session
     if session is None:
         return []
-    return [h.name for h in session.held if h.activated and not h.pinned]
+    return [
+        h.name
+        for h in session.held
+        if (h.activated or h.suspended is not None) and _changeable(session, h)
+    ]
 
 
 def apply_ticks(system: AppSystem, ticked: list[str]) -> tuple[list[str], str]:
@@ -503,7 +519,8 @@ def apply_ticks(system: AppSystem, ticked: list[str]) -> tuple[list[str], str]:
         return [], ""
     refusals: list[str] = []
     for held in session.held:
-        if held.pinned or (held.name in ticked) == held.activated:
+        on = held.activated or held.suspended is not None
+        if not _changeable(session, held) or (held.name in ticked) == on:
             continue
         if held.name in ticked:
             outcome = session.activate(held.name, by="person")
@@ -512,6 +529,70 @@ def apply_ticks(system: AppSystem, ticked: list[str]) -> tuple[list[str], str]:
         if not outcome.done:
             refusals.append(f"⚠️ {outcome.message}")
     return turned_on(system), "\n\n".join(refusals)
+
+
+# --- The agent's body (specs/embodiment-switch.md, "The page") ---------------------------------
+
+# A body's state, as the page says it.
+_BODY_STATES = {
+    "activated": "in use",
+    "ready": "ready",
+    "defined": "not started",
+    "preparing": "getting ready…",
+}
+
+
+def several_bodies(system: AppSystem) -> bool:
+    """Whether the session holds more than one body: the section shows only then."""
+    session = system.session
+    return session is not None and (
+        len(session.bodies) + len(session.unavailable_bodies) > 1
+    )
+
+
+def body_rows(system: AppSystem) -> str:
+    """The section "The agent's body": one row per body, what it is, and its state in plain
+    words."""
+    session = system.session
+    if session is None:
+        return ""
+    rows = ["| Body | What it is | State |", "|---|---|---|"]
+    for held in session.bodies:
+        state = _BODY_STATES.get(held.state, held.state)
+        if held.state == "defined" and held.error:
+            state = f"could not start: {held.error}"
+        what = held.embodiment.description or held.embodiment.display_name
+        rows.append(f"| {held.name} | {what} | {state} |")
+    for name, why in session.unavailable_bodies.items():
+        rows.append(f"| {name} | | not available: {why} |")
+    return "\n".join(rows)
+
+
+def switchable(system: AppSystem) -> list[str]:
+    """The bodies the agent can be switched to: every one held but the one in use."""
+    session = system.session
+    if session is None:
+        return []
+    return [b.name for b in session.bodies if b.state != "activated"]
+
+
+def use_body(system: AppSystem, name: str | None) -> str:
+    """Switch the agent's body to *name*, as the person; the refusal, or nothing."""
+    session = system.session
+    if session is None or not name:
+        return ""
+    outcome = session.switch_embodiment(name, by="person")
+    return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
+
+
+def heading(system: AppSystem) -> str:
+    """The page's heading, naming the agent's body now."""
+    name = system.body_name
+    return (
+        f"# Talk to a WICA agent embodied in a {name}"
+        if name
+        else "# Talk to a WICA agent"
+    )
 
 
 def build_ui(system: AppSystem) -> gr.Blocks:
@@ -564,13 +645,9 @@ def build_ui(system: AppSystem) -> gr.Blocks:
     # that body failed to enter (the banner says why). Only a config that never loaded has no name.
     name = system.display_name
     title = f"WICA Interaction — {name}" if name else "WICA Interaction"
-    heading = (
-        f"# Talk to a WICA agent embodied in a {name}"
-        if name
-        else "# Talk to a WICA agent"
-    )
     with gr.Blocks(title=title) as demo:
-        gr.Markdown(heading)
+        # The heading names the body in use: a switch changes it (the tab's title stays).
+        heading_line = gr.Markdown(heading(system))
         runs = agent_line(session)
         if runs:
             gr.Markdown(runs)
@@ -677,6 +754,20 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                                 outputs=snapshot_status,
                             )
 
+                # The agent's body: each body's state, and a choice to switch to another
+                # (specs/embodiment-switch.md, "The page").
+                with gr.Group(visible=several_bodies(system)):
+                    gr.Markdown("### The agent's body")
+                    bodies_table = gr.Markdown(body_rows(system))
+                    with gr.Row():
+                        body_choice = gr.Dropdown(
+                            choices=switchable(system),
+                            label="Switch to",
+                            scale=3,
+                        )
+                        use_this_body = gr.Button("Use this body", scale=1)
+                    body_refused = gr.Markdown("")
+
                 # What the agent can do: each capability's state, and a box to turn it on or off
                 # (specs/activation.md, "The page").
                 gr.Markdown("### What the agent can do")
@@ -744,10 +835,22 @@ def build_ui(system: AppSystem) -> gr.Blocks:
             inputs=ticks,
             outputs=[ticks, refused],
         )
+        # The switch blocks until the body is ready, in its own worker: the page stays usable.
+        use_this_body.click(  # pyright: ignore[reportAttributeAccessIssue]
+            lambda name: use_body(system, name),
+            inputs=body_choice,
+            outputs=body_refused,
+        )
         abilities_timer = gr.Timer(0.5)
         abilities_timer.tick(  # pyright: ignore[reportAttributeAccessIssue]
-            lambda: (capability_rows(system), turned_on(system)),
-            outputs=[abilities, ticks],
+            lambda: (
+                capability_rows(system),
+                gr.update(choices=changeable(system), value=turned_on(system)),
+                body_rows(system),
+                gr.update(choices=switchable(system)),
+                heading(system),
+            ),
+            outputs=[abilities, ticks, bodies_table, body_choice, heading_line],
         )
 
         latency_reset.click(latency.reset)  # pyright: ignore[reportAttributeAccessIssue]
