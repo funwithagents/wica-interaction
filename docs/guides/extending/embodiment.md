@@ -4,10 +4,10 @@ An embodiment is the agent's body: it holds devices, connects the hardware, and 
 
 ## A whole example
 
-The front door as a body, in one file you can run: [examples/front_door/embodiment.py](../../../examples/front_door/embodiment.py). It has one device, of a kind of its own, and brings the [front-door capability](capability.md) itself.
+The front door as a body: [examples/front_door/embodiment.py](../../../examples/front_door/embodiment.py). It has one device, of a kind of its own, and brings the [front-door capability](capability.md) itself.
 
 ```
-uv run python examples/front_door/embodiment.py
+uv run python examples/front_door/main.py
 ```
 
 It all happens in the terminal: Enter rings the bell, a typed line is what you say, and the agent's replies are printed.
@@ -52,9 +52,9 @@ class DoorEmbodiment(Embodiment):
         """Stop your hardware here."""
 ```
 
-**The session**, built from code: enter the body, build the agent, then add what the body brings.
+**The session**, built from code in [main.py](../../../examples/front_door/main.py): enter the body, build the agent, then add what the body brings.
 
-<!-- from examples/front_door/embodiment.py -->
+<!-- from examples/front_door/main.py -->
 ```python
 body = DoorEmbodiment()
 session = Session()
@@ -70,7 +70,7 @@ for capability in body.capabilities():  # what the body brings: the front door
 
 What comes with your embodiment (a robot's moves, what its sensors perceive, its voice) is a capability the embodiment adds itself, with `self.add_capability(…)` in `connect`. `capabilities()` then lists it, and the session adds it like any other.
 
-In the example it is the front door: the capability is built over the door's own bell, and it is the same class that [capability.py](../../../examples/front_door/capability.py) adds to the computer with the keyboard as its bell. A capability takes a device, never the embodiment, which is what lets it run in another one.
+In the example it is the front door: the capability is built over the door's own bell, handed to it as the function that waits for a ring. A capability takes a device, never the embodiment, which is what lets it run in another one.
 
 The three embodiments of this repository do exactly that: [the Reachy Mini](../../architecture/embodiments.md#example-the-reachy-mini) adds `speech`, `robot_control`, `people` and `tracking`.
 

@@ -36,6 +36,7 @@ def _example(name: str = "capability") -> Any:
     finally:
         sys.path.remove(str(FOLDER))
         sys.modules.pop("capability", None)
+        sys.modules.pop("embodiment", None)
 
 
 def _wait_until(predicate: Any, timeout: float = 2.0) -> bool:
@@ -154,7 +155,7 @@ def test_the_door_embodiment_brings_the_capability_over_its_own_bell(
         assert session.add(capability)
     page = PageCapability(has_output=False)
     assert session.add(page)
-    _wica(session).on_agent_command.subscribe(example.show)
+    _wica(session).on_agent_command.subscribe(_example("main").show)
     session.start()
     world = _wica(session).world
     assert _wait_until(lambda: world.get("door_state") == "closed")
@@ -173,16 +174,11 @@ def test_the_door_embodiment_brings_the_capability_over_its_own_bell(
     body.device("bell", example.BellDevice).press()  # releases the watching thread
 
 
-def test_the_example_s_own_config_is_one_the_app_accepts() -> None:
-    """`config.json`: the computer with its microphone and speakers, hearing and a voice, and the
-    example's persona, found next to it."""
+def test_the_example_s_own_config_names_its_agent_and_its_persona() -> None:
     from wica_interaction.config import WicaInteractionConfig
 
     config = WicaInteractionConfig.from_json_file(str(FOLDER / "config.json"))
 
     assert config.persona_file == str(FOLDER / "persona.md")
-    assert sorted(config.embodiment().devices) == ["microphone", "speaker"]
-    assert [definition.name for definition in config.capabilities] == [
-        "speech",
-        "hearing",
-    ]
+    assert config.wica.agent is not None
+    assert config.wica.agent.api_key_env == "WICA_HF_TOKEN"

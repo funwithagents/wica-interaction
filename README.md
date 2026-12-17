@@ -69,17 +69,17 @@ Everything is one config file. Each change below is an edit of that file, not of
 
 ## Make it yours
 
-Everything shipped here is written against the same four base classes you would use: `Capability`, `Embodiment`, `Device`, `ExternalAgent`. One example shows a capability and an embodiment of your own, whole and runnable: a front door, in [examples/front_door/](examples/front_door/).
+Everything shipped here is written against the same four base classes you would use: `Capability`, `Embodiment`, `Device`, `ExternalAgent`. One example shows a capability and an embodiment of your own, whole and runnable: a front door, in [examples/front_door/](examples/front_door/). It needs no microphone, speaker or camera:
+
+```
+uv run python examples/front_door/main.py
+```
+
+Press Enter to ring the bell. The agent speaks first: someone is at the door, should it open? Type your answer. It opens only on a yes, and knows the door is open when you later ask it to close it.
 
 ### A capability
 
 A capability is more than a tool the model calls. It runs its own perception, keeps the agent informed of a state, and wakes it when something happens.
-
-```
-uv run python examples/front_door/capability.py
-```
-
-Press Enter to ring. The agent speaks first: someone is at the door, should it open? Answer aloud. It opens only on a yes, and knows the door is open when you later ask it to close it.
 
 What the agent perceives is two World entries, a state and an event. They are declared next to its Commands and its instructions:
 
@@ -131,27 +131,11 @@ async def open_door(self) -> str:
     return "The door is open."
 ```
 
-Adding it to a session is one line, next to everything the config file brings:
-
-<!-- from examples/front_door/capability.py -->
-```python
-session = Session.from_config(config)  # the embodiment and what the file activates
-session.add(FrontDoorCapability())
-```
-
-The bell and your voice come from two capabilities that never heard of each other; the agent ties them through the World.
-
 More: [a capability of your own](docs/guides/extending/capability.md), over a device, for one robot, or named by a config.
 
 ### An embodiment
 
 An embodiment holds devices, connects the hardware, and brings the capabilities that come with it. The same example has the door as a body: its bell is a device, and it brings the front-door capability itself.
-
-```
-uv run python examples/front_door/embodiment.py
-```
-
-It all happens in the terminal: Enter rings the bell, a typed line is what you say, and the agent's replies are printed.
 
 <!-- from examples/front_door/embodiment.py -->
 ```python
@@ -173,9 +157,9 @@ class DoorEmbodiment(Embodiment):
         """Stop your hardware here."""
 ```
 
-The capability is the same class as above, unchanged: here it is given the door's bell instead of the keyboard. Whoever runs this body gets the door with it:
+The capability takes the bell, not the door: it would run in any embodiment that has one. Whoever runs this body gets the door with it:
 
-<!-- from examples/front_door/embodiment.py -->
+<!-- from examples/front_door/main.py -->
 ```python
 body = DoorEmbodiment()
 session = Session()

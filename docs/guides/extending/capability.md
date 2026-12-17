@@ -4,10 +4,10 @@ A capability gives the agent one thing it can perceive or do: World entries, Com
 
 ## A whole example
 
-A front door, in one file you can run: [examples/front_door/capability.py](../../../examples/front_door/capability.py). The capability watches the bell itself, keeps the agent informed of whether the door is open, and gives it two Commands.
+A front door: [examples/front_door/capability.py](../../../examples/front_door/capability.py). The capability watches the bell itself, keeps the agent informed of whether the door is open, and gives it two Commands. Run it in the door's own embodiment, from the terminal:
 
 ```
-uv run python examples/front_door/capability.py
+uv run python examples/front_door/main.py
 ```
 
 Its constructor declares every part:
@@ -19,7 +19,7 @@ class FrontDoorCapability(Capability):
 
     *wait_for_ring* is the bell's driver: a function that blocks until the bell rings."""
 
-    def __init__(self, wait_for_ring: Callable[[], None] = wait_for_enter) -> None:
+    def __init__(self, wait_for_ring: Callable[[], None]) -> None:
         self.wait_for_ring = wait_for_ring
         self.watching = False
         super().__init__(
