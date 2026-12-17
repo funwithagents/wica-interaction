@@ -55,6 +55,7 @@ def naoqi_config(
     voice: VoiceConfig | None = None,
     microphone: MicrophoneConfig | None = None,
     exclusive: dict[str, Any] | None = None,
+    wake_on_activation: bool = False,
 ) -> NaoqiConfig:
     """A NaoqiConfig on the fake backend activating *capabilities*, the microphone and, with
     *camera*, the top camera."""
@@ -67,6 +68,7 @@ def naoqi_config(
         devices=("microphone", "camera") if camera else ("microphone",),
         voice=voice or VoiceConfig(),
         microphone=microphone or MicrophoneConfig(),
+        wake_on_activation=wake_on_activation,
     )
 
 

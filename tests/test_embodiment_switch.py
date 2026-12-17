@@ -424,20 +424,282 @@ def test_a_rebind_that_fails_suspends_that_capability_and_the_switch_is_done(
     assert setup.ears.rebinds == ["laptop"]
 
 
-def test_a_class_that_reads_a_device_must_say_how_it_changes_body() -> None:
-    with pytest.raises(
-        TypeError, match="needs microphone but does not implement rebind"
-    ):
+def _plain_type(broken: list[str] | None = None) -> type[Capability]:
+    """A capability type a config can define, over a microphone, with no ``rebind``: built again
+    at a switch. Each object it builds is kept in its ``built``; while *broken* holds a reason, a
+    build raises it."""
 
-        class Stuck(Capability):
-            needs: ClassVar[Mapping[str, type[Device]]] = {
-                "microphone": MicrophoneDevice
-            }
+    class Plain(Capability):
+        type_name: ClassVar[str | None] = "plain"
+        needs: ClassVar[Mapping[str, type[Device]]] = {"microphone": MicrophoneDevice}
+        built: ClassVar[list[Any]] = []
 
-    with pytest.raises(TypeError, match="does not implement change_embodiment"):
+        def __init__(self, name: str, microphone: MicrophoneDevice) -> None:
+            self.microphone = microphone
+            self.started = 0
+            self.stops = 0
+            outer = self
 
-        class Deaf(FakeExternalAgent):
-            change_embodiment = ExternalAgent.change_embodiment  # type: ignore[assignment]
+            class _Producer:
+                async def start(self, deliver: Any) -> None:
+                    outer.started += 1
+
+                async def stop(self) -> None:
+                    outer.stops += 1
+
+            async def jot() -> str:
+                """Jot down what is heard."""
+                return "jotted"
+
+            super().__init__(
+                name,
+                "Jot",
+                entries=(InputEntry("jotted", str, serialize_fn=_text),),
+                commands=(jot,),
+                instructions="## Jotting\n\nYou jot.",
+                producer=_Producer(),
+            )
+
+        @classmethod
+        def parse(cls, settings: Mapping[str, Any], context: Any) -> Any:
+            return dict(settings)
+
+        @classmethod
+        def from_definition(
+            cls, name: str, settings: Any, context: BuildContext
+        ) -> Any:
+            if broken:
+                raise RuntimeError(broken[0])
+            made = cls(name, context.device("microphone", MicrophoneDevice))
+            cls.built.append(made)
+            return made
+
+    return Plain
+
+
+def _config_session(
+    plain: type[Capability],
+) -> tuple[Session, FakeEmbodiment, FakeEmbodiment]:
+    """A session from a config of two bodies, the laptop starting, with the definition `plain`
+    of *plain* activated: it runs with both, each having a microphone."""
+    from tests.fakes import FakeBodyConfig, persona_file
+    from wica_interaction.config import (
+        BodyDefinition,
+        CapabilityDefinition,
+        WicaInteractionConfig,
+    )
+
+    definition = CapabilityDefinition("plain", plain, {})
+    laptop_config = FakeBodyConfig(
+        name="laptop", slots={"microphone": MicrophoneDevice, "speaker": SpeakerDevice}
+    )
+    robot_config = FakeBodyConfig(name="robot", capabilities=("speech",))
+    laptop = FakeEmbodiment(
+        display_name="laptop",
+        voice=False,
+        commands=(),
+        devices=("microphone", "speaker"),
+    )
+    robot = _robot()
+    config = WicaInteractionConfig(
+        wica=scripted_wica_config([]),
+        body=laptop_config,
+        capabilities=(definition,),
+        base_dir=".",
+        persona_file=persona_file(CHARACTER),
+        bodies={
+            "laptop": BodyDefinition(
+                "laptop", None, laptop_config, capabilities=(definition,)
+            ),
+            "robot": BodyDefinition(
+                "robot", None, robot_config, capabilities=(definition,)
+            ),
+        },
+        start="laptop",
+        definitions={"plain": definition},
+        activated_names=("plain",),
+    )
+    session = Session.from_config(
+        config, embodiments={"laptop": laptop, "robot": robot}
+    )
+    assert session.wica is not None
+    allow_late_commands(session.wica)
+    return session, laptop, robot
+
+
+def test_a_capability_without_rebind_is_built_again_over_the_new_body() -> None:
+    plain = _plain_type()
+    session, laptop, robot = _config_session(plain)
+    try:
+        assert session.missing == []
+        session.start()
+        (first,) = plain.built  # type: ignore[attr-defined]
+        assert first.microphone is laptop.microphone
+        assert first.started == 1
+
+        assert session.switch_embodiment("robot").done
+        old, second = plain.built  # type: ignore[attr-defined]
+        assert old is first
+        assert first.stops == 1
+        assert second.microphone is robot.microphone
+        assert second.started == 1
+        held = _held(session, "plain")
+        assert held.activated
+        assert held.capability is second
+        assert session.find(plain) is second
+        wica = session.wica
+        assert wica is not None
+        assert "jot" in agent_of(wica).commands
+        assert wica.prompt_sections["plain"] == "## Jotting\n\nYou jot."
+
+        # Back to the laptop, entered anew: built a third time, over its microphone.
+        assert session.switch_embodiment("laptop").done
+        third = plain.built[-1]  # type: ignore[attr-defined]
+        assert len(plain.built) == 3  # type: ignore[attr-defined]
+        assert third.microphone is laptop.microphone
+        assert _held(session, "plain").activated
+    finally:
+        session.close()
+
+
+def test_a_capability_whose_build_fails_at_a_switch_is_suspended_and_the_switch_is_done() -> (
+    None
+):
+    broken: list[str] = []
+    plain = _plain_type(broken)
+    session, _, _ = _config_session(plain)
+    try:
+        broken.append("the microphone is busy")
+        outcome = session.switch_embodiment("robot")
+        assert outcome.done
+        assert "plain: could not change body: the microphone is busy" in outcome.message
+        held = _held(session, "plain")
+        assert not held.activated
+        assert held.suspended == "could not change body: the microphone is busy"
+        wica = session.wica
+        assert wica is not None
+        assert "jot" not in agent_of(wica).commands
+    finally:
+        session.close()
+
+
+def test_a_capability_with_neither_rebind_nor_definition_is_suspended_when_its_body_goes(
+    session: Session,
+) -> None:
+    setup = Setup(session)
+
+    class Stuck(Capability):
+        needs: ClassVar[Mapping[str, type[Device]]] = {"microphone": MicrophoneDevice}
+
+    assert session.add(Stuck("stuck", "Added in code"))
+    reason = "cannot change body: it has no rebind and no definition to build it from"
+    assert session.prepare_embodiment("robot").done
+    plan = session.plan_embodiment_switch("robot")
+    assert plan.ok
+    assert plan.suspended["stuck"] == reason
+    assert session.switch_embodiment("robot").done
+    assert _held(session, "stuck").suspended == reason
+    assert session.deactivate("stuck").done
+    assert session.activate("stuck").message == (
+        f"stuck cannot be turned on with robot: {reason}"
+    )
+    assert setup.ears.rebinds == ["robot"]
+
+
+class PlainAgent(FakeExternalAgent):
+    """The fake agent without ``change_embodiment``: built again at a switch. While ``broken``
+    holds a reason, building one raises it."""
+
+    change_embodiment = ExternalAgent.change_embodiment  # type: ignore[assignment]
+    broken: ClassVar[str | None] = None
+
+    @classmethod
+    def from_definition(cls, settings: Any, context: Any) -> FakeExternalAgent:
+        if cls.broken is not None:
+            raise RuntimeError(cls.broken)
+        return cls(settings, context)
+
+
+def _plain_agent_session(session: Session, **settings: Any) -> FakeEmbodiment:
+    """*session* over the laptop and the robot, `PlainAgent` with *settings*, a capability with a
+    Command and a section, the agent's own capability, started. Returns the robot."""
+    from wica_interaction.config import AgentDefinition
+
+    laptop, robot = _laptop(), _robot()
+    session.add_embodiment("laptop", laptop, persona=LAPTOP_PART)
+    session.add_embodiment("robot", robot, persona=ROBOT_PART)
+    assert session.enter(laptop)
+    definition = AgentDefinition(
+        "fake_agent", PlainAgent, PlainAgent.parse(settings, None)
+    )
+    assert session.init_external_agent(definition, persona=CHARACTER)
+    agent = session.external_agent
+    assert agent is not None
+
+    async def note() -> str:
+        """Take a note."""
+        return "noted"
+
+    assert session.add(
+        Capability(
+            "notes", "Notes", commands=(note,), instructions="## Notes\n\nYou note."
+        )
+    )
+    for capability in agent.capabilities():
+        assert session.add(capability, section=f"agent.{capability.name}", pinned=True)
+    session.start()
+    return robot
+
+
+def test_an_external_agent_without_change_embodiment_is_built_again_over_the_new_body(
+    session: Session,
+) -> None:
+    robot = _plain_agent_session(session, needs=["microphone"])
+    old = session.external_agent
+    assert isinstance(old, PlainAgent)
+    assert old.log == ["start"]
+
+    assert session.switch_embodiment("robot").done
+    new = session.external_agent
+    assert isinstance(new, PlainAgent)
+    assert new is not old
+    assert old.log == ["start", "stop"]
+    assert new.log == ["start"]
+    assert new.devices["microphone"] is robot.microphone
+    assert new.persona == f"{CHARACTER}\n\n{ROBOT_PART}"
+    assert "note" in new.commands
+    assert new.sections["notes"] == "## Notes\n\nYou note."
+    held = _held(session, "agent.heard")
+    assert held.activated
+    wica = session.wica
+    assert wica is not None
+    assert "agent_heard" in wica.world.keys()  # noqa: SIM118 - a list, not a dict
+
+
+def test_an_external_agent_that_cannot_be_built_again_is_one_line_and_the_switch_is_done(
+    session: Session,
+) -> None:
+    _plain_agent_session(session, needs=["microphone"])
+    old = session.external_agent
+    PlainAgent.broken = "no server to reach"
+    try:
+        assert session.switch_embodiment("robot").done
+    finally:
+        PlainAgent.broken = None
+    assert session.external_agent is old
+    assert "Agent: could not change body: no server to reach" in session.missing
+    assert session.embodiment_name == "robot"
+
+
+def test_an_external_agent_that_reads_no_device_is_kept_as_it_is(
+    session: Session,
+) -> None:
+    _plain_agent_session(session)
+    old = session.external_agent
+    assert session.switch_embodiment("robot").done
+    assert session.external_agent is old
+    assert isinstance(old, PlainAgent)
+    assert old.log == ["start"]
 
 
 def test_a_capability_that_refuses_to_be_turned_off_refuses_the_switch(

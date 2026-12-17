@@ -696,3 +696,67 @@ def test_activated_it_does_not_wake_and_deactivated_it_rests() -> None:
             await embodiment.exit()
 
     assert "rest" in run(scenario())
+
+
+def test_with_wake_on_activation_it_wakes_when_activated_and_says_so() -> None:
+    async def scenario() -> None:
+        embodiment, _bridge, robot = await _entered(wake_on_activation=True)
+        try:
+            section = _capability(embodiment, "robot_control").instructions
+            assert (
+                "Your motors come on by themselves when you become this body" in section
+            )
+            assert "Do not wake up just to talk" not in section
+            await embodiment.on_activation()
+            assert await until(
+                lambda: "wake_up" in [name for name, _ in robot.commands]
+            )
+        finally:
+            await embodiment.exit()
+
+    run(scenario())
+
+
+def test_without_wake_on_activation_the_section_says_the_motors_are_off_at_start() -> (
+    None
+):
+    async def scenario() -> str:
+        embodiment, _bridge, _robot = await _entered()
+        try:
+            return _capability(embodiment, "robot_control").instructions
+        finally:
+            await embodiment.exit()
+
+    section = run(scenario())
+    assert "Your motors are off when you start" in section
+    assert "come on by themselves" not in section
+
+
+def test_a_wake_in_progress_is_cancelled_when_the_body_is_deactivated() -> None:
+    """A Pepper takes longer to get up than a hook is given: the wake runs in the background, and
+    leaving the body before it ends cancels it, then rests the robot."""
+
+    async def scenario() -> None:
+        embodiment, bridge, robot = await _entered(wake_on_activation=True)
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def slow_wake() -> None:
+            started.set()
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        bridge.wake_up = slow_wake  # type: ignore[method-assign]
+        try:
+            await asyncio.wait_for(embodiment.on_activation(), 1.0)
+            await asyncio.wait_for(started.wait(), 1.0)
+            await asyncio.wait_for(embodiment.on_deactivation(), 2.0)
+            assert cancelled.is_set()
+            assert "rest" in [name for name, _ in robot.commands]
+        finally:
+            await embodiment.exit()
+
+    run(scenario())

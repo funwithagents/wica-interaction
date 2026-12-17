@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from wica import Wica
 from wica.config import ConfigError, MissingSecretError, WicaConfig
 
-from wica_interaction.capability import BuildContext, written_for
+from wica_interaction.capability import BuildContext, Capability, written_for
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiment_switch import (
     BodyRecord,
@@ -49,10 +49,10 @@ from wica_interaction.embodiment_switch import (
     misfit,
     plan_switch,
 )
-from wica_interaction.external_agent import ExternalAgentContext
+from wica_interaction.external_agent import ExternalAgent, ExternalAgentContext
 
 if TYPE_CHECKING:
-    from wica_interaction.capability import Capability, Deliver
+    from wica_interaction.capability import Deliver
     from wica_interaction.config import (
         AgentDefinition,
         BodyDefinition,
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
         WicaInteractionConfig,
     )
     from wica_interaction.embodiment import Voice
-    from wica_interaction.external_agent import AgentSetup, ExternalAgent
+    from wica_interaction.external_agent import AgentSetup
     from wica_interaction.latency import EffectStart, LatencyCollector
 
 logger = logging.getLogger(__name__)
@@ -79,6 +79,11 @@ _HOOK_TIMEOUT_S = 10.0
 _EXIT_TIMEOUT_S = 30.0
 # How often a switch looks again at the Commands it waits for.
 _WAIT_POLL_S = 0.05
+# Why a capability that reads a device cannot change body (specs/embodiment-switch.md, "Without
+# `rebind`: built again").
+_CANNOT_CHANGE = (
+    "cannot change body: it has no rebind and no definition to build it from"
+)
 
 # Who asked for a change: the agent's Commands, the page, or the app's own code.
 By = Literal["agent", "person", "app"]
@@ -170,6 +175,8 @@ class _Slot:
     # The body, and which entry of it, whose devices it reads: (name, entry); None when it reads
     # none, or when the session does not know.
     bound: tuple[str, int] | None = None
+    # What it was built from, to build it again over another body (None: added in code).
+    definition: CapabilityDefinition | None = None
 
     def held(self) -> Held:
         return Held(
@@ -808,6 +815,7 @@ class Session:
                 body=item.body,
                 suspended=item.suspended,
                 bound=item.bound,
+                definition=item.definition,
             )
             elsewhere = item.body is not None and item.body != self.embodiment_name
             if activate and elsewhere:
@@ -846,6 +854,8 @@ class Session:
             current = self._bodies.get(self.embodiment_name or "")
             if current is not None and len(self._bodies) > 1 and slot.body is None:
                 why = misfit(slot.capability, current.embodiment, current.name)
+                if why is None and self._needs_rebind(slot, current):
+                    why = None if self._changeable(slot) else _CANNOT_CHANGE
                 if why is None and self._needs_rebind(slot, current):
                     try:
                         await self._bind(slot, current)
@@ -1367,6 +1377,25 @@ class Session:
             and slot.bound != (body.name, body.entry)
         )
 
+    @staticmethod
+    def _changeable(slot: _Slot) -> bool:
+        """Whether *slot* can be given another body's devices: its class implements ``rebind``, or
+        it can be built again from its definition."""
+        return _rebinds(slot.capability) or slot.definition is not None
+
+    def _misfit(self, slot: _Slot, target: _Body) -> str | None:
+        """Why *slot*, which belongs to no body, cannot run with *target*; ``None`` when it can."""
+        if slot.body is not None:
+            return None
+        why = misfit(slot.capability, target.embodiment, target.name)
+        if (
+            why is None
+            and self._needs_rebind(slot, target)
+            and not self._changeable(slot)
+        ):
+            why = _CANNOT_CHANGE
+        return why
+
     def _plan(self, name: str, *, force: bool, switching: bool) -> EmbodimentSwitchPlan:
         """The plan of a switch to *name*, from what the session holds now."""
         source = self.embodiment_name
@@ -1402,9 +1431,7 @@ class Session:
                     activated=slot.activated,
                     suspended=slot.suspended,
                     pinned=slot.pinned,
-                    misfit=misfit(capability, target.embodiment, name)
-                    if slot.body is None
-                    else None,
+                    misfit=self._misfit(slot, target),
                     rebind=self._needs_rebind(slot, target),
                     requires=tuple(capability.requires),
                     commands=tuple(slot.commands),
@@ -1583,7 +1610,7 @@ class Session:
                 slot.suspended = f"could not change body: {exc}"
                 lines.append(f"{name}: could not change body: {exc}")
                 continue
-            if self._started and slot.activated:
+            if self._started and slot.activated and not slot.producing:
                 await self._start_producer(slot)
         for name in (*plan.activated, *plan.resumed):
             slot = slots[name]
@@ -1630,11 +1657,18 @@ class Session:
             base_dir=self._base_dir,
             voice=voice,
         )
-        try:
-            await agent.change_embodiment(context)
-        except Exception as exc:
-            logger.exception("the agent could not change body")
-            self.missing.append(f"Agent: {exc}")
+        definition = self._agent_definition
+        if _changes_embodiment(agent):
+            try:
+                await agent.change_embodiment(context)
+            except Exception as exc:
+                logger.exception("the agent could not change body")
+                self.missing.append(f"Agent: {exc}")
+        elif definition is not None and definition.type.needs(definition.settings):
+            # Without code of its own, an agent that reads a device is built again over the new
+            # body (specs/embodiment-switch.md, "With an external agent").
+            await self._rebuild_agent(agent, context)
+            return
         now = agent.stands_for_now()
         if now is not None:
             self._stands_for = tuple(now)
@@ -1642,6 +1676,9 @@ class Session:
     async def _bind(self, slot: _Slot, body: _Body) -> None:
         """Give *slot* the devices of *body*, through its ``rebind``; its section and its output
         are set again from what it is now. Raises when it cannot."""
+        if not _rebinds(slot.capability):
+            await self._rebuild(slot, body)
+            return
         capability = slot.capability
         await capability.rebind(self._context(body.embodiment))
         slot.bound = (body.name, body.entry)
@@ -1655,6 +1692,128 @@ class Session:
             setup.set_output_command(capability.output)
             self._output = capability.output
         self._effects.update(capability.effects)
+
+    async def _rebuild(self, slot: _Slot, body: _Body) -> None:
+        """Build *slot*'s capability again from its definition over *body*, the fallback of a class
+        without ``rebind`` (specs/embodiment-switch.md, "Without `rebind`: built again"): taken off
+        when it is on, built under the same name, put on again. Raises when it cannot; it is then
+        left off, the caller suspending it."""
+        definition = slot.definition
+        if definition is None:
+            raise RuntimeError(_CANNOT_CHANGE.removeprefix("cannot change body: "))
+        if slot.activated:
+            was_on = True
+            await self._deactivate(slot, fall_back=False)
+        else:
+            was_on = False
+            await self._stop_producer(slot)
+        capability = definition.type.from_definition(
+            definition.name, definition.settings, self._context(body.embodiment)
+        )
+        slot.capability = capability
+        slot.bound = (body.name, body.entry)
+        for entry in capability.entries:
+            if entry.display_fn is not None:
+                self._labels[entry.key] = entry.display_fn
+        if was_on:
+            try:
+                await self._activate(slot)
+            except _Refused as refused:
+                raise RuntimeError(refused.sentence) from refused
+
+    async def _rebuild_agent(
+        self, old: ExternalAgent, context: ExternalAgentContext
+    ) -> None:
+        """Build the external agent again over the new body in *context*, the fallback of a class
+        without ``change_embodiment`` (specs/embodiment-switch.md, "With an external agent"): its
+        own capabilities taken off and it stopped; built over the same ``Wica``; the persona and
+        every capability that is on wired into it; its own capabilities replaced and put on; started
+        when the session was. A failure is one ``Agent:`` line, the old agent kept, stopped."""
+        definition = self._agent_definition
+        assert definition is not None
+        own = [
+            slot
+            for capability in old.capabilities()
+            if (slot := self._slot(f"agent.{capability.name}")) is not None
+        ]
+        for slot in own:
+            await self._deactivate(slot, fall_back=False)
+        if self._started:
+            try:
+                await asyncio.wait_for(old.stop(), _SHUTDOWN_TIMEOUT_S)
+            except Exception:
+                logger.exception("stopping the agent failed")
+        try:
+            agent = definition.type.from_definition(definition.settings, context)
+        except Exception as exc:
+            logger.exception("building the agent again failed")
+            self.missing.append(f"Agent: could not change body: {exc}")
+            return
+        self.external_agent = agent
+        self._stands_for = definition.type.stands_for(definition.settings)
+        self._set_persona()
+        for slot in self._slots:
+            if slot.activated:
+                self._rewire(slot, agent)
+        if self._output is not None:
+            self._rewire_output(agent)
+        for capability in agent.capabilities():
+            slot = self._slot(f"agent.{capability.name}")
+            if slot is None:
+                continue
+            slot.capability = capability
+            for entry in capability.entries:
+                if entry.display_fn is not None:
+                    self._labels[entry.key] = entry.display_fn
+            try:
+                await self._activate(slot)
+            except _Refused as refused:
+                self.missing.append(refused.line)
+        if self._started:
+            try:
+                await agent.start()
+            except Exception as exc:
+                logger.exception("starting the agent again failed")
+                self.missing.append(f"Agent: could not change body: {exc}")
+                return
+        now = agent.stands_for_now()
+        if now is not None:
+            self._stands_for = tuple(now)
+
+    def _rewire(self, slot: _Slot, setup: AgentSetup) -> None:
+        """Wire the activated *slot* into a new agent: its Commands, guards and section; its
+        entries are the World's and stay. One the agent refuses is taken off, with its line."""
+        capability = slot.capability
+        try:
+            for command in capability.commands:
+                setup.register_command(command)
+            for index, guard in enumerate(capability.guards):
+                setup.add_response_guard(guard, name=f"{slot.name}:{index}")
+            if slot.section:
+                setup.add_prompt_section(slot.name, capability.instructions)
+        except ValueError as exc:
+            self.missing.append(f"{capability.name}: {exc}")
+            slot.activated = False
+            slot.deliver = None
+            assert self.wica is not None
+            self._unwire(slot, setup, self.wica.world)
+
+    def _rewire_output(self, setup: AgentSetup) -> None:
+        """Give a new agent the output Command, and a fallback's section with it."""
+        holder = self._slot(self._output_holder or "")
+        try:
+            setup.set_output_command(self._output)
+            fallback = holder.capability.fallback if holder is not None else None
+            if (
+                self._output_is_fallback
+                and fallback is not None
+                and fallback.instructions.strip()
+            ):
+                setup.add_prompt_section(
+                    f"{self._output_holder}.fallback", fallback.instructions
+                )
+        except ValueError as exc:
+            self.missing.append(f"Agent: {exc}")
 
     async def _ends(self, source: _Body | None, target: _Body) -> None:
         """The bodies' own ends, side by side: the old body's ``on_deactivation`` then its exit,
@@ -1851,6 +2010,16 @@ class _Built:
     suspended: str | None = None
     definition: CapabilityDefinition | None = None
     bound: tuple[str, int] | None = None
+
+
+def _rebinds(capability: Capability) -> bool:
+    """Whether *capability*'s class implements ``rebind``, rather than being built again."""
+    return type(capability).rebind is not Capability.rebind
+
+
+def _changes_embodiment(agent: ExternalAgent) -> bool:
+    """Whether *agent*'s class implements ``change_embodiment``, rather than being built again."""
+    return type(agent).change_embodiment is not ExternalAgent.change_embodiment
 
 
 async def _bounded(
