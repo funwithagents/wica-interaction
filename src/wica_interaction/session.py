@@ -76,6 +76,8 @@ _COMMAND_KEY = "agent:command:"
 
 # The bound on each of a body's hooks, and on the exit of a body a switch deactivated.
 _HOOK_TIMEOUT_S = 10.0
+# A body's start: a robot's bridge starting its feeds and setting the robot's state.
+_START_TIMEOUT_S = 30.0
 _EXIT_TIMEOUT_S = 30.0
 # How often a switch looks again at the Commands it waits for.
 _WAIT_POLL_S = 0.05
@@ -202,6 +204,8 @@ class _Body:
     # were closed since.
     entry: int = 0
     entered: bool = False
+    # Whether it was started (`Embodiment.start`): what it runs while it is the agent's body.
+    started: bool = False
     # Whether what is its own was built, and its definition from the file (None: built in code).
     built: bool = False
     definition: BodyDefinition | None = None
@@ -536,10 +540,10 @@ class Session:
         )
 
     def enter(self, embodiment: Embodiment) -> bool:
-        """Enter *embodiment* on the loop, and make it the activated body: the one held under a
-        name by ``add_embodiment``, else one held now under its ``display_name``. Any exception is
-        one ``<display_name>: …`` line and no body; after a successful enter, the body's own
-        ``missing`` lines are appended."""
+        """Enter *embodiment* on the loop, then start it, and make it the activated body: the one
+        held under a name by ``add_embodiment``, else one held now under its ``display_name``. Any
+        exception is one ``<display_name>: …`` line and no body, a body that failed to start exited
+        again; after a successful enter, the body's own ``missing`` lines are appended."""
         body = next(
             (b for b in self._bodies.values() if b.embodiment is embodiment), None
         )
@@ -556,6 +560,16 @@ class Session:
             return False
         body.entry += 1
         body.entered = True
+        try:
+            # The starting body is the agent's from the first step: it runs at once
+            # (specs/session.md, "enter").
+            asyncio.run_coroutine_threadsafe(embodiment.start(), self.loop).result()
+        except Exception as exc:  # noqa: BLE001 - a body that cannot start is no body
+            self.missing.append(f"{embodiment.display_name}: {exc}")
+            body.error = str(exc)
+            asyncio.run_coroutine_threadsafe(self._exit_body(body), self.loop).result()
+            return False
+        body.started = True
         body.state = "activated"
         self.embodiment = embodiment
         self.embodiment_name = body.name
@@ -1498,16 +1512,24 @@ class Session:
             async with self._locked():
                 plan = self._plan(name, force=force, switching=False)
                 if plan.ok:
-                    running = await self._wait_for(plan.commands, wait_s, force=force)
-                    if running:
-                        refusal = Outcome(
-                            False,
-                            f"cannot switch to {name} now: still running: "
-                            + ", ".join(running),
-                        )
+                    # Started before the wait, so that what begins during a slow start is still
+                    # waited for (specs/embodiment-switch.md, "Applying it", step 1).
+                    why = await self._start_body(target)
+                    if why is not None:
+                        refusal = Outcome(False, f"could not start {name}: {why}")
                     else:
-                        # Waiting let what ran end: the plan is taken again over what is held.
-                        plan = self._plan(name, force=force, switching=False)
+                        running = await self._wait_for(
+                            plan.commands, wait_s, force=force
+                        )
+                        if running:
+                            refusal = Outcome(
+                                False,
+                                f"cannot switch to {name} now: still running: "
+                                + ", ".join(running),
+                            )
+                        else:
+                            # Waiting let what ran end: the plan is taken again over what is held.
+                            plan = self._plan(name, force=force, switching=False)
                 if refusal is None and not plan.ok:
                     refusal = Outcome(
                         False, f"cannot switch to {name}: " + "; ".join(plan.problems)
@@ -1518,6 +1540,8 @@ class Session:
             if refusal is not None:
                 if not ready_before and target.state == "ready":
                     await self._exit_body(target)
+                else:
+                    await self._stop_body(target)
                 return refusal
             await self._ends(source, target)
         finally:
@@ -1582,7 +1606,7 @@ class Session:
 
     async def _apply(self, plan: EmbodimentSwitchPlan) -> list[str]:
         """The old body deactivated, then the new one activated, back to back
-        (specs/embodiment-switch.md, "Applying it", steps 2 and 3). Returns a line per capability
+        (specs/embodiment-switch.md, "Applying it", steps 3 and 4). Returns a line per capability
         that could not be turned on. Never raises for one capability."""
         source = self._bodies.get(plan.source or "")
         target = self._bodies[plan.target]
@@ -1829,8 +1853,9 @@ class Session:
             self.missing.append(f"Agent: {exc}")
 
     async def _ends(self, source: _Body | None, target: _Body) -> None:
-        """The bodies' own ends, side by side: the old body's ``on_deactivation`` then its exit,
-        the new body's ``on_activation`` (specs/embodiment-switch.md, "Applying it", step 4)."""
+        """The bodies' own ends, side by side: the old body's ``on_deactivation``, its stop and its
+        exit, the new body's ``on_activation`` (specs/embodiment-switch.md, "Applying it", step
+        5)."""
 
         async def old() -> None:
             if source is None:
@@ -1842,12 +1867,37 @@ class Session:
             old(), _bounded(target.embodiment.on_activation(), "on_activation")
         )
 
+    async def _start_body(self, body: _Body) -> str | None:
+        """Start *body*, entered, unless it runs already; bounded. ``None`` once it runs, else
+        why it did not start."""
+        if body.started:
+            return None
+        try:
+            await asyncio.wait_for(body.embodiment.start(), _START_TIMEOUT_S)
+        except TimeoutError:
+            await self._stop_body(body, force=True)
+            return f"it did not start within {_START_TIMEOUT_S:g} s"
+        except Exception as exc:
+            logger.exception("starting %r failed", body.name)
+            return str(exc) or type(exc).__name__
+        body.started = True
+        return None
+
+    async def _stop_body(self, body: _Body, *, force: bool = False) -> None:
+        """Stop *body* when it was started (or, with *force*, a start that was cut short); bounded,
+        a failure logged."""
+        if not (body.started or force):
+            return
+        body.started = False
+        await _bounded(body.embodiment.stop(), "stop", timeout=_EXIT_TIMEOUT_S)
+
     async def _exit_body(self, body: _Body) -> None:
-        """Exit *body*, which nothing on the agent reads any more; bounded."""
+        """Stop *body*, then exit it, which nothing on the agent reads any more; bounded."""
         if body.lock is None:
             body.lock = asyncio.Lock()
         async with body.lock:
             body.state = "defined"
+            await self._stop_body(body)
             if not body.entered:
                 return
             body.entered = False
@@ -1963,10 +2013,14 @@ class Session:
             if producer is not None and slot.producing:
                 slot.producing = False
                 self._run_bounded(producer.stop(), step=f"{slot.name}.stop")
-        # Every body entered exits, the activated one last, after its `on_deactivation`.
+        # Every body entered exits, the activated one last, after its `on_deactivation` and its
+        # stop.
         activated = self._bodies.get(self.embodiment_name or "")
         for body in self._bodies.values():
             if body.entered and body is not activated:
+                if body.started:
+                    body.started = False
+                    self._run_bounded(body.embodiment.stop(), step=f"{body.name}.stop")
                 body.entered = False
                 self._run_bounded(body.embodiment.exit(), step=f"{body.name}.exit")
         if self.embodiment is not None:
@@ -1974,6 +2028,10 @@ class Session:
                 self._run_bounded(
                     self.embodiment.on_deactivation(), step="embodiment.on_deactivation"
                 )
+            if activated is None or activated.started:
+                if activated is not None:
+                    activated.started = False
+                self._run_bounded(self.embodiment.stop(), step="embodiment.stop")
             if activated is not None:
                 activated.entered = False
             self._run_bounded(self.embodiment.exit(), step="embodiment.exit")

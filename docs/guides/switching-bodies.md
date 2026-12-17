@@ -19,11 +19,11 @@ uv run wica-interaction --config examples/configs/computer-and-reachy.local.json
 | Body | State |
 |---|---|
 | **in use** | the agent's body: what it hears through, speaks through and acts with |
-| **ready** | started (a robot connected, its devices open), but not the agent's body. A switch to it is quick |
+| **ready** | connected (a robot reached, its devices open) and doing nothing: not moving, not listening, not the agent's body. A switch to it is quick |
 | **not started** | defined in the file; started when you switch to it |
 | **not available** | it cannot be started in this run: its extra is not installed |
 
-When you switch, the new body is started first, while the agent still has the old one, with its voice. A robot that cannot be reached costs nothing: the agent says why and keeps its body. If the switch is then refused (something the old body does cannot be interrupted, or is still running after ten seconds), the body it started is stopped again: a robot is not left awake for nothing. Once the new body is ready, the switch waits for what the old body is doing to end (a sentence being said, an emotion playing), up to ten seconds, then happens at once: the old body's own abilities go, the new body's come, and the agent's next step sees the new body whole. The old body is stopped afterwards.
+When you switch, the new body is connected first, while the agent still has the old one, with its voice. A robot that cannot be reached costs nothing: the agent says why and keeps its body. Then the new body is started: a robot's microphone and camera stream, its behaviours begin, and its bridge sets its state (a Nao or a Pepper woken and standing, when its config says so). A body that fails to start refuses the switch. If the switch is refused (something the old body does cannot be interrupted, or is still running after ten seconds), the body it connected is stopped and let go again: a robot is not left running for nothing. Once the new body runs, the switch waits for what the old body is doing to end (a sentence being said, an emotion playing), up to ten seconds, then happens at once: the old body's own abilities go, the new body's come, and the agent's next step sees the new body whole. The old body is stopped and let go afterwards.
 
 What each capability does:
 
@@ -45,7 +45,7 @@ With `self_setup` on and several bodies, the agent has one more Command, `switch
 
 - **The computer**: nothing.
 - **A Reachy Mini** plays a short welcoming emotion, when its library has one. It goes to sleep when it is stopped.
-- **A Nao or a Pepper** goes to rest when it stops being the agent's body. Nothing wakes it when it becomes the agent's body: waking a robot makes it stand, and the app never does it on its own; the agent wakes it when it needs to move.
+- **A Nao or a Pepper**: nothing of the app's own. Its state is its bridge's config, the `state` block: what it sets when the robot becomes the agent's body (woken, standing, breathing, how the head follows) and, by default, the state found then put back when it stops being it ([../reference/configuration.md](../reference/configuration.md#naoqi-the-nao-and-the-pepper)). Left out, the robot is left as found, and the agent wakes it when it needs to move.
 
 ## Things to know
 

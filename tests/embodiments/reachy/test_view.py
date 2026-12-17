@@ -24,7 +24,7 @@ from reachy_mini_bridge import (
 from reachy_mini_bridge.config import ReachyMiniConfig
 
 from tests.embodiments.reachy.fakes import ScriptedFaces, seeing_config
-from wica_interaction.embodiment import EmbodimentView
+from wica_interaction.embodiment import Embodiment, EmbodimentView
 from wica_interaction.embodiments.reachy.config import ReachyConfig
 from wica_interaction.embodiments.reachy.embodiment import ReachyEmbodiment
 from wica_interaction.embodiments.reachy.view import (
@@ -36,6 +36,12 @@ from wica_interaction.embodiments.reachy.view import (
 )
 
 GREEN = np.array(FACE_MARKER_RGB, dtype=np.uint8)
+
+
+async def _up(embodiment: Embodiment) -> None:
+    """Entered, then started: the body as the session runs it when it is the agent's."""
+    await embodiment.enter()
+    await embodiment.start()
 
 
 def _green(image: np.ndarray) -> np.ndarray:
@@ -214,7 +220,7 @@ def test_the_robot_shows_its_camera_and_its_people_once_it_came_up() -> None:
             )
         )
         assert seeing.view() == EmbodimentView()
-        await seeing.enter()
+        await _up(seeing)
         try:
             assert await _until(lambda: seeing.view().frame is not None)
             assert seeing.view().status.startswith(
@@ -230,7 +236,7 @@ def test_the_robot_shows_its_camera_and_its_people_once_it_came_up() -> None:
                 capabilities=(),
             )
         )
-        await blind.enter()
+        await _up(blind)
         try:
             assert await _until(lambda: blind.view().frame is not None)
             assert blind.view().status == ""
