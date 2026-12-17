@@ -1,6 +1,6 @@
 # Embodiment switch
 
-**Status:** In progress
+**Status:** Done
 
 Implements [specs/embodiment-switch.md](../specs/embodiment-switch.md): several bodies in one file, a body defined, ready or activated, a switch planned, checked and applied at once on the session's loop (the old body deactivated, then the new one activated), the capabilities that read a device rebound to the new body's, a capability activated or suspended, the switch waiting for the Commands it would disturb, the persona as a character and a body's part, the body's `on_activation` and `on_deactivation` hooks, `switch_embodiment` in `self_setup`, the page's controls, the check's report per body, and an external agent that changes body or refuses, the realtime one rebinding its microphone and settling its reply mode again. It leaves out what the spec lists under "Later": a body kept ready, standalone devices, a fallback body, devices at runtime, a switch written back.
 
