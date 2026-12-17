@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WICA Interaction: what a capability packages</title>
+<link rel="stylesheet" href="diagram.css">
+<script src="diagram.js"></script>
+<style>
+  body { width: 1400px; padding: 30px 36px 34px; }
+  .grid {
+    display: grid; width: 1180px;
+    grid-template-columns: 210px 120px 330px 170px 350px;
+    grid-template-rows: auto repeat(7, 62px);
+    row-gap: 12px;
+  }
+  .panel.caps { grid-column: 3; grid-row: 1 / 9; margin: -16px; z-index: 0; }
+  .grid > :not(.panel) { z-index: 1; }
+  .head { grid-column: 3; grid-row: 1; padding-bottom: 6px; }
+  .to { background: var(--person-bg); border-color: var(--person-edge); color: var(--ink); }
+  .chip b { font-size: 15.5px; }
+</style>
+</head>
+<body>
+<div class="grid center">
+  <div class="panel caps"></div>
+  <div class="head caps">
+    <div class="kind">One capability</div>
+    <div class="title">Seven parts, all optional</div>
+    <div class="what">Added to the session together, and undone together if one is refused.</div>
+  </div>
+
+  <div class="chip device" style="grid-row:2;grid-column:1"><div class="tag">Device, or the embodiment</div><b>what it reads</b></div>
+  <div class="arrow r" style="grid-row:2;grid-column:2"><div class="label">read by</div><div class="line"></div><div></div></div>
+  <div class="chip cap" style="grid-row:2;grid-column:3"><b>a producer</b><span>runs while the agent runs</span></div>
+  <div class="arrow r" style="grid-row:2;grid-column:4"><div class="label">writes its entries in</div><div class="line"></div><div></div></div>
+  <div class="chip entry" style="grid-row:2 / 4;grid-column:5"><div class="tag">The agent</div><b>the World</b><span>what the model reads at every step; an entry that changes can wake it</span></div>
+
+  <div class="chip cap" style="grid-row:3;grid-column:3"><b>World entries</b><span>what the agent perceives</span></div>
+  <div class="arrow r" style="grid-row:3;grid-column:4"><div class="label">registered in</div><div class="line"></div><div></div></div>
+
+  <div class="chip cap" style="grid-row:4;grid-column:3"><b>Commands</b><span>what the agent can do</span></div>
+  <div class="arrow r" style="grid-row:4;grid-column:4"><div class="label">registered as</div><div class="line"></div><div></div></div>
+  <div class="chip command" style="grid-row:4;grid-column:5"><div class="tag">The agent</div><b>its Commands</b></div>
+
+  <div class="chip cap" style="grid-row:5;grid-column:3"><b>an output Command</b><span>when the capability is the voice</span></div>
+  <div class="arrow r" style="grid-row:5;grid-column:4"><div class="label">set as</div><div class="line"></div><div></div></div>
+  <div class="chip command" style="grid-row:5;grid-column:5"><div class="tag">The agent</div><b>its voice: <span class="mono" style="font-size:1em;opacity:1">say</span></b></div>
+
+  <div class="chip cap" style="grid-row:6;grid-column:3"><b>instructions</b><span>how to use all of the above</span></div>
+  <div class="arrow r" style="grid-row:6;grid-column:4"><div class="label">added as</div><div class="line"></div><div></div></div>
+  <div class="chip model" style="grid-row:6;grid-column:5"><div class="tag">The agent</div><b>a section of its prompt</b></div>
+
+  <div class="chip cap" style="grid-row:7;grid-column:3"><b>response guards</b><span>what a reply must not contain</span></div>
+  <div class="arrow r" style="grid-row:7;grid-column:4"><div class="label">added to</div><div class="line"></div><div></div></div>
+  <div class="chip model" style="grid-row:7;grid-column:5"><div class="tag">The agent</div><b>the checks on each response</b></div>
+
+  <div class="chip cap" style="grid-row:8;grid-column:3"><b>effects</b><span>when a Command's effect starts</span></div>
+  <div class="arrow r" style="grid-row:8;grid-column:4"><div class="label">declared to</div><div class="line"></div><div></div></div>
+  <div class="chip to" style="grid-row:8;grid-column:5"><div class="tag">The page</div><b>the latency view</b></div>
+</div>
+</body>
+</html>

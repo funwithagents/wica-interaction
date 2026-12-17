@@ -1,19 +1,20 @@
 # Using WICA Interaction as a library
 
-WICA Interaction is an app, and also a library: another program can take its bodies and its capabilities, put them around a WICA agent, and show its own page. This page is for whoever writes such a program. The design, with every guarantee, is in [specs/session.md](../../specs/session.md) and [specs/device.md](../../specs/device.md).
+WICA Interaction is an app, and also a library: another program can take its session, the embodiments and the capabilities it ships or your own, put them around a WICA agent, and show its own page. This page is for whoever writes such a program. [../architecture.md](../architecture.md) shows how the pieces fit, in diagrams. The design, with every guarantee, is in [specs/session.md](../../specs/session.md) and [specs/device.md](../../specs/device.md).
 
 ## The pieces
 
 | Piece | What it is | Import |
 |---|---|---|
 | `Session` | The assembly: a body, the capabilities added to it and the agent, on one loop it owns | `wica_interaction` |
-| `Embodiment` | A body: its devices by slot (`microphone`, `camera`, `speaker`…), and the capabilities only it can provide. `ComputerEmbodiment` and `ReachyEmbodiment` are two; `Embodiment("my rig")` is an empty one | `wica_interaction`; `wica_interaction.embodiments.computer`, `wica_interaction.embodiments.reachy` |
+| `Embodiment` | A body: its devices by slot (`microphone`, `camera`, `speaker`…), and the capabilities only it can provide. `ComputerEmbodiment`, `ReachyEmbodiment` and `NaoqiEmbodiment` are three; `Embodiment("my rig")` is an empty one | `wica_interaction`; `wica_interaction.embodiments.computer`, `wica_interaction.embodiments.reachy`, `wica_interaction.embodiments.naoqi` |
 | `Device` | One piece of hardware, of a kind: `MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`, or a kind of your own | `wica_interaction` |
 | `Capability` | One package of what the agent needs for one thing: World entries, Commands, the instructions that teach them, a producer that feeds the entries. Use it directly for a simple one, or subclass it | `wica_interaction` |
 | `HearingCapability` | Speech in: the recognizer over a microphone device, `speech_input`, the dictation Commands; its `bridge` and `mic` (the mute) for your page | `wica_interaction.capabilities.hearing` |
 | `HandSignsCapability` | The hand signs a camera device sees, one entry per hand; its `gesture` for your page | `wica_interaction.capabilities.hand_signs` |
 | `SpeechCapability` | A voice: a TTS engine playing through a speaker device, as the `say` output | `wica_interaction.capabilities.speech` |
 | `PageCapability` | Typed text as `typed_input` (`submit`), and a text-only `say` when nothing else has a voice | `wica_interaction.capabilities.page` |
+| `ExternalAgent` | An agent that is not WICA's own, in its place for the run. `RealtimeAgent` is one: a session on a realtime speech server | `wica_interaction.external_agent`; `wica_interaction.agents.realtime` |
 | `Registry` | What is installed, by name: it turns a config's `type` into its class | `wica_interaction` |
 | `WicaInteractionConfig` | A WICA Interaction config, loaded and checked | `wica_interaction` |
 
@@ -93,65 +94,17 @@ session.start()
 - **What can fail.** A body that cannot be entered, a device that fails to open, an agent whose key is unset, a capability whose Command name is already taken: each is one line in `session.missing`, and the rest comes up. Show those lines on your page.
 - **Hand signs.** Call `HandSignsCapability.prepare()` before entering a robot: it imports the hand models' libraries on the main thread, where they load cleanly. `Session.from_config` does it for you.
 
-## Your own capability
+## Your own elements
 
-Subclass `Capability`: build your parts in the constructor, keep them as attributes, and pass your entries, Commands and instructions to `super().__init__`. Build it once the session holds what it needs, such as `session.wica.world` or a Command of the robot's emotions. Name it `…Capability`.
+Each has its page, with a complete example:
 
-- **An entry the model does not need.** Declare it with `include_in_prompt=False`: it is a World entry your parts read and write, and it never reaches the prompt.
-- **In a config file.** Set `type_name`, say which slots it needs (`needs = {"camera": CameraDevice}`), and implement the classmethods `parse` (check the settings) and `from_definition` (build from them, taking each device with `context.device(slot, kind)`, ending in your constructor); `prepare` too if something must happen on the main thread before the body is entered. A config can then name your type, once the registry knows it (below).
+| To write | Read |
+|---|---|
+| a capability: something the agent perceives or does | [extending/capability.md](extending/capability.md) |
+| an embodiment, and its devices | [extending/embodiment.md](extending/embodiment.md) |
+| an agent that is not WICA's own | [extending/agent.md](extending/agent.md) |
 
-## A capability for one body
-
-Some capabilities are written for one robot: they use what its own library offers, without you changing the robot's code. Say so on the class with `embodiment`, set to the body's type name, and add the capability to the body itself:
-
-```python
-class GreeterCapability(Capability):
-    embodiment = "reachy"  # written for a Reachy Mini
-
-    # reads the robot through its bridge
-    def __init__(self, bridge: ReachyMiniBridge) -> None: ...
-
-
-session.enter(body)
-body.add_capability(GreeterCapability(body.bridge))
-for capability in body.capabilities():  # the robot's own, then yours
-    session.add(capability, section=f"reachy.{capability.name}")
-```
-
-- **The body holds it.** `body.add_capability` is the call the robot uses for its own capabilities, and `body.capabilities()` lists them all, yours after its own. What a body holds goes with it.
-- **The wrong body refuses it.** A body of another type raises a `ValueError`, and so does a name the body already holds. A capability with no `embodiment` can be added to any body.
-- **The robot's bridge is `body.bridge`**, readable before the body is entered. What the bridge only takes before it starts, such as a face detector of your own, is given to it then: `await body.bridge.set_face_detector(factory)` before `session.enter(body)`.
-- **In a config file**, set `type_name` too and write the config path, as above. Take the body with `context.embodiment_of(ReachyEmbodiment)` in `from_definition`, and do what must happen before it connects in the classmethod `before_enter(settings, embodiment)`. A file that activates your capability with another body is refused when it loads. The session adds it to the body for you, and names its prompt section after the body.
-
-## Your own hardware
-
-**A device of an existing kind.** Subclass the kind and add it to a body before the body is entered:
-
-```python
-class DepthCameraDevice(CameraDevice):
-    def feed(self, *, fps: float) -> CameraFeed: ...
-
-
-body = config.embodiment()  # the body the config describes, not entered yet
-body.remove_device("camera")  # replacing is removing, then adding
-body.add_device("camera", DepthCameraDevice())
-session = Session.from_config(config, embodiment=body)
-```
-
-**A kind of your own.** A kind is a class: subclass `Device`, name it `…Device`, and give it the methods your capability calls. Nothing is registered: the device and the capability import the same class.
-
-```python
-class LidarDevice(Device):
-    def scan(self) -> list[float]: ...
-
-
-body.add_device("lidar", MyLidarDevice())  # a subclass of LidarDevice
-session.add(MappingCapability(body.device("lidar", LidarDevice)))
-```
-
-**A body of your own.** Subclass `Embodiment`: fill its slots in the constructor (no I/O there), write `connect` and `disconnect` (your SDK started and stopped; a raise from `connect` means "no body"), and add what only your body can give the agent with `self.add_capability(…)` in `connect` (`capabilities()` then lists it). `Embodiment("my rig")`, with devices added, is enough when the body has nothing of its own to connect. For a config to name it, set `type_name`, list the devices it has in `fills` (a config activates the ones to fill), and implement `parse` and `from_config`.
-
-A device belongs to its body: it is opened when the body is entered and closed when it is left.
+WICA Interaction runs any capability, embodiment, device or agent that an installed package declares. The ones in this repository are built the same way as yours would be: they are the reference ones, and examples to copy.
 
 ## The registry: your types in a config
 
@@ -164,16 +117,20 @@ acme_mapping = "acme_robot.mapping:MappingCapability"
 
 [project.entry-points."wica_interaction.embodiments"]
 acme_arm = "acme_robot.arm:ArmEmbodiment"
+
+[project.entry-points."wica_interaction.agents"]
+acme_voice = "acme_robot.voice:VoiceAgent"
 ```
 
 Installing your package is then all it takes for a config to say `"type": "acme_mapping"`.
 
-- **Start your type names with your package's** (`acme_mapping`): the short names (`hearing`, `speech`, `computer`) are WICA Interaction's own.
+- **Start your type names with your package's** (`acme_mapping`): the short names (`hearing`, `speech`, `computer`, `realtime`) are WICA Interaction's own.
 - **A class no package declares** (one written in your app's own code) is added from code, and the loader given that registry:
 
   ```python
   registry = Registry.installed()
-  registry.add_capability(MyGameCapability)  # under its type_name
+  # under its type_name; add_embodiment and add_agent likewise
+  registry.add_capability(MyGameCapability)
   config = WicaInteractionConfig.from_json_file("my.json", registry=registry)
   ```
 
@@ -181,4 +138,4 @@ Installing your package is then all it takes for a config to say `"type": "acme_
 
 ## Changing what the agent has while it runs
 
-`add` works on a running session too: a capability added after `start()` is in the agent's next step. Taking one away, changing a body's devices once it is entered, and moving the agent to another body are not offered yet.
+`add` works on a running session too: a capability added after `start()` is in the agent's next step. Taking one away, changing a body's devices once it is entered, changing agent, and moving the agent to another body are not offered yet. The realtime agent takes no new Command once it has started.

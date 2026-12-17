@@ -53,7 +53,7 @@ One file, `.github/workflows/ci.yml`. It triggers on `pull_request`, on `push` t
 |---|---|---|
 | `check` | `ubuntu-24.04` | `APT_BUILD` on a uv cache miss, `uv sync --locked`, then `ruff check .`, `ruff format --check .`, `pyright` |
 | `fast-tier` | `ubuntu-24.04`, `macos-15`, `windows-2025` | on Linux `APT_RUNTIME` (and `APT_BUILD` on a uv cache miss), `uv sync --locked`, then `pytest` |
-| `e2e-computer` | `ubuntu-24.04` | `uv sync --locked`, the virtual cable, then `pytest tests-e2e/test_computer.py tests-e2e/test_realtime.py` |
+| `e2e-computer` | `ubuntu-24.04` | `uv sync --locked`, the virtual cable, then `pytest tests-e2e/test_computer.py tests-e2e/test_realtime.py tests-e2e/test_front_door.py` |
 | `e2e-reachy` | `ubuntu-24.04` | `uv sync --locked`, the virtual cable, upstream's webrtc plugin, then `pytest tests-e2e/test_reachy.py` against the headless sim |
 | `e2e-naoqi` | `ubuntu-24.04`, once per NAOqi version (`2.1`, `2.5`, `2.8`) | `uv sync --locked --no-group sim-reachy --group sim-naoqi`, the sim's images from the cache or built, then `pytest tests-e2e/test_naoqi.py` against the headless naoqi-sim |
 

@@ -13,6 +13,7 @@ tests:
   - tests-e2e/test_computer.py
   - tests-e2e/test_reachy.py
   - tests-e2e/test_naoqi.py
+  - tests-e2e/test_front_door.py
 ---
 
 # End-to-end tier
@@ -239,6 +240,7 @@ tests-e2e/
   test_computer.py  # the focused scenarios and the computer's TestConversation
   test_reachy.py    # the focused scenarios, the people scenarios and the robot's TestConversation
   test_naoqi.py     # the Nao's focused scenarios, on a naoqi-sim
+  test_front_door.py  # the front-door example with the tier's model
 ```
 
 - **One directory, one run.** `tests-e2e/conftest.py` loads the bridge's plugin (`reachy_mini_bridge.testing.fixtures`) for the whole tier. The computer's tests request none of its fixtures, so they never start a sim. `uv run pytest tests-e2e` runs both embodiments, and either file can be run on its own. The files sit flat in `tests-e2e/`, which is not a package, so they import `support` and `person` as the type checker resolves them: from their own directory.
@@ -253,6 +255,16 @@ tests-e2e/
 ### The realtime agent
 
 The realtime agent's end-to-end tests ([realtime-agent.md](realtime-agent.md), "Testing") use the tier's devices with **no key**: by default each starts the fake realtime server the package ships, so they prove the wiring with no model. `tests-e2e/test_realtime.py` holds the computer's two (text replies, the four points; on, one); `test_reachy.py` and `test_naoqi.py` hold the robots' (the Nao's on NAOqi 2.8 only). With `WICA_E2E_REALTIME_URL` set, the computer's run against that server instead. They are observed through WICA's tester like the others, given the agent's Commands and its voice's name, since the `Wica` holds no agent of its own (`conftest.realtime_config`, `run_realtime`): its expectations wait on the replies and the Commands, and the framework's checks run over each step. Their configs turn `mute_while_speaking` on: the fake server hears by loudness, and the room returns the app's voice.
+
+### The front-door example
+
+`tests-e2e/test_front_door.py` runs the example of an embodiment and a capability of one's own (`examples/front_door/embodiment.py`) with the tier's model. The fast tier runs the example on a scripted agent, which proves its wiring; this test proves that the example's instructions are enough for a model to keep the door.
+
+- **It needs the model's key only** (`WICA_ANTHROPIC_API_KEY`), and skips without it. The example's body has no microphone, speaker or camera: its bell is pressed, the person's lines are typed, and the agent's replies are collected as text.
+- **The session is the one the example's `main` assembles**: the door's embodiment, the front-door capability it brings over its bell, the page.
+- **One scenario**: the bell rings, the person says yes, then asks to close. The door's state is asserted, never the model's words: the agent said something and the door is still closed once the agent has settled; it is open after the yes; it is closed after the request; `open_door` and `close_door` were each issued once.
+- **The framework's checks** `no_failed_reactions` and `no_colliding_cancel` run over the whole timeline. `no_noop_on_input` does not: nothing here is spoken.
+- **The computer's CI job runs it** ([ci.md](ci.md)): that job already holds the key.
 
 ### Skips and failures
 

@@ -1,0 +1,126 @@
+/* Shared look of the diagrams. Rendered to PNG by render.sh, light and dark. */
+:root {
+  --bg: #ffffff;
+  --ink: #1f2328;
+  --muted: #59636e;
+  --line: #8c959f;
+  --body-bg: #fff8e6;
+  --body-edge: #d4a72c;
+  --body-ink: #7d4e00;
+  --device-bg: #ddf4ff;
+  --device-edge: #54aeff;
+  --device-ink: #0a3069;
+  --cap-bg: #dafbe1;
+  --cap-edge: #4ac26b;
+  --cap-ink: #0f4f22;
+  --cap-panel: #f1fcf3;
+  --agent-bg: #fbefff;
+  --agent-edge: #c297ff;
+  --agent-ink: #512a97;
+  --agent-fill: #8250df;
+  --agent-fill-ink: #ffffff;
+  --person-bg: #f6f8fa;
+  --person-edge: #afb8c1;
+}
+html.dark {
+  --bg: #0d1117;
+  --ink: #e6edf3;
+  --muted: #9198a1;
+  --line: #6e7681;
+  --body-bg: #272115;
+  --body-edge: #9e6a03;
+  --body-ink: #e3b341;
+  --device-bg: #0c2d6b;
+  --device-edge: #1f6feb;
+  --device-ink: #cae8ff;
+  --cap-bg: #0f3d1e;
+  --cap-edge: #2ea043;
+  --cap-ink: #aff5b4;
+  --cap-panel: #0f1f15;
+  --agent-bg: #1e1633;
+  --agent-edge: #8957e5;
+  --agent-ink: #e2c5ff;
+  --agent-fill: #8957e5;
+  --agent-fill-ink: #ffffff;
+  --person-bg: #161b22;
+  --person-edge: #484f58;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); }
+body {
+  font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+}
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
+
+.panel { border: 1.5px solid; border-radius: 16px; }
+.panel.body { background: var(--body-bg); border-color: var(--body-edge); }
+.panel.caps { background: var(--cap-panel); border-color: var(--cap-edge); }
+.panel.agent { background: var(--agent-bg); border-color: var(--agent-edge); }
+.panel.person { background: var(--person-bg); border-color: var(--person-edge); }
+
+.kind { font-size: 11.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
+.title { font-size: 21px; font-weight: 700; margin-top: 2px; }
+.what { font-size: 13.5px; color: var(--muted); margin-top: 4px; }
+.body .kind, .body .title { color: var(--body-ink); }
+.caps .kind, .caps .title { color: var(--cap-ink); }
+.agent .kind, .agent .title { color: var(--agent-ink); }
+
+.chip {
+  border: 1.5px solid; border-radius: 10px; padding: 9px 12px;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.chip b { font-size: 16px; font-weight: 650; }
+.chip span { font-size: 12.5px; opacity: 0.85; margin-top: 2px; }
+.chip.device { background: var(--device-bg); border-color: var(--device-edge); color: var(--device-ink); }
+.chip.cap { background: var(--cap-bg); border-color: var(--cap-edge); color: var(--cap-ink); }
+.chip.entry { background: var(--bg); border-color: var(--agent-edge); color: var(--agent-ink); }
+.chip.command { background: var(--agent-fill); border-color: var(--agent-fill); color: var(--agent-fill-ink); }
+.chip.hardware { background: transparent; border-style: dashed; border-color: var(--body-edge); color: var(--body-ink); }
+.chip.model { background: var(--bg); border-color: var(--agent-edge); color: var(--agent-ink); border-width: 2px; }
+.chip.plain { background: var(--person-bg); border-color: var(--person-edge); color: var(--ink); }
+
+.tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.8; }
+
+/* An arrow: a label over a line with a head at one end or both. */
+.arrow { display: grid; grid-template-rows: 1fr 2px 1fr; align-items: end; min-width: 30px; }
+.arrow .label { font-size: 12.5px; color: var(--muted); text-align: center; padding: 0 10px 5px; }
+.arrow .line { height: 2px; background: var(--line); position: relative; margin: 0 5px; }
+.arrow.r .line::after, .arrow.both .line::after {
+  content: ""; position: absolute; right: -3px; top: -4px;
+  border-left: 9px solid var(--line); border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+}
+.arrow.l .line::before, .arrow.both .line::before {
+  content: ""; position: absolute; left: -3px; top: -4px;
+  border-right: 9px solid var(--line); border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+}
+.arrow.dashed .line { background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 11px); }
+
+/* Pages that are one centred block. */
+.center { margin: 0 auto; }
+.note { font-size: 13px; color: var(--muted); }
+.chip code, .chip .mono { font-weight: 650; }
+
+/* Sequence diagrams (sequence.js). */
+.seq-head { display: grid; column-gap: 14px; }
+.seq-head .chip { align-items: center; text-align: center; min-height: 52px; padding: 6px 8px; }
+.seq-head .chip b { font-size: 14.5px; }
+.seq-lanes { position: relative; padding: 14px 0 10px; }
+.seq-life { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--person-edge); }
+.seq-row { position: relative; height: 50px; }
+.seq-arrow { position: absolute; top: 0; height: 50px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.seq-arrow .line { margin: 0 4px; }
+.seq-arrow .label { white-space: nowrap; padding: 0 0 5px; display: flex; justify-content: center; }
+.seq-arrow .label span { background: var(--bg); padding: 1px 8px; border-radius: 6px; color: var(--ink); font-size: 13.5px; }
+.seq-arrow .label i {
+  font-style: normal; font-weight: 700; font-size: 11px; color: var(--bg); background: var(--muted);
+  border-radius: 999px; padding: 1px 6px; margin-right: 7px; position: relative; top: -1px;
+}
+.seq-note {
+  position: absolute; top: 9px; transform: translateX(-50%); white-space: nowrap;
+  background: var(--person-bg); border: 1.5px dashed var(--person-edge); border-radius: 8px;
+  padding: 6px 12px; font-size: 13px; color: var(--muted);
+}
