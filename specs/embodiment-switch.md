@@ -39,7 +39,7 @@ tests:
 
 # Embodiment switch
 
-**Status:** Stable
+**Status:** Implemented
 
 ## Purpose
 

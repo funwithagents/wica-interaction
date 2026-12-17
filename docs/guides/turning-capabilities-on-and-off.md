@@ -47,4 +47,5 @@ Two definitions of one type can wait in the same file, a local and a hosted reco
 - A capability that could not be built (a key you have since set) is not rebuilt while the app runs: restart it.
 - A device of the body cannot be turned on or off while the app runs.
 - A change is not written back to the file: the next start is the file's `activated` again.
-- Moving the agent to another body.
+
+Switching the agent to another body while it runs is its own page: [switching-bodies.md](switching-bodies.md).
