@@ -2,7 +2,7 @@
 
 The agent in a Nao or a Pepper, the humanoid robots that run Aldebaran's NAOqi: it speaks in the robot's own voice, listens through its microphone, sees through its top camera, wakes its motors, stands, sits (a Nao only) and plays what the robot has installed, and is told about the people in front of it and a touch on its head, all through [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge). It runs as `wica-interaction --config <file>`, with a config whose body is a `naoqi` definition. The design, with its rationale, is in [specs/naoqi-embodiment.md](../../../specs/naoqi-embodiment.md).
 
-> **Status.** Run on naoqi-sim, on macOS (Apple silicon) and in CI on Linux: a Nao on NAOqi 2.1 and 2.8, a Pepper on NAOqi 2.5. **Not yet run on a physical robot**: the bridge itself is verified on a Nao v5 (NAOqi 2.1.4.13) and a Pepper 1.8a (NAOqi 2.5.10.7), this app on top of it is not. If you try, an issue saying what happened is the most useful thing you can send.
+> **Status.** Run on a physical Nao and a physical Pepper, from macOS (Apple silicon). Run on naoqi-sim too, on macOS and in CI on Linux: a Nao on NAOqi 2.1 and 2.8, a Pepper on NAOqi 2.5. The bridge under it is verified on a Nao v5 (NAOqi 2.1.4.13) and a Pepper 1.8a (NAOqi 2.5.10.7). On another model or NAOqi version, an issue saying what happened is the most useful thing you can send.
 
 ## What it is
 
