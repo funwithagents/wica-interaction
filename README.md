@@ -227,7 +227,7 @@ The reference elements, all usable as they are.
 ## Project status
 
 > [!WARNING]
-> **Under development: the config and the code change**, without a deprecation period. Run on macOS (Apple silicon): the computer, the Reachy Mini in its simulator and a Reachy Mini Lite over USB, a Nao and a Pepper in their simulator (no physical NAOqi robot yet). Linux runs in CI; Windows is untested ([docs/reference/install.md](docs/reference/install.md#platforms)).
+> **Under development: the config and the code change**, without a deprecation period. Run on macOS (Apple silicon): the computer, the Reachy Mini in its simulator and a Reachy Mini Lite over USB, a Nao and a Pepper in their simulator and on the robots. Linux runs in CI; Windows is untested ([docs/reference/install.md](docs/reference/install.md#platforms)).
 
 > [!TIP]
 > **Feedback is welcome: open an issue.** Bug reports, questions, and reports from a platform, a robot or a model the author does not test on go to [the issue tracker](https://github.com/funwithagents/wica-interaction/issues). The project is developed by one person and is not taking pull requests yet ([CONTRIBUTING.md](CONTRIBUTING.md)).
