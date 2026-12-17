@@ -22,7 +22,7 @@ from wica_interaction.session import Session
 FOLDER = Path(__file__).parents[2] / "examples" / "front_door"
 
 
-def _example(name: str = "front_door") -> Any:
+def _example(name: str = "capability") -> Any:
     """One file of the example, loaded as it is when run: its folder first on the path."""
     sys.path.insert(0, str(FOLDER))
     try:
@@ -35,7 +35,7 @@ def _example(name: str = "front_door") -> Any:
         return module
     finally:
         sys.path.remove(str(FOLDER))
-        sys.modules.pop("front_door", None)
+        sys.modules.pop("capability", None)
 
 
 def _wait_until(predicate: Any, timeout: float = 2.0) -> bool:
@@ -131,11 +131,11 @@ def test_a_ring_wakes_the_agent_and_a_yes_opens_the_door(
     )
 
 
-def test_the_door_embodiment_carries_the_capability_over_its_bell_and_speaks_on_its_screen(
+def test_the_door_embodiment_brings_the_capability_over_its_own_bell(
     session: Session, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The example's own body: its bell device wakes the agent through the same capability, and the
-    reply comes out on its screen device, the body's own voice."""
+    """The example's own body: it brings the front-door capability itself, its bell device wakes
+    the agent, and the replies are printed as the example prints them."""
     example = _example("embodiment")
     body = example.DoorEmbodiment()
     assert session.enter(body)
@@ -149,25 +149,25 @@ def test_the_door_embodiment_carries_the_capability_over_its_bell_and_speaks_on_
         ),
         persona=example.PERSONA,
     )
-    assert [capability.name for capability in body.capabilities()] == ["screen"]
+    assert [capability.name for capability in body.capabilities()] == ["front_door"]
     for capability in body.capabilities():
         assert session.add(capability)
-    bell = body.device("bell", example.ButtonDevice)
-    assert session.add(example.FrontDoorCapability(wait_for_ring=bell.wait))
-    page = PageCapability(has_output=True)
+    page = PageCapability(has_output=False)
     assert session.add(page)
+    _wica(session).on_agent_command.subscribe(example.show)
     session.start()
     world = _wica(session).world
     assert _wait_until(lambda: world.get("door_state") == "closed")
 
-    bell.press()
+    body.device("bell", example.BellDevice).press()
 
     assert _wait_until(
-        lambda: "[screen] Someone is at the door." in capsys.readouterr().out
+        lambda: "agent: Someone is at the door." in capsys.readouterr().out
     )
 
     page.submit("yes, open")
 
     assert _wait_until(lambda: world.get("door_state") == "open")
-    assert _wait_until(lambda: "[screen] It is open." in capsys.readouterr().out)
+    assert _wait_until(lambda: "agent: It is open." in capsys.readouterr().out)
     assert session.missing == []
+    body.device("bell", example.BellDevice).press()  # releases the watching thread

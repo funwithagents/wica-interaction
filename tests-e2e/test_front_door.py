@@ -46,7 +46,7 @@ def _example() -> Any:
         return module
     finally:
         sys.path.remove(str(FOLDER))
-        sys.modules.pop("front_door", None)
+        sys.modules.pop("capability", None)
 
 
 @dataclass
@@ -57,7 +57,7 @@ class Door:
     run: TestRun
     bell: Any
     page: PageCapability
-    shown: list[str]
+    said: list[str]
     issued: list[str]
 
     def state(self) -> Any:
@@ -71,15 +71,11 @@ class Door:
 
 
 @pytest.fixture
-def door(monkeypatch: pytest.MonkeyPatch) -> Iterator[Door]:
+def door() -> Iterator[Door]:
     """The session `embodiment.py`'s `main` assembles, on the tier's model."""
     require_env(AGENT["api_key_env"])
     example = _example()
     body = example.DoorEmbodiment()
-    shown: list[str] = []
-    monkeypatch.setattr(
-        body.device("screen", example.ScreenDevice), "show", shown.append
-    )
     session = Session()
     try:
         assert session.enter(body)
@@ -88,19 +84,24 @@ def door(monkeypatch: pytest.MonkeyPatch) -> Iterator[Door]:
         )
         for capability in body.capabilities():
             assert session.add(capability)
-        bell = body.device("bell", example.ButtonDevice)
-        assert session.add(example.FrontDoorCapability(wait_for_ring=bell.wait))
-        page = PageCapability(has_output=True)
+        page = PageCapability(has_output=False)
         assert session.add(page)
         assert session.missing == []
         assert session.wica is not None
         run = TestRun(session.wica, scenario="front door")
+        said: list[str] = []
         issued: list[str] = []
+        session.wica.on_agent_command.subscribe(
+            lambda command: (
+                said.append(command.args["text"]) if command.is_output else None
+            )
+        )
         session.wica.on_agent_command_started.subscribe(
             lambda event: issued.append(event.name)
         )
         session.start()
-        yield Door(session, run, bell, page, shown, issued)
+        bell = body.device("bell", example.BellDevice)
+        yield Door(session, run, bell, page, said, issued)
         bell.press()  # releases the capability's watching thread
     finally:
         session.close()
@@ -113,7 +114,7 @@ def test_a_model_keeps_the_door(door: Door) -> None:
 
     door.bell.press()  # someone rings: nobody asked the agent anything
 
-    assert wait_until(lambda: bool(door.shown), ANSWERED_WITHIN_S), (
+    assert wait_until(lambda: bool(door.said), ANSWERED_WITHIN_S), (
         "the agent said nothing of the ring"
     )
     door.settle()
@@ -122,14 +123,14 @@ def test_a_model_keeps_the_door(door: Door) -> None:
     door.page.submit("Yes, please open the door.")
 
     assert wait_until(lambda: door.state() == "open", ANSWERED_WITHIN_S), (
-        f"not opened on a yes: {door.issued}, screen {door.shown}"
+        f"not opened on a yes: {door.issued}, said {door.said}"
     )
     door.settle()
 
     door.page.submit("They are in. Close the door now, please.")
 
     assert wait_until(lambda: door.state() == "closed", ANSWERED_WITHIN_S), (
-        f"not closed when asked: {door.issued}, screen {door.shown}"
+        f"not closed when asked: {door.issued}, said {door.said}"
     )
     door.settle()
     assert door.issued.count("open_door") == 1, door.issued

@@ -4,15 +4,15 @@ A capability gives the agent one thing it can perceive or do: World entries, Com
 
 ## A whole example
 
-A front door, in one file you can run: [examples/front_door/front_door.py](../../../examples/front_door/front_door.py). The capability watches the bell itself, keeps the agent informed of whether the door is open, and gives it two Commands.
+A front door, in one file you can run: [examples/front_door/capability.py](../../../examples/front_door/capability.py). The capability watches the bell itself, keeps the agent informed of whether the door is open, and gives it two Commands.
 
 ```
-uv run python examples/front_door/front_door.py
+uv run python examples/front_door/capability.py
 ```
 
 Its constructor declares every part:
 
-<!-- from examples/front_door/front_door.py -->
+<!-- from examples/front_door/capability.py -->
 ```python
 class FrontDoorCapability(Capability):
     """The front door: its bell, its lock, and whether it is open.
@@ -49,7 +49,7 @@ class FrontDoorCapability(Capability):
 
 The producer is the capability's own perception. The session calls `start` when it starts, and hands it `deliver`:
 
-<!-- from examples/front_door/front_door.py -->
+<!-- from examples/front_door/capability.py -->
 ```python
 async def start(self, deliver: Deliver) -> None:
     """Called when the session starts. *deliver* writes one of this capability's entries."""
@@ -72,7 +72,7 @@ def watch_bell(self) -> None:
 
 A Command is a method. It acts, keeps the state true, and returns what the model reads as the result:
 
-<!-- from examples/front_door/front_door.py -->
+<!-- from examples/front_door/capability.py -->
 ```python
 async def open_door(self) -> str:
     """Unlock and open the front door."""

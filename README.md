@@ -76,14 +76,14 @@ Everything shipped here is written against the same four base classes you would 
 A capability is more than a tool the model calls. It runs its own perception, keeps the agent informed of a state, and wakes it when something happens.
 
 ```
-uv run python examples/front_door/front_door.py
+uv run python examples/front_door/capability.py
 ```
 
 Press Enter to ring. The agent speaks first: someone is at the door, should it open? Answer aloud. It opens only on a yes, and knows the door is open when you later ask it to close it.
 
 What the agent perceives is two World entries, a state and an event. They are declared next to its Commands and its instructions:
 
-<!-- from examples/front_door/front_door.py -->
+<!-- from examples/front_door/capability.py -->
 ```python
 super().__init__(
     "front_door",
@@ -112,7 +112,7 @@ super().__init__(
 
 The capability watches the bell itself, and its Commands keep the state true:
 
-<!-- from examples/front_door/front_door.py -->
+<!-- from examples/front_door/capability.py -->
 ```python
 def watch_bell(self) -> None:
     while True:
@@ -133,7 +133,7 @@ async def open_door(self) -> str:
 
 Adding it to a session is one line, next to everything the config file brings:
 
-<!-- from examples/front_door/front_door.py -->
+<!-- from examples/front_door/capability.py -->
 ```python
 session = Session.from_config(config)  # the embodiment and what the file activates
 session.add(FrontDoorCapability())
@@ -145,37 +145,44 @@ More: [a capability of your own](docs/guides/extending/capability.md), over a de
 
 ### An embodiment
 
-An embodiment holds devices, connects the hardware, and brings the capabilities only it can provide. The same example has the door as a body: a bell and a small screen.
+An embodiment holds devices, connects the hardware, and brings the capabilities that come with it. The same example has the door as a body: its bell is a device, and it brings the front-door capability itself.
 
 ```
 uv run python examples/front_door/embodiment.py
 ```
 
-It all happens in the terminal: Enter rings the bell, a typed line is what you say, and the agent's replies show on the door's screen.
+It all happens in the terminal: Enter rings the bell, a typed line is what you say, and the agent's replies are printed.
 
 <!-- from examples/front_door/embodiment.py -->
 ```python
 class DoorEmbodiment(Embodiment):
-    """The front door: a bell and a screen, and the screen as the agent's voice."""
+    """The front door: its bell, and the capability that gives the door to the agent."""
 
     def __init__(self) -> None:
         super().__init__("front door")
         # Fill the slots: a name of your choice, and a device. No I/O here.
-        self.add_device("bell", ButtonDevice())
-        self.add_device("screen", ScreenDevice())
+        self.add_device("bell", BellDevice())
 
     async def connect(self) -> None:
-        # Start your hardware here: a raise means "no body". Then add what only this body can
-        # give the agent.
-        self.add_capability(ScreenCapability(self.device("screen", ScreenDevice)))
+        # Start your hardware here: a raise means "no body". Then add what this body gives the
+        # agent: the capability takes the device, not the body.
+        bell = self.device("bell", BellDevice)
+        self.add_capability(FrontDoorCapability(wait_for_ring=bell.wait))
+
+    async def disconnect(self) -> None:
+        """Stop your hardware here."""
 ```
 
-The front-door capability then runs in it unchanged, because it takes a device and not a body:
+The capability is the same class as above, unchanged: here it is given the door's bell instead of the keyboard. Whoever runs this body gets the door with it:
 
 <!-- from examples/front_door/embodiment.py -->
 ```python
-bell = body.device("bell", ButtonDevice)
-session.add(FrontDoorCapability(wait_for_ring=bell.wait))
+body = DoorEmbodiment()
+session = Session()
+session.enter(body)  # connects the body and opens its devices
+session.init_agent(config.wica, persona=PERSONA)
+for capability in body.capabilities():  # what the body brings: the front door
+    session.add(capability)
 ```
 
 More: [an embodiment of your own](docs/guides/extending/embodiment.md), its devices and its own capabilities.

@@ -4,7 +4,7 @@ The agent knows whether the door is open (a state), is woken when someone rings 
 open and close the door (two Commands). The capability watches the bell itself: that is its
 producer. Here the keyboard stands in for the bell's driver.
 
-    uv run python examples/front_door/front_door.py [config.json]
+    uv run python examples/front_door/capability.py [config.json]
 
 Press Enter to ring. The agent tells you, and asks whether to open.
 """

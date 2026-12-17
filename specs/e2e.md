@@ -260,9 +260,9 @@ The realtime agent's end-to-end tests ([realtime-agent.md](realtime-agent.md), "
 
 `tests-e2e/test_front_door.py` runs the example of an embodiment and a capability of one's own (`examples/front_door/embodiment.py`) with the tier's model. The fast tier runs the example on a scripted agent, which proves its wiring; this test proves that the example's instructions are enough for a model to keep the door.
 
-- **It needs the model's key only** (`WICA_ANTHROPIC_API_KEY`), and skips without it. The example's body has no microphone, speaker or camera: its bell is pressed, the person's lines are typed, and its screen's text is collected.
-- **The session is the one the example's `main` assembles**: the door's embodiment, its screen capability, the front-door capability over its bell, the page.
-- **One scenario**: the bell rings, the person says yes, then asks to close. The door's state is asserted, never the model's words: the screen showed something and the door is still closed once the agent has settled; it is open after the yes; it is closed after the request; `open_door` and `close_door` were each issued once.
+- **It needs the model's key only** (`WICA_ANTHROPIC_API_KEY`), and skips without it. The example's body has no microphone, speaker or camera: its bell is pressed, the person's lines are typed, and the agent's replies are collected as text.
+- **The session is the one the example's `main` assembles**: the door's embodiment, the front-door capability it brings over its bell, the page.
+- **One scenario**: the bell rings, the person says yes, then asks to close. The door's state is asserted, never the model's words: the agent said something and the door is still closed once the agent has settled; it is open after the yes; it is closed after the request; `open_door` and `close_door` were each issued once.
 - **The framework's checks** `no_failed_reactions` and `no_colliding_cancel` run over the whole timeline. `no_noop_on_input` does not: nothing here is spoken.
 - **The computer's CI job runs it** ([ci.md](ci.md)): that job already holds the key.
 
