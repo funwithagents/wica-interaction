@@ -59,7 +59,7 @@ class DoorEmbodiment(Embodiment):
 body = DoorEmbodiment()
 session = Session()
 session.enter(body)  # connects the body and opens its devices
-session.init_agent(config.wica, persona=PERSONA)
+session.init_agent(config.wica, persona=persona)
 for capability in body.capabilities():  # what the body brings: the front door
     session.add(capability)
 ```

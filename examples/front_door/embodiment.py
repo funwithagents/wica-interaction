@@ -6,7 +6,8 @@ The door has one device, of a kind of its own: the bell. It brings the front-doo
     uv run python examples/front_door/embodiment.py [config.json]
 
 Everything happens in the terminal: Enter alone rings the bell, a typed line is what you say to
-the agent, and its replies are printed. The config file is read for its agent only.
+the agent, and its replies are printed. The config file (config.json) is read for its agent and
+its persona only: the body is built here.
 """
 
 from __future__ import annotations
@@ -20,8 +21,6 @@ from wica import CommandIssued
 
 from wica_interaction import Device, Embodiment, Session, WicaInteractionConfig
 from wica_interaction.capabilities.page import PageCapability
-
-PERSONA = "You keep the front door of a house, and talk with the person inside."
 
 
 class BellDevice(Device):
@@ -64,10 +63,11 @@ def show(command: CommandIssued) -> None:
 
 def main(config_path: Path) -> None:
     config = WicaInteractionConfig.from_json_file(str(config_path))
+    persona = Path(config.persona_file).read_text() if config.persona_file else ""
     body = DoorEmbodiment()
     session = Session()
     session.enter(body)  # connects the body and opens its devices
-    session.init_agent(config.wica, persona=PERSONA)
+    session.init_agent(config.wica, persona=persona)
     for capability in body.capabilities():  # what the body brings: the front door
         session.add(capability)
     # The terminal as the page: typed lines in, the agent's replies as text.

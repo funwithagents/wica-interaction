@@ -80,7 +80,8 @@ def door() -> Iterator[Door]:
     try:
         assert session.enter(body)
         assert session.init_agent(
-            WicaConfig.from_dict({"agent": AGENT}), persona=example.PERSONA
+            WicaConfig.from_dict({"agent": AGENT}),
+            persona=(FOLDER / "persona.md").read_text(),
         )
         for capability in body.capabilities():
             assert session.add(capability)

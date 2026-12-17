@@ -147,7 +147,7 @@ def test_the_door_embodiment_brings_the_capability_over_its_own_bell(
                 {"text": "<say>It is open.</say>"},
             ]
         ),
-        persona=example.PERSONA,
+        persona=(FOLDER / "persona.md").read_text(),
     )
     assert [capability.name for capability in body.capabilities()] == ["front_door"]
     for capability in body.capabilities():
@@ -171,3 +171,18 @@ def test_the_door_embodiment_brings_the_capability_over_its_own_bell(
     assert _wait_until(lambda: "agent: It is open." in capsys.readouterr().out)
     assert session.missing == []
     body.device("bell", example.BellDevice).press()  # releases the watching thread
+
+
+def test_the_example_s_own_config_is_one_the_app_accepts() -> None:
+    """`config.json`: the computer with its microphone and speakers, hearing and a voice, and the
+    example's persona, found next to it."""
+    from wica_interaction.config import WicaInteractionConfig
+
+    config = WicaInteractionConfig.from_json_file(str(FOLDER / "config.json"))
+
+    assert config.persona_file == str(FOLDER / "persona.md")
+    assert sorted(config.embodiment().devices) == ["microphone", "speaker"]
+    assert [definition.name for definition in config.capabilities] == [
+        "speech",
+        "hearing",
+    ]

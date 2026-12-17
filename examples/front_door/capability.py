@@ -23,7 +23,8 @@ from wica import Content, TextPart
 from wica_interaction import Capability, InputEntry, Session, WicaInteractionConfig
 from wica_interaction.capability import Deliver
 
-DEFAULT_CONFIG = Path(__file__).parent.parent / "configs" / "computer.json"
+# The example's own config: the computer with its microphone and speakers, and the agent.
+DEFAULT_CONFIG = Path(__file__).parent / "config.json"
 
 INSTRUCTIONS = """## The front door
 

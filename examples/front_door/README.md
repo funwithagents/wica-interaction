@@ -7,7 +7,7 @@ Two files, each runnable, with every part a capability and an embodiment can hav
 | [capability.py](capability.py) | A capability: a state the agent always knows, an event that wakes it, two Commands, instructions, and a producer that watches the bell | `uv run python examples/front_door/capability.py` |
 | [embodiment.py](embodiment.py) | An embodiment: one device of a kind of its own (the bell), and the capability above, which it brings itself, built over that bell | `uv run python examples/front_door/embodiment.py` |
 
-Both use the agent of [../configs/computer.json](../configs/computer.json), with the key that file needs ([../configs/README.md](../configs/README.md)). Pass another config file as the first argument.
+Both read the example's own [config.json](config.json): the agent (it needs `WICA_HF_TOKEN`, as [the templates](../configs/README.md) do), the persona in [persona.md](persona.md), and the computer with its microphone and speakers, which `capability.py` runs on. Pass another config file as the first argument.
 
 ## The capability
 
