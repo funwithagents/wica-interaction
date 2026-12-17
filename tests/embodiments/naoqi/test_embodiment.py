@@ -52,6 +52,12 @@ from wica_interaction.embodiments.naoqi.people import PeopleCapability
 from wica_interaction.embodiments.naoqi.touch import TouchCapability
 
 
+async def _up(embodiment: Embodiment) -> None:
+    """Entered, then started: the body as the session runs it when it is the agent's."""
+    await embodiment.enter()
+    await embodiment.start()
+
+
 def run(coro: Any) -> Any:
     return asyncio.run(coro)
 
@@ -66,7 +72,7 @@ async def _entered(
     )
     bridge = NaoqiBridge(cfg.bridge)
     embodiment = NaoqiEmbodiment(cfg, bridge=bridge)
-    await embodiment.enter()
+    await _up(embodiment)
     return embodiment, bridge, instant(bridge.robot)
 
 
@@ -100,7 +106,7 @@ def _mic(embodiment: NaoqiEmbodiment) -> RobotMicSource:
 # --- connect() and what the body provides --------------------------------------------------------
 
 
-def test_construction_does_no_io_and_enter_brings_the_body_up() -> None:
+def test_construction_does_no_io_enter_connects_and_start_runs_the_body() -> None:
     async def scenario() -> None:
         cfg = naoqi_config()
         bridge = NaoqiBridge(cfg.bridge)
@@ -112,6 +118,10 @@ def test_construction_does_no_io_and_enter_brings_the_body_up() -> None:
 
         await embodiment.enter()
         try:
+            # Ready: connected, its own built, nothing running.
+            assert bridge.connected and not bridge.running
+            assert embodiment.display_name == "Nao"
+            await embodiment.start()
             assert bridge.running
             assert embodiment.missing == []
             # `people` not listed: the robot sees no people, so no people and no tracking.
@@ -134,7 +144,7 @@ def test_construction_does_no_io_and_enter_brings_the_body_up() -> None:
             assert isinstance(_capability(embodiment, "touch"), TouchCapability)
         finally:
             await embodiment.exit()
-        assert not bridge.running
+        assert not bridge.running and not bridge.connected
 
     run(scenario())
 
@@ -173,7 +183,7 @@ def test_the_bridge_is_readable_before_the_body_is_entered() -> None:
     assert embodiment.bridge is bridge  # built once
 
     async def scenario() -> None:
-        await embodiment.enter()
+        await _up(embodiment)
         try:
             assert bridge.running
         finally:
@@ -189,7 +199,7 @@ def test_entered_again_the_body_keeps_the_capabilities_it_built() -> None:
         await embodiment.exit()
         assert embodiment.capabilities() == held  # held across an exit
 
-        await embodiment.enter()
+        await _up(embodiment)
         try:
             assert bridge.running and bridge.people.value.active
             assert embodiment.capabilities() == held
@@ -218,7 +228,7 @@ def test_on_a_pepper_the_body_is_a_pepper_without_sit_down() -> None:
     async def scenario() -> None:
         with a_pepper():
             embodiment = NaoqiEmbodiment(naoqi_config())
-            await embodiment.enter()
+            await _up(embodiment)
             try:
                 assert embodiment.display_name == "Pepper"
                 control = _capability(embodiment, "robot_control")
@@ -304,7 +314,7 @@ def test_a_robot_that_cannot_be_reached_raises_with_the_offline_hint() -> None:
     class Unreachable(NaoqiBridge):
         backend = "real"  # type: ignore[assignment]
 
-        async def start(self) -> None:
+        async def connect(self) -> None:
             raise ConnectionError("no robot at 10.0.0.9")
 
     embodiment = NaoqiEmbodiment(naoqi_config(), bridge=Unreachable(bridge_config()))
@@ -682,17 +692,22 @@ def test_while_an_exclusive_app_plays_say_answers_why_and_the_mic_is_silent() ->
 # --- The hooks (specs/embodiment-switch.md, "The hooks") ----------------------------------------
 
 
-def test_activated_it_does_not_wake_and_deactivated_it_rests() -> None:
-    """Waking a robot makes it stand: the app never does it on its own. Left, it rests."""
+def test_the_app_neither_wakes_nor_rests_it_and_stop_keeps_the_connection() -> None:
+    """The robot's state is the bridge's config's: started, activated, deactivated and stopped,
+    the app sent neither a wake nor a rest; stopped, the bridge is still connected."""
 
     async def scenario() -> list[str]:
-        embodiment, _bridge, robot = await _entered()
+        embodiment, bridge, robot = await _entered()
         try:
             await embodiment.on_activation()
-            assert "wake_up" not in [name for name, _ in robot.commands]
             await embodiment.on_deactivation()
+            await embodiment.stop()
+            assert bridge.connected and not bridge.running
+            await embodiment.start()
+            assert bridge.running
             return [name for name, _ in robot.commands]
         finally:
             await embodiment.exit()
 
-    assert "rest" in run(scenario())
+    sent = run(scenario())
+    assert "wake_up" not in sent and "rest" not in sent

@@ -203,6 +203,16 @@ class Embodiment:
     async def disconnect(self) -> None:
         """The body's own way out."""
 
+    async def start(self) -> None:
+        """Run what the body runs while it is the agent's body: a robot's behaviours and feeds
+        (specs/embodiment.md, "A body that can be switched to"). An entered body is connected and
+        runs nothing until the session starts it. Nothing by default; a raise means the body
+        cannot be the agent's."""
+
+    async def stop(self) -> None:
+        """Stop what ``start`` began, the connection kept: run by the session before the body is
+        exited. Nothing by default."""
+
     async def on_activation(self) -> None:
         """This body was just activated: it is the agent's body now (specs/embodiment-switch.md,
         "The hooks"). Run on the loop, bounded, at a switch and once the session has started for

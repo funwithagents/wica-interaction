@@ -225,6 +225,63 @@ def test_a_prepare_that_fails_leaves_the_body_defined_and_can_be_tried_again(
     assert session.prepare_embodiment("robot").done
 
 
+def test_a_ready_body_is_not_started_and_the_switch_starts_it_before_anything_reads_it(
+    session: Session,
+) -> None:
+    setup = Setup(session)
+    running_at_rebind: list[bool] = []
+    rebind = setup.ears.rebind
+
+    async def watched(context: BuildContext) -> None:
+        running_at_rebind.append(setup.robot.running)
+        await rebind(context)
+
+    setup.ears.rebind = watched  # type: ignore[method-assign]
+    assert session.prepare_embodiment("robot").done
+    assert "start" not in setup.robot.hooks and not setup.robot.running
+
+    assert session.switch_embodiment("robot").done
+    assert running_at_rebind == [True]
+    assert setup.robot.hooks == ["start", "on_activation"]
+
+
+def test_a_body_that_fails_to_start_refuses_the_switch_and_is_released(
+    session: Session,
+) -> None:
+    robot = _robot()
+    robot.start_fault = "motors jammed"
+    setup = Setup(session, robot=robot)
+
+    outcome = session.switch_embodiment("robot")
+    assert not outcome.done
+    assert outcome.message == "could not start robot: motors jammed"
+    assert session.embodiment is setup.laptop
+    assert setup.ears.rebinds == [] and _held(session, "speech").activated
+    assert {b.name: b.state for b in session.bodies}["robot"] == "defined"
+    assert robot.hooks == ["start", "exit"]
+
+    # Fixed, the next switch goes through.
+    robot.start_fault = None
+    assert session.switch_embodiment("robot").done
+    assert session.embodiment is robot
+
+
+def test_a_start_that_hangs_refuses_the_switch_at_its_bound(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("wica_interaction.session._START_TIMEOUT_S", 0.2)
+    robot = _robot()
+    robot.start_hang = True
+    setup = Setup(session, robot=robot)
+
+    outcome = session.switch_embodiment("robot")
+    assert not outcome.done
+    assert outcome.message == "could not start robot: it did not start within 0.2 s"
+    assert session.embodiment is setup.laptop
+    # What the cut start brought up is stopped, then the body released.
+    assert robot.hooks == ["start", "stop", "exit"]
+
+
 # --- The plan ----------------------------------------------------------------------------------
 
 
@@ -339,8 +396,8 @@ def test_a_switch_puts_the_new_body_on_the_agent_and_takes_the_old_one_off(
     assert not _held(session, "speech").activated
     # The old body exited after its hook; the new one's hook ran.
     assert _wait_until(lambda: setup.laptop.exited)
-    assert setup.laptop.hooks[-2:] == ["on_deactivation", "exit"]
-    assert setup.robot.hooks[-1] == "on_activation"
+    assert setup.laptop.hooks[-3:] == ["on_deactivation", "stop", "exit"]
+    assert setup.robot.hooks[-2:] == ["start", "on_activation"]
     (event,) = switched
     assert (event.source, event.target, event.by) == ("laptop", "robot", "person")
     assert changes == []
@@ -773,6 +830,8 @@ def test_a_switch_waits_for_the_commands_it_would_disturb(session: Session) -> N
     assert outcome.message == "cannot switch to robot now: still running: listen_long"
     assert session.embodiment is setup.laptop
     assert {b.name: b.state for b in session.bodies}["robot"] == "defined"
+    # Started before the wait, then stopped and released by the refusal.
+    assert setup.robot.hooks == ["start", "stop", "exit"]
 
     # Applied once it has ended.
     done: list[Any] = []
@@ -841,11 +900,17 @@ def test_the_hooks_run_in_order_and_one_that_fails_does_not_undo_the_switch(
 ) -> None:
     setup = Setup(session)
     session.start()
-    assert setup.laptop.hooks == ["on_activation"]
+    assert setup.laptop.hooks == ["start", "on_activation"]
     setup.laptop.hook_fault = "the lamp is broken"
     assert session.switch_embodiment("robot").done
     assert _wait_until(lambda: "exit" in setup.laptop.hooks)
-    assert setup.laptop.hooks == ["on_activation", "on_deactivation", "exit"]
+    assert setup.laptop.hooks == [
+        "start",
+        "on_activation",
+        "on_deactivation",
+        "stop",
+        "exit",
+    ]
     assert session.embodiment is setup.robot
 
 
@@ -855,7 +920,7 @@ def test_close_exits_every_entered_body(session: Session) -> None:
     assert session.prepare_embodiment("robot").done
     session.close()
     assert setup.robot.exited and setup.laptop.exited
-    assert setup.laptop.hooks[-2:] == ["on_deactivation", "exit"]
+    assert setup.laptop.hooks[-3:] == ["on_deactivation", "stop", "exit"]
 
 
 def test_a_second_switch_asked_during_one_is_refused(session: Session) -> None:

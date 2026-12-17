@@ -401,7 +401,8 @@ class NaoqiEmbodiment(Embodiment):
         # What its config cannot serve is never built (specs/activation.md, "The body's catalogue").
         self.unavailable.update(config.unavailable)
         self._bridge: NaoqiBridge | None = bridge
-        self._running = False
+        # Connected: the robot reached and read (`connect()`); its session is the bridge's to run.
+        self._connected = False
         self._gate = SpeechGate(
             config.microphone.resume_after_s,
             enabled=not config.microphone.while_speaking,
@@ -411,8 +412,8 @@ class NaoqiEmbodiment(Embodiment):
         # the body's lifetime (specs/capability.md, "Capabilities bound to a body").
         self._built = False
         built: dict[str, Device] = {
-            "microphone": RobotMicrophoneDevice(self._connected, self._gate),
-            "camera": RobotCameraDevice(self._connected),
+            "microphone": RobotMicrophoneDevice(self._reachable, self._gate),
+            "camera": RobotCameraDevice(self._reachable),
         }
         # Only the devices the file activates fill their slot.
         for slot in config.devices:
@@ -433,41 +434,32 @@ class NaoqiEmbodiment(Embodiment):
             self._bridge = NaoqiBridge(self._config.bridge)
         return self._bridge
 
-    def _connected(self) -> NaoqiBridge | None:
-        """The bridge once it runs, for the devices: ``None`` before ``connect()``."""
-        return self._bridge if self._running else None
+    def _reachable(self) -> NaoqiBridge | None:
+        """The bridge once it is connected, for the devices: ``None`` before ``connect()``."""
+        return self._bridge if self._connected else None
 
     async def connect(self) -> None:
-        """Bring the robot up: the bridge's session (on ``sim``, the simulator first), the voice's
-        language, which robot it is, the catalog of what it can play, its capabilities. Any
-        exception from ``start()`` propagates: that is the "no embodiment" degrade the lifecycle
-        catches."""
+        """Get the robot ready, running nothing: the bridge connected (on ``sim``, the simulator
+        first), which robot it is, the catalog of what it can play, its capabilities. Any
+        exception from the bridge's ``connect()`` propagates: that is the "no embodiment" degrade
+        the lifecycle catches."""
         bridge = self.bridge
         try:
-            await bridge.start()
+            await bridge.connect()
         except Exception as exc:
             if bridge.backend == "fake":
                 raise
             raise RuntimeError(f"{exc} {_OFFLINE_HINT}") from exc
-        self._running = True
+        self._connected = True
         # Its whole catalogue its config can serve, activated or not (specs/activation.md, "The
         # body's catalogue").
         listed = self._servable()
-        language = self._config.voice.language
-        if "speech" in listed and language is not None:
-            try:
-                await bridge.set_tts_language(language)
-            except Exception as exc:  # noqa: BLE001 - the voice keeps the robot's own language
-                self.missing.append(f"TTS: language {language!r} unavailable: {exc}")
-        # Which robot this is, as it reported it at the session's start.
+        # Which robot this is, as it reported it when connected.
         self.display_name = _MODEL_NAMES.get(
             bridge.robot_info.model or "", _UNKNOWN_ROBOT
         )
         if self._built:
-            # Entered again: it holds its own already, over the same bridge. Perception set on at
-            # the first entry by hand (an injected bridge's) is set on again.
-            if self._people is not None and not bridge.config.perception.people.enabled:
-                await bridge.set_people_perception(True)
+            # Entered again: it holds its own already, over the same bridge.
             return
         if "people" in listed:
             await self._see_people(bridge)
@@ -479,12 +471,11 @@ class NaoqiEmbodiment(Embodiment):
 
     async def _see_people(self, bridge: NaoqiBridge) -> None:
         """With ``people`` activated: the people input built (the session starts it once the agent
-        runs). Perception is already on, since ``people`` switched it on in the bridge's config;
-        only an injected bridge built from another config needs it switched on here. A failure
-        costs the people (and so ``tracking``), never the rest of the robot."""
+        runs). Perception runs whenever the bridge does, since ``people`` switched it on in the
+        bridge's config; only an injected bridge built from another config needs it switched on, at
+        each start. A failure costs the people (and so ``tracking``), never the rest of the
+        robot."""
         try:
-            if not bridge.config.perception.people.enabled:
-                await bridge.set_people_perception(True)
             self._people = PeopleInput(bridge)
         except Exception as exc:  # noqa: BLE001 - the people degrade alone, never the robot
             self.missing.append(f"People: {exc}")
@@ -528,19 +519,39 @@ class NaoqiEmbodiment(Embodiment):
             built.append(TouchCapability(TouchInput(bridge)))
         return tuple(built)
 
-    async def disconnect(self) -> None:
-        """Stop the bridge's session: its streams, the robot connection, and the simulator when
-        the bridge started it (a no-op on a bridge that never started)."""
-        self._running = False
+    async def start(self) -> None:
+        """The robot is the agent's body: the bridge's session started — touch, the posture,
+        perception, the robot's state as the bridge's ``state`` block says, the streams — then the
+        voice's language. The app neither wakes nor rests it: that is the ``state`` block's
+        (specs/naoqi-embodiment.md, "The robot's state"). A raise from the bridge propagates."""
+        bridge = self.bridge
+        await bridge.start()
+        listed = self._servable()
+        language = self._config.voice.language
+        if "speech" in listed and language is not None:
+            try:
+                await bridge.set_tts_language(language)
+            except Exception as exc:  # noqa: BLE001 - the voice keeps the robot's own language
+                logger.warning("TTS: language %r unavailable: %s", language, exc)
+        if self._people is not None and not bridge.config.perception.people.enabled:
+            # Only an injected bridge built from another config gets here.
+            try:
+                await bridge.set_people_perception(True)
+            except Exception:
+                logger.exception("turning the robot's people perception on failed")
+
+    async def stop(self) -> None:
+        """The bridge's session stopped, the connection and the simulator kept: what plays is
+        stopped and the robot's state found at start put back, as the bridge's config says."""
         if self._bridge is not None:
             await self._bridge.stop()
 
-    async def on_deactivation(self) -> None:
-        """The agent's body is another one now: the robot goes to rest, a safe crouch with its
-        motors off (specs/embodiment-switch.md, "The hooks"). Nothing wakes it when it is
-        activated: waking a robot makes it stand, and the app never does it on its own."""
-        if self._running and self._bridge is not None:
-            await self._bridge.rest()
+    async def disconnect(self) -> None:
+        """Let go of the robot: the session stopped if it still runs, the robot connection, and
+        the simulator when the bridge started it (a no-op on a bridge that never connected)."""
+        self._connected = False
+        if self._bridge is not None:
+            await self._bridge.disconnect()
 
     async def say(self, text: OutputStream) -> str:
         """Your voice: spoken aloud to the person, in the robot's own voice."""

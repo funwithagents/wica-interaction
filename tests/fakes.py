@@ -563,6 +563,10 @@ class FakeEmbodiment(Embodiment):
         self.connects = 0
         self.hook_fault: str | None = None
         self.hook_hang = False
+        # What its start does besides recording: raise, or hang past its bound.
+        self.start_fault: str | None = None
+        self.start_hang = False
+        self.running = False
 
     @property
     def cameras(self) -> list[ScriptedCameraFeed]:
@@ -606,6 +610,20 @@ class FakeEmbodiment(Embodiment):
             await asyncio.sleep(3600)
         if self.hook_fault is not None:
             raise RuntimeError(self.hook_fault)
+
+    async def start(self) -> None:
+        self.hooks.append("start")
+        if self.start_hang:
+            await asyncio.sleep(3600)
+        if self.start_fault is not None:
+            raise RuntimeError(self.start_fault)
+        self.running = True
+
+    async def stop(self) -> None:
+        if self._log is not None:
+            self._log.append("embodiment.stop")
+        self.hooks.append("stop")
+        self.running = False
 
     async def on_activation(self) -> None:
         await self._hook("on_activation")

@@ -358,7 +358,7 @@ Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoq
 | `bridge.streams.cameras.top` | the robot's top camera: `enabled` must be `true` for the `camera` device to be activated; `resolution` and `fps` are yours (`qvga` unless the robot is wired) |
 | `bridge.perception.people.enabled` | whether the robot sees people: must be `true` for `people` to be activated ([../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md#the-people-in-front-of-the-robot)) |
 | `bridge.state.awareness` | how the head follows when the agent starts tracking: `engagement_mode` for "whoever draws your attention", `tracking_mode` for both. `enabled: true` starts it with the session, `false` stops it then, leaving it to the agent. Left out, the session leaves awareness as it finds it and tracking uses `Unengaged` and `Head` |
-| `bridge.state.restore_at_stop` | `false` in the templates: at the end of a session the robot stays as the session left it (awake, its posture). `true`, the bridge's default, puts back the state it found, which can take longer than the app allows a stop, leaving the robot's microphone taken for the next start |
+| `bridge.state.restore_at_stop` | `false` in the templates: when the robot stops being the agent's body, or the session ends, it stays as it was left (awake, its posture); the app itself never wakes or rests the robot. `true`, the bridge's default, puts back the state it found, which can take longer than the app allows a stop, leaving the robot's microphone taken for the next start |
 
 The other two are the body's own:
 

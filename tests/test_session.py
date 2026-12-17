@@ -255,6 +255,29 @@ def test_a_capability_added_to_a_running_session_reaches_the_next_step(
     assert "Arrived." in prompts[1]
 
 
+def test_the_starting_body_is_started_and_one_that_cannot_start_is_no_body() -> None:
+    session = Session()
+    try:
+        body = FakeEmbodiment()
+        assert session.enter(body)
+        assert body.running and body.hooks == ["start"]
+    finally:
+        session.close()
+    assert body.hooks == ["start", "stop", "exit"]
+
+    session = Session()
+    try:
+        broken = FakeEmbodiment(display_name="robot")
+        broken.start_fault = "motors jammed"
+        assert not session.enter(broken)
+        assert session.embodiment is None
+        assert session.missing == ["robot: motors jammed"]
+        # Connected, then let go again: not left connected with nothing using it.
+        assert broken.hooks == ["start", "exit"] and broken.exited
+    finally:
+        session.close()
+
+
 def test_close_stops_producers_in_reverse_before_the_body_exits() -> None:
     log: list[str] = []
     first = ScriptedInput(
@@ -273,7 +296,12 @@ def test_close_stops_producers_in_reverse_before_the_body_exits() -> None:
     session.close()
     session.close()  # a second call does nothing
 
-    assert log == ["input.stop", "input.stop", "embodiment.exit"]
+    assert log == [
+        "input.stop",
+        "input.stop",
+        "embodiment.stop",
+        "embodiment.exit",
+    ]
     assert (second.stopped, first.stopped) == (1, 1)
     assert _wait_until(lambda: not session.loop.is_running())
 

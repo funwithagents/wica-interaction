@@ -331,6 +331,9 @@ class ReachyEmbodiment(Embodiment):
         self.unavailable.update(config.unavailable)
         self._bridge: ReachyMiniBridge | None = bridge
         self._injected = bridge is not None
+        # Connected: the daemon, the robot and the media session up (`connect()`); running: the
+        # bridge's session started (`start()`), its feeds and its motion loop live.
+        self._connected = False
         self._running = False
         self._emotions: tuple[str, ...] | None = None
         self._people: PeopleInput | None = None
@@ -338,9 +341,9 @@ class ReachyEmbodiment(Embodiment):
         # the body's lifetime (specs/capability.md, "Capabilities bound to a body").
         self._built = False
         built: dict[str, Device] = {
-            "microphone": RobotMicrophoneDevice(self._connected),
-            "camera": RobotCameraDevice(self._connected),
-            "speaker": RobotSpeakerDevice(self._connected),
+            "microphone": RobotMicrophoneDevice(self._reachable),
+            "camera": RobotCameraDevice(self._reachable),
+            "speaker": RobotSpeakerDevice(self._reachable),
         }
         # Only the devices the file activates fill their slot.
         for slot in config.devices:
@@ -362,34 +365,29 @@ class ReachyEmbodiment(Embodiment):
             self._bridge = ReachyMiniBridge(self._config.reachy)
         return self._bridge
 
-    def _connected(self) -> ReachyMiniBridge | None:
-        """The bridge once it runs, for the devices: ``None`` before ``connect()``."""
-        return self._bridge if self._running else None
+    def _reachable(self) -> ReachyMiniBridge | None:
+        """The bridge once it is connected, for the devices: ``None`` before ``connect()``."""
+        return self._bridge if self._connected else None
 
     async def connect(self) -> None:
-        """Bring the robot up: the bridge's session (``start()`` — daemon, connection, media
-        session, camera feed, motion), the voice's health, the emotion names. Any exception from
-        ``start()`` propagates — that is the "no embodiment" degrade the lifecycle catches."""
+        """Get the robot ready, running nothing: the bridge connected (daemon, connection, media
+        session, the emotions library), the voice's health, the emotion names, its capabilities.
+        Any exception from the bridge's ``connect()`` propagates — that is the "no embodiment"
+        degrade the lifecycle catches."""
         bridge = self.bridge
-        # Construction never connects; start() does, so any raise here (an upstream reachy_mini
+        # Construction never connects; connect() does, so any raise here (an upstream reachy_mini
         # error, the bridge's DaemonError/BridgeError) means "no embodiment". The offline hint rides
         # the message, since the banner shows it verbatim and only this body knows its backends.
-        # A failed start() has already unwound whatever it brought up, so there is nothing to stop.
+        # A failed connect() has already unwound whatever it brought up.
         try:
-            await bridge.start()
+            await bridge.connect()
         except Exception as exc:
             if self._config.reachy.backend == "fake":
                 raise
             raise RuntimeError(f"{exc} {_OFFLINE_HINT}") from exc
-        self._running = True
+        self._connected = True
         if self._built:
-            # Entered again: it holds its own already, over the same bridge. The bridge resets the
-            # detection switch when it stops, so the people's detection is turned back on.
-            if (
-                self._people is not None
-                and not self._config.reachy.face_detection.enabled
-            ):
-                await bridge.set_face_detection(True)
+            # Entered again: it holds its own already, over the same bridge.
             return
         # Its whole catalogue its config can serve, activated or not: the session holds what the
         # file does not activate ready (specs/activation.md, "The body's catalogue").
@@ -456,25 +454,44 @@ class ReachyEmbodiment(Embodiment):
 
     async def _see_people(self, bridge: ReachyMiniBridge) -> None:
         """With ``people`` activated: the people input built (the lifecycle starts it once the agent
-        runs). Detection is already on for the whole session, since ``people`` enabled it in the
-        bridge's config: the people the agent is told about exist only while it runs. A failure
-        costs the people (and so ``tracking``), never the rest of the robot."""
+        runs). Detection runs whenever the bridge does, since ``people`` enabled it in the bridge's
+        config: the people the agent is told about exist only while it runs. A failure costs the
+        people (and so ``tracking``), never the rest of the robot."""
         try:
-            if not self._config.reachy.face_detection.enabled:
-                # Only an injected bridge built from another config can get here.
-                await bridge.set_face_detection(True)
             self._people = PeopleInput(bridge)
         except Exception as exc:  # noqa: BLE001 - the people degrade alone, never the robot
             self.missing.append(f"People: {exc}")
             self.unavailable["people"] = str(exc)
             self.unavailable["tracking"] = "needs people, which is not available"
 
-    async def disconnect(self) -> None:
-        """Stop the bridge's session: the motion loop, the camera feed, the media session, the
-        robot connection and the managed daemon (a no-op on a bridge that never started)."""
+    async def start(self) -> None:
+        """The robot is the agent's body: the bridge's session started — the mic and camera feeds,
+        wobbling, the detection loop, the motion loop. A raise propagates: the robot cannot be the
+        agent's body."""
+        bridge = self.bridge
+        await bridge.start()
+        self._running = True
+        if self._people is not None and not self._config.reachy.face_detection.enabled:
+            # Only an injected bridge built from another config gets here. The bridge resets the
+            # detection switch when it stops, so it is set at each start.
+            try:
+                await bridge.set_face_detection(True)
+            except Exception:
+                logger.exception("turning the robot's face detection on failed")
+
+    async def stop(self) -> None:
+        """The bridge's session stopped, the connection kept: the next start is quick."""
         self._running = False
         if self._bridge is not None:
             await self._bridge.stop()
+
+    async def disconnect(self) -> None:
+        """Let go of the robot: the session stopped if it still runs, then the media session, the
+        robot connection and the managed daemon (a no-op on a bridge that never connected)."""
+        self._running = False
+        self._connected = False
+        if self._bridge is not None:
+            await self._bridge.disconnect()
 
     async def on_activation(self) -> None:
         """The robot is the agent's body now: it plays one short welcoming emotion of its library,
