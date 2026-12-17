@@ -30,3 +30,7 @@ Implements the changes to [specs/embodiment-switch.md](../specs/embodiment-switc
 ## Verification
 
 `uv run ruff check .`, `uv run ruff format .`, `uv run pyright`, `uv run pytest`; the live switch test (`tests-e2e/test_switch.py`), which uses the built-in capabilities' `rebind`, as a regression.
+
+## Afterwards
+
+- `wake_on_activation` was removed on review the same day: what the robot does when it is brought up belongs to its bridge's own config ([202612170848_release-on-refusal-and-no-app-wake.md](202612170848_release-on-refusal-and-no-app-wake.md)).

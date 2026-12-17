@@ -363,6 +363,7 @@ class EmbodimentSwitch:
 - **It does not take the session's lock while it enters**: entering a robot can take most of a minute, and the agent goes on with its body meanwhile. A second prepare of the same body waits for the first.
 - **A body already ready answers at once.** What was built is kept across the body's exits ([capability.md](capability.md), "Capabilities bound to a body").
 - **`release_embodiment(name)`** exits a ready body that was not switched to. The activated body cannot be released.
+- **A switch that refuses releases the body it prepared.** When `switch_embodiment` made the target ready itself and then refuses (a problem in the plan, Commands still running past `wait_s`, the external agent), it exits the target before it answers: a robot is not left connected, streaming and moving while it is not the agent's body. A body that was ready before the switch was asked for stays ready. A refusal that would pass a moment later costs a new preparation.
 - **`prepare`**, the class's own ([capability.md](capability.md)), still runs once at start for every definition, before any body is entered: what it does must come before any robot's SDK is loaded.
 
 ### The plan
@@ -456,7 +457,7 @@ class Embodiment:
 - **`on_activation` runs each time the body is activated**: in a switch, and once the session has started for the starting body. **`on_deactivation`** runs in a switch, before the body is exited, and at `close()`.
 - **They are apart from `connect` and `disconnect`**: a body is connected when it is made ready, before it is activated, and what its driver does then (a robot waking up) is the sign that it is getting ready. `on_activation` is the sign that it is the agent's body now.
 - **The Reachy Mini**: `on_activation` plays one short welcoming emotion of its library; `on_deactivation` does nothing, the bridge putting the robot to sleep when it stops ([reachy-embodiment.md](reachy-embodiment.md)).
-- **A NAOqi robot**: `on_activation` does nothing by default: waking a robot makes it stand, which nobody asked for. With the body's `wake_on_activation` set, it wakes the robot, in the background, since a Pepper takes longer to get up than a hook is given ([naoqi-embodiment.md](naoqi-embodiment.md), "Waking on activation"). `on_deactivation` puts it at rest, a safe crouch with its motors off, a wake still in progress cancelled first.
+- **A NAOqi robot**: `on_activation` does nothing: waking a robot makes it stand, and the app never wakes it on its own ([naoqi-embodiment.md](naoqi-embodiment.md), "``wake_up``"); `on_deactivation` puts it at rest, a safe crouch with its motors off.
 - **The computer**: neither.
 - **`description`** is what the agent's section and the page say of a body type: `A Reachy Mini, a small desktop robot`.
 
