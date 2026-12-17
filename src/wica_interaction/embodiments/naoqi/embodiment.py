@@ -402,9 +402,6 @@ class NaoqiEmbodiment(Embodiment):
         self.unavailable.update(config.unavailable)
         self._bridge: NaoqiBridge | None = bridge
         self._running = False
-        # The wake `on_activation` started, while it runs (specs/naoqi-embodiment.md, "Waking on
-        # activation").
-        self._waking: asyncio.Task[None] | None = None
         self._gate = SpeechGate(
             config.microphone.resume_after_s,
             enabled=not config.microphone.while_speaking,
@@ -521,11 +518,7 @@ class NaoqiEmbodiment(Embodiment):
             )
             built.append(RobotSpeechCapability(self.say, deaf_while_speaking=deaf))
         if "robot_control" in listed:
-            built.append(
-                RobotControlCapability(
-                    control, wakes_itself=self._config.wake_on_activation
-                )
-            )
+            built.append(RobotControlCapability(control))
         people = self._people
         if "people" in listed and people is not None:
             built.append(PeopleCapability(people))
@@ -538,46 +531,16 @@ class NaoqiEmbodiment(Embodiment):
     async def disconnect(self) -> None:
         """Stop the bridge's session: its streams, the robot connection, and the simulator when
         the bridge started it (a no-op on a bridge that never started)."""
-        await self._cancel_wake()
         self._running = False
         if self._bridge is not None:
             await self._bridge.stop()
 
-    async def on_activation(self) -> None:
-        """The robot is the agent's body now. With ``wake_on_activation`` it is woken, in the
-        background, since a Pepper takes longer to get up than a hook is given; without, nothing
-        moves it (specs/naoqi-embodiment.md, "Waking on activation")."""
-        bridge = self._bridge
-        if not self._config.wake_on_activation or not self._running or bridge is None:
-            return
-        await self._cancel_wake()
-
-        async def wake() -> None:
-            try:
-                await bridge.wake_up()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                logger.exception("waking the robot on activation failed")
-
-        self._waking = asyncio.get_running_loop().create_task(wake())
-
     async def on_deactivation(self) -> None:
-        """The agent's body is another one now: a wake still in progress is cancelled, and the
-        robot goes to rest, a safe crouch with its motors off (specs/embodiment-switch.md, "The
-        hooks")."""
-        await self._cancel_wake()
+        """The agent's body is another one now: the robot goes to rest, a safe crouch with its
+        motors off (specs/embodiment-switch.md, "The hooks"). Nothing wakes it when it is
+        activated: waking a robot makes it stand, and the app never does it on its own."""
         if self._running and self._bridge is not None:
             await self._bridge.rest()
-
-    async def _cancel_wake(self) -> None:
-        """Cancel the wake ``on_activation`` started, when it still runs, and wait for it."""
-        task, self._waking = self._waking, None
-        if task is None or task.done():
-            return
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
 
     async def say(self, text: OutputStream) -> str:
         """Your voice: spoken aloud to the person, in the robot's own voice."""

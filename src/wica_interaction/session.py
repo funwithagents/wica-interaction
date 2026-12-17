@@ -1484,6 +1484,13 @@ class Session:
         if self._switching:
             return Outcome(False, "another switch is in progress")
         self._switching = True
+        target = self._bodies[name]
+        # A body this switch makes ready is released again when it refuses
+        # (specs/embodiment-switch.md, "Making a body ready").
+        ready_before = target.state == "ready"
+        refusal: Outcome | None = None
+        source: _Body | None = None
+        lines: list[str] = []
         try:
             prepared = await self.aprepare_embodiment(name)
             if not prepared.done:
@@ -1493,20 +1500,26 @@ class Session:
                 if plan.ok:
                     running = await self._wait_for(plan.commands, wait_s, force=force)
                     if running:
-                        return Outcome(
+                        refusal = Outcome(
                             False,
                             f"cannot switch to {name} now: still running: "
                             + ", ".join(running),
                         )
-                    # Waiting let what ran end: the plan is taken again over what is held now.
-                    plan = self._plan(name, force=force, switching=False)
-                if not plan.ok:
-                    return Outcome(
+                    else:
+                        # Waiting let what ran end: the plan is taken again over what is held.
+                        plan = self._plan(name, force=force, switching=False)
+                if refusal is None and not plan.ok:
+                    refusal = Outcome(
                         False, f"cannot switch to {name}: " + "; ".join(plan.problems)
                     )
-                source = self._bodies.get(plan.source or "")
-                lines = await self._apply(plan)
-            await self._ends(source, self._bodies[name])
+                if refusal is None:
+                    source = self._bodies.get(plan.source or "")
+                    lines = await self._apply(plan)
+            if refusal is not None:
+                if not ready_before and target.state == "ready":
+                    await self._exit_body(target)
+                return refusal
+            await self._ends(source, target)
         finally:
             self._switching = False
         message = self._switched(plan, lines)

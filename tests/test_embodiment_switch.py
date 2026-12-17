@@ -724,6 +724,16 @@ def test_a_capability_that_refuses_to_be_turned_off_refuses_the_switch(
     )
     assert session.embodiment is setup.laptop
     assert _held(session, "speech").activated
+    # The robot it prepared for nothing is released: not left connected.
+    assert {b.name: b.state for b in session.bodies}["robot"] == "defined"
+    assert setup.robot.connects == 1
+    assert setup.robot.exited
+
+    # One prepared beforehand, on purpose, stays ready after a refusal.
+    assert session.prepare_embodiment("robot").done
+    assert not session.switch_embodiment("robot").done
+    assert {b.name: b.state for b in session.bodies}["robot"] == "ready"
+    assert setup.robot.entered
 
 
 def test_a_body_with_no_voice_gets_the_fallback(session: Session) -> None:
@@ -762,6 +772,7 @@ def test_a_switch_waits_for_the_commands_it_would_disturb(session: Session) -> N
     assert not outcome.done
     assert outcome.message == "cannot switch to robot now: still running: listen_long"
     assert session.embodiment is setup.laptop
+    assert {b.name: b.state for b in session.bodies}["robot"] == "defined"
 
     # Applied once it has ended.
     done: list[Any] = []

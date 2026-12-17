@@ -30,7 +30,7 @@ DEVICES: Mapping[str, type[Device]] = {
     "camera": CameraDevice,
 }
 
-_KEYS = frozenset({"bridge", "voice", "microphone", "wake_on_activation"})
+_KEYS = frozenset({"bridge", "voice", "microphone"})
 _VOICE_KEYS = frozenset({"language"})
 _MICROPHONE_KEYS = frozenset({"while_speaking", "resume_after_s"})
 
@@ -70,9 +70,6 @@ class NaoqiConfig:
     devices: tuple[str, ...] = ()
     voice: VoiceConfig = field(default_factory=VoiceConfig)
     microphone: MicrophoneConfig = field(default_factory=MicrophoneConfig)
-    # Whether the body wakes the robot each time it becomes the agent's body
-    # (specs/naoqi-embodiment.md, "Waking on activation").
-    wake_on_activation: bool = False
 
     @property
     def unavailable(self) -> Mapping[str, str]:
@@ -108,12 +105,6 @@ def from_definition(
     _check_activated(
         bridge, name, devices=devices, capabilities=capabilities, path=path
     )
-    wake = block.get("wake_on_activation", False)
-    if not isinstance(wake, bool):
-        message = (
-            f"config file {path!r}: {where}: 'wake_on_activation' must be a boolean"
-        )
-        raise ValueError(message)  # noqa: TRY004
     return NaoqiConfig(
         name=name,
         bridge=bridge,
@@ -123,7 +114,6 @@ def from_definition(
         microphone=_microphone(
             block.get("microphone", {}), f"{where}, 'microphone'", path=path
         ),
-        wake_on_activation=wake,
     )
 
 

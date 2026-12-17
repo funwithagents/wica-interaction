@@ -23,7 +23,7 @@ uv run wica-interaction --config examples/configs/computer-and-reachy.local.json
 | **not started** | defined in the file; started when you switch to it |
 | **not available** | it cannot be started in this run: its extra is not installed |
 
-When you switch, the new body is started first, while the agent still has the old one, with its voice. A robot that cannot be reached costs nothing: the agent says why and keeps its body. Once the new body is ready, the switch waits for what the old body is doing to end (a sentence being said, an emotion playing), up to ten seconds, then happens at once: the old body's own abilities go, the new body's come, and the agent's next step sees the new body whole. The old body is stopped afterwards.
+When you switch, the new body is started first, while the agent still has the old one, with its voice. A robot that cannot be reached costs nothing: the agent says why and keeps its body. If the switch is then refused (something the old body does cannot be interrupted, or is still running after ten seconds), the body it started is stopped again: a robot is not left awake for nothing. Once the new body is ready, the switch waits for what the old body is doing to end (a sentence being said, an emotion playing), up to ten seconds, then happens at once: the old body's own abilities go, the new body's come, and the agent's next step sees the new body whole. The old body is stopped afterwards.
 
 What each capability does:
 
@@ -45,7 +45,7 @@ With `self_setup` on and several bodies, the agent has one more Command, `switch
 
 - **The computer**: nothing.
 - **A Reachy Mini** plays a short welcoming emotion, when its library has one. It goes to sleep when it is stopped.
-- **A Nao or a Pepper** goes to rest when it stops being the agent's body. When it becomes the agent's body, nothing wakes it by default: waking a robot makes it stand, and the agent wakes it when it needs to move. Set `wake_on_activation` in its config to have it woken each time it becomes the agent's body ([../reference/configuration.md](../reference/configuration.md)).
+- **A Nao or a Pepper** goes to rest when it stops being the agent's body. Nothing wakes it when it becomes the agent's body: waking a robot makes it stand, and the app never does it on its own; the agent wakes it when it needs to move.
 
 ## Things to know
 
