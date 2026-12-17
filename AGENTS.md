@@ -12,7 +12,7 @@ A coarse map: where things live and which spec governs them. The detail is in ea
 |---|---|
 | `README.md`, `CONTRIBUTING.md` | The short landing page; how the project is run (one maintainer, feedback through issues) |
 | `docs/` | The consumer documentation, entered through [docs/index.md](docs/index.md): `getting-started.md`, `architecture.md` and `architecture/`, `reference/` (the config file, the install, the agent's surface), `guides/` (one page per task, one per body under `embodiments/`, one per kind of element to write under `extending/`), `diagrams/` (HTML rendered to a light and a dark PNG by `render.sh`). One home per fact: a reference page owns it, every other page links there ([specs/project.md](specs/project.md), "Repo shape") |
-| `prompts/` | One persona per embodiment (`computer.md`, `reachy.md`, `naoqi.md`), selected by the config's `persona_file` |
+| `prompts/` | The persona: `character.md`, named by the config's `persona_file`, and one part per embodiment (`computer.md`, `reachy.md`, `naoqi.md`), named by a body's own ([specs/embodiment-switch.md](specs/embodiment-switch.md)) |
 | `examples/configs/` | The config templates a user copies, listed in its `README.md`; their `persona_file` paths are relative to the folder ([specs/configuration.md](specs/configuration.md)) |
 | `examples/front_door/` | A capability and an embodiment of your own, runnable with no device. The README and `docs/guides/extending/` quote its files (each quote marked `<!-- from <file> -->`); `tests/examples/` runs it and checks the quotes |
 | `src/wica_interaction/` | The library (below) |

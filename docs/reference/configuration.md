@@ -58,7 +58,7 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 
 One command runs every body: `uv run wica-interaction --config <file>`. `--config` is required and has no default. The committed files are **templates**: copy one next to them (a git-ignored `*.local.json`, say), fill in what you have, and point the command at your copy. The persona path inside (`persona_file`) resolves relative to the config file's directory, so a copy in the repo root keeps working.
 
-**The body is the one under `embodiments`**, and `activated.embodiment.name` names it. One body per file for now. The command needs the extra of the body its file describes, and only that one ([install.md](install.md#extras)).
+**The body is the one under `embodiments`**, and `activated.embodiment` names it. A file may define several bodies, and the agent's body can then be switched while it runs ([below](#several-bodies-switching-the-agents-body)). The command needs the extra of each body its file describes; a body other than the starting one whose extra is missing is only unavailable ([install.md](install.md#extras)).
 
 ## What the templates run, and the other choices
 
@@ -81,10 +81,10 @@ Every part is a field away from another provider. Change the block, install the 
 ## `persona_file`: who the agent is
 
 ```json
-"persona_file": "prompts/computer.md"
+"persona_file": "prompts/character.md"
 ```
 
-The persona file, relative to the config file: `prompts/computer.md`, `prompts/reachy.md` or `prompts/naoqi.md` ([guides/personas.md](../guides/personas.md)). The app reads it when it builds the agent and hands it to WICA (`set_persona_prompt`); an unreadable file is an `Agent: …` banner line. Optional: without it the agent has no persona, only the capabilities' sections and WICA's own instructions. It sits at the top level, not in `wica`: the persona is the app's, and WICA refuses `system_prompt` and `system_prompt_file` in its block.
+The persona file, relative to the config file: the templates name `prompts/character.md`, who the agent is whatever its body, and each body's definition names its own part with a `persona_file` of its own: `prompts/computer.md`, `prompts/reachy.md` or `prompts/naoqi.md` ([guides/personas.md](../guides/personas.md)). The agent's persona is the character, then the part of the body it has; a file with only the top-level `persona_file` gives that file whole. The app reads it when it builds the agent and hands it to WICA (`set_persona_prompt`); an unreadable file is an `Agent: …` banner line. Optional: without it the agent has no persona, only the capabilities' sections and WICA's own instructions. It sits at the top level, not in `wica`: the persona is the app's, and WICA refuses `system_prompt` and `system_prompt_file` in its block.
 
 ## `wica`: the agent
 
@@ -126,7 +126,7 @@ In place of `wica.agent`, a config may name an agent that is not WICA's own by i
 
 ## `embodiments`: the body
 
-One definition. Its `type` is `computer`, `reachy` or `naoqi`, and its `config` is that body's own config: the computer's four blocks below, the Reachy Mini's bridge config, or a NAOqi robot's three blocks.
+One definition, or several ([below](#several-bodies-switching-the-agents-body)). Its `type` is `computer`, `reachy` or `naoqi`, its `config` is that body's own config: the computer's four blocks below, the Reachy Mini's bridge config, or a NAOqi robot's three blocks; its optional `persona_file` is the body's part of the persona, relative to the config file.
 
 **A block describes a device; `activated` says whether it is on.** Each of the computer's three blocks is optional: absent, the device is described by its defaults. A device is on when `activated.embodiment.devices` lists it ([below](#activated-what-runs)): leave `camera` out for a computer with no camera, `speaker` for a silent one. A capability that needs a device that is not on cannot be activated.
 
@@ -495,11 +495,11 @@ The camera itself is the body's: the computer's `camera`, the robot's own camera
 }
 ```
 
-Activated, it gives the agent two Commands, `activate_capability` and `deactivate_capability`, and a section of its prompt listing what is on and what is ready to turn on, by name and description ([agent.md](agent.md#the-commands)). The agent then turns a capability on when the person asks for what it gives ("turn your voice on"), and off when asked. It cannot be turned off itself. Without it, nothing changes while the app runs unless the person ticks a box on the page ([guides/turning-capabilities-on-and-off.md](../guides/turning-capabilities-on-and-off.md)).
+Activated, it gives the agent two Commands, `activate_capability` and `deactivate_capability`, and a section of its prompt listing what is on, what is ready to turn on and what is suspended with the body in use, by name and description ([agent.md](agent.md#the-commands)). With several bodies it adds `switch_embodiment` and lists the bodies ([guides/switching-bodies.md](../guides/switching-bodies.md)). The agent then turns a capability on when the person asks for what it gives ("turn your voice on"), and off when asked. It cannot be turned off itself. Without it, nothing changes while the app runs unless the person ticks a box on the page ([guides/turning-capabilities-on-and-off.md](../guides/turning-capabilities-on-and-off.md)).
 
 | Field | Default | What it does |
 |---|---|---|
-| `locked` | `[]` | names the agent may not turn on or off, as the page shows them (`hearing`, `reachy.speech`); the page is not bound by it. A name that is not a capability of the run is a banner line |
+| `locked` | `[]` | names the agent may not turn on or off, as the page shows them (`hearing`, `reachy.speech`), and bodies it may not switch to or from; the page is not bound by it. A name that is not a capability or a body of the run is a banner line |
 
 ## `activated`: what runs
 
@@ -530,6 +530,43 @@ A definition that is not activated and cannot run in this file is **unavailable*
 
 At most one capability of a kind is on at a time: activated at start, and turned on later alike. A definition of the type of a capability the body activates itself (a defined `speech` next to the robot's own) is ready, not on: the body's own is the one that runs, and the definition can be turned on once the body's is off.
 
+### Several bodies: switching the agent's body
+
+```json
+"activated": {
+  "embodiment": "computer",
+  "embodiments": {
+    "computer": {
+      "devices": [
+        "microphone",
+        "speaker"
+      ],
+      "capabilities": []
+    },
+    "reachy": {
+      "devices": [
+        "microphone",
+        "camera"
+      ],
+      "capabilities": [
+        "speech",
+        "robot_control",
+        "people",
+        "tracking"
+      ]
+    }
+  },
+  "capabilities": [
+    "self_setup",
+    "speech",
+    "hearing",
+    "hand_signs"
+  ]
+}
+```
+
+With several bodies under `embodiments`, `embodiment` is the name of the body the agent starts with, and `embodiments` holds each body's `devices` and the `capabilities` of its catalogue that are on the first time it is the agent's body. The object form above stays valid for the starting body; a body given both ways is refused. The top-level `capabilities` is one list for every body: a definition that cannot run with the body in use (it needs a device the body has not activated, or the body's own capability of its kind is on) is **suspended** there, and comes back on with a body where it can run. One that can run with no defined body refuses the file. [examples/configs/computer-and-reachy.json](../../examples/configs/computer-and-reachy.json) is the template; [guides/switching-bodies.md](../guides/switching-bodies.md) says what a switch does.
+
 ### An activation file
 
 ```
@@ -544,7 +581,7 @@ uv run wica-interaction --config my.local.json --activated on.local.json
 uv run wica-interaction check --config my.local.json [--activated on.local.json]
 ```
 
-Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready or unavailable and why, its kind, what it gives, the device it needs, what it requires), then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A body or capability whose extra is not installed is a problem naming the extra.
+Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready, suspended or unavailable and why, its kind, what it gives, the device it needs, what it requires), a block like it for each other body the file defines, then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A body or capability whose extra is not installed is a problem naming the extra.
 
 ## Keys stay in the environment
 
@@ -560,7 +597,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the six (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
 - a definition whose `config` is wrong, whether it is activated or not: every definition is checked;
 - an activated definition whose type requires a capability that is not activated, the message naming it;
-- a shape that does not hold: not exactly one body under `embodiments`, a definition without a `type` or with a key beside `type` and `config`, an `activated` missing or naming another body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated, `page` defined (the app builds it);
+- a shape that does not hold: no body under `embodiments`, a definition without a `type` or with a key beside `type` and `config` (and, for a body, `persona_file`), an `activated` missing or naming a body that is not defined, a body given in both `activated.embodiment` and `activated.embodiments`, a definition activated that can run with no defined body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated, `page` defined (the app builds it);
 - capabilities that do not go together: `tracking` without `people`;
 - a device the body does not have (`speaker` on a Nao), or an activated capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own (not activated, it is unavailable instead);
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;

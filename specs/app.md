@@ -120,6 +120,10 @@ The conversation and reaction panels are given the voice's name (`output_command
 
 An external agent that hears by itself (the realtime agent) stands for `hearing`: the speech panel's status line says so, shows the agent's `error()` when it stopped by itself, and the mute button drives the agent's own mute switch (its `mic`). The page's text-only output Command is not added when the agent plays its replies itself: the page asks the agent (`current_reply_mode` is `"audio"`), not the config, so an agent left to choose (`"auto"`) is read as it stands. A line the agent gives once started (`notice()`: replies nobody will hear) is in the banner as `Agent: …`.
 
+### The agent's body
+
+With several bodies, the Interaction tab shows **"The agent's body"** above "What the agent can do": one row per body with its state in plain words ("in use", "ready", "not started", "getting ready…", "could not start: …", "not available: …"), and a choice with a button, "Use this body", which switches the agent's body as the person. The heading and the camera view follow the body in use. In "What the agent can do", a suspended capability reads "paused: <reason>" and another body's own "comes with <body>" ([embodiment-switch.md](embodiment-switch.md), "The page").
+
 ## Typed-text input
 
 A text box under the camera, **always visible**, is the app's keyboard hatch into the agent: the `page` capability's input ([capability.md](capability.md), "`page`"). Submitting it writes the text to `typed_input` through the page's own `deliver`, guarded on a running agent: input before `start()` or after teardown, or with no agent, is dropped, not raised. It triggers one reasoning step like a closed ASR segment and shows in the transcript as `⌨️ "<text>"`. It needs neither the ASR engine nor an ASR key, so it is the path by which the app stays useful with only the agent key set, and the only way in without `hearing`. An **empty or whitespace line is ignored**. It shares the one-call-at-a-time limit with spoken input. `typed_input` is registered with `triggers_llm_call=True` and no trigger condition, so repeating the same text triggers again.

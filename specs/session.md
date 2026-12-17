@@ -149,6 +149,10 @@ A capability that needs the World, the agent or another capability's Command is 
 
 A capability written for the body is added to the body, with `add_capability`, once the body is entered: the body then lists it with its own. What the body takes only before it connects is given to it before `session.enter(body)`: the robot's `bridge` is readable from construction ([reachy-embodiment.md](reachy-embodiment.md), "`ReachyEmbodiment`"). On the config path that is the capability's `before_enter` ([capability.md](capability.md), "Capabilities a config can define").
 
+### Several bodies
+
+A session can hold several bodies, one activated: `add_embodiment`, `bodies`, `prepare_embodiment`, `plan_embodiment_switch`, `switch_embodiment`, `release_embodiment` and `on_embodiment_switch`, their coroutines for a caller on the loop, all on the lock of activation. A switch is planned by `embodiment_switch.py`, a pure function of what the session holds, and applied at once: the old body deactivated, then the new one activated, after the Commands it would disturb have ended. `close()` exits every body entered, the activated one last, after its `on_deactivation`. `start()` runs the starting body's `on_activation`. The persona is the character, then the activated body's part. The detail is [embodiment-switch.md](embodiment-switch.md), "The session".
+
 ## The registry
 
 A third group, `wica_interaction.agents`, holds the external agent types, with `agent_names`, `agent(name)` and `add_agent` ([external-agent.md](external-agent.md), "The registry").
@@ -233,6 +237,10 @@ What a config cannot describe has its place in code:
 | A class no package declares by entry point | `registry.add_capability(MyCapability)`, then the loader with that registry: the config names its type like any other |
 | A capability that needs a live object a file cannot hold (the World, another capability's Command) | built in code and added after `from_config` |
 | A device added or removed from code | on a body the app constructs, handed to `from_config` as `embodiment` |
+
+### With several bodies
+
+`Session.from_config` constructs and holds every body the file defines (`embodiments=` replaces any of them), enters only the starting one, and builds a definition that cannot run with it once the first body it can run with is made ready ([embodiment-switch.md](embodiment-switch.md), "A session from a config"). A file with one body gives the session it gave.
 
 ## Capabilities from code
 

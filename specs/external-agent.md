@@ -188,6 +188,10 @@ class Session:
 - **`deliver` is unchanged**: a producer writes to `wica.world` while `wica.is_running`.
 - **A session without a body cannot build an external agent** that needs a device; one that needs none is built over an empty body.
 
+### A switch of body
+
+Three members, for a session with several bodies ([embodiment-switch.md](embodiment-switch.md), "With an external agent"): `refuses_embodiment(embodiment)`, asked when a switch is planned (the session itself refuses a body that does not fill a slot `needs` names); `async change_embodiment(context)`, called during the switch with the new body's context, whose `voice` says whether a capability will carry the output Command; `stands_for_now()`, what it does the job of after a switch (`None`: as at start). A class that overrides `needs` must implement `change_embodiment`, checked when the class is defined.
+
 ## The page
 
 - **The World, conversation and reaction panels and the latency view keep reading `session.wica`.** They show what the agent emits on its Events.

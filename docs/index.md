@@ -17,6 +17,7 @@ Three ways in, then every page by what you want to do.
 | run it on my computer: devices, echo, noise, the webcam | [guides/embodiments/computer.md](guides/embodiments/computer.md) |
 | run it in a Reachy Mini: the simulator, a Lite over USB, the people it sees and follows | [guides/embodiments/reachy-mini.md](guides/embodiments/reachy-mini.md) |
 | run it in a Nao or a Pepper: the simulator, a robot on the network, its moves | [guides/embodiments/naoqi-robot.md](guides/embodiments/naoqi-robot.md) |
+| let the agent switch body while it talks: from the computer to a robot and back | [guides/switching-bodies.md](guides/switching-bodies.md) |
 
 **Choose and shape the agent**
 
