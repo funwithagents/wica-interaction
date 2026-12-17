@@ -11,41 +11,66 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
-from wica_interaction.config import ConfigReport, config_report, read_config_file
+from wica_interaction.config import (
+    ConfigReport,
+    Listed,
+    config_report,
+    read_config_file,
+)
 
 
 def format_report(report: ConfigReport, *, path: str) -> str:
     """The report as the command prints it."""
     lines = [f"Config: {path}"]
     if report.body is not None:
-        on = [slot for slot, active in report.devices.items() if active]
-        off = [slot for slot, active in report.devices.items() if not active]
-        devices = ", ".join(on) or "none"
-        if off:
-            devices += f" (off: {', '.join(off)})"
-        lines += [f"Body: {report.body}", f"Devices: {devices}"]
-    if report.capabilities:
-        lines += ["", "Capabilities:"]
-        width = max(len(c.name) for c in report.capabilities)
-        for listed in report.capabilities:
-            line = f"  {listed.state:<11} {listed.name:<{width}}  {listed.kind}"
-            if listed.description:
-                line += f": {listed.description}"
-            if listed.needs:
-                line += f" [needs {', '.join(listed.needs)}]"
-            if listed.requires:
-                line += f" [requires {', '.join(listed.requires)}]"
-            if listed.reason:
-                line += f" — {listed.reason}"
-            lines.append(line)
+        lines += [f"Body: {report.body}", f"Devices: {_devices(report.devices)}"]
+    lines += _listing(report.capabilities)
+    # With several bodies, a block for each of the others (specs/embodiment-switch.md, "What the
+    # loader returns").
+    for body in report.bodies if len(report.bodies) > 1 else ():
+        if body.state == "activated":
+            continue
+        state = body.state + (f": {body.reason}" if body.reason else "")
+        lines += ["", f"Body: {body.name} ({body.type}), {state}"]
+        if body.devices:
+            lines.append(f"Devices: {_devices(body.devices)}")
+        lines += _listing(body.capabilities)
     if report.problems:
         lines += ["", f"Problems ({len(report.problems)}):"]
         lines += [f"  {p.where}: {p.message}" for p in report.problems]
     else:
         lines += ["", "No problem."]
     return "\n".join(lines)
+
+
+def _devices(devices: Mapping[str, bool]) -> str:
+    on = [slot for slot, active in devices.items() if active]
+    off = [slot for slot, active in devices.items() if not active]
+    text = ", ".join(on) or "none"
+    if off:
+        text += f" (off: {', '.join(off)})"
+    return text
+
+
+def _listing(capabilities: Sequence[Listed]) -> list[str]:
+    if not capabilities:
+        return []
+    lines = ["", "Capabilities:"]
+    width = max(len(c.name) for c in capabilities)
+    for listed in capabilities:
+        line = f"  {listed.state:<11} {listed.name:<{width}}  {listed.kind}"
+        if listed.description:
+            line += f": {listed.description}"
+        if listed.needs:
+            line += f" [needs {', '.join(listed.needs)}]"
+        if listed.requires:
+            line += f" [requires {', '.join(listed.requires)}]"
+        if listed.reason:
+            line += f" — {listed.reason}"
+        lines.append(line)
+    return lines
 
 
 def check(path: str, activated: str | None = None) -> tuple[str, int]:

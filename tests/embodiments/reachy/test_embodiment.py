@@ -855,7 +855,7 @@ def test_a_file_that_does_not_activate_the_speaker_has_no_speaker() -> None:
 
 def test_activated_it_plays_a_welcoming_emotion_of_its_library() -> None:
     bridge = FakeReachyMiniBridge()
-    bridge.emotions = ("sad1", "cheerful1", "happy2")
+    bridge.emotions = ("sad1", "cheerful1", "happy2")  # pyright: ignore[reportAttributeAccessIssue]
     embodiment = _entered(bridge)
     run(embodiment.on_activation())
     assert bridge.played == ["cheerful1"]
@@ -865,7 +865,7 @@ def test_activated_it_plays_a_welcoming_emotion_of_its_library() -> None:
 
 def test_with_no_welcoming_emotion_it_plays_nothing() -> None:
     bridge = FakeReachyMiniBridge()
-    bridge.emotions = ("sad1", "curious1")
+    bridge.emotions = ("sad1", "curious1")  # pyright: ignore[reportAttributeAccessIssue]
     embodiment = _entered(bridge)
     run(embodiment.on_activation())
     assert bridge.played == []

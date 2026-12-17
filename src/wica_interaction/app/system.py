@@ -99,6 +99,21 @@ class AppSystem:
             self.typed.submit(text)
 
     @property
+    def body_in_use(self) -> Embodiment | None:
+        """The agent's body now: the session's activated one, which a switch changes
+        (specs/embodiment-switch.md, "The page"); ``embodiment`` stays the one it was launched
+        with."""
+        if self.session is not None and self.session.embodiment is not None:
+            return self.session.embodiment
+        return self.embodiment
+
+    @property
+    def body_name(self) -> str | None:
+        """The display name of the agent's body now; ``display_name`` stays the launched one's."""
+        body = self.body_in_use
+        return body.display_name if body is not None else self.display_name
+
+    @property
     def output(self) -> Any:
         """The output Command: the first capability's that carries one."""
         return self.session.output if self.session is not None else None

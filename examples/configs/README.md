@@ -6,6 +6,7 @@ One file stands up the app: `uv run wica-interaction --config <file>`. These are
 |---|---|---|---|
 | [computer.json](computer.json) | this computer: its microphone, speaker and webcam | WICA's, on the Hugging Face Hub; speech in and the voice on this machine | `WICA_HF_TOKEN` |
 | [computer-self-setup.json](computer-self-setup.json) | this computer | as above; it starts hearing only, and turns its voice and the hand signs on and off when asked | `WICA_HF_TOKEN` |
+| [computer-and-reachy.json](computer-and-reachy.json) | this computer, and a Reachy Mini in its simulator: the agent starts in the computer and switches body when asked | as above; the computer's voice, the robot's own; the hand signs with the robot's camera | `WICA_HF_TOKEN` |
 | [reachy.json](reachy.json) | a Reachy Mini, in its simulator | as above | `WICA_HF_TOKEN` |
 | [naoqi.json](naoqi.json) | a Nao or a Pepper, at the address you set | as above, the robot's own voice | `WICA_HF_TOKEN` |
 | [computer-realtime.json](computer-realtime.json) | this computer | the realtime agent, on a speech-to-speech server on this machine | none |
