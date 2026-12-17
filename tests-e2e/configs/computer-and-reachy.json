@@ -1,0 +1,129 @@
+{
+  "persona_file": "../../prompts/character.md",
+  "wica": {
+    "agent": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "api_key_env": "WICA_ANTHROPIC_API_KEY"
+    }
+  },
+  "embodiments": {
+    "computer": {
+      "type": "computer",
+      "persona_file": "../../prompts/computer.md",
+      "config": {
+        "microphone": {
+          "type": "input-device",
+          "device": null
+        },
+        "speaker": {
+          "device": null
+        },
+        "camera": {
+          "device": 0
+        },
+        "audio_processing": {
+          "echo_cancellation": {
+            "enabled": false,
+            "stream_delay_ms": 50
+          },
+          "noise_suppression": {
+            "enabled": false,
+            "level": 2
+          }
+        }
+      }
+    },
+    "reachy": {
+      "type": "reachy",
+      "persona_file": "../../prompts/reachy.md",
+      "config": {
+        "backend": "sim",
+        "robot": {},
+        "tts": {
+          "module": {
+            "type": "phonon",
+            "voice": "Micah"
+          }
+        },
+        "audio": {
+          "xvf3800": null
+        },
+        "face_detection": {
+          "detector": "yunet",
+          "enabled": true,
+          "width": 640,
+          "score_threshold": 0.6,
+          "target_fps": null
+        },
+        "motion": {
+          "presence": true,
+          "idle": "breathing",
+          "wobbling": true,
+          "tracking": {
+            "enabled": false
+          }
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "self_setup": {
+      "type": "self_setup",
+      "config": {
+        "locked": [
+          "hearing"
+        ]
+      }
+    },
+    "speech": {
+      "type": "speech",
+      "config": {
+        "module": {
+          "type": "phonon",
+          "voice": "Micah"
+        }
+      }
+    },
+    "hearing": {
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "deepgram-v2",
+          "api_key_env": "DEEPGRAM_API_KEY",
+          "model": "flux-general-en"
+        },
+        "dictation_default_segmentation_mode": "trigger_word"
+      }
+    }
+  },
+  "activated": {
+    "embodiment": "computer",
+    "embodiments": {
+      "computer": {
+        "devices": [
+          "microphone",
+          "speaker"
+        ],
+        "capabilities": []
+      },
+      "reachy": {
+        "devices": [
+          "microphone",
+          "camera"
+        ],
+        "capabilities": [
+          "speech",
+          "robot_control",
+          "people",
+          "tracking"
+        ]
+      }
+    },
+    "capabilities": [
+      "self_setup",
+      "speech",
+      "hearing"
+    ]
+  }
+}

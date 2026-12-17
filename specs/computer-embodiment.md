@@ -146,7 +146,7 @@ The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecyc
 
 ## Persona
 
-[prompts/computer.md](../prompts/computer.md): a friendly voice assistant in a spoken conversation; it knows it can do only what its commands do and its own state only from their results and the World (the shared self-knowledge rules: asked to open an app or set a timer, it says it cannot). It says nothing about its voice, dictation or hands: "How you speak" is the `speech` capability's, "Dictation" the `hearing` capability's and "Hand signs" the `hand_signs` capability's, each appended at startup when activated ([capability.md](capability.md), "The app's capabilities"), so the same file serves with and without them.
+[prompts/computer.md](../prompts/computer.md), the computer's part of the persona after the shared [prompts/character.md](../prompts/character.md) ([embodiment-switch.md](embodiment-switch.md), "The persona"): a voice assistant on this computer, with no body and no hands on it (asked to open an app or set a timer, it says it cannot); the character holds the shared self-knowledge rules. The body's `description` is "the computer you run on"; it has no hooks of its own, and entering it again builds its audio-processing coordinator again. It says nothing about its voice, dictation or hands: "How you speak" is the `speech` capability's, "Dictation" the `hearing` capability's and "Hand signs" the `hand_signs` capability's, each appended at startup when activated ([capability.md](capability.md), "The app's capabilities"), so the same file serves with and without them.
 
 ## Testing
 

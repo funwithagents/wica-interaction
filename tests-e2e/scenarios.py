@@ -777,3 +777,88 @@ def nao_touch(e2e: E2E, tap: Any) -> None:
         "the agent never settled"
     )
     assert_checks(e2e, since=since)
+
+
+# A switch of body: the robot made ready (its daemon is the run's, its session opens), then applied.
+SWITCH_WITHIN_S = 120.0
+
+
+def _hearing_ready(e2e: E2E) -> None:
+    """The recognizer listening and the agent settled: a step of the switch starts from there."""
+    bridge = e2e.system.bridge
+    assert bridge is not None
+    assert wait_until(
+        lambda: bridge.status()["running"] and bridge.status()["capture_error"] is None,
+        READY_TIMEOUT_S,
+    ), f"not listening: {bridge.status()}"
+    assert wait_until(lambda: settled(e2e.run), SPOKEN_WITHIN_S), (
+        "the agent never settled before the step"
+    )
+
+
+def _switched_by_voice(e2e: E2E, request: str, word: str, body: str) -> None:
+    """The person asks out loud for another body; the agent calls `switch_embodiment` and its
+    body is *body* once it completes."""
+    _hearing_ready(e2e)
+    e2e.run.note(f"step: {request}")
+    forget_earlier(e2e.run)
+    t = time.monotonic()
+    e2e.person.say(request)
+    heard = e2e.inputs.wait_for(
+        "speech_input",
+        lambda value: isinstance(value, str) and word in value.lower(),
+        within=HEARD_WITHIN_S,
+        after=t,
+    )
+    assert heard is not None, e2e.inputs.delivered("speech_input")
+    switched = e2e.run.expect_action(
+        "switch_embodiment", state="complete", within=SWITCH_WITHIN_S
+    )
+    assert switched.ok, switched.detail
+    session = e2e.system.session
+    assert session is not None
+    assert wait_until(lambda: session.embodiment_name == body, 10.0), (
+        session.embodiment_name
+    )
+
+
+def _answered(e2e: E2E) -> None:
+    """A question out loud, heard through the body in use and answered by its voice."""
+    _hearing_ready(e2e)
+    e2e.run.note("step: a question")
+    forget_earlier(e2e.run)
+    voice = e2e.run.probe.output_command_name
+    assert voice is not None
+    t = time.monotonic()
+    e2e.person.say("What is your name?")
+    heard = e2e.inputs.wait_for(
+        "speech_input",
+        lambda value: isinstance(value, str) and "name" in value.lower(),
+        within=HEARD_WITHIN_S,
+        after=t,
+    )
+    assert heard is not None, e2e.inputs.delivered("speech_input")
+    spoken = e2e.run.expect_action(voice, state="complete", within=SPOKEN_WITHIN_S)
+    assert spoken.ok, spoken.detail
+
+
+def switching(e2e: E2E) -> None:
+    """The body switch (specs/embodiment-switch.md, "Testing"): asked out loud, the agent goes to
+    the robot, where the robot's own voice answers and its Commands are the agent's; asked again,
+    it comes back to the computer, whose voice answers. One conversation throughout."""
+    session = e2e.system.session
+    assert session is not None and session.embodiment_name == "computer"
+
+    _switched_by_voice(e2e, "Please switch to the robot body now.", "robot", "reachy")
+    assert session.output_holder == "reachy.speech"
+    wica = session.wica
+    assert wica is not None and wica.agent is not None
+    assert "play_emotion" in wica.agent.commands
+    _answered(e2e)
+
+    _switched_by_voice(
+        e2e, "Please switch back to the computer now.", "computer", "computer"
+    )
+    assert session.output_holder == "speech"
+    assert "play_emotion" not in wica.agent.commands
+    _answered(e2e)

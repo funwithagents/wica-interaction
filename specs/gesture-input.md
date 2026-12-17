@@ -276,6 +276,10 @@ class GestureInput:
 - **MediaPipe is imported before the body is entered.** `HandSignsCapability.prepare`, which `build_system` calls before entering the body when `hand_signs` is activated ([capability.md](capability.md), "Capabilities a config can define"), calls `preload_mediapipe()`. Left to the hand stage, MediaPipe would be imported on first use, once the camera runs; on Linux, after the robot's GStreamer media has loaded the system's native libraries, that import aborted the process inside matplotlib's FreeType extension, which MediaPipe pulls in (found by the end-to-end tier's robot job, 2026-11-10 — [e2e.md](e2e.md)). Imported before the body, it loads cleanly. A missing MediaPipe is left to the stage, which reports it as its error.
 - **Transformers is imported before any worker thread.** `prepare` also calls `preload_transformers()`, importing `pipeline` from `transformers` on the main thread. Left to the classifier, that import runs on its stage's thread at the first hand; when the ASR is `mlx-audio`, the engine loads its model on its own worker thread at the same time, and `mlx_audio.stt.models` imports `transformers` too. `transformers` resolves its names lazily, and two threads importing through it at once fail with `ImportError: cannot import name …` on either side (found on the robot, 2026-11-18). A missing `transformers` is left to the classifier, which reports it as its error.
 
+## Changing body
+
+`HandSignsCapability` builds its `GestureInput` over a feed whose source can change between a stop and a start; its `rebind` gives that feed the new body's camera, so the hand models stay loaded and the settings and entries stay the same ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability").
+
 ## Testing
 
 Drive `GestureInput` end-to-end through the real `vision-modules` pipeline with a scripted `CameraFeed` (a settable synthetic frame republished under a new `frame_id`, an injectable `capture_error`, `open`/`close` recorded) and a scripted `HandDetector` / `ImageClassifier` (no camera, no model, no network), at a high `fps` so the tests run in well under a second:

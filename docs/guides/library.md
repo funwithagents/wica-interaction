@@ -156,4 +156,28 @@ session.on_change(lambda change: print(change.name, change.activated, change.by)
 
 Every change runs on the session's loop, one at a time. From a Command, which runs on that loop, await `aactivate`, `adeactivate`, `aadd` or `aremove`; the plain calls would block the loop, and raise saying so. `session.held` lists what is held and its state, `session.unavailable` what could not be built and why. A capability whose `refuses_deactivation()` returns a sentence stays on (`hearing` during a dictation), unless `force=True`. The page's text-only voice is a fallback: the session uses it while no capability with a voice is on.
 
-From a config, `Session.from_config` holds everything the file lists, activated or ready, and `self_setup` gives the agent the two Commands ([turning-capabilities-on-and-off.md](turning-capabilities-on-and-off.md)). Changing a body's devices once it is entered, changing agent, and moving the agent to another body, are not offered yet.
+From a config, `Session.from_config` holds everything the file lists, activated or ready, and `self_setup` gives the agent the two Commands ([turning-capabilities-on-and-off.md](turning-capabilities-on-and-off.md)). Changing a body's devices once it is entered, and changing agent, are not offered yet.
+
+## Switching the agent's body
+
+A session can hold several bodies, one of them the agent's at a time. Each is held under a name, with its part of the persona; the first one entered is the agent's body, the others are entered only when they are made ready.
+
+```python
+session = Session()
+session.add_embodiment("laptop", laptop, persona="Your body is this laptop.")
+session.add_embodiment("robot", robot, persona="Your body is a small robot.")
+session.enter(laptop)
+session.init_agent(wica_config, persona="You are Wica.")
+session.add(
+    HearingCapability(
+        asr_config, microphone=laptop.device("microphone", MicrophoneDevice)
+    )
+)
+session.start()
+...
+plan = session.plan_embodiment_switch("robot")  # what would change; nothing changes
+outcome = session.switch_embodiment("robot", by="person")
+print(outcome.message)  # "Your body is now robot. On: robot.speech, …, hearing."
+```
+
+`switch_embodiment` makes the body ready if it is not (`prepare_embodiment`), computes the plan, waits until none of the Commands it would disturb is running (`wait_s`, 10 s by default; past it the switch is refused and nothing changed; `force=True` cancels them instead), then deactivates the old body and activates the new one at once. The old body's own capabilities go off with it and the new body's come on; a capability that belongs to no body and reads a device is **rebound** to the new body's device, the same object; one that cannot run with the new body is **suspended**, and comes back on with a body where it can. `session.bodies` lists the bodies and their states, `on_embodiment_switch` tells you of each switch. A capability class that declares `needs` must implement `rebind`, and an external agent that declares `needs` must implement `change_embodiment`: Python refuses the class otherwise. A body may define `description`, `on_activation` and `on_deactivation` ([switching-bodies.md](switching-bodies.md)).

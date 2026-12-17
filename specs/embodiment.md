@@ -107,6 +107,12 @@ It streams: a piece is passed on as soon as nothing that follows can change how 
 
 **Degradation is per component, never per embodiment.** `enter()` raises only when the body itself is unavailable (the robot cannot be connected). Anything narrower — the voice's key unset, an optional dependency absent, the emotions library unreadable — is recorded as one line in `missing` and the corresponding member degrades (the robot's `say` answers with the TTS error, `robot_control` still has its Commands with no emotion names, the `people` capability is not returned, a device that failed to open leaves its slot empty, …), so the rest of the body stays up. An `enter()` therefore catches **whatever** a component's build raises, not a shortlist of exception types: a provider constructor failing in an unforeseen way must cost that component, never the mic and the camera with it. The banner shows `missing` verbatim.
 
+### A body that can be switched to
+
+- **`description`**, a class attribute: one line saying what the body is, which the agent's section and the page show (`A Reachy Mini, a small desktop robot`).
+- **`on_activation()` and `on_deactivation()`**, coroutines that do nothing by default: the body has just become the agent's body, or has just stopped being it. The session runs them bounded, and logs one that raises; they are apart from `connect` and `disconnect`, since a body is connected when it is made ready, before it is activated.
+- **A body is entered and exited more than once in a run**: it keeps the capabilities it built on its first `connect()`, and opens its devices anew at each entry, so a capability that reads them is rebound even to the body it was built over ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability").
+
 ## Not in the class
 
 - **Config loading.** It is two classmethods of a body a config can define, `parse` and `from_config`, called by the one loader and the entry point ([device.md](device.md), "Bodies a config can define"; [configuration.md](configuration.md)).

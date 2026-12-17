@@ -195,6 +195,10 @@ The page provides a text-only `say` when no capability has a voice ([capability.
 - **`PageCapability(fallback=True)`** replaces `PageCapability(has_output=…)`: it always carries the text-only `say` as its fallback, "Your replies are shown as text" as the fallback's instructions, and "Typed text" as its own. The app passes `fallback=False` when an external agent plays its replies itself.
 - **A second output is still not used**: activating a capability that carries an output while another does leaves its output unused, with its line, as `add` does today. In practice the kind rule refuses a second `speech` first.
 
+### With several bodies
+
+`Held` gains `body`, the body a capability belongs to (`None`: none), and `suspended`, why it is suspended (`None`: it is not). `add(..., body=name)` holds a body's own capability. `activate` refuses what cannot run with the activated body, with the reason, and puts a suspended capability back on once its reason is gone; `deactivate` of a suspended one makes it ready. The catalog of `self_setup` lists what is suspended, and the bodies ([embodiment-switch.md](embodiment-switch.md), "The session", "``self_setup``").
+
 ## The body's catalogue
 
 - **A body builds every capability of its catalogue its config can serve**, on its first `connect()`, and holds them for its lifetime ([capability.md](capability.md), "Capabilities bound to a body").
@@ -402,7 +406,7 @@ Applied with the plan that builds this spec.
 - **A change written back**: to the activation file, or to the main one.
 - **The agent asking what exists**: a Command listing what is unavailable and why.
 - **A capability that needs the World when built** (a game): the agent built before the capabilities.
-- **The body switch**: what a body holds suspended and put back, on the `deactivate` and `activate` of this spec.
+- ~~**The body switch**~~. Built: [embodiment-switch.md](embodiment-switch.md). A capability turned on that cannot run with the body in use is **suspended**, with its reason, and back on at the switch that removes the reason; a body's own capabilities are on only while their body is the activated one.
 
 ## Testing
 

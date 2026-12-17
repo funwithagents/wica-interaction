@@ -119,6 +119,10 @@ Structure and tooling for the WICA Interaction project itself: Python version, d
 - **The project map and its guard.** [AGENTS.md](../AGENTS.md) maps every module, subpackage modules included; `tests/test_project_map.py` checks the map against `src/wica_interaction/**/*.py` and the spec frontmatters against the same set, and holds an **`Implemented`** spec to naming only existing paths — a `Stable`/`Updated` spec may name the files it will govern, since the design gate precedes the code ([AGENTS.md](../AGENTS.md), "Spec frontmatter").
 - **Documentation checks:** `tests/test_docs.py`, in the fast tier, keeps the Markdown honest the way `test_project_map.py` keeps the map honest. Every relative link in `README.md`, `AGENTS.md`, `CONTRIBUTING.md` and under `docs/` and `specs/`, plus the two plan index files (`plans/_index.md`, `plans/_plan-template.md`), must resolve, and an anchor into a Markdown file must name one of its headings (GitHub's slugs); links inside code blocks and code spans are examples and are skipped. Not scanned: the plan bodies, which record what was built and are not rewritten when a file they link to later moves; `analysis/`. The tables that mirror code are checked against it: the extras table of `docs/reference/install.md` names every `[project.optional-dependencies]` key and no other; the field tables of the app-owned config sections (`vision`, `camera`, `audio_processing`) in `docs/reference/configuration.md` name exactly the dataclasses' fields; every top-level section of each committed template has a heading in that reference. No Python example is executed: the app's documentation shows commands and JSON, not code.
 
+### The body switch in the layout
+
+`embodiment_switch.py` is a core module: the plan of a switch, a pure function over plain records of what a session holds, imported by `session.py` and importing no body, capability or agent ([embodiment-switch.md](embodiment-switch.md)).
+
 ## Open questions
 
 1. **Publishing.** Whether `wica-interaction` is ever published (and the sibling git sources pinned to tags rather than `main`) is deferred; today it runs from a checkout, its siblings installed from GitHub.

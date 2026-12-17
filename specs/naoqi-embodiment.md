@@ -298,7 +298,7 @@ No command of its own: `wica-interaction --config <file>` runs every body ([app.
 
 ## Persona
 
-[prompts/naoqi.md](../prompts/naoqi.md): the voice and mind of a humanoid robot, written for either robot, holding only what is true whatever is activated: the shared **self-knowledge rules** and the **one-body rules** (no two colliding actions in a turn; order across turns; a spoken answer to every request), worded for this body: speech collides with a reaction or a dance, a change of posture with anything else that moves it.
+[prompts/naoqi.md](../prompts/naoqi.md), the robot's part of the persona after the shared [prompts/character.md](../prompts/character.md) ([embodiment-switch.md](embodiment-switch.md), "The persona"): the voice and mind of a humanoid robot, written for either robot, holding only what is true whatever is activated: the shared **self-knowledge rules** and the **one-body rules** (no two colliding actions in a turn; order across turns; a spoken answer to every request), worded for this body: speech collides with a reaction or a dance, a change of posture with anything else that moves it.
 
 The persona also says **what a hand on the head means**, a rule of behaviour around the `touch` capability, which applies to nothing when it is off ([capability.md](capability.md), "Text tied to a capability"): a touch asks for attention or is affectionate, answered briefly; **a hand laid on the head usually means stop** — since the robot hears nothing while it speaks or while something plays alone, it is how a person interrupts it: the agent cancels every running Command with `cancel_command`, starts nothing new and says a short word once it sees them stopped — **unless the context says otherwise**, for one when the robot has just asked to be patted on the head.
 
@@ -308,6 +308,10 @@ Everything else comes with the capability that makes it true, as a prompt sectio
 - **`robot_control`** — **"Your body"** (`body_prompt_section`, from the model the robot reports: a Nao's size and legs; a Pepper's size, hands, wheels and tablet it has no command for, that waking takes a while, that at rest it sees only the floor, and that it cannot sit; absent for a robot that does not say which it is), **"How you move"** (the motors off at start: `wake_up` before moving, `rest` to finish, never woken just to talk; the postures, `sit_down` named only on a robot that has it; a reaction kept for a real moment, a dance for when it is asked) and **"What you can play"**, by name.
 - **`people`** — "The people around you"; **`tracking`** — "Following a person"; **`touch`** — "Touch", what the agent feels.
 - "Dictation" and "Hand signs" are `hearing`'s and `hand_signs`'s, as on every body.
+
+### When it is switched to and from
+
+When the robot stops being the agent's body (`on_deactivation`), it goes to rest, a safe crouch with its motors off. Nothing wakes it when it becomes the agent's body: waking a robot makes it stand, and the app never does it on its own ([embodiment-switch.md](embodiment-switch.md), "The hooks").
 
 ## Testing
 

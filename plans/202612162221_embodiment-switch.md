@@ -147,3 +147,21 @@ What the framework does not do is fixed there first, as a plan of its own, and `
 - By hand, `computer-and-reachy.json`: "switch to the robot", a question answered by the robot, "come back to the computer".
 
 Mark this plan `Done` (here and in [_index.md](_index.md)) only once all pass.
+
+## As built
+
+Where the build moved from the spec as reviewed on 16 December, each change recorded in the spec in the same branch:
+
+- **What reads a body's devices must say how it changes body** (decided while building, 17 December): a `Capability` class that declares `needs` implements `rebind`, an `ExternalAgent` class that overrides `needs` implements `change_embodiment`, both checked when the class is defined. The session's fallback of building a capability again from its definition, and "cannot change body", are gone.
+- **A capability is rebound whenever the body it reads was entered again**, the one it was built over included: a body opens its devices anew at each entry (the computer's echo canceller is built again in `connect`). The session tracks the body and the entry a capability reads.
+- **`speech`'s engine cannot change where it plays**: its `rebind` builds the engine again over the new speaker, behind the same `say`, which reads the engine at call time. `hearing` keeps its recognizer unless the format changes; `hand_signs` reads through a feed whose source changes between a stop and a start.
+- **A NAOqi robot is not woken when it becomes the agent's body**: waking makes it stand, and the app never does it on its own (an existing rule of the NAOqi body). It rests when deactivated.
+- **The external agent**: the session checks the slots `needs` names itself, from the agent's definition; `refuses_embodiment` adds the agent's own reasons. `stands_for_now` returns `None` by default (as at start); the realtime agent does not override it, since in `"auto"` it never stands for `speech`. `ExternalAgentContext.voice` tells `change_embodiment` whether a capability will carry the output Command. An output Command given while the realtime agent speaks in audio is kept for when a switch makes it text.
+- **The plan** has `still_suspended` and `done` besides the spec's fields.
+- **`add_embodiment`** takes `capabilities=`, the body's own on the first time it is activated (all of them when `None`).
+- **A definition suspended with the starting body for a slot it does not fill** is not built until the first body it can run with is made ready; it is listed in `session.unavailable` meanwhile. With one body, a definition set aside for the body's own capability of its kind stays ready, as before.
+- **`self_setup`** registers `switch_embodiment` and `embodiment_change` only when the session holds several bodies when it is built: a file with one body gives the same Commands and prompt.
+- **The page**: a choice of bodies and one "Use this body" button rather than a button per row; the heading follows the body in use, the browser tab's title stays. `AppSystem.body_in_use` and `body_name` read the session; `embodiment` and `display_name` stay the launched body's, the system being frozen.
+- **The persona**: the bodies' parts open with "What you are" (the NAOqi capabilities already have a "Your body" section).
+- **Step 1's changes to the other specs** were applied with the code, at the end (step 11), so those specs went from `Implemented` to `Implemented`, never lagging their code on this branch.
+- **The end-to-end scenario** is `tests-e2e/test_switch.py`, a module of its own requiring audio only: `test_reachy.py` requires the sim's camera and hand props for every test. It passed on the Mac (BlackHole, the Reachy Mini sim): asked out loud, the agent switched to the robot, whose voice answered, and back. The computer's and the simulated robot's microphones, both on the cable, were open together without trouble (the spec's open question 2).

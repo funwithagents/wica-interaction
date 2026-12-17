@@ -57,7 +57,7 @@ An **embodiment** stays what it is, the body that owns hardware ([embodiment.md]
 - **Dictation is part of `hearing`.** It needs the recognizer `hearing` owns, and comes and goes with it.
 - **Typed text is the page's own input.** `hearing` owns `speech_input` and is its only writer; `page` owns `typed_input`. A typed line is no longer told to the model as heard.
 - **The config shape replaces the flat one in one change.** A file in the old shape is refused with a message naming the new one ([configuration.md](configuration.md)).
-- **The persona file stays one per body** in this step, holding who the agent is and the rules that hold whatever is on. Splitting it into a character shared by every body and the body's own part comes with switching body ("Later").
+- **The persona is a character shared by every body and the body's own part** ([embodiment-switch.md](embodiment-switch.md), "The persona"), each holding who the agent is and the rules that hold whatever is on; what a capability teaches stays in the capability.
 
 ## The unit
 
@@ -168,6 +168,10 @@ The context holds what any capability may need and nothing that only one does: a
 | `tracking` | `TrackingCapability` (`embodiments/reachy/robot_control.py`), by the Reachy Mini, requires `people` | — | `start_tracking`, `stop_tracking` | "Following a person" | — |
 
 The instructions are the persona text that was appended at startup or written in the persona files, moved: the "Dictation" section leaves the two persona files for `hearing`; "How you speak" leaves them for `speech`; the robot's "How you move" leaves its persona for `robot_control`, its emotion names after it; the paragraph on following a person leaves "The people around you" for `tracking`; the voiceless computer's "Your replies are shown as text" moves to `page`.
+
+### Changing body: `rebind`
+
+`async rebind(context)` gives a capability the devices of the body in *context*, in place of the ones it was built over, the same object under the same name: its entries, Commands, guards and section stay registered, and the session sets its section and its output again afterwards. A class that declares `needs` must implement it: checked when the class is defined, as `parse` and `from_definition` are when it sets `type_name`. A definition is built once, with the first body it can run with, and rebound from then on ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability").
 
 ## Capabilities bound to a body
 
@@ -283,7 +287,7 @@ What the lifecycle builds is everything the file lists; what `activated` names i
 Not built here; recorded so that nothing here has to be undone.
 
 - ~~**Ready and activated.**~~ Built: [activation.md](activation.md).
-- **Switching body.** Several embodiments defined, one activated; a switch enters the new body first, then moves the body's capabilities over, and rebinds each capability to the new body's device in the slot it needs ([device.md](device.md), "Later"). What the old body holds, its own capabilities and the ones added to it, is suspended with it, and comes back with it. The persona file then splits into a character shared by every body and the body's own part.
+- ~~**Switching body.**~~ Built: [embodiment-switch.md](embodiment-switch.md).
 - **Variants of a voice.** Several `speech` definitions can wait in a file (a local and a hosted voice), as several `hearing` do; switching is an edit of `activated`. On the robot a defined `speech` would need the robot to fill the `speaker` slot, which its bridge allows ([device.md](device.md), "Later").
 - **What the WICA framework provides for it.** Prompt sections added and removed by name, kept across a change of output Command, are used from startup already. `unregister_command` removes a Command, a call already issued running to its end; every provider accepts a history holding calls to a Command no longer offered. Each capability's own activation is the session's ([activation.md](activation.md)); hooks of its own beyond its producer's start and stop are that spec's "Later".
 - **A capability in a process of its own**, a store, installing at runtime, permissions.
