@@ -144,13 +144,6 @@ class Capability:
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        # One that reads a body's devices says how it changes body (specs/embodiment-switch.md,
-        # "Rebinding a capability").
-        if cls.needs and cls.rebind is Capability.rebind:
-            raise TypeError(
-                f"capability {cls.__name__} needs {', '.join(cls.needs)} but does not "
-                "implement rebind"
-            )
         if cls.type_name is None:
             return
         missing = [
@@ -176,8 +169,9 @@ class Capability:
         capability"): the same calls on *context* as ``from_definition``. Called on the loop with
         its producer stopped and none of its Commands running; its entries, Commands, guards and
         section stay registered, and the session sets its section and its output again afterwards.
-        A raise suspends it. A class that declares ``needs`` must implement it (checked when the
-        class is defined)."""
+        A raise suspends it. Optional: a class that does not implement it is built again from its
+        definition instead, and one with no definition cannot change body (specs/embodiment-switch.md,
+        "Without `rebind`: built again"); the session reads whether a class overrides it."""
         raise NotImplementedError(f"{type(self).__name__} cannot change body")
 
     @classmethod

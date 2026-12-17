@@ -83,16 +83,6 @@ class ExternalAgent:
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        # One that reads a body's devices says how it changes body (specs/embodiment-switch.md,
-        # "With an external agent").
-        if (
-            cls.needs.__func__ is not ExternalAgent.needs.__func__  # type: ignore[attr-defined]
-            and cls.change_embodiment is ExternalAgent.change_embodiment
-        ):
-            raise TypeError(
-                f"external agent {cls.__name__} declares needs but does not implement "
-                "change_embodiment"
-            )
         if not cls.type_name:
             return
         missing = [
@@ -220,9 +210,10 @@ class ExternalAgent:
         """Take the devices of the body in *context* in place of the old one's, as a capability
         does in ``rebind``: called at a switch, on the loop, once the old body is deactivated and
         before the new one's capabilities are on. ``context.voice`` says whether one of them will
-        carry the output Command. Nothing by default; a class that overrides ``needs`` must
-        implement it (checked when the class is defined). It must not raise for a body it did not
-        refuse."""
+        carry the output Command. Optional: without it, an agent whose ``needs`` is not empty is
+        built again from its definition over the new body and started again, what it held lost
+        (specs/embodiment-switch.md, "With an external agent"). It must not raise for a body it did
+        not refuse."""
 
     def stands_for_now(self) -> tuple[str, ...] | None:
         """The capability types it does the job of at this moment, read again after a switch;

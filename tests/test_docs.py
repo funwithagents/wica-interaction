@@ -164,6 +164,7 @@ def test_the_install_page_lists_every_extra() -> None:
             {f"voice.{f.name}" for f in dataclasses.fields(VoiceConfig)}
             | {f"microphone.{f.name}" for f in dataclasses.fields(MicrophoneConfig)}
             | {
+                "wake_on_activation",
                 "bridge.backend",
                 "bridge.streams.audio",
                 "bridge.streams.cameras.top",

@@ -120,9 +120,25 @@ def body_prompt_section(robot: RobotInfo | None) -> str:
     return "## Your body\n\n" + body + ("" if can_sit(robot) else _NO_SIT)
 
 
-def moving_prompt_section(control: RobotControl) -> str:
+_MOTORS = (
+    "- **Motors.** Your motors are off when you start: your body is limp and you cannot "
+    "move. `wake_up` turns them on (you get up from rest), `rest` puts you back in a safe "
+    "crouch and turns them off. Wake up before you move, change posture or play anything; "
+    "if a command answers that the motors are off, call `wake_up`, then try again. Do not "
+    "wake up just to talk: speaking and the colour of your eyes need no motors.\n"
+)
+_MOTORS_WOKEN = (
+    "- **Motors.** Your motors come on by themselves when you become this body: you get up "
+    "from rest, which takes a few seconds. `rest` puts you back in a safe crouch and turns "
+    "them off, `wake_up` turns them on again. If a command answers that the motors are off, "
+    "call `wake_up`, then try again. Speaking and the colour of your eyes need no motors.\n"
+)
+
+
+def moving_prompt_section(control: RobotControl, *, wakes_itself: bool = False) -> str:
     """``robot_control``'s instructions (specs/naoqi-embodiment.md, "Persona"): which body this
-    is, when the robot says so, how it moves, then what it can play, by name."""
+    is, when the robot says so, how it moves, then what it can play, by name. *wakes_itself*: the
+    body wakes the robot when it becomes the agent's ("Waking on activation")."""
     postures = (
         "`stand_up` and `sit_down` take"
         if can_sit(control.robot)
@@ -131,12 +147,8 @@ def moving_prompt_section(control: RobotControl) -> str:
     moving = (
         "## How you move\n\n"
         "You have a body. Use it sparingly and in support of the conversation, not at random:\n\n"
-        "- **Motors.** Your motors are off when you start: your body is limp and you cannot "
-        "move. `wake_up` turns them on (you get up from rest), `rest` puts you back in a safe "
-        "crouch and turns them off. Wake up before you move, change posture or play anything; "
-        "if a command answers that the motors are off, call `wake_up`, then try again. Do not "
-        "wake up just to talk: speaking and the colour of your eyes need no motors.\n"
-        f"- **Postures.** {postures} several seconds. Change posture when asked to, not on your "
+        + (_MOTORS_WOKEN if wakes_itself else _MOTORS)
+        + f"- **Postures.** {postures} several seconds. Change posture when asked to, not on your "
         "own.\n"
         "- **Reactions, dances, arm, hand and head movements, apps.** What you can play is "
         'listed under "What you can play" below, with the command for each; use only those '
@@ -427,12 +439,18 @@ class RobotControlCapability(Capability):
     embodiment = "naoqi"
     description = "Move: wake up and rest, stand, the eyes, reactions, dances"
 
-    def __init__(self, control: RobotControl, *, name: str = "robot_control") -> None:
+    def __init__(
+        self,
+        control: RobotControl,
+        *,
+        name: str = "robot_control",
+        wakes_itself: bool = False,
+    ) -> None:
         self.control = control
         super().__init__(
             name,
             commands=control.commands(),
-            instructions=moving_prompt_section(control),
+            instructions=moving_prompt_section(control, wakes_itself=wakes_itself),
         )
 
 

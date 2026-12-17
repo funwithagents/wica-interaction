@@ -190,7 +190,7 @@ class Session:
 
 ### A switch of body
 
-Three members, for a session with several bodies ([embodiment-switch.md](embodiment-switch.md), "With an external agent"): `refuses_embodiment(embodiment)`, asked when a switch is planned (the session itself refuses a body that does not fill a slot `needs` names); `async change_embodiment(context)`, called during the switch with the new body's context, whose `voice` says whether a capability will carry the output Command; `stands_for_now()`, what it does the job of after a switch (`None`: as at start). A class that overrides `needs` must implement `change_embodiment`, checked when the class is defined.
+Three members, for a session with several bodies ([embodiment-switch.md](embodiment-switch.md), "With an external agent"): `refuses_embodiment(embodiment)`, asked when a switch is planned (the session itself refuses a body that does not fill a slot `needs` names); `async change_embodiment(context)`, called during the switch with the new body's context, whose `voice` says whether a capability will carry the output Command; `stands_for_now()`, what it does the job of after a switch (`None`: as at start). `change_embodiment` is optional: an agent whose `needs` is not empty and that does not implement it is built again from its definition at a switch, over the same `Wica`, its own capabilities with it, and started again; what it held itself is lost ([embodiment-switch.md](embodiment-switch.md), "With an external agent").
 
 ## The page
 

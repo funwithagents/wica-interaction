@@ -45,7 +45,7 @@ With `self_setup` on and several bodies, the agent has one more Command, `switch
 
 - **The computer**: nothing.
 - **A Reachy Mini** plays a short welcoming emotion, when its library has one. It goes to sleep when it is stopped.
-- **A Nao or a Pepper** goes to rest when it stops being the agent's body. Nothing wakes it when it becomes the agent's body: waking a robot makes it stand, and the app never does it on its own; the agent wakes it when it needs to move.
+- **A Nao or a Pepper** goes to rest when it stops being the agent's body. When it becomes the agent's body, nothing wakes it by default: waking a robot makes it stand, and the agent wakes it when it needs to move. Set `wake_on_activation` in its config to have it woken each time it becomes the agent's body ([../reference/configuration.md](../reference/configuration.md)).
 
 ## Things to know
 

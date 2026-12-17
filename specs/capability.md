@@ -171,7 +171,7 @@ The instructions are the persona text that was appended at startup or written in
 
 ### Changing body: `rebind`
 
-`async rebind(context)` gives a capability the devices of the body in *context*, in place of the ones it was built over, the same object under the same name: its entries, Commands, guards and section stay registered, and the session sets its section and its output again afterwards. A class that declares `needs` must implement it: checked when the class is defined, as `parse` and `from_definition` are when it sets `type_name`. A definition is built once, with the first body it can run with, and rebound from then on ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability").
+`async rebind(context)` gives a capability the devices of the body in *context*, in place of the ones it was built over, the same object under the same name: its entries, Commands, guards and section stay registered, and the session sets its section and its output again afterwards. It is optional: a class that does not implement it is built again from its definition through `from_definition` wherever it would be rebound, under the same name, what it held lost; one with neither `rebind` nor a definition cannot change body and is suspended. A definition is built once, with the first body it can run with, and rebound, or built again, from then on ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability" and "Without `rebind`: built again").
 
 ## Capabilities bound to a body
 

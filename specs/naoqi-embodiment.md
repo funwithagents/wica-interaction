@@ -38,7 +38,7 @@ The `Embodiment` class holds as it is: nothing in the session changed for this b
 |---|---|---|---|
 | The voice | the `speech` capability, a `tts-engine` synthesizer over its speaker, streamed | its own `speech`, the bridge's `tts-engine` synthesizer, streamed | its own `speech`, **NAOqi's own text-to-speech**, which takes whole texts: a reply is said one or more sentences at a time |
 | Its own echo | cancelled in software, opt-in | cancelled in the robot's hardware | **not cancelled**: the recognizer is fed silence while the robot speaks |
-| The motors | none | on, assumed on | **off at start**: the agent wakes the robot before it moves |
+| The motors | none | on, assumed on | **off at start**: the agent wakes the robot before it moves, unless the body wakes it when it is activated (`wake_on_activation`) |
 | Who is there | nothing | the bridge's own face detection | **NAOqi's people perception**, on the robot |
 | What it feels | nothing | nothing | **a touch on its head**, its `touch` capability |
 
@@ -63,7 +63,8 @@ The body is one definition under `embodiments` ([configuration.md](configuration
           "exclusive": { "kinds": ["app"] }
         },
         "voice": { "language": "English" },
-        "microphone": { "while_speaking": false, "resume_after_s": 0.5 }
+        "microphone": { "while_speaking": false, "resume_after_s": 0.5 },
+        "wake_on_activation": false
       }
     }
   },
@@ -91,6 +92,7 @@ class NaoqiConfig:
     devices: tuple[str, ...]  # the activated devices
     voice: VoiceConfig  # language
     microphone: MicrophoneConfig  # while_speaking, resume_after_s
+    wake_on_activation: bool  # the robot woken when it becomes the agent's body
     slots: Mapping[str, type[Device]]  # the activated devices, with their kinds
 ```
 
@@ -101,9 +103,10 @@ class NaoqiConfig:
 - **`tracking` requires `people`** (`requires`, checked by the shared loader): its Commands take a person's number from the people in view.
 - **`voice.language`** — the robot's text-to-speech language (`"English"`, `"French"`, whatever the robot has installed), set in `connect()` when `speech` is activated; `null` or absent keeps the one the robot is set to.
 - **`microphone`** — what a recognizer is fed while the robot speaks ("The microphone" below): `while_speaking` (default `false`) and `resume_after_s` (default `0.5`, a number ≥ 0). A device's setting, so it sits in the body's config and not in `hearing`'s, which is a recognizer's and the same on every body.
+- **`wake_on_activation`** — `true` wakes the robot each time it becomes the agent's body: at start, and at a switch to it ("Waking on activation" below). `false`, the default, leaves the robot as it is: the agent wakes it when it needs to move. A boolean; anything else is refused.
 - **The catalogue takes no settings**: `speech`, `robot_control`, `people`, `tracking`, `touch` are on when `activated.embodiment.capabilities` names them.
 
-An empty `config` is the bridge's default, the offline `fake`, with nothing streaming: a file that activates nothing of the body. A `sim` backend needs the `naoqi-sim` extra installed, or the config fails to load naming it (the bridge's rule). The bridge's errors are its `ConfigError`, a `ValueError` subclass, so the loader's one error type holds. A key of the `config` outside `bridge`, `voice` and `microphone` is refused, and so is one inside the two blocks the body owns.
+An empty `config` is the bridge's default, the offline `fake`, with nothing streaming: a file that activates nothing of the body. A `sim` backend needs the `naoqi-sim` extra installed, or the config fails to load naming it (the bridge's rule). The bridge's errors are its `ConfigError`, a `ValueError` subclass, so the loader's one error type holds. A key of the `config` outside `bridge`, `voice`, `microphone` and `wake_on_activation` is refused, and so is one inside the two blocks the body owns.
 
 ## `NaoqiEmbodiment`
 
@@ -237,7 +240,7 @@ One `RobotControl` over the bridge, behind two capabilities: `RobotControlCapabi
 - **The robot decides whether it sits.** `sit_down` is registered when the robot's postures include `Sit`, or when it named none (the read failed: NAOqi's own answer then decides). A Pepper has no Sit posture, so it has no `sit_down`; called all the same, the bridge refuses it by name (`NotSupportedError`) before anything moves, and the Command answers that message.
 - **The catalog decides what is registered.** `play_reaction`, `dance`, `body_action` and `run_app` are each registered only when the robot has something of that kind, as a `Command` whose description lists the valid names; a simulated robot has reactions and nothing else, a stock Nao or Pepper all four. A body action is an arm, hand or head movement (raise an arm, open a hand, nod). An app is an installed application, which takes the robot over while it runs: it speaks, often listens, and moves. The names are also in `robot_control`'s instructions (`moves_prompt_section`, "What you can play"), so there is no listing Command to spend a turn on. A name the catalog does not hold answers the valid ones, without a call to the robot.
 - **Non-raising.** A verb that moves the body with the motors off (`MotorsOffError`) answers `"Can't do that: the motors are off. Call wake_up first."`; one refused because something plays alone, or because an exclusive item would start over something in flight (`BusyError`), answers `"Can't do that now: <the bridge's reason>. Cancel what runs with cancel_command, or try again in a later turn, once it has ended."`; any other failure `"<verb> failed: <message>"`; success a short confirmation. Each awaits its verb to the end, so the Command stays `running` for the move's duration and cancelling it stops the move (the bridge's guarantee).
-- **The motors are the agent's, and off at start.** A robot at rest has its motors off, and waking it makes it stiffen and get up (a Pepper straightens to its full height, which takes about 16 s on the simulator): the app never does that on its own, when the body is entered or before a move. **A Pepper at rest leans forward with its head down, so its camera sees the floor**: it perceives no person and no hand sign until the agent wakes it, which its "Your body" section says (open question 5). `robot_control`'s "How you move" tells the agent to wake up before it moves and not to wake up just to talk; the precondition message is the recovery. This is the opposite of the Reachy persona ("assume the motors on"), because the body's normal state is the opposite.
+- **The motors are the agent's, and off at start.** A robot at rest has its motors off, and waking it makes it stiffen and get up (a Pepper straightens to its full height, which takes about 16 s on the simulator): the app does not do that on its own, when the body is entered or before a move; only `wake_on_activation`, a choice written in the file, wakes it when it becomes the agent's body ("Waking on activation"). **A Pepper at rest leans forward with its head down, so its camera sees the floor**: it perceives no person and no hand sign until the agent wakes it, which its "Your body" section says (open question 5). `robot_control`'s "How you move" tells the agent to wake up before it moves and not to wake up just to talk; the precondition message is the recovery. This is the opposite of the Reachy persona ("assume the motors on"), because the body's normal state is the opposite.
 - **Tracking is NAOqi's basic awareness**, the `tracking` capability, which requires `people`. `start_tracking(person)` engages that person, held on them (`engagement_mode: "FullyEngaged"`); `start_tracking()` lets awareness choose, in the config's `bridge.state.awareness.engagement_mode`; both use the config's `tracking_mode` (with no `state.awareness`, `Unengaged` and `Head`). The agent says *whether* and *whom*, the config *how*. A person no longer present (the bridge's `ValueError`) answers `"Can't follow person <n>: they are not in view."`. With the motors off awareness starts all the same and the head does not move; the Command's description says so.
 - **Not agent-facing:** breathing, the gestures NAOqi adds to speech, Autonomous Life.
 
@@ -311,13 +314,22 @@ Everything else comes with the capability that makes it true, as a prompt sectio
 
 ### When it is switched to and from
 
-When the robot stops being the agent's body (`on_deactivation`), it goes to rest, a safe crouch with its motors off. Nothing wakes it when it becomes the agent's body: waking a robot makes it stand, and the app never does it on its own ([embodiment-switch.md](embodiment-switch.md), "The hooks").
+When the robot stops being the agent's body (`on_deactivation`), it goes to rest, a safe crouch with its motors off. When it becomes the agent's body (`on_activation`), nothing moves it by default: waking a robot makes it stand, which nobody asked for ([embodiment-switch.md](embodiment-switch.md), "The hooks").
+
+### Waking on activation
+
+With `wake_on_activation`, the body wakes the robot itself each time it is activated: once the session has started, for the starting body, and at each switch to it. It is what a person who wants the robot up and looking around asks for: a Pepper at rest sees only the floor, so it perceives nobody until it is woken.
+
+- **The wake runs in the background**: `on_activation` starts it and returns. A Pepper takes longer to get up (about 16 s on the simulator) than a hook is given (10 s), and the agent can speak meanwhile. A move the agent asks for before the motors are on answers that they are off, as always.
+- **It is the robot's own `wake_up`**, through the bridge: refused while something plays alone, like the agent's. A wake that fails is logged; the agent's `wake_up` is still there.
+- **`on_deactivation` cancels a wake still in progress** before it rests the robot, and so does the body's disconnection.
+- **"How you move" says it**: with the option, the agent reads that its motors come on by themselves when it becomes this body, that this takes a few seconds, and that it calls `wake_up` again only when it has rested; without, the text is today's.
 
 ## Testing
 
 `tests/embodiments/naoqi/` — the bridge's own `fake` backend (no robot, no `qi`, no Docker), whose robot records every command in NAOqi's terms, starts with its motors off, serves a fixed catalog and lets a test raise NAOqi's events:
 
-- **Config:** the `bridge` block is the bridge's config, untouched; an empty `config` is the fake with the body's defaults; what is configured and not activated stays as written; an activated `microphone`, `camera` or `people` the bridge's config does not run is refused, naming the field; a malformed `config` is a `ValueError` naming the field; `tracking` without `people` is refused by the loader; the committed template loads.
+- **Config:** the `bridge` block is the bridge's config, untouched; `wake_on_activation` off by default, a non-boolean refused; an empty `config` is the fake with the body's defaults; what is configured and not activated stays as written; an activated `microphone`, `camera` or `people` the bridge's config does not run is refused, naming the field; a malformed `config` is a `ValueError` naming the field; `tracking` without `people` is refused by the loader; the committed template loads.
 - **Connect / what the body provides:** construction does no I/O and fills only the activated slots; the bridge is readable before the body is entered; entered again, the body keeps the capabilities it built, which another body refuses; the name is the family's before and the robot's after; entering starts the bridge and builds each activated capability, and only those (a voice not activated sets no language); on a fake that says it is a Pepper, the name, no `sit_down`, the body section and the page's robot line; with `people` and `tracking`, the people capability with its producer and the tracking pair; the voice is told it hears nothing only when the gate closes; the language is set on the robot; a robot that cannot be reached raises with the offline hint; exiting stops the bridge.
 - **`say`:** a streaming output Command named `say`; the cleaned text reaches the robot and `say` answers `"OK"`; nothing sayable answers the empty error without a call; a failing voice is a readable `TTS error`; the first sentence is spoken before the tag closes; a cancel stops the robot's speech; sentences written while the robot speaks are said in one call; a sentence is cut only where it ends.
 - **The microphone:** the gate closes while speaking and reopens after the delay; the device's source declares the robot's format and passes its audio on; while the robot speaks the recognizer receives silence of the same length, and the audio again after; a session that ends under the source is a `capture_error`.
@@ -338,6 +350,6 @@ The live tier runs the real app on a naoqi-sim: a Nao on NAOqi 2.1 and 2.8, a Pe
 4. **Apps.** `run_app` hands the robot over to an installed application, and `cancel_command` takes it back. Played alone (`exclusive`), nobody is heard while it runs: what the person says to the app is lost to the agent, and a hand on the head is the way back. Whether an app's own dialogue should reach the agent waits for a measure on a robot. The templates play apps alone. Without `exclusive`, an app talks over the agent's speech, as it did before.
 8. **Speech during a dance.** NAOqi's animated speech moves the arms as the robot speaks; whether those gestures disturb a dance is not measured. If they do, speech during a dance needs the plain voice, which the bridge does not offer.
 9. **A start refused during speech is lost** when the agent speaks and starts an exclusive item in the same turn: nothing wakes it once the speech ends. Waiting for the speech in flight is the alternative, if it proves frequent.
-5. **A wake-up of the app's own.** `wake_up` when the body is entered, behind a config switch would save the agent a turn; it moves a robot nobody asked to move. It matters more on a Pepper, which sees nobody until it is awake: a person who walks up to a resting Pepper is not announced, and has to speak first. Deferred until asked for.
+5. ~~**A wake-up of the app's own.**~~ Built, behind `wake_on_activation`, off by default: the robot is woken when it becomes the agent's body, at start and at a switch ("Waking on activation").
 6. **Touch elsewhere.** A Nao also has hand and foot sensors, a Pepper hand sensors and bumpers, which the bridge does not read.
 7. **What a Pepper has more.** Its wheels, its tablet and its hand-to-hand gestures (a handshake, a high-five) have no verb in the bridge, so no Command here; the persona says it stays where it is. A Nao v6 on a real robot is not verified by the bridge yet.

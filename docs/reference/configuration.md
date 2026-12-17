@@ -343,13 +343,14 @@ An activated capability its config cannot serve is refused, naming the field to 
       "microphone": {
         "while_speaking": false,
         "resume_after_s": 0.5
-      }
+      },
+      "wake_on_activation": false
     }
   }
 }
 ```
 
-Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge) config, **whole and untouched**, every field, default and rule the bridge's own: [its configuration reference](https://github.com/funwithagents/naoqi-bridge/blob/main/docs/reference/configuration.md). What matters here:
+Three blocks and one field. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoqi-bridge) config, **whole and untouched**, every field, default and rule the bridge's own: [its configuration reference](https://github.com/funwithagents/naoqi-bridge/blob/main/docs/reference/configuration.md). What matters here:
 
 | Field | What it does here |
 |---|---|
@@ -360,13 +361,14 @@ Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoq
 | `bridge.state.awareness` | how the head follows when the agent starts tracking: `engagement_mode` for "whoever draws your attention", `tracking_mode` for both. `enabled: true` starts it with the session, `false` stops it then, leaving it to the agent. Left out, the session leaves awareness as it finds it and tracking uses `Unengaged` and `Head` |
 | `bridge.state.restore_at_stop` | `false` in the templates: at the end of a session the robot stays as the session left it (awake, its posture). `true`, the bridge's default, puts back the state it found, which can take longer than the app allows a stop, leaving the robot's microphone taken for the next start |
 
-The other two are the body's own:
+The rest is the body's own:
 
 | Field | Default | What it does |
 |---|---|---|
 | `voice.language` | `null` | the robot's text-to-speech language, one it has installed (`"English"`, `"French"`); `null` keeps the one it is set to |
 | `microphone.while_speaking` | `false` | `false`: a recognizer is fed silence while the robot speaks, since its microphones hear its loudspeakers; `true` keeps listening |
 | `microphone.resume_after_s` | `0.5` | how long after the robot's last word a recognizer hears again |
+| `wake_on_activation` | `false` | `true` wakes the robot each time it becomes the agent's body: at start, and when the agent switches to it ([../guides/switching-bodies.md](../guides/switching-bodies.md)). It stands up, so clear the space around it; `false` leaves the waking to the agent |
 
 Absent, the `config` means the offline `fake` backend with nothing streaming, so nothing of the body can be activated. There is no `speaker`: the voice is the robot's own, its `speech` capability.
 

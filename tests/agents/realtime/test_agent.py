@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -350,6 +351,16 @@ def test_a_judge_whose_key_is_unset_fails_the_start_with_a_line(
         server.close()
 
 
+def _wait_for(predicate: Any, timeout: float = 5.0) -> bool:
+    """Whether *predicate* held within *timeout*, polled from the test's thread."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return bool(predicate())
+
+
 def test_at_a_switch_it_reads_the_new_microphone_and_settles_its_reply_mode_again() -> (
     None
 ):
@@ -389,14 +400,19 @@ def test_at_a_switch_it_reads_the_new_microphone_and_settles_its_reply_mode_agai
             assert agent.output_command_name == "say"
             assert "agent.speech" not in agent.engine.sections
             assert robot_mic.starts == 1 and laptop_mic.stops >= 1
-            updates = fake.sent("session.update")[before:]
-            modes = [
-                u["session"]["audio"]["input"]["turn_detection"]["create_response"]
-                for u in updates
-                if "audio" in u["session"]
-            ]
-            assert modes == [False]
-            assert fake.creates_response is False
+
+            def modes() -> list[bool]:
+                return [
+                    u["session"]["audio"]["input"]["turn_detection"]["create_response"]
+                    for u in fake.sent("session.update")[before:]
+                    if "audio" in u["session"]
+                ]
+
+            # The update reaches the server's thread a moment after the switch returns.
+            assert _wait_for(
+                lambda: modes() == [False] and fake.creates_response is False
+            )
+            assert modes() == [False]
             # The person speaks into the robot: the reply is said by the robot's own voice.
             loud = tone(0.4, 16000)
             for chunk in (loud, bytes(16000 * 2)):
@@ -410,7 +426,7 @@ def test_at_a_switch_it_reads_the_new_microphone_and_settles_its_reply_mode_agai
             # The starting body is named after its config.
             assert session.switch_embodiment("fake").done
             assert agent.current_reply_mode == "audio"
-            assert fake.creates_response is True
+            assert _wait_for(lambda: fake.creates_response is True)
             assert "agent.speech" in agent.engine.sections
             # One server session throughout.
             assert len(server.servers) == 1

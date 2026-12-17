@@ -78,7 +78,9 @@ def test_an_empty_config_is_the_offline_fake_with_the_bodys_defaults() -> None:
     assert cfg.voice.language is None
     assert not cfg.microphone.while_speaking
     assert cfg.microphone.resume_after_s == 0.5
+    assert not cfg.wake_on_activation
     assert dict(cfg.slots) == {}
+    assert _parse({"wake_on_activation": True}, (), ()).wake_on_activation
 
 
 def test_what_is_configured_but_not_activated_stays_in_the_bridges_config() -> None:
@@ -131,6 +133,7 @@ def test_what_is_activated_needs_the_bridge_to_run_it(
         ({"microphone": {"while_speaking": "no"}}, "'while_speaking' must be"),
         ({"microphone": {"resume_after_s": -1}}, "'resume_after_s' must be"),
         ({"microphone": {"resume_after_s": True}}, "'resume_after_s' must be"),
+        ({"wake_on_activation": "yes"}, "'wake_on_activation' must be a boolean"),
         ("sim", "must be an object"),
     ],
 )
