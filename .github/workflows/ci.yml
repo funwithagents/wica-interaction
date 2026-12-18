@@ -310,9 +310,6 @@ jobs:
       NAOQI_E2E_TARGET: sim
       NAOQI_E2E_SIM_VERSION: ${{ matrix.version }}
       NAOQI_E2E_REQUIRED_CAPS: sim,audio_inject,camera,face_props
-      # The environment that holds naoqi-sim instead of the Reachy simulator (specs/project.md,
-      # "Two simulators, one at a time"): the sync below installs it, every `uv run` keeps it.
-      UV_NO_SYNC: '1'
     steps:
       # The 2.8 image and its `docker save` archive take about 13 GB: drop the toolchains the
       # project never uses. Every entry, so they stay alike.
@@ -346,8 +343,8 @@ jobs:
           path: ~/.cache/huggingface
           key: hf-e2e-naoqi-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: hf-e2e-naoqi-${{ runner.os }}-
-      - name: Sync (the dev group with naoqi-sim in place of the Reachy simulator, against the lock)
-        run: uv sync --locked --no-group sim-reachy --group sim-naoqi
+      - name: Sync (the dev group, both simulators in it, against the lock)
+        run: uv sync --locked
       # naoqi-sim's image data and its record of the verified images, at a path the cache below
       # knows.
       - name: Image data folder

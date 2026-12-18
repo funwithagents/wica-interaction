@@ -496,7 +496,7 @@ class NaoqiEmbodiment(Embodiment):
             dances=[d.id for d in bridge.get_dance_behaviors()],
             body_actions=[a.id for a in bridge.get_body_action_behaviors()],
             apps=[a.id for a in bridge.get_app_behaviors()],
-            awareness=bridge.config.awareness,
+            awareness=bridge.config.state.awareness,
             robot=bridge.robot_info,
             gate=self._gate,
         )

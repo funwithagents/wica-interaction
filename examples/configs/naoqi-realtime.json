@@ -41,10 +41,13 @@
               "enabled": true
             }
           },
-          "awareness": {
-            "enabled": false,
-            "engagement_mode": "SemiEngaged",
-            "tracking_mode": "Head"
+          "state": {
+            "awareness": {
+              "enabled": false,
+              "engagement_mode": "SemiEngaged",
+              "tracking_mode": "Head"
+            },
+            "restore_at_stop": false
           },
           "exclusive": {
             "kinds": [

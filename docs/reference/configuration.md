@@ -328,10 +328,13 @@ An activated capability its config cannot serve is refused, naming the field to 
             "enabled": true
           }
         },
-        "awareness": {
-          "enabled": false,
-          "engagement_mode": "SemiEngaged",
-          "tracking_mode": "Head"
+        "state": {
+          "awareness": {
+            "enabled": false,
+            "engagement_mode": "SemiEngaged",
+            "tracking_mode": "Head"
+          },
+          "restore_at_stop": false
         }
       },
       "voice": {
@@ -354,7 +357,8 @@ Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoq
 | `bridge.streams.audio` | the robot's microphone: `enabled` must be `true` for the `microphone` device to be activated; `channel` picks `front`, `rear`, `left` or `right` |
 | `bridge.streams.cameras.top` | the robot's top camera: `enabled` must be `true` for the `camera` device to be activated; `resolution` and `fps` are yours (`qvga` unless the robot is wired) |
 | `bridge.perception.people.enabled` | whether the robot sees people: must be `true` for `people` to be activated ([../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md#the-people-in-front-of-the-robot)) |
-| `bridge.awareness` | how the head follows when the agent starts tracking: `engagement_mode` for "whoever draws your attention", `tracking_mode` for both. `enabled: true` starts it with the session instead of leaving it to the agent |
+| `bridge.state.awareness` | how the head follows when the agent starts tracking: `engagement_mode` for "whoever draws your attention", `tracking_mode` for both. `enabled: true` starts it with the session, `false` stops it then, leaving it to the agent. Left out, the session leaves awareness as it finds it and tracking uses `Unengaged` and `Head` |
+| `bridge.state.restore_at_stop` | `false` in the templates: at the end of a session the robot stays as the session left it (awake, its posture). `true`, the bridge's default, puts back the state it found, which can take longer than the app allows a stop, leaving the robot's microphone taken for the next start |
 
 The other two are the body's own:
 
@@ -394,7 +398,7 @@ The robot's devices are its own microphone and its top camera, on when `activate
 | `speech` | nothing (`voice.language` sets its language) | the robot's own voice, and how to speak; with the robot's microphone on, that it hears nothing while it speaks |
 | `robot_control` | nothing | `wake_up`, `rest`, `stand_up`, `sit_down` (a Nao only), `set_eyes_color`, and `play_reaction`, `dance`, `body_action`, `run_app` for what the robot has installed (what plays alone is `bridge.exclusive`); which body it has and how to move |
 | `people` | `bridge.perception.people.enabled: true` | who arrives and leaves, who is present, whom the head follows |
-| `tracking` | `people` activated; how the head follows in `bridge.awareness` | `start_tracking`, `stop_tracking`, and when to follow someone |
+| `tracking` | `people` activated; how the head follows in `bridge.state.awareness` | `start_tracking`, `stop_tracking`, and when to follow someone |
 | `touch` | nothing | a hand on the robot's head, and what to make of it |
 
 An activated device or capability the bridge's config does not run is refused, naming the field to set: the app never rewrites the bridge's config from what is activated.

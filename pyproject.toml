@@ -87,13 +87,13 @@ tts-qwen3 = ["tts-engine[qwen3]"]
 tts-kokoro = ["tts-engine[kokoro]"]
 tts-piper = ["tts-engine[piper]"]
 # The `realtime` agent (specs/realtime-agent.md): its websocket to the server and the hosted
-# session's allocation. websockets below 16, as reachy-mini (the robot's SDK) requires.
-realtime = ["websockets>=13,<16", "httpx"]
+# session's allocation.
+realtime = ["websockets>=13", "httpx"]
 # Sending the spans to a tracing backend (`WICA_INTERACTION_TRACES=otlp`, specs/latency-view.md),
 # over OTLP/HTTP; the page needs none of it.
 otlp = ["opentelemetry-exporter-otlp-proto-http>=1.20,<2"]
 all = [
-    "wica-interaction[audio-processing,reachy,reachy-sim,naoqi,vision,otlp,realtime]",
+    "wica-interaction[audio-processing,reachy,reachy-sim,naoqi,naoqi-sim,vision,otlp,realtime]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-deepgram,asr-mistral,asr-openai-compatible,asr-mlx-audio,asr-silero]",
     "wica-interaction[tts-elevenlabs,tts-gradium,tts-mistral,tts-deepgram,tts-gemini,tts-cartesia,tts-openai,tts-openai-compatible]",
@@ -140,14 +140,13 @@ dev = [
     "wica-interaction[audio-processing,reachy,vision,realtime]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-mlx-audio,asr-deepgram,asr-silero,tts-elevenlabs,tts-gradium,tts-pocket,tts-phonon]",
-    # The NAOqi embodiment, its simulator and the bridge's live-test harness (the e2e tier's sim).
+    # The NAOqi embodiment and the bridge's live-test harness (the e2e tier's sim).
     "wica-interaction[naoqi]",
     "naoqi-bridge[test]",
+    # Both simulators, the Reachy Mini's and naoqi-sim: one MuJoCo serves the two (3.15 or later,
+    # below 4: specs/project.md "One MuJoCo for both simulators").
+    "wica-interaction[reachy-sim,naoqi-sim]",
 ]
-# naoqi-sim instead of the Reachy Mini simulator: the two need different MuJoCo versions, so one
-# environment holds one of them (`uv sync --no-group sim-reachy --group sim-naoqi`).
-sim-naoqi = ["wica-interaction[naoqi-sim]"]
-sim-reachy = ["wica-interaction[reachy-sim]"]
 
 [tool.uv.sources]
 # Self-reference for the `dev` group above, which pulls the package's own extras.
@@ -178,15 +177,6 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv]
-default-groups = ["dev", "sim-reachy"]
-conflicts = [
-    [{ extra = "reachy-sim" }, { extra = "naoqi-sim" }],
-    [{ extra = "all" }, { extra = "naoqi-sim" }],
-    [{ group = "sim-reachy" }, { group = "sim-naoqi" }],
-    [{ group = "sim-reachy" }, { extra = "naoqi-sim" }],
-    [{ group = "sim-naoqi" }, { extra = "reachy-sim" }],
-    [{ group = "sim-naoqi" }, { extra = "all" }],
-]
 # reachy-mini (a reachy-mini-bridge dependency) gates PyGObject to Linux (macOS/Windows use the
 # self-contained gstreamer-bundle). PyGObject/pycairo are sdist-only in the pinned range, so uv's
 # universal lock would try to *build* them on a non-Linux host just to read their metadata (needs
@@ -201,7 +191,10 @@ dependency-metadata = [
 # needs 2.5 or later: the first client that reaches a named `hf_provider` through the Hub router's
 # unified chat route, the only one the router still accepts. The override lifts the cap for this
 # project; drop it once reachy-mini accepts the 2.x client. (specs/project.md, "The Hub client")
-override-dependencies = ["huggingface-hub>=2.5", "websockets>=12,<16"]
+# reachy-mini also caps websockets below 16, and naoqi-bridge requires 17.2 or later: the override
+# takes naoqi-bridge's, which reachy-mini's client runs on (specs/project.md, "Two bridges, one
+# `websockets`"); drop it once reachy-mini accepts websockets 17.
+override-dependencies = ["huggingface-hub>=2.5", "websockets>=17.2"]
 
 [tool.ruff]
 target-version = "py312"  # keep in sync with requires-python

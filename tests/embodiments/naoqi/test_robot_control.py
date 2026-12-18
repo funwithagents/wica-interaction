@@ -230,14 +230,16 @@ def test_the_tracking_pair_is_its_own_capability_requiring_people() -> None:
 def test_tracking_starts_awareness_pins_a_person_present_and_stops() -> None:
     async def scenario() -> None:
         async with started(people=True) as (bridge, robot):
-            control = _control(bridge, awareness=bridge.config.awareness)
+            # No `state.awareness` in the bridge's config: following uses the capability's defaults.
+            assert bridge.config.state.awareness is None
+            control = _control(bridge, awareness=bridge.config.state.awareness)
             arrive(robot, 3)
             assert await until(lambda: bridge.people.value.people)
 
             assert (await control.start_tracking()).startswith("OK")
             report = bridge.awareness.value
             assert report.running and report.engaged_person_id is None
-            assert report.engagement_mode == bridge.config.awareness.engagement_mode
+            assert report.engagement_mode == "Unengaged"
 
             reply = await control.start_tracking(3)
             assert "person 3" in reply and reply.startswith("OK")

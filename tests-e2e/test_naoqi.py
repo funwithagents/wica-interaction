@@ -96,6 +96,8 @@ def test_realtime_voice_off_the_robot_says_the_reply(
         {"audio": {"enabled": True}, "cameras": {"top": {"enabled": True}}}
     )
     bridge["perception"] = {"people": {"enabled": True}}
+    # As the template: stop() within the session's teardown bound (specs/naoqi-embodiment.md).
+    bridge["state"] = {"restore_at_stop": False}
     fake = FakeRealtime(
         {
             "transcripts": [REALTIME_QUESTION],

@@ -376,6 +376,8 @@ def _naoqi(target: Any, out: Path, scenario: str) -> Iterator[E2E]:
         {"audio": {"enabled": True}, "cameras": {"top": {"enabled": True}}}
     )
     bridge["perception"] = {"people": {"enabled": True}}
+    # As the template: stop() within the session's teardown bound (specs/naoqi-embodiment.md).
+    bridge["state"] = {"restore_at_stop": False}
     config_path = _fill(
         "naoqi.json", {"embodiments.naoqi.config.bridge": bridge}, out / "config.json"
     )

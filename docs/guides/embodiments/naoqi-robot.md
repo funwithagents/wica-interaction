@@ -39,7 +39,7 @@ uv sync --no-dev --extra naoqi --extra naoqi-sim --extra wica-huggingface-hub --
 uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.5 2.8
 ```
 
-**`naoqi-sim` and `reachy-sim` cannot be installed together**: the two simulators need different MuJoCo versions. An install holds one of them; with the development groups, that is `uv sync --no-group sim-reachy --group sim-naoqi` (in an environment of its own, `UV_PROJECT_ENVIRONMENT=.venv-naoqi-sim`, to keep both).
+`naoqi-sim` and `reachy-sim` install together: both simulators run on one MuJoCo, 3.15 or later and below 4. The development install, `uv sync --dev`, has both.
 
 Then, in your copy of the template, replace the `backend` and `robot` lines of the body's `bridge` block with:
 
