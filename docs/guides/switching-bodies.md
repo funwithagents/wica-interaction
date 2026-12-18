@@ -29,7 +29,8 @@ What each capability does:
 
 - **A body's own** (the robot's voice, its emotions, the people it sees) comes and goes with its body. If you turned one off, it is still off when you come back to that body.
 - **One that reads a device** (hearing, the hand signs, a voice of your own) follows the agent: it reads the new body's microphone, camera or speaker. The recognizer and the hand models are not loaded again.
-- **One that cannot run with the new body is suspended**, and comes back by itself with a body where it can: the hand signs on a body with no camera, the computer's voice on a robot whose own voice is on. The page shows it as *paused*, with why.
+- **One that cannot run with the new body is suspended**, and comes back by itself with a body where it can: the hand signs on a body with no camera, the computer's voice on a robot whose own voice is on, a definition whose `embodiments` names other bodies. The page shows it as *paused*, with why.
+- **One for some bodies only** (`embodiments` in its definition) is on with those bodies and paused with the others. That is how each body gets its own recognizer or voice ([the config](../reference/configuration.md#several-bodies-switching-the-agents-body)).
 
 The persona's body part is replaced: the agent knows which body it has.
 

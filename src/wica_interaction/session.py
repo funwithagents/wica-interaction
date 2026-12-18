@@ -49,6 +49,7 @@ from wica_interaction.embodiment_switch import (
     CapabilityRecord,
     EmbodimentSwitchPlan,
     misfit,
+    not_for,
     plan_switch,
 )
 from wica_interaction.external_agent import ExternalAgent, ExternalAgentContext
@@ -117,6 +118,9 @@ class Held:
     # (specs/embodiment-switch.md, "The session").
     body: str | None = None
     suspended: str | None = None
+    # The bodies it is for (None: every body), from its definition or from `add`
+    # (specs/embodiment-switch.md, "A definition for some bodies only").
+    embodiments: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -183,6 +187,8 @@ class _Slot:
     bound: tuple[str, int] | None = None
     # What it was built from, to build it again over another body (None: added in code).
     definition: CapabilityDefinition | None = None
+    # The bodies it is for (None: every body).
+    embodiments: tuple[str, ...] | None = None
 
     def held(self) -> Held:
         return Held(
@@ -192,7 +198,15 @@ class _Slot:
             self.pinned,
             self.body,
             self.suspended,
+            self.embodiments,
         )
+
+    def not_for(self, body: str) -> str | None:
+        """Why it cannot be on with the body named *body* because it is for other bodies;
+        ``None`` when it is for that one."""
+        if self.embodiments is None or body in self.embodiments:
+            return None
+        return not_for(self.embodiments)
 
 
 @dataclass
@@ -490,6 +504,11 @@ class Session:
             if own and not written_for(definition.type, type(embodiment)):
                 continue
             if not own:
+                if (
+                    definition.embodiments is not None
+                    and prefix not in definition.embodiments
+                ):
+                    continue  # for other bodies: built with the first of them made ready
                 why = _needs_misfit(definition.type, embodiment, prefix)
                 if not starting and (name not in self._unbuilt or why is not None):
                     continue  # built already with another body, or cannot run with this one
@@ -724,13 +743,15 @@ class Session:
         activated: bool = True,
         pinned: bool | None = None,
         body: str | None = None,
+        embodiments: Sequence[str] | None = None,
     ) -> bool:
         """Hold *capability*, named *section* (else after itself), and activate it unless
         *activated* is false (specs/activation.md, "The session"). *pinned* overrides the
         capability's own. With *body*, it is that body's own: on the agent only while that body is
         activated, and on when it is if *activated* (specs/embodiment-switch.md, "The session").
-        Returns whether it is held; a refusal is one line in ``missing``, and whatever it had
-        registered is undone."""
+        With *embodiments*, it belongs to no body and is for those bodies only: with another it is
+        suspended. Returns whether it is held; a refusal is one line in ``missing``, and whatever
+        it had registered is undone."""
         return self._run(
             self.aadd(
                 capability,
@@ -738,6 +759,7 @@ class Session:
                 activated=activated,
                 pinned=pinned,
                 body=body,
+                embodiments=embodiments,
             ),
             "aadd",
             default=False,
@@ -799,19 +821,37 @@ class Session:
         activated: bool = True,
         pinned: bool | None = None,
         body: str | None = None,
+        embodiments: Sequence[str] | None = None,
     ) -> bool:
         """``add``, on the loop."""
         if body is not None and body not in self._bodies:
             self.missing.append(f"{capability.name}: there is no body named {body!r}")
             return False
+        if body is not None and embodiments is not None:
+            self.missing.append(
+                f"{capability.name}: a body's own capability is for its body only; "
+                "give 'body' or 'embodiments', not both"
+            )
+            return False
+        for_bodies = tuple(embodiments) if embodiments is not None else None
+        current = self.embodiment_name
+        why = (
+            not_for(for_bodies)
+            if for_bodies is not None
+            and current is not None
+            and current not in for_bodies
+            else None
+        )
         item = _Built(
             section or capability.name,
             capability,
             body=body,
             wanted=activated,
+            suspended=why if activated else None,
             bound=self._bound_now()
-            if body is None and type(capability).needs
+            if body is None and type(capability).needs and why is None
             else None,
+            embodiments=for_bodies,
         )
         return await self._ahold(item, activate=activated, pinned=pinned)
 
@@ -842,6 +882,9 @@ class Session:
                 suspended=item.suspended,
                 bound=item.bound,
                 definition=item.definition,
+                embodiments=item.definition.embodiments
+                if item.definition is not None
+                else item.embodiments,
             )
             elsewhere = item.body is not None and item.body != self.embodiment_name
             if activate and elsewhere:
@@ -878,6 +921,12 @@ class Session:
                     f"{name} is not available: {slot.body} is not the activated body",
                 )
             current = self._bodies.get(self.embodiment_name or "")
+            if current is not None and slot.body is None and slot.not_for(current.name):
+                return Outcome(
+                    False,
+                    f"{name} cannot be turned on with {current.name}: "
+                    f"{slot.not_for(current.name)}",
+                )
             if current is not None and len(self._bodies) > 1 and slot.body is None:
                 why = misfit(slot.capability, current.embodiment, current.name)
                 if why is None and self._needs_rebind(slot, current):
@@ -1450,7 +1499,9 @@ class Session:
         """Why *slot*, which belongs to no body, cannot run with *target*; ``None`` when it can."""
         if slot.body is not None:
             return None
-        why = misfit(slot.capability, target.embodiment, target.name)
+        why = slot.not_for(target.name) or misfit(
+            slot.capability, target.embodiment, target.name
+        )
         if (
             why is None
             and self._needs_rebind(slot, target)
@@ -2202,6 +2253,7 @@ class _Built:
     suspended: str | None = None
     definition: CapabilityDefinition | None = None
     bound: tuple[str, int] | None = None
+    embodiments: tuple[str, ...] | None = None
 
 
 def _rebinds(capability: Capability) -> bool:
