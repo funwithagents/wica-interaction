@@ -1,6 +1,6 @@
 # One speaker stream per rate
 
-**Status:** Todo
+**Status:** Done
 
 Implements the settled behavior in `specs/audio-processing.md` ("One output stream for the app's lifetime"): `bind_far_rate` keeps the player it has at the same rate and closes it before opening another at a new rate. It fixes the crash of the realtime agent's audio replies on the computer with echo cancellation on, where every run of speech bound the speaker again and left the previous stream running until Python collected it. It leaves `play_stream` as it is: binding before each run stays the speaker's rule ([specs/device.md](../specs/device.md)).
 

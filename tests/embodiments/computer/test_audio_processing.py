@@ -165,6 +165,70 @@ def test_close_closes_the_player() -> None:
     assert player.closed == 1
 
 
+def _rebinding_coordinator() -> tuple[
+    AudioProcessingCoordinator, list[tuple[int, RecordingPlayer]]
+]:
+    """A coordinator whose player factory records each player it builds, with its rate."""
+    built: list[tuple[int, RecordingPlayer]] = []
+
+    def make_player(_dev: Any, rate: int, on_played: Any) -> RecordingPlayer:
+        player = RecordingPlayer()
+        player.on_played = on_played
+        built.append((rate, player))
+        return player
+
+    coordinator = AudioProcessingCoordinator(
+        RecordingProcessor(),
+        asr_device=None,
+        tts_device=None,
+        resampler_factory=lambda _src_rate: _IdentityResampler(),
+        player_factory=make_player,
+    )
+    return coordinator, built
+
+
+def test_binding_again_at_the_same_rate_keeps_the_one_stream() -> None:
+    """A speaker's `play_stream` binds before each run of speech: the player and its stream stay
+    the same, and what is fed after plays through it."""
+    coordinator, built = _rebinding_coordinator()
+    for _ in range(3):
+        coordinator.bind_far_rate(16000)
+        coordinator.sink.feed(b"\x01\x00\x02\x00")
+        coordinator.sink.drain()
+
+    assert len(built) == 1
+    _rate, player = built[0]
+    assert player.closed == 0
+    assert len(player.fed) == 3
+
+
+def test_binding_at_another_rate_closes_the_old_stream_first() -> None:
+    """Never two streams: the old player is closed before the new one opens, and the sink plays
+    through the new one."""
+    coordinator, built = _rebinding_coordinator()
+    coordinator.bind_far_rate(16000)
+    coordinator.bind_far_rate(24000)
+
+    assert [rate for rate, _ in built] == [16000, 24000]
+    (_, old), (_, new) = built
+    assert old.closed == 1
+    assert new.closed == 0
+    coordinator.sink.feed(b"\x01\x00")
+    assert old.fed == []
+    assert new.fed == [b"\x01\x00"]
+
+
+def test_a_bind_after_close_opens_a_new_stream() -> None:
+    coordinator, built = _rebinding_coordinator()
+    coordinator.bind_far_rate(16000)
+    coordinator.close()
+    coordinator.bind_far_rate(16000)
+
+    assert len(built) == 2
+    assert built[0][1].closed == 1
+    assert built[1][1].closed == 0
+
+
 # --- ContinuousPlayer, over a fake stream ---------------------------------------------------------
 
 

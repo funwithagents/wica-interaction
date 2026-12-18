@@ -359,6 +359,7 @@ class AudioProcessingCoordinator:
         # Far-end (playback reference) path — built at bind_far_rate (echo cancellation only).
         self._player: Player | None = None
         self._resampler: Resampler | None = None
+        self._far_rate: int | None = None
         self._far = np.zeros(0, dtype=np.int16)
         self._far_lock = threading.Lock()
 
@@ -377,9 +378,19 @@ class AudioProcessingCoordinator:
         Called only when echo cancellation is on (the sink is wired to TTS). Noise-suppression-only
         setups never call it — the far buffer stays empty and the processor sees silence references.
         The player's stream opens here and stays open until ``close``.
+
+        Binding again at the same rate keeps the player: a speaker's ``play_stream`` binds before
+        each run it plays. At another rate the old player is closed before the new one opens: a
+        stream left running with nothing holding it is collected while PortAudio still calls it,
+        which crashes the process.
         """
+        if self._player is not None:
+            if far_rate == self._far_rate:
+                return
+            self.close()
         self._resampler = self._resampler_factory(far_rate)
         self._player = self._player_factory(self._tts_device, far_rate, self._played)
+        self._far_rate = far_rate
 
     @property
     def output_latency(self) -> float | None:
@@ -393,6 +404,7 @@ class AudioProcessingCoordinator:
         if self._player is not None:
             self._player.close()
             self._player = None
+            self._far_rate = None
 
     # --- Far-end reference ------------------------------------------------------------------------
 
