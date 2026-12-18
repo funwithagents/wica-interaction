@@ -263,3 +263,36 @@ def test_from_definition_without_a_speaker_raises() -> None:
     )
     with pytest.raises(LookupError, match="no speaker"):
         fake_speech().from_definition("speech", _settings(), context)
+
+
+# --- Changing body (specs/embodiment-switch.md, "Rebinding a capability") -------------------------
+
+
+class _Robot(FakeSpeakerDevice):
+    played = "out of the robot's speaker"
+
+
+def test_rebound_it_plays_through_the_new_speaker_behind_the_same_say() -> None:
+    built: list[tuple[TTSEngineConfig, Any]] = []
+    first = FakeSpeakerDevice(output_device=3)
+    capability = _speech(speaker=first, built=built)
+    say = capability.output
+    robot = FakeEmbodiment()
+    robot.remove_device("speaker")
+    sink = object()
+    robot.add_device("speaker", _Robot(sink=sink))
+    run(
+        capability.rebind(
+            BuildContext(
+                embodiment=robot,
+                loop=asyncio.new_event_loop(),
+                latency=None,
+                base_dir=".",
+            )
+        )
+    )
+    assert capability.output is say
+    assert built[-1][1] is sink
+    assert "out of the robot's speaker" in capability.instructions
+    assert say is not None and "out of the robot's speaker" in (say.__doc__ or "")
+    assert _say(capability, "<say>hello</say>") == "OK"

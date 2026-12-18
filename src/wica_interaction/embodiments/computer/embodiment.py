@@ -367,6 +367,7 @@ class ComputerEmbodiment(Embodiment):
 
     type_name = "computer"
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
+    description: ClassVar[str] = "the computer you run on"
 
     def __init__(
         self,

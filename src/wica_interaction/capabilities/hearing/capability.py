@@ -137,28 +137,21 @@ class HearingCapability(Capability):
         producer = _Hearing()
         config = asr_config_for(engine_config)
         wrapper = MutableMic()
-        engine = engine_factory(config, wrapper)
-        preferred = getattr(engine, "module_audio_format", None) or DEFAULT_AUDIO_FORMAT
-        source = microphone.source(preferred)
-        wrapper.wrap(source)
-        took = getattr(engine, "audio_format", None)
-        declared = getattr(source, "audio_format", None)
-        if took is not None and declared is not None and declared != took:
-            engine = engine_factory(config, wrapper)
-            took = getattr(engine, "audio_format", took)
-        if took is not None:
-            wrapper.encoding = took.encoding
+        self._config = config
+        self._engine_factory = engine_factory
+        self.mic: MutableMic = wrapper
+        self._microphone = microphone
+        engine = self._take(microphone, engine_factory(config, wrapper))
         self.bridge = AsrBridge(
             engine,
             on_final_segment=producer.final,
-            mic_error=lambda: microphone.error,
+            mic_error=lambda: self._microphone.error,
             # The engine keeps its trigger words private; `start_dictation`'s reply names them.
             trigger_words=engine_config.segmentation.trigger_words,
             # The person speaking, for the latency timeline's You row.
             on_speech=latency.speech if latency is not None else None,
         )
         producer.bridge = self.bridge
-        self.mic: MutableMic = wrapper
         super().__init__(
             name,
             entries=(
@@ -175,6 +168,34 @@ class HearingCapability(Capability):
             instructions=DICTATION_SECTION,
             producer=producer,
         )
+
+    def _take(self, microphone: MicrophoneDevice, engine: Any) -> Any:
+        """Give the mutable mic *microphone*'s source, asked at *engine*'s module format; returns
+        the engine that reads it: *engine*, or one built again when the source declares another
+        format than *engine* took, so that it converts."""
+        wrapper = self.mic
+        preferred = getattr(engine, "module_audio_format", None) or DEFAULT_AUDIO_FORMAT
+        source = microphone.source(preferred)
+        wrapper.wrap(source)
+        took = getattr(engine, "audio_format", None)
+        declared = getattr(source, "audio_format", None)
+        if took is not None and declared is not None and declared != took:
+            engine = self._engine_factory(self._config, wrapper)
+            took = getattr(engine, "audio_format", took)
+        if took is not None:
+            wrapper.encoding = took.encoding
+        return engine
+
+    async def rebind(self, context: BuildContext) -> None:
+        """Read the microphone of the body in *context*: its source behind the same mutable mic,
+        the mute kept; the recognizer kept, unless the new source declares another format, when
+        it is built again behind the same bridge and its dictation Commands
+        (specs/embodiment-switch.md, "Rebinding a capability")."""
+        microphone = context.device("microphone", MicrophoneDevice)
+        engine = self._take(microphone, self.bridge.engine)
+        self._microphone = microphone
+        if engine is not self.bridge.engine:
+            self.bridge.replace_engine(engine)
 
     def refuses_deactivation(self) -> str | None:
         """While a dictation runs: turning hearing off would lose the passage."""

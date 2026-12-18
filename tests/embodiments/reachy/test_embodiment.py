@@ -38,6 +38,7 @@ from wica_interaction.capabilities.hand_signs.gesture_input import (
 )
 from wica_interaction.capability import BuildContext, Capability
 from wica_interaction.device import CameraDevice, MicrophoneDevice, SpeakerDevice
+from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiments.reachy.config import ReachyConfig
 from wica_interaction.embodiments.reachy.embodiment import (
     ReachyEmbodiment,
@@ -45,6 +46,12 @@ from wica_interaction.embodiments.reachy.embodiment import (
     RobotMicSource,
 )
 from wica_interaction.embodiments.reachy.people import PeopleCapability, PeopleInput
+
+
+async def _up(embodiment: Embodiment) -> None:
+    """Entered, then started: the body as the session runs it when it is the agent's."""
+    await embodiment.enter()
+    await embodiment.start()
 
 
 def run[T](coro: Coroutine[Any, Any, T]) -> T:
@@ -78,7 +85,7 @@ def _entered(
     embodiment = ReachyEmbodiment(
         _config(capabilities, **reachy), bridge=cast(ReachyMiniBridge, bridge)
     )
-    run(embodiment.enter())
+    run(_up(embodiment))
     return embodiment
 
 
@@ -191,7 +198,7 @@ def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
             capabilities=tuple(_ALL),
         )
         embodiment = ReachyEmbodiment(config)
-        await embodiment.enter()
+        await _up(embodiment)
         try:
             bridge = embodiment.bridge  # the bridge it built, to read back
             assert bridge.face_detection
@@ -289,7 +296,7 @@ def test_a_capability_from_another_package_gives_the_robot_its_detector_and_is_h
         )
         embodiment = ReachyEmbodiment(config)
         await _Greeter.before_enter(faces, embodiment)
-        await embodiment.enter()
+        await _up(embodiment)
         try:
             context = BuildContext(
                 embodiment=embodiment,
@@ -319,7 +326,7 @@ def test_a_capability_from_another_package_gives_the_robot_its_detector_and_is_h
         # Everything it holds stays with it, its own and the one added to it, across a new entry.
         # The bridge forgets the detector when it stops: `before_enter` runs before each entry.
         await _Greeter.before_enter(faces, embodiment)
-        await embodiment.enter()
+        await _up(embodiment)
         try:
             assert embodiment.capabilities() == held
             assert embodiment.bridge.face_detection  # the people's detection back on
@@ -350,7 +357,7 @@ def test_enter_failure_propagates_as_no_embodiment() -> None:
     embodiment = ReachyEmbodiment(_config(), bridge=cast(ReachyMiniBridge, bridge))
 
     with pytest.raises(RuntimeError, match="no daemon reachable"):
-        run(embodiment.enter())
+        run(_up(embodiment))
 
 
 def test_a_failed_connection_carries_the_offline_hint() -> None:
@@ -365,7 +372,7 @@ def test_a_failed_connection_carries_the_offline_hint() -> None:
     embodiment = ReachyEmbodiment(config, bridge=cast(ReachyMiniBridge, bridge))
 
     with pytest.raises(RuntimeError, match="no daemon reachable") as raised:
-        run(embodiment.enter())
+        run(_up(embodiment))
 
     assert 'reachy.backend to "fake"' in str(raised.value)
 
@@ -376,7 +383,7 @@ def test_the_fake_backend_gets_no_offline_hint() -> None:
     embodiment = ReachyEmbodiment(_config(), bridge=cast(ReachyMiniBridge, bridge))
 
     with pytest.raises(RuntimeError) as raised:
-        run(embodiment.enter())
+        run(_up(embodiment))
 
     assert str(raised.value) == "boom"
 
@@ -409,7 +416,7 @@ def test_without_speech_the_real_bridge_has_no_voice_and_nothing_is_missing() ->
     embodiment = ReachyEmbodiment(
         _config(("robot_control",))
     )  # no injected bridge: the real fake-backend one is built
-    run(embodiment.enter())
+    run(_up(embodiment))
     try:
         assert not any(m.startswith("TTS:") for m in embodiment.missing)
         assert [c.name for c in embodiment.capabilities()] == ["robot_control"]
@@ -425,7 +432,7 @@ def test_failed_synthesizer_build_is_reported_on_the_tts_axis() -> None:
     embodiment = ReachyEmbodiment(
         _config(("speech",), tts={"module": {"type": "no_such_tts"}})
     )
-    run(embodiment.enter())
+    run(_up(embodiment))
     try:
         assert any(
             m.startswith("TTS:") and "no_such_tts" in m for m in embodiment.missing
@@ -438,13 +445,21 @@ def test_failed_synthesizer_build_is_reported_on_the_tts_axis() -> None:
         run(embodiment.exit())
 
 
-def test_exit_stops_the_bridge() -> None:
+def test_enter_connects_start_runs_stop_keeps_the_connection_and_exit_lets_go() -> None:
     bridge = FakeReachyMiniBridge()
-    embodiment = _entered(bridge)
+    embodiment = ReachyEmbodiment(_config(), bridge=cast(ReachyMiniBridge, bridge))
 
+    run(embodiment.enter())
+    # Ready: connected, the emotion names read, its own built, nothing running.
+    assert bridge.connected and not bridge.started
+    assert bridge.emotion_fetches == 1 and embodiment.capabilities()
+    run(embodiment.start())
+    assert bridge.running
+    run(embodiment.stop())
+    assert bridge.stopped and not bridge.running and bridge.connected
     run(embodiment.exit())
 
-    assert bridge.stopped and not bridge.running
+    assert not bridge.connected
 
 
 # --- say ------------------------------------------------------------------------------------------
@@ -831,7 +846,7 @@ def test_the_speaker_plays_audio_it_is_given_through_the_robots_playback() -> No
         devices=("microphone", "speaker"),
     )
     embodiment = ReachyEmbodiment(config, bridge=cast(ReachyMiniBridge, bridge))
-    run(embodiment.enter())
+    run(_up(embodiment))
     speaker = embodiment.device("speaker", SpeakerDevice)
     assert speaker.played == "through the robot's speaker"
     pcm = np.array([0, 16384, -32768], dtype="<i2").tobytes()
@@ -848,3 +863,33 @@ def test_the_speaker_plays_audio_it_is_given_through_the_robots_playback() -> No
 def test_a_file_that_does_not_activate_the_speaker_has_no_speaker() -> None:
     embodiment = _entered(FakeReachyMiniBridge())
     assert "speaker" not in embodiment.devices
+
+
+# --- The hooks (specs/embodiment-switch.md, "The hooks") ----------------------------------------
+
+
+def test_activated_it_plays_a_welcoming_emotion_of_its_library() -> None:
+    bridge = FakeReachyMiniBridge()
+    bridge.emotions = ("sad1", "cheerful1", "happy2")  # pyright: ignore[reportAttributeAccessIssue]
+    embodiment = _entered(bridge)
+    run(embodiment.on_activation())
+    assert bridge.played == ["cheerful1"]
+    run(embodiment.on_deactivation())
+    assert bridge.played == ["cheerful1"]
+
+
+def test_with_no_welcoming_emotion_it_plays_nothing() -> None:
+    bridge = FakeReachyMiniBridge()
+    bridge.emotions = ("sad1", "curious1")  # pyright: ignore[reportAttributeAccessIssue]
+    embodiment = _entered(bridge)
+    run(embodiment.on_activation())
+    assert bridge.played == []
+
+
+def test_entered_again_it_holds_the_capabilities_it_built() -> None:
+    bridge = FakeReachyMiniBridge()
+    embodiment = _entered(bridge)
+    first = list(embodiment.capabilities())
+    run(embodiment.exit())
+    run(_up(embodiment))
+    assert list(embodiment.capabilities()) == first

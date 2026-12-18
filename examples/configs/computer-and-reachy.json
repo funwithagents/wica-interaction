@@ -1,0 +1,170 @@
+{
+  "persona_file": "../../prompts/character.md",
+  "wica": {
+    "agent": {
+      "provider": "huggingface-hub",
+      "model": "openai/gpt-oss-120b",
+      "hf_provider": "cerebras",
+      "api_key_env": "WICA_HF_TOKEN",
+      "context_window": 128000,
+      "history_budget": 0.5
+    }
+  },
+  "embodiments": {
+    "computer": {
+      "type": "computer",
+      "persona_file": "../../prompts/computer.md",
+      "config": {
+        "microphone": {
+          "type": "input-device",
+          "device": null
+        },
+        "speaker": {
+          "device": null
+        },
+        "camera": {
+          "device": 0
+        },
+        "audio_processing": {
+          "echo_cancellation": {
+            "enabled": true,
+            "stream_delay_ms": 50
+          },
+          "noise_suppression": {
+            "enabled": false,
+            "level": 2
+          }
+        }
+      }
+    },
+    "reachy": {
+      "type": "reachy",
+      "persona_file": "../../prompts/reachy.md",
+      "config": {
+        "backend": "sim",
+        "daemon": {
+          "spawn": "auto",
+          "headless": false,
+          "camera": {
+            "source": "webcam",
+            "device": null,
+            "hfov_deg": 70.0
+          },
+          "sim_displays": {
+            "camera_overlay": true,
+            "robot_gaze": true,
+            "face_markers": true
+          }
+        },
+        "tts": {
+          "module": {
+            "type": "phonon",
+            "voice": "Micah"
+          }
+        },
+        "face_detection": {
+          "detector": "yunet",
+          "enabled": true,
+          "width": 1280,
+          "score_threshold": 0.6,
+          "target_fps": null,
+          "max_distance_m": 2.0
+        },
+        "motion": {
+          "presence": true,
+          "wobbling": true,
+          "tracking": {
+            "enabled": false,
+            "mirroring": {
+              "enabled": true
+            },
+            "approach": {
+              "enabled": true
+            },
+            "personal_space": {
+              "enabled": true,
+              "distance_m": 0.3,
+              "span_m": 0.1,
+              "exit_margin_m": 0.1
+            }
+          },
+          "base_following": {
+            "enabled": true
+          }
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "self_setup": {
+      "type": "self_setup",
+      "config": {
+        "locked": []
+      }
+    },
+    "speech": {
+      "type": "speech",
+      "config": {
+        "module": {
+          "type": "phonon",
+          "voice": "Miles"
+        }
+      }
+    },
+    "hearing": {
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "mlx-audio",
+          "model": "mlx-community/parakeet-tdt-0.6b-v3",
+          "interim_interval_s": 0.5
+        },
+        "vad": {
+          "type": "silero",
+          "min_silence_duration_ms": 300
+        }
+      }
+    },
+    "hand_signs": {
+      "type": "hand_signs",
+      "config": {
+        "threshold": 0.65,
+        "fps": 10,
+        "max_hands": 2,
+        "hold_s": 0.3,
+        "release_hold_s": 0.5,
+        "device": null
+      }
+    }
+  },
+  "activated": {
+    "embodiment": "computer",
+    "embodiments": {
+      "computer": {
+        "devices": [
+          "microphone",
+          "speaker"
+        ],
+        "capabilities": []
+      },
+      "reachy": {
+        "devices": [
+          "microphone",
+          "camera"
+        ],
+        "capabilities": [
+          "speech",
+          "robot_control",
+          "people",
+          "tracking"
+        ]
+      }
+    },
+    "capabilities": [
+      "self_setup",
+      "speech",
+      "hearing",
+      "hand_signs"
+    ]
+  }
+}

@@ -890,7 +890,7 @@ def test_shutdown_stops_asr_before_the_body_exits() -> None:
 
     assert not fake_asr.started
     assert embodiment.exited
-    assert log == ["asr.stop", "embodiment.exit"]
+    assert log == ["asr.stop", "embodiment.stop", "embodiment.exit"]
     assert system.wica is not None and not system.wica.is_running
 
 
@@ -1031,7 +1031,7 @@ def test_shutdown_skips_never_started_bridge() -> None:
 
     _shutdown(system)
 
-    assert log == ["embodiment.exit"]  # no "asr.stop"
+    assert log == ["embodiment.stop", "embodiment.exit"]  # no "asr.stop"
     assert _loop_stopped(system)
 
 
@@ -1485,7 +1485,7 @@ def test_shutdown_stops_the_inputs_right_after_the_agent() -> None:
     _shutdown(system)
 
     assert body_input.stopped == 1
-    assert log == ["asr.stop", "input.stop", "embodiment.exit"]
+    assert log == ["asr.stop", "input.stop", "embodiment.stop", "embodiment.exit"]
 
 
 # --- The latency view's collection (specs/latency-view.md) --------------------------------------

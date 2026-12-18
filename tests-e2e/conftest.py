@@ -151,12 +151,21 @@ def keys() -> None:
     require_env("DEEPGRAM_API_KEY")
 
 
+def _absolute_parts(data: dict[str, Any], folder: Path) -> None:
+    """Each body's part of the persona made absolute, as the character is
+    (specs/embodiment-switch.md, "The persona")."""
+    for body in data.get("embodiments", {}).values():
+        if body.get("persona_file"):
+            body["persona_file"] = str((folder / body["persona_file"]).resolve())
+
+
 def _fill(name: str, values: dict[str, Any], out: Path) -> Path:
     """The committed config *name* with the run's *values* set (dotted paths) and its persona path
     made absolute, written to *out*."""
     path = CONFIGS / name
     data = json.loads(path.read_text())
     data["persona_file"] = str((path.parent / data["persona_file"]).resolve())
+    _absolute_parts(data, path.parent)
     for dotted, value in values.items():
         *parents, leaf = dotted.split(".")
         node = data
@@ -347,6 +356,45 @@ def reachy(
     yield from _reachy(devices, live_daemon, sim_scene, tmp_path, "reachy")
 
 
+@pytest.fixture
+def computer_and_reachy(
+    devices: Devices,
+    keys: None,
+    live_daemon: tuple[str, int],
+    sim_audio: None,
+    sim_scene: Any,
+    tmp_path: Path,
+) -> Iterator[E2E]:
+    """The computer and the sim's Reachy Mini in one app, the computer activated at start
+    (specs/embodiment-switch.md, "Testing"): the cable is the computer's microphone and the
+    robot's, the computer plays through the run's speaker."""
+    from reachy_mini_bridge.testing import robot_options
+
+    if sim_scene is not None:
+        sim_scene.clear()
+    host, port = live_daemon
+    config_path = _fill(
+        "computer-and-reachy.json",
+        {
+            "embodiments.computer.config.microphone.device": devices.mic,
+            "embodiments.computer.config.speaker.device": devices.speaker,
+            "embodiments.reachy.config.robot": robot_options(host, port),
+        },
+        tmp_path / "config.json",
+    )
+    config = WicaInteractionConfig.from_json_file(str(config_path))
+    assert isinstance(config.body, ComputerConfig)
+    system = build_system(config, ComputerEmbodiment(config.body))
+    stage = (
+        SceneStage(sim_scene)
+        if sim_scene is not None
+        else FileCamera(tmp_path / "camera.jpg")
+    )
+    yield from _running(
+        system, devices, stage, tmp_path, "computer and reachy", echo=False
+    )
+
+
 @pytest.fixture(scope="class")
 def reachy_conversation(
     devices: Devices,
@@ -514,6 +562,7 @@ def realtime_config(
     path = CONFIGS / name
     data = json.loads(path.read_text())
     data["persona_file"] = str((path.parent / data["persona_file"]).resolve())
+    _absolute_parts(data, path.parent)
     data.pop("wica", None)
     data["agent"] = {
         "type": "realtime",

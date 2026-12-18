@@ -239,3 +239,49 @@ def test_an_empty_microphone_slot_raises_from_the_definition() -> None:
         fake_hearing(FakeASREngine()).from_definition(
             "hearing", _parse({"module": {"type": "deepgram-v2"}}), _context(body)
         )
+
+
+# --- Changing body (specs/embodiment-switch.md, "Rebinding a capability") -------------------------
+
+
+def test_rebound_it_reads_the_new_microphone_through_the_same_bridge_and_mute() -> None:
+    engine = FakeASREngine()
+    calls: list[Any] = []
+    first, second = FakeAudioSource(), FakeAudioSource()
+    capability = fake_hearing(engine, calls).from_definition(
+        "hearing",
+        _parse({"module": {"type": "deepgram-v2"}}),
+        _context(FakeEmbodiment(mic=first)),
+    )
+    bridge = capability.bridge
+    capability.mic.muted = True
+    robot = FakeEmbodiment(mic=second, mic_error="robot microphone lost")
+
+    async def scenario() -> None:
+        await capability.rebind(_context(robot))
+        capability.mic.start()
+        capability.mic.stop()
+
+    asyncio.run(scenario())
+    assert capability.bridge is bridge and bridge.engine is engine
+    assert len(calls) == 1  # the recognizer was kept: the format is the same
+    assert capability.mic.muted
+    assert (first.starts, second.starts) == (0, 1)
+    assert bridge.status()["capture_error"] == "robot microphone lost"
+
+
+def test_rebound_to_a_microphone_of_another_format_the_engine_is_built_again() -> None:
+    engines, factory = _recording_real_engines()
+    capability = HearingCapability(
+        _engine_fed_24k(), microphone=FakeMicrophoneDevice(), engine_factory=factory
+    )
+    bridge = capability.bridge
+    robot = FakeEmbodiment(mic=_Mic16k())
+    asyncio.run(capability.rebind(_context(robot)))
+    assert capability.bridge is bridge
+    assert bridge.engine is engines[-1]
+    assert engines[-1].audio_format.sample_rate == 16000
+    assert [getattr(c, "__name__", "") for c in capability.commands] == [
+        "start_dictation",
+        "stop_dictation",
+    ]

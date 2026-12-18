@@ -1,5 +1,5 @@
 {
-  "persona_file": "../../prompts/reachy.md",
+  "persona_file": "../../prompts/character.md",
   "wica": {
     "agent": {
       "provider": "huggingface-hub",
@@ -13,6 +13,7 @@
   "embodiments": {
     "reachy": {
       "type": "reachy",
+      "persona_file": "../../prompts/reachy.md",
       "config": {
         "backend": "sim",
         "daemon": {

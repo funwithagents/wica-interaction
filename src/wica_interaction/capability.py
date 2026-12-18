@@ -163,6 +163,17 @@ class Capability:
         gains")."""
         return None
 
+    async def rebind(self, context: BuildContext) -> None:
+        """Take the devices of the body in *context* in place of the ones it was built over, staying
+        the same object under the same name (specs/embodiment-switch.md, "Rebinding a
+        capability"): the same calls on *context* as ``from_definition``. Called on the loop with
+        its producer stopped and none of its Commands running; its entries, Commands, guards and
+        section stay registered, and the session sets its section and its output again afterwards.
+        A raise suspends it. Optional: a class that does not implement it is built again from its
+        definition instead, and one with no definition cannot change body (specs/embodiment-switch.md,
+        "Without `rebind`: built again"); the session reads whether a class overrides it."""
+        raise NotImplementedError(f"{type(self).__name__} cannot change body")
+
     @classmethod
     def parse(cls, settings: Mapping[str, Any], context: ParseContext) -> Any:
         """A definition's settings, checked when the file loads; ``ValueError`` on bad ones."""

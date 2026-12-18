@@ -191,3 +191,133 @@ def test_a_locked_name_that_is_not_here_is_a_banner_line(build: Any) -> None:
         "self_setup: 'locked' names 'nowhere', which is not a capability here"
         in built.session.missing
     )
+
+
+# --- Several bodies (specs/embodiment-switch.md, "``self_setup``") -----------------------------
+
+
+class Bodies:
+    """A session with a laptop (activated) and a robot with a voice of its own, `self_setup`
+    built once both are held."""
+
+    def __init__(
+        self, session: Session, script: list[dict], locked: tuple[str, ...] = ()
+    ):
+        from wica_interaction.capabilities.self_setup.capability import (
+            EMBODIMENT_CHANGE,
+        )
+
+        self.key = EMBODIMENT_CHANGE
+        self.session = session
+        self.laptop = FakeEmbodiment(display_name="laptop", voice=False, commands=())
+        self.robot = FakeEmbodiment(display_name="robot")
+        self.robot.description = "A small robot."  # type: ignore[misc]
+        session.add_embodiment("laptop", self.laptop)
+        session.add_embodiment("robot", self.robot)
+        assert session.enter(self.laptop)
+        assert session.init_agent(scripted_wica_config(script), persona="A test.")
+        assert session.wica is not None
+        allow_late_commands(session.wica)
+        self.setup = SelfSetupCapability(session, locked=locked)
+        assert session.add(self.setup)
+        self.page = PageCapability()
+        assert session.add(self.page)
+
+    def switch(self, name: str) -> str:
+        fn = next(
+            c
+            for c in self.setup.commands
+            if getattr(c, "__name__", "") == "switch_embodiment"
+        )
+        assert callable(fn)
+        return asyncio.run_coroutine_threadsafe(fn(name), self.session.loop).result()
+
+    def section(self) -> str:
+        wica = self.session.wica
+        assert wica is not None
+        return wica.prompt_sections["self_setup"]
+
+
+@pytest.fixture
+def bodies() -> Iterator[Any]:
+    sessions: list[Session] = []
+
+    def make(script: list[dict], *, locked: tuple[str, ...] = ()) -> Bodies:
+        session = Session()
+        sessions.append(session)
+        return Bodies(session, script, locked)
+
+    yield make
+    for session in sessions:
+        session.close()
+
+
+def test_with_one_body_there_is_nothing_of_a_switch(build: Any) -> None:
+    built = build([])
+    names = [getattr(c, "__name__", "") for c in built.setup.commands]
+    assert "switch_embodiment" not in names
+    built.session.start()
+    assert "switch" not in built.section()
+
+
+def test_the_section_lists_the_body_and_those_it_can_switch_to(bodies: Any) -> None:
+    built = bodies([])
+    built.session.start()
+    assert _wait_until(lambda: "Your body now: laptop" in built.section())
+    assert "- robot: A small robot." in built.section()
+    assert built.session.switch_embodiment("robot").done
+    assert _wait_until(
+        lambda: "Your body now: robot (A small robot.)" in built.section()
+    )
+    assert "- laptop: laptop" in built.section()
+
+
+def test_the_agent_switches_and_gets_the_sentence(bodies: Any) -> None:
+    built = bodies([])
+    built.session.start()
+    answer = built.switch("robot")
+    assert answer.startswith("Your body is now robot.")
+    assert built.session.embodiment is built.robot
+    assert "wave" in agent_of(built.session.wica).commands
+
+
+def test_a_failed_switch_returns_why_and_the_body_is_unchanged(bodies: Any) -> None:
+    built = bodies([])
+    built.robot._raise_on_enter = "the robot is off"
+    built.session.start()
+    assert built.switch("robot") == "could not start robot: the robot is off"
+    assert built.session.embodiment is built.laptop
+
+
+def test_a_locked_body_is_refused(bodies: Any) -> None:
+    built = bodies([], locked=("robot",))
+    built.session.start()
+    assert built.switch("robot") == (
+        "robot is not yours to switch to; the person does it on the page"
+    )
+    assert "- robot" not in built.section()
+
+
+def test_a_switch_by_the_person_is_told_to_the_agent(bodies: Any) -> None:
+    built = bodies([{"text": "<noop/>"}, {"text": "<noop/>"}])
+    built.session.start()
+    assert built.session.switch_embodiment("robot", by="person").done
+    wica = built.session.wica
+    assert _wait_until(
+        lambda: str(wica.world.get(built.key) or "").startswith(
+            "The person switched your body to robot. Your body is now robot."
+        )
+    )
+
+
+def test_what_is_suspended_is_listed_with_why(bodies: Any) -> None:
+    built = bodies([])
+    built.session.add(Capability("speech", "Speak", output=built.laptop.say))
+    built.session.start()
+    assert built.session.switch_embodiment("robot").done
+    assert _wait_until(
+        lambda: (
+            "Suspended with this body:\n- speech: Speak (robot's own speech is on)"
+            in built.section()
+        )
+    )

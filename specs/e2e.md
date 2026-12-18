@@ -318,6 +318,10 @@ The fast tier proves the install and the device-free code on Windows ([ci.md](ci
 
 Windows on Arm (for example in Parallels on an Apple silicon Mac) is a different platform, where MediaPipe and onnxruntime may have no wheels, so a failure there says little about Windows itself.
 
+## The body switch
+
+`tests-e2e/test_switch.py`, from `tests-e2e/configs/computer-and-reachy.json`: the computer and the sim's Reachy Mini in one app, the cable as both bodies' microphone, the computer activated at start. The person asks out loud to switch to the robot: the agent calls `switch_embodiment`, the robot's own voice carries the output and its Commands are the agent's, and a question is answered by it; asked again, the agent comes back to the computer, whose voice answers. It needs audio only: no camera, no props ([embodiment-switch.md](embodiment-switch.md), "Testing"). CI runs it in the Reachy Mini's job, which has the sim and the cable it needs ([ci.md](ci.md)).
+
 ## Relationship to the other specs
 
 - **[testing.md](testing.md)**: the two tiers, and the rules this tier follows (skip without credentials, assert behaviour, shut down what you build).

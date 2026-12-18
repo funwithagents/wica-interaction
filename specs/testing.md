@@ -62,6 +62,10 @@ A live test needs real credentials, and it must **skip — never fail** — when
 - **`pytest`** is the runner; **`ruff`** lints/formats; **`pyright`** (`standard` mode) type-checks. All three are the gate after any change — lint (`ruff check`), format (`ruff format`), type check, and tests must pass before work is considered done ([AGENTS.md](../AGENTS.md), "Verification").
 - **`pyright` covers test code too:** its `include` is `src`, `tests`, `tests-e2e` and `examples`, so tests and the examples are type-checked alongside the library rather than being a blind spot.
 
+### Fakes for the body switch
+
+`tests/fakes.py`'s `FakeEmbodiment` records its hooks and how many times it connected, and can be told to fail or hang in a hook; `FakeExternalAgent` refuses bodies by name, records each change of body, and says what it stands for now. Two of them with different slots and catalogues are enough to drive every rule of a switch ([embodiment-switch.md](embodiment-switch.md), "Testing").
+
 ## Open questions
 
 1. **The live tier in CI.** The static gate and the fast tier run on GitHub's hosted runners ([ci.md](ci.md)); the live tier's jobs come with the end-to-end work ([e2e.md](e2e.md)).

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -344,6 +345,91 @@ def test_a_judge_whose_key_is_unset_fails_the_start_with_a_line(
             (line,) = session.missing
             assert line.startswith("Agent: interrupt judge:")
             assert "WICA_TEST_JUDGE_KEY" in line
+        finally:
+            session.close()
+    finally:
+        server.close()
+
+
+def _wait_for(predicate: Any, timeout: float = 5.0) -> bool:
+    """Whether *predicate* held within *timeout*, polled from the test's thread."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return bool(predicate())
+
+
+def test_at_a_switch_it_reads_the_new_microphone_and_settles_its_reply_mode_again() -> (
+    None
+):
+    """In "auto", one server session over two bodies (specs/embodiment-switch.md, "With an
+    external agent"): audio on a body with a speaker and no voice, text on a body whose own voice
+    is on, the server told once each time, the microphone followed, the history kept."""
+    server = _ServerThread(
+        {"transcripts": ["Hello", "Still there?"], "responses": [{"text": "Hi."}]}
+    )
+    laptop_mic = FakeAudioSource(AudioFormat(sample_rate=16000, channels=1))
+    robot_mic = FakeAudioSource(AudioFormat(sample_rate=16000, channels=1))
+    try:
+        settings = RealtimeAgent.parse({"server": {"url": server.url}}, None)  # type: ignore[arg-type]
+        laptop = FakeEmbodiment(mic=laptop_mic, voice=False, display_name="laptop")
+        robot = FakeEmbodiment(
+            mic=robot_mic, devices=("microphone", "camera"), display_name="robot"
+        )
+        config = app_config(
+            WicaConfig(),
+            body=laptop,
+            agent=AgentDefinition("realtime", RealtimeAgent, settings),
+        )
+        session = Session.from_config(config, embodiment=laptop)
+        session.add_embodiment("robot", robot)
+        try:
+            agent = session.external_agent
+            assert isinstance(agent, RealtimeAgent)
+            session.start()
+            assert agent.current_reply_mode == "audio"
+            assert agent.engine is not None and "agent.speech" in agent.engine.sections
+            fake = server.servers[0]
+            before = len(fake.sent("session.update"))
+
+            outcome = session.switch_embodiment("robot")
+            assert outcome.done, outcome.message
+            assert agent.current_reply_mode == "text"
+            assert agent.output_command_name == "say"
+            assert "agent.speech" not in agent.engine.sections
+            assert robot_mic.starts == 1 and laptop_mic.stops >= 1
+
+            def modes() -> list[bool]:
+                return [
+                    u["session"]["audio"]["input"]["turn_detection"]["create_response"]
+                    for u in fake.sent("session.update")[before:]
+                    if "audio" in u["session"]
+                ]
+
+            # The update reaches the server's thread a moment after the switch returns.
+            assert _wait_for(
+                lambda: modes() == [False] and fake.creates_response is False
+            )
+            assert modes() == [False]
+            # The person speaks into the robot: the reply is said by the robot's own voice.
+            loud = tone(0.4, 16000)
+            for chunk in (loud, bytes(16000 * 2)):
+                session.loop.call_soon_threadsafe(robot_mic.feed, chunk)
+
+            async def said() -> None:
+                await until(lambda: robot.said == ["Hi."], timeout=5.0)
+
+            asyncio.run_coroutine_threadsafe(said(), session.loop).result(10)
+
+            # The starting body is named after its config.
+            assert session.switch_embodiment("fake").done
+            assert agent.current_reply_mode == "audio"
+            assert _wait_for(lambda: fake.creates_response is True)
+            assert "agent.speech" in agent.engine.sections
+            # One server session throughout.
+            assert len(server.servers) == 1
         finally:
             session.close()
     finally:

@@ -187,8 +187,9 @@ class RealtimeAgent(ExternalAgent):
             # A ValueError: what the session refuses a capability on.
             message = "the realtime agent takes its output Command as a function"
             raise ValueError(message)  # noqa: TRY004
-        if self.engine is not None:
-            # While it runs with text replies, the next reply is said by the new one.
+        if self.engine is not None and self._mode == "text":
+            # While it runs with text replies, the next reply is said by the new one. With audio
+            # replies (in "auto"), it is kept for when a switch makes them text.
             self.engine.set_voice(fn)
         self._output = fn
 
@@ -296,6 +297,10 @@ class RealtimeAgent(ExternalAgent):
             engine.register_command(command)
         self.engine = engine
         await engine.start()
+        self._listen(engine)
+
+    def _listen(self, engine: RealtimeEngine) -> None:
+        """Read the body's microphone into *engine*, from now."""
         mute_while_speaking = self.settings.mute_while_speaking
         self._microphone = Microphone(
             self._microphone_device.source(target_format(self._audio_rate)),
@@ -306,6 +311,65 @@ class RealtimeAgent(ExternalAgent):
         # Where the server places speech in the audio, turned back into when it was captured.
         engine.set_audio_clock(self._microphone.clock.at)
         self._microphone.start()
+
+    # --- A switch of body ------------------------------------------------------------------------
+
+    async def change_embodiment(self, context: ExternalAgentContext) -> None:
+        """Take the new body's microphone, and its speaker when it has one, and settle the reply
+        mode again by the rule of the start (specs/embodiment-switch.md, "With an external
+        agent"): in ``"auto"``, text when a voice will be on (``context.voice``), else audio when
+        the body has a speaker, else text. The session on the server stays open: the history is
+        kept; a change of mode is one ``session.update``."""
+        microphone = context.device("microphone", MicrophoneDevice)
+        found = context.embodiment.devices.get("speaker")
+        speaker = found if isinstance(found, SpeakerDevice) else None
+        self._microphone_device = microphone
+        previous_speaker, self._speaker = self._speaker, speaker
+        engine = self.engine
+        if engine is None:
+            return  # not started: `start` settles everything
+        if self._microphone is not None:
+            await self._microphone.stop()
+        self._listen(engine)
+        mode = self.settings.reply_mode
+        if mode == "auto":
+            mode = "text" if context.voice else ("audio" if speaker else "text")
+        if mode == "audio" and speaker is None:
+            mode = "text"  # refused at the plan with "audio"; never without a speaker
+        if mode == self._mode and (mode == "text" or speaker is previous_speaker):
+            return
+        await self._set_mode(engine, mode)
+
+    async def _set_mode(
+        self, engine: RealtimeEngine, mode: Literal["audio", "text"]
+    ) -> None:
+        """Say the replies in *mode* from now: the server's audio on the body's speaker, with the
+        agent's own "How you speak" section; or the text handed to the output Command."""
+        output: ClockPlayer | ClockVoice
+        if mode == "audio":
+            assert self._speaker is not None
+            self._player = SpeakerPlayer(
+                self._speaker.play_stream, rate=self._audio_rate
+            )
+            output = self._player
+            section = speaking_prompt_section(self._speaker.played)
+            if "agent.speech" in engine.sections:
+                engine.update_section("agent.speech", section)
+            else:
+                engine.add_section("agent.speech", section)
+        else:
+            self._player = None
+            output = (
+                CommandVoice(self._output) if self._output is not None else ClockVoice()
+            )
+            if "agent.speech" in engine.sections:
+                engine.remove_section("agent.speech")
+        self._mode = mode
+        await engine.set_reply_mode(
+            output,
+            audio_replies=mode == "audio",
+            output_name=self.output_command_name or SERVER_VOICE,
+        )
 
     async def stop(self) -> None:
         if self._microphone is not None:

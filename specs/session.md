@@ -103,7 +103,7 @@ class Added:
 ```
 
 - **Construction** creates the loop and starts its thread. WICA exposes no accessor for a loop it creates, so the session owns it and hands it to `Wica.init` ([app.md](app.md), "One event loop").
-- **`enter(embodiment)`** runs `embodiment.enter()` on the loop. Any exception is `<display_name>: <exc>` in `missing`, `embodiment` stays `None`, and it returns `False`. After a successful enter, the body's own `missing` lines are appended.
+- **`enter(embodiment)`** runs `embodiment.enter()` on the loop, then `embodiment.start()`: the starting body is the agent's from the first step, so it runs at once ([embodiment.md](embodiment.md), "A body that can be switched to"). Any exception is `<display_name>: <exc>` in `missing`, `embodiment` stays `None`, and it returns `False`; a body whose `start()` raised is exited again. After a successful enter, the body's own `missing` lines are appended.
 - **`init_agent(config, persona=...)`** runs `Wica.init(config, loop=…)` and `set_persona_prompt(persona)`, then attaches the latency collector. `MissingSecretError` is `Agent: environment variable '<name>' is not set`. Any other `ConfigError`, and an `ImportError` (a provider's extra not installed), is `Agent: <exc>`. It returns whether the agent was built. Reading a persona file is the app's: the session takes the text.
 - **`add(capability, section=None)`** holds one capability under its name in the session, `section` or, by default, the capability's own, which is also its prompt section's name, and activates it: the steps below, which `activate` runs as well. With `activated=False` it is held ready and none of them runs; `pinned` overrides the capability's own. A name already held is refused with its line. In order:
   1. **`requires`**: a required name the session does not hold is `<name>: needs <required>`, and nothing is added.
@@ -118,7 +118,7 @@ class Added:
 
   A `ValueError` at steps 4 to 6 (a key, a Command name or a section name already held) is `<name>: <exc>`. Whatever this capability had registered is undone: entries unregistered, Commands removed with `unregister_command`, guards removed. The section is the last of these steps, so a refusal never leaves one. It returns `False`. A kept capability's entries' `display_fn` join `entry_labels`.
 - **`start()`** starts the agent, then each activated capability's producer with its `deliver`, in the order added, on the loop. Without an agent nothing starts. A producer that raises is logged and stays silent, and the next one still starts.
-- **`close()`** tears down, each step isolated and bounded by 5 s: `wica.close()`, then each running producer's `stop()` in reverse order, then `embodiment.exit()`, then the loop stops. A second call does nothing. It runs from any thread but the loop's.
+- **`close()`** tears down, each step isolated and bounded by 5 s: `wica.close()`, then each running producer's `stop()` in reverse order, then `embodiment.stop()` and `embodiment.exit()`, then the loop stops. A second call does nothing. It runs from any thread but the loop's.
 - **`Added.deliver`** is `None` for a capability held without an agent.
 - **`find(kind)`** returns the first capability held, activated or ready, that is an instance of `kind`, else `None`. It is how a UI that did not build a capability reaches its parts: `session.find(HearingCapability).bridge`.
 
@@ -148,6 +148,10 @@ A body's devices are its own to change before it is entered: `body.add_device("l
 A capability that needs the World, the agent or another capability's Command is built once the session holds them: it is the app's code, not a config's.
 
 A capability written for the body is added to the body, with `add_capability`, once the body is entered: the body then lists it with its own. What the body takes only before it connects is given to it before `session.enter(body)`: the robot's `bridge` is readable from construction ([reachy-embodiment.md](reachy-embodiment.md), "`ReachyEmbodiment`"). On the config path that is the capability's `before_enter` ([capability.md](capability.md), "Capabilities a config can define").
+
+### Several bodies
+
+A session can hold several bodies, one activated: `add_embodiment`, `bodies`, `prepare_embodiment`, `plan_embodiment_switch`, `switch_embodiment`, `release_embodiment` and `on_embodiment_switch`, their coroutines for a caller on the loop, all on the lock of activation. A switch is planned by `embodiment_switch.py`, a pure function of what the session holds, and applied at once: the old body deactivated, then the new one activated, after the Commands it would disturb have ended. `close()` exits every body entered, the activated one last, after its `on_deactivation`. `start()` runs the starting body's `on_activation`. The persona is the character, then the activated body's part. The detail is [embodiment-switch.md](embodiment-switch.md), "The session".
 
 ## The registry
 
@@ -233,6 +237,10 @@ What a config cannot describe has its place in code:
 | A class no package declares by entry point | `registry.add_capability(MyCapability)`, then the loader with that registry: the config names its type like any other |
 | A capability that needs a live object a file cannot hold (the World, another capability's Command) | built in code and added after `from_config` |
 | A device added or removed from code | on a body the app constructs, handed to `from_config` as `embodiment` |
+
+### With several bodies
+
+`Session.from_config` constructs and holds every body the file defines (`embodiments=` replaces any of them), enters only the starting one, and builds a definition that cannot run with it once the first body it can run with is made ready ([embodiment-switch.md](embodiment-switch.md), "A session from a config"). A file with one body gives the session it gave.
 
 ## Capabilities from code
 

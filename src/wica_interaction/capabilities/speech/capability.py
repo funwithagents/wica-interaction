@@ -9,6 +9,7 @@ cleaning of what the model wrote (``wica_interaction.voice``).
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -42,6 +43,9 @@ def build_tts_engine(config: TTSEngineConfig, sink: AudioSink | None) -> TTSEngi
     return TTSEngine(config, sink=sink)
 
 
+_logger = logging.getLogger(__name__)
+
+
 class SpeechCapability(Capability):
     """Speech out, as a capability. The constructor builds it from code; a config definition of
     type ``speech`` goes through ``parse`` and ``from_definition``, which end here.
@@ -64,17 +68,9 @@ class SpeechCapability(Capability):
         canceller takes its reference there), whose rate is bound once the engine is built; else
         through the engine's own player on the speaker's output device. An engine that cannot be
         built (a key unset, a provider's extra missing) raises."""
-        sink = speaker.sink
-        if sink is None:
-            engine_config = replace(
-                engine_config,
-                player=replace(engine_config.player, device=speaker.output_device),
-            )
-        engine = engine_factory(engine_config, sink)
-        if sink is not None:
-            # Two-step: the sink's player and resampler need the voice's rate, known only now.
-            speaker.bind_rate(engine.sample_rate)
-        self.engine = engine
+        self._engine_config = engine_config
+        self._engine_factory = engine_factory
+        self.engine = self._engine_over(speaker)
 
         async def say(text: OutputStream) -> str:
             words = await speakable(text)
@@ -83,21 +79,57 @@ class SpeechCapability(Capability):
             try:
                 # Synthesis starts on the first words and plays as the model writes the rest;
                 # returns once the whole utterance has been played (the engine drains its sink).
-                await engine.say_stream(words)
+                # The engine is read here: a switch of body gives the voice another one.
+                await self.engine.say_stream(words)
             except TTSError as exc:
                 return f"TTS error: {exc}"
             return "OK"
 
-        # The docstring is what the model reads as the voice's description.
-        say.__doc__ = f"Your voice: spoken aloud to the person, {speaker.played}."
         self.voice = say
-        super().__init__(
-            name,
-            f"Speak aloud {speaker.played}",
-            output=say,
-            instructions=speaking_prompt_section(speaker.played),
-            effects={"say": _first_sound(speaker, through_sink=sink is not None)},
+        super().__init__(name, output=say)
+        self._speak_from(speaker)
+
+    def _engine_over(self, speaker: SpeakerDevice) -> TTSEngine:
+        sink = speaker.sink
+        engine_config = self._engine_config
+        if sink is None:
+            engine_config = replace(
+                engine_config,
+                player=replace(engine_config.player, device=speaker.output_device),
+            )
+        engine = self._engine_factory(engine_config, sink)
+        if sink is not None:
+            # Two-step: the sink's player and resampler need the voice's rate, known only now.
+            speaker.bind_rate(engine.sample_rate)
+        return engine
+
+    def _speak_from(self, speaker: SpeakerDevice) -> None:
+        """What the agent reads of where the voice comes out, and its first sound."""
+        # The docstring is what the model reads as the voice's description.
+        self.voice.__doc__ = (
+            f"Your voice: spoken aloud to the person, {speaker.played}."
         )
+        self.description = f"Speak aloud {speaker.played}"
+        self.instructions = speaking_prompt_section(speaker.played)
+        self.effects = {
+            "say": _first_sound(speaker, through_sink=speaker.sink is not None)
+        }
+
+    async def rebind(self, context: BuildContext) -> None:
+        """Play through the speaker of the body in *context*: the engine, which cannot change where
+        it plays, built again over it behind the same ``say``, the old one closed; the section and
+        the voice's description say the new place (specs/embodiment-switch.md, "Rebinding a
+        capability")."""
+        speaker = context.device("speaker", SpeakerDevice)
+        old = self.engine
+        self.engine = self._engine_over(speaker)
+        self._speak_from(speaker)
+        close = getattr(old, "close", None)
+        if close is not None:
+            try:
+                await close()
+            except Exception:
+                _logger.exception("closing the old voice failed")
 
     @classmethod
     def parse(

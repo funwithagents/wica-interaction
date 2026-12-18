@@ -192,6 +192,10 @@ Semantics (a thin wrapper over the ASR engine's dictation — `asr-engine/specs/
   - `refuses_deactivation()`: while a dictation runs, `"a dictation is in progress; stop it first"`, so turning hearing off never loses a passage ([activation.md](activation.md), "What `Capability` gains"). Turned off, its producer stops the engine; turned on again, it starts it again.
 - **Without a body** there is no microphone, so `hearing` is not built, and nothing else is said: the banner already names the body's failure. A microphone device that failed to open leaves its slot empty: `hearing` is not built either, with its own banner line.
 
+### Changing body
+
+`HearingCapability.rebind` asks the new body's microphone for a source at the recognizer's format and gives it to the same mutable mic, the mute kept; when the source declares another format, the engine is built again behind the same `AsrBridge` (`replace_engine`), whose dictation Commands stay the same ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability").
+
 ## Status for the UI
 
 `status()` composes the engine's own accessors — `engine.status()["running"]`, `engine.dictating`, `engine.segmentation_mode` — plus `capture_error` (the `mic_error()` result, or `None` when the bridge was given no callable) into one dict the ASR panel renders, so a user sees at a glance whether ASR is live, whether it is in dictation mode, and whether capture has stalled even though the engine still says `running` ([app.md](app.md)).
