@@ -590,6 +590,18 @@ A definition may say which bodies it is for, with `embodiments` next to its `typ
 
 Both go in `activated.capabilities`: the computer hears with `hearing`, the robot with `robot_hearing`, and each is suspended while the other body is the agent's. Without `embodiments`, or with `null`, a definition is for every body, as far as the devices it needs allow. Two definitions of one type are activated together only when no body is in both lists: for a default and an override, name the bodies of each. A definition of a type the external agent does the job of is refused whatever bodies it is for.
 
+A robot or a simulator can take most of a minute to come up. To pay that once, at start, as a robot is switched on once, mark its body `keep_ready`, next to its `type` and `config`:
+
+```json
+"reachy": {
+  "type": "reachy",
+  "keep_ready": true,
+  "config": { "…": "the bridge's config" }
+}
+```
+
+The app then connects it in the background as soon as it runs (a simulator started), while the agent talks with its starting body. Switched away from, it is stopped but stays connected, so a switch to it only starts it. A body kept ready that cannot connect is shown with why, and a switch to it tries again. Without `keep_ready` (the default), a body is connected when you switch to it, or when you get it ready from the page, and let go when you switch away from it ([guides/switching-bodies.md](../guides/switching-bodies.md#from-the-page)).
+
 ### An activation file
 
 ```
@@ -620,7 +632,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the six (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
 - a definition whose `config` is wrong, whether it is activated or not: every definition is checked;
 - an activated definition whose type requires a capability that is not activated, the message naming it;
-- a shape that does not hold: no body under `embodiments`, a definition without a `type` or with a key beside `type` and `config` (and, for a body, `persona_file`; for a capability, `embodiments`, a non-empty list of defined bodies), an `activated` missing or naming a body that is not defined, a body given in both `activated.embodiment` and `activated.embodiments`, a definition activated that can run with no defined body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated that can be on with the same body, `page` defined (the app builds it);
+- a shape that does not hold: no body under `embodiments`, a definition without a `type` or with a key beside `type` and `config` (and, for a body, `persona_file` and `keep_ready`, true or false; for a capability, `embodiments`, a non-empty list of defined bodies), an `activated` missing or naming a body that is not defined, a body given in both `activated.embodiment` and `activated.embodiments`, a definition activated that can run with no defined body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated that can be on with the same body, `page` defined (the app builds it);
 - capabilities that do not go together: `tracking` without `people`;
 - a device the body does not have (`speaker` on a Nao), or an activated capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own (not activated, it is unavailable instead);
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;

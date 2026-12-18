@@ -129,13 +129,15 @@ class Held:
 @dataclass(frozen=True)
 class HeldBody:
     """One body the session holds (specs/embodiment-switch.md, "The session"): its name, the body,
-    its state (``"defined"``, ``"preparing"``, ``"ready"`` or ``"activated"``) and why its last
-    preparation failed."""
+    its state (``"defined"``, ``"preparing"``, ``"ready"`` or ``"activated"``), why its last
+    preparation failed, and whether it is kept ready (specs/embodiment-switch.md, "A body kept
+    ready")."""
 
     name: str
     embodiment: Embodiment
     state: str
     error: str = ""
+    keep_ready: bool = False
 
 
 @dataclass(frozen=True)
@@ -243,9 +245,13 @@ class _Body:
     # The own capabilities on at first, by name in its catalogue (None: all of them).
     first_on: tuple[str, ...] | None = None
     lock: asyncio.Lock | None = None
+    # Made ready when the session starts, and only stopped, not exited, once switched away from.
+    keep_ready: bool = False
 
     def held(self) -> HeldBody:
-        return HeldBody(self.name, self.embodiment, self.state, self.error)
+        return HeldBody(
+            self.name, self.embodiment, self.state, self.error, self.keep_ready
+        )
 
 
 class _Refused(Exception):
@@ -317,6 +323,9 @@ class Session:
         # The preparations and switches in progress, each in its task: what `close` waits for
         # before it tears anything down.
         self._body_tasks: set[asyncio.Task[Any]] = set()
+        # The preparations of the bodies kept ready, started with the session, not awaited: what
+        # `close` cancels at once, nobody waiting for them.
+        self._preparing: set[asyncio.Task[Outcome]] = set()
 
     # --- Building --------------------------------------------------------------------------------
 
@@ -378,7 +387,9 @@ class Session:
                     part = _read_persona(body_definition.persona_file)
                 except ConfigError as exc:
                     session.missing.append(f"{name}: {exc}")
-            session.add_embodiment(name, body, persona=part)
+            session.add_embodiment(
+                name, body, persona=part, keep_ready=body_definition.keep_ready
+            )
             held = session._bodies[name]
             held.definition = body_definition
             held.first_on = tuple(body_definition.config.capabilities)
@@ -709,11 +720,14 @@ class Session:
         *,
         persona: str = "",
         capabilities: Sequence[str] | None = None,
+        keep_ready: bool = False,
     ) -> None:
         """Hold *embodiment* under *name*, defined, with its part of the persona
         (specs/embodiment-switch.md, "The session"). *capabilities* are the names, in its
         catalogue, of its own that are on the first time it is activated (all of them when
-        ``None``). ``ValueError`` for a name or a body already held."""
+        ``None``). With *keep_ready*, it is made ready when the session starts and only stopped
+        once switched away from ("A body kept ready"). ``ValueError`` for a name or a body
+        already held."""
         if name in self._bodies:
             raise ValueError(f"a body named {name!r} is already held")
         if any(b.embodiment is embodiment for b in self._bodies.values()):
@@ -723,6 +737,7 @@ class Session:
             embodiment,
             persona=persona,
             first_on=tuple(capabilities) if capabilities is not None else None,
+            keep_ready=keep_ready,
         )
 
     @property
@@ -1675,7 +1690,11 @@ class Session:
                     source = self._bodies.get(plan.source or "")
                     lines = await self._apply(plan)
             if refusal is not None:
-                if not ready_before and target.state == "ready":
+                if (
+                    not ready_before
+                    and target.state == "ready"
+                    and not target.keep_ready
+                ):
                     await self._exit_body(target)
                 else:
                     await self._stop_body(target)
@@ -1993,7 +2012,8 @@ class Session:
         """The bodies' own ends, side by side: the old body's ``on_deactivation``, its stop and its
         exit, the new body's ``on_activation`` (specs/embodiment-switch.md, "Applying it", step
         5). Before the session starts there are no hooks: no body has been activated yet, and
-        ``start`` runs ``on_activation`` of the body activated then."""
+        ``start`` runs ``on_activation`` of the body activated then. A body kept ready is stopped
+        and stays ready, not exited ("A body kept ready")."""
         hooks = self._started
 
         async def old() -> None:
@@ -2001,7 +2021,10 @@ class Session:
                 return
             if hooks:
                 await _bounded(source.embodiment.on_deactivation(), "on_deactivation")
-            await self._exit_body(source)
+            if source.keep_ready:
+                await self._stop_body(source)
+            else:
+                await self._exit_body(source)
 
         async def new() -> None:
             if hooks:
@@ -2116,6 +2139,23 @@ class Session:
             asyncio.run_coroutine_threadsafe(
                 _bounded(self.embodiment.on_activation(), "on_activation"), self.loop
             ).result()
+        # The bodies kept ready, made ready in the background: the session runs meanwhile
+        # (specs/embodiment-switch.md, "A body kept ready").
+        asyncio.run_coroutine_threadsafe(self._prepare_kept(), self.loop).result()
+
+    async def _prepare_kept(self) -> None:
+        """Start making each defined body kept ready ready, without waiting for it."""
+        for body in self._bodies.values():
+            if body.keep_ready and body.state == "defined":
+                task = asyncio.create_task(self._prepare_kept_one(body.name))
+                self._preparing.add(task)
+                task.add_done_callback(self._preparing.discard)
+
+    async def _prepare_kept_one(self, name: str) -> Outcome:
+        outcome = await self.aprepare_embodiment(name)
+        if not outcome.done:
+            logger.warning("%s is not kept ready: %s", name, outcome.message)
+        return outcome
 
     async def _start_producers(self) -> None:
         async with self._locked():
@@ -2207,23 +2247,29 @@ class Session:
         self.loop.call_soon_threadsafe(self.loop.stop)
 
     async def _settle_bodies(self) -> None:
-        """Let the preparations and switches in progress end, up to ``_SETTLE_TIMEOUT_S``; past
-        it, cancel them and wait for what they do when cancelled (a preparation exits the body it
-        was entering), up to ``_EXIT_TIMEOUT_S``."""
-        tasks = {t for t in self._body_tasks if not t.done()}
-        if not tasks:
-            return
-        _, pending = await asyncio.wait(tasks, timeout=_SETTLE_TIMEOUT_S)
-        if not pending:
-            return
-        logger.warning(
-            "closing: %d body preparation(s) or switch(es) still running after %g s, cancelled",
-            len(pending),
-            _SETTLE_TIMEOUT_S,
-        )
-        for task in pending:
+        """Cancel at once the preparations of bodies kept ready, which nobody waits for; let the
+        other preparations and the switches in progress end, up to ``_SETTLE_TIMEOUT_S``, then
+        cancel them; and wait for what the cancelled do (a preparation exits the body it was
+        entering), up to ``_EXIT_TIMEOUT_S``."""
+        kept = {t for t in self._preparing if not t.done()}
+        for task in kept:
             task.cancel()
-        await asyncio.wait(pending, timeout=_EXIT_TIMEOUT_S)
+        others = {t for t in self._body_tasks if not t.done()} - kept
+        pending: set[asyncio.Task[Any]] = set()
+        if others:
+            _, pending = await asyncio.wait(others, timeout=_SETTLE_TIMEOUT_S)
+            if pending:
+                logger.warning(
+                    "closing: %d body preparation(s) or switch(es) still running after %g s, "
+                    "cancelled",
+                    len(pending),
+                    _SETTLE_TIMEOUT_S,
+                )
+                for task in pending:
+                    task.cancel()
+        cancelled = kept | pending
+        if cancelled:
+            await asyncio.wait(cancelled, timeout=_EXIT_TIMEOUT_S)
 
     def _run_bounded(
         self,

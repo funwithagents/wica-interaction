@@ -211,7 +211,7 @@ A file breaking one is refused by the loader, with a message naming what is wron
 |---|---|
 | a definition is an object with a `type` (a string) and an optional `config` (an object), nothing else; a capability's may add `embodiments`, a non-empty list of defined bodies, each once, or `null` for every body | The app reads `type`; the rest is the type's |
 | no key appears twice in one object | `json` would keep the last silently |
-| `embodiments` holds at least one definition; a body's definition may add its `persona_file` | Several bodies, one activated at a time ([embodiment-switch.md](embodiment-switch.md)) |
+| `embodiments` holds at least one definition; a body's definition may add its `persona_file`, and `keep_ready` (true or false) | Several bodies, one activated at a time ([embodiment-switch.md](embodiment-switch.md)) |
 | `activated` is present with `embodiments`; its `embodiment` names the starting body, as a string or as an object holding that body's lists | What runs is said in one place |
 | every name in `activated.embodiment.devices` is a device the body type has, once | The body fills only the slots its type declares |
 | every name in `activated.embodiment.capabilities` is in the body's catalogue, once | The body provides only what its type declares |

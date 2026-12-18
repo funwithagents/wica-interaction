@@ -368,6 +368,35 @@ def computer_and_reachy(
     """The computer and the sim's Reachy Mini in one app, the computer activated at start
     (specs/embodiment-switch.md, "Testing"): the cable is the computer's microphone and the
     robot's, the computer plays through the run's speaker."""
+    yield from _computer_and_reachy(
+        devices, live_daemon, sim_scene, tmp_path, keep_ready=False
+    )
+
+
+@pytest.fixture
+def computer_and_kept_reachy(
+    devices: Devices,
+    keys: None,
+    live_daemon: tuple[str, int],
+    sim_audio: None,
+    sim_scene: Any,
+    tmp_path: Path,
+) -> Iterator[E2E]:
+    """The same, the robot kept ready (specs/embodiment-switch.md, "A body kept ready"): made
+    ready as the app starts, and still ready once switched away from."""
+    yield from _computer_and_reachy(
+        devices, live_daemon, sim_scene, tmp_path, keep_ready=True
+    )
+
+
+def _computer_and_reachy(
+    devices: Devices,
+    live_daemon: tuple[str, int],
+    sim_scene: Any,
+    tmp_path: Path,
+    *,
+    keep_ready: bool,
+) -> Iterator[E2E]:
     from reachy_mini_bridge.testing import robot_options
 
     if sim_scene is not None:
@@ -379,6 +408,7 @@ def computer_and_reachy(
             "embodiments.computer.config.microphone.device": devices.mic,
             "embodiments.computer.config.speaker.device": devices.speaker,
             "embodiments.reachy.config.robot": robot_options(host, port),
+            "embodiments.reachy.keep_ready": keep_ready,
         },
         tmp_path / "config.json",
     )
