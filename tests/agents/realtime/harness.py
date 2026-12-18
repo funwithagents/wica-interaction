@@ -135,6 +135,9 @@ class Harness:
         self.wica.on_agent_command_started.subscribe(self.started.append)
         self.wica.on_agent_command.subscribe(self.issued.append)
         self.wica.on_agent_command_ended.subscribe(self.ended.append)
+        # A finished execution leaves the World as it ends: its last value, kept for the tests.
+        self.outcomes: dict[str, CommandExecution] = {}
+        self.wica.on_agent_command_ended.subscribe(self._keep_outcome)
         self.wica.on_agent_prompt.subscribe(self.prompts.append)
 
     async def start(self) -> None:
@@ -146,13 +149,23 @@ class Harness:
         await self.engine.stop()
         self.wica.stop()
 
-    def executions(self) -> dict[str, CommandExecution]:
+    def _keep_outcome(self, trace: CommandTrace) -> None:
+        key = f"agent:command:{trace.call_id}"
+        if self.wica.world.is_registered(key):
+            self.outcomes[key] = self.wica.world.get(key)
+
+    def in_world(self) -> dict[str, CommandExecution]:
+        """The command entries the World holds now: the executions still running."""
         world = self.wica.world
         return {
             key: world.get(key)
             for key in world.keys()  # noqa: SIM118 - a World is not a dict
             if key.startswith("agent:command:")
         }
+
+    def executions(self) -> dict[str, CommandExecution]:
+        """Every execution of the run, at its latest value: finished ones as they ended."""
+        return {**self.outcomes, **self.in_world()}
 
     def says(self) -> dict[str, CommandExecution]:
         return {k: v for k, v in self.executions().items() if v.name == "say"}

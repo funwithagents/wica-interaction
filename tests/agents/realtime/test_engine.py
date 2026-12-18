@@ -102,8 +102,10 @@ def test_a_tool_call_runs_the_command_and_gets_exactly_one_output() -> None:
         h.server.finish_response()
         await until(lambda: call in h.server.outputs())
         assert h.server.outputs()[call] == "waved right"
+        (execution,) = h.commands().values()
+        assert execution.state == "complete" and execution.result == "waved right"
         # The output holds the outcome: the World keeps no entry for a finished call.
-        assert h.commands() == {}
+        assert h.in_world() == {}
         # The completion asks for a reply.
         await until(lambda: h.server.sent("response.create"))
         assert [c.name for c in h.ended] == ["_wave"]
@@ -144,7 +146,7 @@ def test_a_call_is_in_the_world_while_it_runs_and_retired_once_answered() -> Non
             fell = h.server.call("_fall", {})
             h.server.finish_response()
             await until(lambda: fell in h.server.outputs())
-            running = h.commands()
+            running = h.in_world()
             assert sorted(e.state for e in running.values()) == ["running", "running"]
             (first, second) = sorted(running, key=lambda k: int(k.rsplit("c", 1)[1]))
             await until(
@@ -157,12 +159,12 @@ def test_a_call_is_in_the_world_while_it_runs_and_retired_once_answered() -> Non
             assert h.engine.cancel_command(second.removeprefix("agent:command:"))
             await until(lambda: cut in h.server.outputs())
             assert h.server.outputs()[cut] == "cancelled"
-            assert list(h.commands()) == [first]
+            assert list(h.in_world()) == [first]
 
             release.set()
             await until(lambda: held in h.server.outputs())
             assert h.server.outputs()[held] == "released"
-            assert h.commands() == {}
+            assert h.in_world() == {}
             await until(lambda: "Actions still running" not in h.server.instructions)
             assert sorted(c.state for c in h.ended) == [
                 "cancelled",
@@ -266,8 +268,11 @@ def test_a_reply_goes_to_the_output_command_and_is_complete_when_the_call_return
         await until(lambda: h.voice.said == ["Hello there."])
         (say,) = h.says().values()
         assert say.state == "running" and say.args == {"text": "Hello there."}
+        assert list(h.in_world()) == list(h.says())  # in the World while it is said
         h.voice.release.set()
         await until(lambda: next(iter(h.says().values())).state == "complete")
+        # Said: the server holds it, and the World no longer does.
+        assert h.in_world() == {}
         assert [i.is_output for i in h.started] == [True]
         assert [(e.name, e.state, e.is_output) for e in h.ended] == [
             ("say", "complete", True)
@@ -337,6 +342,7 @@ def test_a_cut_reply_is_replaced_by_the_words_heard() -> None:
         assert h.server.assistant_items() == ["one two"]
         (say,) = h.says().values()
         assert say.state == "cancelled"
+        assert h.in_world() == {}
 
     run(scenario)
 

@@ -125,7 +125,7 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 - It is listed with the running actions in the instructions, by id and with the start of its text.
 - `cancel_command` with its id cuts that reply and no other.
 - It gets no tool output and asks for no reply when it ends.
-- The four most recent finished ones stay in the World; older ones are unregistered.
+- **Its entry is unregistered once it ends**, whatever ended it. The server then holds the reply as said, or the correction of a reply cut or not said, so the entry has nothing left to tell, as a call's once its output is sent ("Commands"). The page learns of the end from `on_agent_command_ended`, not from the entry.
 
 ### The reply mode
 

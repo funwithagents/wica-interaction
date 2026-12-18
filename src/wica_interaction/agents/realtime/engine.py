@@ -75,7 +75,6 @@ BACKGROUND_MARKER = "[background event, not said by the person]"
 CANCEL_COMMAND = "cancel_command"
 STOP_SPEAKING = "stop_speaking"
 _SAY_TEXT_SHOWN = 80
-_KEPT_FINISHED_SAYS = 4
 _SPEECH_POLL_S = 0.1
 _RETRY_DELAY_S = 1.0
 
@@ -302,7 +301,6 @@ class RealtimeEngine:
         self._silent_stops = 0
         self._interrupted: str | None = None
         self._says: dict[str, _Say] = {}
-        self._finished_says: list[str] = []
         self._speech_watch: asyncio.Task[None] | None = None
         self._cancelled_response: str | None = None
 
@@ -1620,9 +1618,9 @@ class RealtimeEngine:
                 triggers_step=False,
             )
         )
-        self._finished_says.append(say.key)
-        while len(self._finished_says) > _KEPT_FINISHED_SAYS:
-            self._world.unregister(self._finished_says.pop(0))
+        # The server holds the reply as said, or our correction once it was cut or not said: the
+        # entry is retired, as a call's is once answered (specs/realtime-agent.md, "Speaking").
+        self._world.unregister(say.key)
         self._refresh_instructions()
 
     async def _watch_audio(self) -> None:
