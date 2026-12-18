@@ -122,13 +122,15 @@ class Held:
 @dataclass(frozen=True)
 class HeldBody:
     """One body the session holds (specs/embodiment-switch.md, "The session"): its name, the body,
-    its state (``"defined"``, ``"preparing"``, ``"ready"`` or ``"activated"``) and why its last
-    preparation failed."""
+    its state (``"defined"``, ``"preparing"``, ``"ready"`` or ``"activated"``), why its last
+    preparation failed, and whether it is kept ready (specs/embodiment-switch.md, "A body kept
+    ready")."""
 
     name: str
     embodiment: Embodiment
     state: str
     error: str = ""
+    keep_ready: bool = False
 
 
 @dataclass(frozen=True)
@@ -228,9 +230,13 @@ class _Body:
     # The own capabilities on at first, by name in its catalogue (None: all of them).
     first_on: tuple[str, ...] | None = None
     lock: asyncio.Lock | None = None
+    # Made ready when the session starts, and only stopped, not exited, once switched away from.
+    keep_ready: bool = False
 
     def held(self) -> HeldBody:
-        return HeldBody(self.name, self.embodiment, self.state, self.error)
+        return HeldBody(
+            self.name, self.embodiment, self.state, self.error, self.keep_ready
+        )
 
 
 class _Refused(Exception):
@@ -299,6 +305,8 @@ class Session:
         self._agent_definition: AgentDefinition | None = None
         self._switching = False
         self._switch_listeners: list[Callable[[EmbodimentSwitch], None]] = []
+        # The preparations of the bodies kept ready, started with the session, not awaited.
+        self._preparing: set[asyncio.Task[Outcome]] = set()
 
     # --- Building --------------------------------------------------------------------------------
 
@@ -360,7 +368,9 @@ class Session:
                     part = _read_persona(body_definition.persona_file)
                 except ConfigError as exc:
                     session.missing.append(f"{name}: {exc}")
-            session.add_embodiment(name, body, persona=part)
+            session.add_embodiment(
+                name, body, persona=part, keep_ready=body_definition.keep_ready
+            )
             held = session._bodies[name]
             held.definition = body_definition
             held.first_on = tuple(body_definition.config.capabilities)
@@ -691,11 +701,14 @@ class Session:
         *,
         persona: str = "",
         capabilities: Sequence[str] | None = None,
+        keep_ready: bool = False,
     ) -> None:
         """Hold *embodiment* under *name*, defined, with its part of the persona
         (specs/embodiment-switch.md, "The session"). *capabilities* are the names, in its
         catalogue, of its own that are on the first time it is activated (all of them when
-        ``None``). ``ValueError`` for a name or a body already held."""
+        ``None``). With *keep_ready*, it is made ready when the session starts and only stopped
+        once switched away from ("A body kept ready"). ``ValueError`` for a name or a body
+        already held."""
         if name in self._bodies:
             raise ValueError(f"a body named {name!r} is already held")
         if any(b.embodiment is embodiment for b in self._bodies.values()):
@@ -705,6 +718,7 @@ class Session:
             embodiment,
             persona=persona,
             first_on=tuple(capabilities) if capabilities is not None else None,
+            keep_ready=keep_ready,
         )
 
     @property
@@ -1385,6 +1399,11 @@ class Session:
             failed = await self._abefore_enter(body)
             try:
                 await body.embodiment.enter()
+            except asyncio.CancelledError:
+                # The session closes while the body enters: what it brought up is taken down.
+                body.state = "defined"
+                await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
+                raise
             except Exception as exc:  # noqa: BLE001 - a body that cannot be entered costs nothing
                 body.state, body.error = "defined", str(exc)
                 return Outcome(False, f"could not start {name}: {exc}")
@@ -1589,7 +1608,11 @@ class Session:
                     source = self._bodies.get(plan.source or "")
                     lines = await self._apply(plan)
             if refusal is not None:
-                if not ready_before and target.state == "ready":
+                if (
+                    not ready_before
+                    and target.state == "ready"
+                    and not target.keep_ready
+                ):
                     await self._exit_body(target)
                 else:
                     await self._stop_body(target)
@@ -1906,13 +1929,16 @@ class Session:
     async def _ends(self, source: _Body | None, target: _Body) -> None:
         """The bodies' own ends, side by side: the old body's ``on_deactivation``, its stop and its
         exit, the new body's ``on_activation`` (specs/embodiment-switch.md, "Applying it", step
-        5)."""
+        5). A body kept ready is stopped and stays ready, not exited ("A body kept ready")."""
 
         async def old() -> None:
             if source is None:
                 return
             await _bounded(source.embodiment.on_deactivation(), "on_deactivation")
-            await self._exit_body(source)
+            if source.keep_ready:
+                await self._stop_body(source)
+            else:
+                await self._exit_body(source)
 
         await asyncio.gather(
             old(), _bounded(target.embodiment.on_activation(), "on_activation")
@@ -2023,6 +2049,31 @@ class Session:
             asyncio.run_coroutine_threadsafe(
                 _bounded(self.embodiment.on_activation(), "on_activation"), self.loop
             ).result()
+        # The bodies kept ready, made ready in the background: the session runs meanwhile
+        # (specs/embodiment-switch.md, "A body kept ready").
+        asyncio.run_coroutine_threadsafe(self._prepare_kept(), self.loop).result()
+
+    async def _prepare_kept(self) -> None:
+        """Start making each defined body kept ready ready, without waiting for it."""
+        for body in self._bodies.values():
+            if body.keep_ready and body.state == "defined":
+                task = asyncio.create_task(self._prepare_kept_one(body.name))
+                self._preparing.add(task)
+                task.add_done_callback(self._preparing.discard)
+
+    async def _prepare_kept_one(self, name: str) -> Outcome:
+        outcome = await self.aprepare_embodiment(name)
+        if not outcome.done:
+            logger.warning("%s is not kept ready: %s", name, outcome.message)
+        return outcome
+
+    async def _cancel_preparing(self) -> None:
+        """Cancel the preparations of bodies kept ready still running, and wait for them."""
+        tasks = list(self._preparing)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _start_producers(self) -> None:
         async with self._locked():
@@ -2052,6 +2103,8 @@ class Session:
         if self._closed:
             return
         self._closed = True
+        if self._preparing:
+            self._run_bounded(self._cancel_preparing(), step="preparing.cancel")
         if self.external_agent is not None and self._started:
             self._run_bounded(self.external_agent.stop(), step="agent.stop")
         if self.wica is not None:
