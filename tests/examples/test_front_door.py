@@ -76,7 +76,7 @@ def _door(
         scripted_wica_config(script), persona="You keep the house."
     )
     assert session.add(_example().FrontDoorCapability(wait_for_ring=bell.get))
-    page = PageCapability(has_output=False)
+    page = PageCapability()
     assert session.add(page)
     issued: list[str] = []
     _wica(session).on_agent_command_started.subscribe(
@@ -153,7 +153,7 @@ def test_the_door_embodiment_brings_the_capability_over_its_own_bell(
     assert [capability.name for capability in body.capabilities()] == ["front_door"]
     for capability in body.capabilities():
         assert session.add(capability)
-    page = PageCapability(has_output=False)
+    page = PageCapability()
     assert session.add(page)
     _wica(session).on_agent_command.subscribe(_example("main").show)
     session.start()

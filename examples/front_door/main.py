@@ -36,7 +36,7 @@ def main(config_path: Path) -> None:
     for capability in body.capabilities():  # what the body brings: the front door
         session.add(capability)
     # The terminal as the page: typed lines in, the agent's replies as text.
-    page = PageCapability(has_output=False)
+    page = PageCapability()
     session.add(page)
     if session.wica is not None:
         session.wica.on_agent_command.subscribe(show)

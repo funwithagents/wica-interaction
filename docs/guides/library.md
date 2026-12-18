@@ -34,7 +34,7 @@ session = Session.from_config(
     config
 )  # the body entered, its capabilities built and added
 session.add(MyGameCapability(session.wica.world))  # your own, on top
-page = PageCapability(has_output=session.output is not None)
+page = PageCapability()
 session.add(page)
 session.start()
 # … your page: session.find(HearingCapability).bridge.display_text, page.submit(text),
@@ -85,7 +85,7 @@ session.add(
         microphone=body.device("microphone", MicrophoneDevice),
     )
 )
-session.add(PageCapability(has_output=session.output is not None))
+session.add(PageCapability())
 session.start()
 ```
 

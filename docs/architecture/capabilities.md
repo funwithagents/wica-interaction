@@ -42,7 +42,7 @@ Guides: [hand signs](../guides/hand-signs.md), [dictation](../guides/dictation.m
 Checked when the config file loads ([reference](../reference/configuration.md#activated-what-runs)):
 
 1. A capability whose slot the embodiment does not fill is refused.
-2. One capability of a type: a `speech` definition next to a robot's own `speech` is set aside, and the robot's is used.
+2. One capability of a type on at a time: a `speech` definition next to a robot's own `speech` is held ready, and the robot's is used; it can be turned on once the robot's is off ([guide](../guides/turning-capabilities-on-and-off.md)).
 3. A capability written for another embodiment type is refused.
 
 ## In the config

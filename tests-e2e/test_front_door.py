@@ -85,7 +85,7 @@ def door() -> Iterator[Door]:
         )
         for capability in body.capabilities():
             assert session.add(capability)
-        page = PageCapability(has_output=False)
+        page = PageCapability()
         assert session.add(page)
         assert session.missing == []
         assert session.wica is not None
