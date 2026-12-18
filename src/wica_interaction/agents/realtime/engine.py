@@ -72,6 +72,8 @@ _logger = logging.getLogger(__name__)
 
 COMMAND_KEY_PREFIX = "agent:command:"
 BACKGROUND_MARKER = "[background event, not said by the person]"
+# What replaces a reply that was not said, before why.
+UNHEARD_NOTE = "Your last reply was not heard: "
 CANCEL_COMMAND = "cancel_command"
 STOP_SPEAKING = "stop_speaking"
 _SAY_TEXT_SHOWN = 80
@@ -277,7 +279,7 @@ class RealtimeEngine:
         self._create_in_flight: _Request | None = None
         # Text replies the voice did not say, deleted from the server's history once their
         # response is done.
-        self._unheard: set[str] = set()
+        self._unheard: dict[str, str] = {}  # item id: why it was not heard
         self._overtaken: _Request | None = None
         self._pending: _Request | None = None
         self._retry_timer: asyncio.TimerHandle | None = None
@@ -980,8 +982,7 @@ class RealtimeEngine:
         for item_id in [
             i for i in self._unheard if self._item_response.get(i) == response_id
         ]:
-            self._unheard.discard(item_id)
-            self._delete_item(item_id)
+            self._drop_unheard(item_id, self._unheard.pop(item_id))
         self._close_reaction(response_id, status, spoke, server_stages(response))
         self._pump()
 
@@ -1577,9 +1578,16 @@ class RealtimeEngine:
             self._end_say(item_id, "failed", None, str(error))
             response_id = self._item_response.get(item_id)
             if self._response_active and response_id == self._active_response_id:
-                self._unheard.add(item_id)
+                self._unheard[item_id] = str(error)
             else:
-                self._delete_item(item_id)
+                self._drop_unheard(item_id, str(error))
+
+    def _drop_unheard(self, item_id: str, why: str) -> None:
+        """Delete a reply that was not said, and tell the model why in its place: a background
+        event, asking for no reply, since a body that refused to speak would refuse that one
+        too (specs/realtime-agent.md, "Text replies")."""
+        self._delete_item(item_id)
+        self._send_user_item(f"{BACKGROUND_MARKER} {UNHEARD_NOTE}{why}")
 
     def _delete_item(self, item_id: str) -> None:
         self._send({"type": "conversation.item.delete", "item_id": item_id})

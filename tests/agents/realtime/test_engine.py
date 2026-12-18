@@ -11,7 +11,11 @@ import pytest
 from wica import Command, OutputStream
 
 from tests.agents.realtime.harness import Harness, run, settle, until
-from wica_interaction.agents.realtime.engine import BACKGROUND_MARKER, SessionError
+from wica_interaction.agents.realtime.engine import (
+    BACKGROUND_MARKER,
+    UNHEARD_NOTE,
+    SessionError,
+)
 from wica_interaction.agents.realtime.judge import InterruptQuestion
 from wica_interaction.speech_input import SPEECH_INPUT
 
@@ -302,6 +306,12 @@ def test_a_reply_the_voice_did_not_say_is_deleted_and_fails_with_why() -> None:
         assert say.state == "failed"
         assert say.error == "Not said: app 'follow-me' is playing and runs alone."
         assert [(e.name, e.state) for e in h.ended] == [("say", "failed")]
+        # In its place, the model is told why, and asked for no reply.
+        assert h.server.user_items() == [
+            f"{BACKGROUND_MARKER} {UNHEARD_NOTE}{say.error}"
+        ]
+        await settle()
+        assert h.server.sent("response.create") == []
 
     run(scenario)
 
@@ -318,6 +328,11 @@ def test_a_reply_refused_after_its_response_is_deleted_at_once() -> None:
         await until(lambda: h.server.sent("conversation.item.delete"))
         (say,) = h.says().values()
         assert say.state == "failed"
+        assert h.server.user_items() == [
+            f"{BACKGROUND_MARKER} {UNHEARD_NOTE}TTS error: the robot is unreachable"
+        ]
+        await settle()
+        assert h.server.sent("response.create") == []
 
     run(scenario)
 
