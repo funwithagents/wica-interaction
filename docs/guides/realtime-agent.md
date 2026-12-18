@@ -88,4 +88,4 @@ The speech panel says the agent hears through its server, shows why the session 
 
 ## What it does not do yet
 
-Commands cannot be added once it has started, dictation is not available, and a session that drops is not reopened. Neither reply mode has been run with a real microphone and speaker yet, only on simulated robots.
+Dictation is not available, and a session that drops is not reopened. Neither reply mode has been run with a real microphone and speaker yet, only on simulated robots.

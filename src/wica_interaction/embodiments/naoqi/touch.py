@@ -192,12 +192,12 @@ class TouchCapability(Capability):
     by "Touch". ``touch`` is the ``TouchInput`` behind it."""
 
     embodiment = "naoqi"
+    description = "Feel a touch on your head"
 
     def __init__(self, touch: TouchInput, *, name: str = "touch") -> None:
         self.touch = touch
         super().__init__(
             name,
-            "Feel a hand on the robot's head",
             entries=touch.entries,
             instructions=touch_prompt_section(),
             producer=touch,

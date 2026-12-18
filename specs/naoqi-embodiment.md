@@ -111,8 +111,13 @@ An empty `config` is the bridge's default, the offline `fake`, with nothing stre
 class NaoqiEmbodiment(Embodiment):
     type_name = "naoqi"
     fills = {"microphone": MicrophoneDevice, "camera": CameraDevice}
-    provides = ("speech", "robot_control", "people", "tracking", "touch")
-    requires = {"tracking": ("people",)}
+    catalogue = {
+        "speech": RobotSpeechCapability,
+        "robot_control": RobotControlCapability,
+        "people": PeopleCapability,
+        "tracking": TrackingCapability,  # requires ("people",)
+        "touch": TouchCapability,
+    }
 
     display_name: str  # "NAOqi robot" until connect(), then "Nao" or "Pepper"
     config: NaoqiConfig  # its parsed config
@@ -126,10 +131,10 @@ class NaoqiEmbodiment(Embodiment):
 Construction keeps the config (and the injected bridge, a test's), fills the slots the file activates with devices not yet opened, and does no I/O. `connect()`, awaited on the app loop by `enter()` before the devices are opened:
 
 1. **The one `NaoqiBridge`**, the body's public `bridge`: built from `config.bridge` on first read, so it is readable before the body is entered and is what a capability written for this body reads ([capability.md](capability.md), "Capabilities bound to a body"). Then `await bridge.start()`: on `sim` the simulator is started or borrowed first, then the robot is connected (one attempt, bounded by `robot.connect_timeout_s`), the streams opened and the catalog read. Any exception propagates — the "no embodiment" degrade of [embodiment.md](embodiment.md). On a backend that needs something outside the process (`real`, `sim`) it is re-raised as a `RuntimeError` whose text is the original message (the bridge's, which says what to do: start Docker, build the images, check the address) plus how to develop with no robot; on `fake` it propagates untouched.
-2. **The voice's language**, when `speech` is activated and a language is configured: `bridge.set_tts_language(language)`. A failure (a language the robot has not installed) is `missing` `TTS: language '<name>' unavailable: …`; the robot speaks in the language it was set to.
+2. **The voice's language**, when the robot's config can serve `speech` (it always can) and a language is configured: `bridge.set_tts_language(language)`. A failure (a language the robot has not installed) is `missing` `TTS: language '<name>' unavailable: …`; the robot speaks in the language it was set to.
 3. **Which robot it is**: `display_name` from `bridge.robot_info.model`.
-4. **The people**, when `people` is activated: `PeopleInput(bridge)`. A failure is `missing` `People: …` and costs `people` and `tracking`, never the rest of the robot.
-5. **The capabilities**, each when the file activates it and it came up (below), added with `add_capability`, the call anyone else's is added with. They are built once and held for the body's lifetime: entered again after an exit, the body starts the bridge, sets the language and keeps what it holds. The catalog of what this robot can play is read from the bridge once (`get_expressive_reaction_types()`, `get_dance_behaviors()`, `get_body_action_behaviors()`) and given to `RobotControl`.
+4. **The people**, when the bridge runs people perception: `PeopleInput(bridge)`. A failure is `missing` `People: …` and costs `people` and `tracking`, never the rest of the robot.
+5. **The capabilities**, every one of its catalogue the bridge's config can serve, activated or not, and that came up (below): the session holds what the file does not activate ready, and what the config cannot serve is unavailable, with why (`NaoqiConfig.unavailable`: `people` and `tracking` without people perception) ([activation.md](activation.md), "The body's catalogue"). Each is added with `add_capability`, the call anyone else's is added with. They are built once and held for the body's lifetime: entered again after an exit, the body starts the bridge, sets the language and keeps what it holds. The catalog of what this robot can play is read from the bridge once (`get_expressive_reaction_types()`, `get_dance_behaviors()`, `get_body_action_behaviors()`) and given to `RobotControl`.
 
 ### The members
 

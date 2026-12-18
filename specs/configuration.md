@@ -140,7 +140,7 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
 
 One definition, the body. Its `type` names an **embodiment type**: an `Embodiment` subclass found by entry point, group `wica_interaction.embodiments` ([device.md](device.md), "Bodies a config can define"). The app declares its own three, `computer`, `reachy` and `naoqi`; a package installed next to it adds one without the app naming it.
 
-- **An embodiment type is a fixed object with a catalogue of capabilities** (`provides`): what the body can give the agent. The file never defines them; it says which are on, in `activated`. A future tool lists the catalogue as soon as a type is picked; today the templates activate it whole, and an error naming a capability the body does not provide lists the ones it does.
+- **An embodiment type is a fixed object with a catalogue of capabilities** (`catalogue`, by name with their classes): what the body can give the agent. The file never defines them; it says which are on, in `activated`. A future tool lists the catalogue as soon as a type is picked; today the templates activate it whole, and an error naming a capability the body does not provide lists the ones it does.
 - **The `config` is the body's own config**: its devices and, for the robot, its driver's document, whole. Everything a capability of the catalogue needs is in it (the robot's voice in the bridge's `tts`), so the body's capabilities take no settings of their own. A capability another package writes for this body type is not in the catalogue: it is a definition under `capabilities`, which the app adds to the body once built ([capability.md](capability.md), "Capabilities bound to a body").
 - **One field question places a field: does it change when the agent changes body?** If yes, it is in the body's config: the microphone, the speaker, the camera, the echo canceller. The voice's engine does not, so it is a capability's.
 - **A body's class is loaded only for a file that defines that body.** `embodiments/reachy/embodiment.py` imports `reachy_mini_bridge`; `config.py` imports neither body. When loading the class fails, the loader raises a `ValueError` saying which extra to install when the entry names one (`the reachy body needs the 'reachy' extra (install wica-interaction[reachy])`, then the import error).
@@ -156,7 +156,7 @@ One definition, the body. Its `type` names an **embodiment type**: an `Embodimen
 
 The app's own capabilities, the ones no body provides. Each definition's `type` names a **capability class** found by entry point ([capability.md](capability.md), "Capabilities a config can define"): a `Capability` subclass that checks the `config` when the file loads (`parse`) and builds the capability once the body is entered (`from_definition`, ending in its constructor).
 
-- **Several definitions may share a type**, under different names and with different configs: a local and a hosted recognizer, a French and an English one. Only the activated ones are loaded, so switching from one to the other is an edit of `activated` alone; a definition that is not activated is kept in the file and not read beyond its shape.
+- **Several definitions may share a type**, under different names and with different configs: a local and a hosted recognizer, a French and an English one. Every definition is parsed and, when it can run in this file, built and held **ready**; switching from one to the other is an edit of `activated`, or a change while the app runs. One not activated that cannot run here (a slot not filled, another body type, a job an external agent does) is **unavailable**, with why ([activation.md](activation.md), "The config").
 - **A definition may share a name with a capability of the body's catalogue**: `activated` says whose each name is.
 
 | Type | Its `config` | Needs | Spec |
@@ -219,13 +219,15 @@ A file breaking one is refused by the loader, with a message naming what is wron
 | `page` is not defined | The app builds it always |
 | the robot's `tracking` needs `people` activated | The head follows the people the detector sees |
 | a body's activated capability its config cannot serve (the robot's `speech` with no `tts`, its `people` with face detection off or no detector) | Refused by the body's class, naming the field to set |
-| an activated definition whose class is written for a body type (`embodiment`) is for the activated body's type | It reads that body and is added to it ([device.md](device.md), "What is active"); checked before the definition is parsed |
-| every slot an activated definition needs is one the body fills, with a device of that kind | A capability cannot run without its hardware ([device.md](device.md), "Needs") |
-| a definition whose type is a capability the body's own list activates is set aside, not refused | One capability of a type is active, and the body's own wins ([device.md](device.md), "What is active") |
+| an activated definition whose class is written for a body type (`embodiment`) is for the activated body's type; not activated, it is unavailable | It reads that body and is added to it ([device.md](device.md), "What is active"); checked before the definition is parsed |
+| every slot an activated definition needs is one the body fills, with a device of that kind; not activated, it is unavailable | A capability cannot run without its hardware ([device.md](device.md), "Needs") |
+| a definition whose type is a capability the body's own list activates is set aside at start, held ready, not refused | One capability of a kind is on, and the body's own wins ([device.md](device.md), "What is active") |
+| every definition's `config` parses, activated or not | A definition is held ready; a broken one would fail at the moment it is wanted |
+| an activated definition whose class `requires` a capability is activated with it | `requires` is declared on the class ([activation.md](activation.md), "The config") |
 | a `type` that no installed capability class or body class provides | refused, naming the installed ones |
 | a `type` that two installed packages declare | refused, naming both, unless the registry was given one from code ([session.md](session.md), "The registry") |
 
-`config_problems(data, registry=None) -> list[str]` returns every broken rule of the file's shape in plain words (empty when none), for a caller that wants to show them all; the loader raises on the first. The body's catalogue is its class's, found in the registry (the installed one by default). The rules that read a body's own config are its class's, raised when it parses it.
+`config_problems(data, registry=None) -> list[str]` returns every broken rule of the file's shape in plain words (empty when none), for a caller that wants to show them all; the loader raises on the first. `config_report` goes further, every definition and the body parsed, every problem tied to its place, every capability with its state ([activation.md](activation.md), "The check that reports"); the loader and it share one reading of the file, so they cannot disagree. The body's catalogue is its class's, found in the registry (the installed one by default). The rules that read a body's own config are its class's, raised when it parses it.
 
 `WicaInteractionConfig.embodiment()` constructs the body the config describes, through `body_type.from_config(body)`, with no I/O: whoever runs it enters it.
 
@@ -246,19 +248,25 @@ class WicaInteractionConfig:
     capabilities: Sequence[CapabilityDefinition]
     base_dir: str
     persona_file: str | None = None
-    # The activated definitions the body's own capability of their type replaces.
+    # The activated definitions the body's own capability of their type replaces at start.
     set_aside: tuple[str, ...] = ()
+    # The other definitions that can run, in the file's order: held ready.
+    ready: Sequence[CapabilityDefinition] = ()
+    # The definitions that cannot run in this file, by name, with why.
+    unavailable: Mapping[str, str] = {}
 
     @classmethod
     def from_dict(
-        cls, data, *, base_dir=None, registry=None, source=None
+        cls, data, *, base_dir=None, registry=None, source=None, activated=None
     ) -> WicaInteractionConfig: ...
     @classmethod
     def from_json(
         cls, text, *, base_dir=None, registry=None, source=None
     ) -> WicaInteractionConfig: ...
     @classmethod
-    def from_json_file(cls, path, *, registry=None) -> WicaInteractionConfig: ...
+    def from_json_file(
+        cls, path, *, registry=None, activated=None
+    ) -> WicaInteractionConfig: ...
 
 
 @dataclass(frozen=True)
@@ -283,7 +291,9 @@ def config_problems(data: Mapping[str, Any], *, registry=None) -> list[str]: ...
 1. **The shape** (`config_problems`): an unknown or old-shape key, and every rule above that needs no library, raise a `ValueError` carrying the first.
 2. **`wica`** → `WicaConfig.from_dict(data["wica"], base_dir=base_dir)`.
 3. **The body**: its class looked up in the registry, which loads it **then**, and its `parse(name, config, devices=…, capabilities=…, path=…)` returns the body's config.
-4. **Each activated definition**: its class looked up in the registry, then `parse(config, ParseContext(path, body))`. One whose type the body's own list activates is set aside after that. For the others, each needed slot is checked against `body.slots`.
+4. **Each definition**, activated or not, in the file's order: its class looked up in the registry, then `parse(config, ParseContext(path, body))`. One not activated that cannot run here is unavailable; the others are ready. Of the activated ones, one whose type the body's own list activates is set aside after that; for the others, each needed slot is checked against `body.slots`, and each capability the class `requires` must be activated.
+
+`activated=` (a mapping for `from_dict`, a file's path for `from_json_file`) replaces the document's `activated` block whole: an activation file ([activation.md](activation.md), "Activation in a file of its own").
 
 `read_config_file(path)` reads and JSON-parses a file; it raises `ValueError` if the file is missing, unreadable, not valid JSON (a key twice in one object included), or not a JSON object.
 

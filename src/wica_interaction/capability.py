@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from wica_interaction.embodiment import Embodiment
     from wica_interaction.latency import EffectStart, LatencyCollector
+    from wica_interaction.session import Session
     from wica_interaction.voice import Voice
 
 D = TypeVar("D", bound=Device)
@@ -73,6 +74,16 @@ class Producer(Protocol):
     async def stop(self) -> None: ...
 
 
+@dataclass(frozen=True)
+class Fallback:
+    """An output Command for when no activated capability carries one (specs/activation.md, "The
+    fallback output"): the session sets it while no voice is activated, with its *instructions* as a
+    section of their own."""
+
+    output: Voice
+    instructions: str = ""
+
+
 class Capability:
     """Everything the agent needs for one thing (specs/capability.md, "The unit").
 
@@ -93,11 +104,18 @@ class Capability:
     # The body type it is written for, by type name: it reads that body, is added to it, and is
     # refused in another (specs/capability.md, "Capabilities bound to a body"). None: any body.
     embodiment: ClassVar[str | None] = None
+    # One line, what the type gives the agent: listed without building (specs/activation.md). The
+    # constructor's `description` defaults to it.
+    description: str = ""
+    # The capabilities, by name, that must be activated for it; the constructor's defaults to it.
+    requires: Sequence[str] = ()
+    # Never deactivated once added: the page, the agent's own (specs/activation.md, "Words").
+    pinned: bool = False
 
     def __init__(
         self,
         name: str,
-        description: str,
+        description: str | None = None,
         *,
         entries: Sequence[InputEntry] = (),
         commands: Sequence[Command | Callable[..., Any]] = (),
@@ -105,19 +123,21 @@ class Capability:
         instructions: str = "",
         guards: Sequence[ResponseGuard] = (),
         effects: Mapping[str, EffectStart] | None = None,
-        requires: Sequence[str] = (),
+        requires: Sequence[str] | None = None,
         producer: Producer | None = None,
+        fallback: Fallback | None = None,
     ) -> None:
         self.name = name
-        self.description = description
+        self.description = description if description is not None else self.description
         self.entries = tuple(entries)
         self.commands = tuple(commands)
         self.output = output
         self.instructions = instructions
         self.guards = tuple(guards)
         self.effects: Mapping[str, EffectStart] = dict(effects or {})
-        self.requires = tuple(requires)
+        self.requires = tuple(requires if requires is not None else type(self).requires)
         self.producer = producer
+        self.fallback = fallback
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(name={self.name!r})"
@@ -136,6 +156,12 @@ class Capability:
                 f"capability {cls.__name__} sets type_name {cls.type_name!r} but does not "
                 f"implement {' and '.join(missing)}"
             )
+
+    def refuses_deactivation(self) -> str | None:
+        """Why it cannot be turned off right now, as a sentence the agent or the person reads, or
+        ``None``. Asked on the loop; must not block (specs/activation.md, "What ``Capability``
+        gains")."""
+        return None
 
     @classmethod
     def parse(cls, settings: Mapping[str, Any], context: ParseContext) -> Any:
@@ -163,8 +189,8 @@ class Capability:
 
 class BodyConfig(Protocol):
     """A body's parsed config, as the rest of the app reads it: the definition's name, the
-    activated capabilities of its catalogue, and the slots the body will fill, with their kinds:
-    its activated devices."""
+    activated capabilities of its catalogue, the slots the body will fill, with their kinds (its
+    activated devices), and what of its catalogue it cannot serve."""
 
     @property
     def name(self) -> str: ...
@@ -174,6 +200,11 @@ class BodyConfig(Protocol):
 
     @property
     def slots(self) -> Mapping[str, type[Device]]: ...
+
+    # What of the body's catalogue its config cannot serve, with why (specs/activation.md, "The
+    # body's catalogue").
+    @property
+    def unavailable(self) -> Mapping[str, str]: ...
 
 
 @dataclass(frozen=True)
@@ -192,6 +223,8 @@ class BuildContext:
     loop: asyncio.AbstractEventLoop
     latency: LatencyCollector | None
     base_dir: str
+    # The session being built: what a capability that changes others (`self_setup`) is built over.
+    session: Session | None = None
 
     def device(self, slot: str, kind: type[D]) -> D:
         """The body's device in *slot*, checked to be a *kind*: what a capability that needs the

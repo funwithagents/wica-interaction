@@ -17,6 +17,7 @@ from wica.contrib.gradio import ReactionLog
 
 from tests.fakes import (
     FakeASREngine,
+    FakeBodyConfig,
     FakeEmbodiment,
     FakeMicrophoneDevice,
     ScriptedInput,
@@ -83,7 +84,7 @@ def test_a_session_built_in_code_answers_what_it_hears(session: Session) -> None
             engine_factory=asr_factory(engine),
         )
     )
-    assert session.add(PageCapability(has_output=session.output is not None))
+    assert session.add(PageCapability())
     assert session.missing == []
     hearing = session.find(HearingCapability)
     assert hearing is not None and hearing.bridge is not None
@@ -156,7 +157,7 @@ def test_a_command_name_taken_refuses_that_capability_and_undoes_it(
     assert "Never seen" not in agent_of(wica).system_prompt
     assert [a.capability.name for a in session.capabilities] == ["speech", "actions"]
 
-    page = PageCapability(has_output=True)
+    page = PageCapability()
     assert session.add(page)
     session.start()
     typed = session.find(PageCapability)
@@ -189,7 +190,7 @@ def test_a_second_output_is_refused_and_the_rest_added(session: Session) -> None
     )
     assert session.output == body.say
     assert session.missing == [
-        "loud: a second output; 'speech' is the voice, 'loud''s output is not used"
+        "loud: a second output; 'fake.speech' is the voice, 'loud''s output is not used"
     ]
     assert session.wica is not None
     assert "loud" in session.wica.prompt_sections
@@ -201,7 +202,7 @@ def test_without_an_agent_a_capability_is_held_and_nothing_runs() -> None:
         body = FakeEmbodiment()
         assert session.enter(body)
         producer = ScriptedInput()
-        typed_page = PageCapability(has_output=False)
+        typed_page = PageCapability()
         assert session.add(
             Capability(
                 "senses", "Perceive", entries=producer.entries, producer=producer
@@ -225,7 +226,7 @@ def test_a_capability_added_to_a_running_session_reaches_the_next_step(
     of the next step. (The scripted model checks its script against the tools bound at its first
     call, so the late Command is checked registered rather than called.)"""
     _with_body(session, [{"text": "<noop/>"}, {"text": "<noop/>"}])
-    assert session.add(PageCapability(has_output=True))
+    assert session.add(PageCapability())
     wica = session.wica
     assert wica is not None
     prompts: list[str] = []
@@ -521,3 +522,65 @@ def test_a_capability_added_to_a_started_session_has_its_producer_started(
     assert wica is not None
     assert _wait_until(lambda: wica.world.get("late") == "hello")
     assert [a.capability.name for a in session.capabilities][-1] == "broken"
+
+
+# --- What a config holds ready (specs/activation.md, "A session from a config") ------------------
+
+
+def _definition_type(fail: bool = False) -> type[Capability]:
+    from wica_interaction.capability import BuildContext, ParseContext
+
+    class _Defined(Capability):
+        type_name = "defined"
+        description = "A defined capability"
+
+        @classmethod
+        def parse(cls, settings: Any, context: ParseContext) -> Any:
+            return settings
+
+        @classmethod
+        def from_definition(
+            cls, name: str, settings: Any, context: BuildContext
+        ) -> Capability:
+            if fail:
+                raise RuntimeError("no key set")
+            assert context.session is not None  # what `self_setup` is built over
+            return cls(name, instructions=f"## {name}\n\nDefined.")
+
+    return _Defined
+
+
+def test_from_a_config_what_is_not_activated_is_held_ready() -> None:
+    """The body's catalogue not activated and the definitions not activated are built and held
+    ready, off the agent; a ready one that fails to build is unavailable, with its line; the
+    activated ones are wired as before."""
+    body = FakeEmbodiment()
+    config = app_config(
+        scripted_wica_config([]),
+        body=body,
+        extra=(("on", _definition_type(), {}),),
+        ready=(("off", _definition_type(), {}), ("broken", _definition_type(True), {})),
+    )
+    config.body = FakeBodyConfig(capabilities=("speech",))
+    session = Session.from_config(config, embodiment=body)
+    try:
+        held = {h.name: h.activated for h in session.held}
+        assert held == {
+            "fake.speech": True,
+            "on": True,
+            "fake.actions": False,
+            "off": False,
+        }
+        assert session.unavailable == {"broken": "no key set"}
+        assert "broken: no key set" in session.missing
+        wica = session.wica
+        assert wica is not None
+        assert list(wica.prompt_sections) == ["on"]
+        assert "wave" not in agent_of(wica).commands
+        assert session.activate("fake.actions").done
+        assert "wave" in agent_of(wica).commands
+        assert (
+            session.activate("broken").message == "broken is not available: no key set"
+        )
+    finally:
+        session.close()

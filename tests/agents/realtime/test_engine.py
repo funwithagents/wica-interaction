@@ -8,7 +8,7 @@ import json
 from typing import Any
 
 import pytest
-from wica import Command
+from wica import Command, OutputStream
 
 from tests.agents.realtime.harness import Harness, run, settle, until
 from wica_interaction.agents.realtime.engine import BACKGROUND_MARKER, SessionError
@@ -144,19 +144,57 @@ def test_a_failing_command_and_an_unknown_one_are_failures_of_the_call() -> None
     asyncio.run(main())
 
 
-def test_commands_are_taken_before_start_only_and_reserved_names_refused() -> None:
+def test_commands_are_taken_and_dropped_while_running_and_reserved_names_refused() -> (
+    None
+):
+    """While the session runs, a Command taken or dropped sends the server the tools as they now
+    are; a call to a dropped one fails as an unknown Command (specs/activation.md, "With an
+    external agent")."""
+
     async def main() -> None:
         h = Harness()
         with pytest.raises(ValueError, match="realtime agent's own"):
             h.engine.register_command(Command(_wave, name="stop_speaking"))
         await h.start()
         try:
-            with pytest.raises(ValueError, match="before it starts"):
-                h.engine.register_command(Command(_wave))
+            h.engine.register_command(Command(_wave))
+            await until(lambda: "_wave" in [t.get("name") for t in h.server.tools])
+            h.server.start_response()
+            call = h.server.call("_wave", {"direction": "left"})
+            h.server.finish_response()
+            await until(lambda: call in h.server.outputs())
+            assert h.server.outputs()[call] == "waved left"
+
+            h.engine.unregister_command("_wave")
+            await until(lambda: "_wave" not in [t.get("name") for t in h.server.tools])
+            h.server.start_response()
+            late = h.server.call("_wave", {"direction": "right"})
+            h.server.finish_response()
+            await until(lambda: late in h.server.outputs())
+            assert h.server.outputs()[late].startswith("failed: ")
         finally:
             await h.close()
 
     asyncio.run(main())
+
+
+def test_the_voice_can_change_while_text_replies_run() -> None:
+    async def scenario(h: Harness) -> None:
+        other: list[str] = []
+
+        async def say(text: OutputStream) -> str:
+            """Say something aloud, elsewhere."""
+            other.append(await text.read())
+            return "OK"
+
+        h.engine.set_voice(say)
+        h.server.start_response()
+        h.server.write("Over here.", item_id="item_resp_1")
+        h.server.finish_response()
+        await until(lambda: other == ["Over here."])
+        assert h.voice.said == []
+
+    run(scenario)
 
 
 # --- Speaking, text replies -------------------------------------------------------------------

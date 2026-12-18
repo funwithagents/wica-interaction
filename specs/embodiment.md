@@ -38,13 +38,14 @@ class EmbodimentView:  # what the page shows of the body, read on the page's tim
 class Embodiment:
     type_name: ClassVar[str | None] = None  # set by a body a config can define
     fills: ClassVar[Mapping[str, type[Device]]] = {}  # the devices it has, by slot
-    provides: ClassVar[Sequence[str]] = ()  # its catalogue of capabilities
-    requires: ClassVar[Mapping[str, Sequence[str]]] = {}
+    # its capabilities, by name, with their classes: what each gives and needs is the class's
+    catalogue: ClassVar[Mapping[str, type[Capability]]] = {}
 
     def __init__(self, display_name: str) -> None: ...
 
     display_name: str  # "computer", "Reachy Mini": the page title, the banner lines
     missing: list[str]  # degrade lines gathered while entering (one per component)
+    unavailable: dict[str, str]  # what of its catalogue it did not build, and why
 
     def add_device(self, slot: str, device: Device) -> None: ...
     def remove_device(self, slot: str) -> Device: ...
@@ -59,11 +60,12 @@ class Embodiment:
 
     # bind one to the body
     def add_capability(self, capability: Capability) -> None: ...
+    def remove_capability(self, name: str) -> Capability: ...
     def capabilities(self) -> Sequence[Capability]: ...  # what the body holds
     def view(self) -> EmbodimentView: ...  # the camera and the body's state
 ```
 
-An ordinary class, usable directly as an empty body or subclassed, as `Capability` is ([device.md](device.md), "The embodiment"). It holds what every body shares: its devices by slot, adding and removing one, opening and closing them around the body's own `connect` and `disconnect`. It was a `typing.Protocol` until bodies came from other packages and had this in common: a body found by entry point is checked when it is loaded, not by a type checker that never saw it. `InputEntry` and `Deliver` are the capability's ([capability.md](capability.md)). The body holds the capabilities bound to it, for its own lifetime: it adds its own with `add_capability`, the call anyone else uses to add theirs, and `capabilities()` lists them all ([capability.md](capability.md), "Capabilities bound to a body").
+An ordinary class, usable directly as an empty body or subclassed, as `Capability` is ([device.md](device.md), "The embodiment"). It holds what every body shares: its devices by slot, adding and removing one, opening and closing them around the body's own `connect` and `disconnect`. It was a `typing.Protocol` until bodies came from other packages and had this in common: a body found by entry point is checked when it is loaded, not by a type checker that never saw it. `InputEntry` and `Deliver` are the capability's ([capability.md](capability.md)). The body holds the capabilities bound to it, for its own lifetime: it adds its own with `add_capability`, the call anyone else uses to add theirs, and `capabilities()` lists them all ([capability.md](capability.md), "Capabilities bound to a body"). A body builds its whole catalogue its config can serve, activated or not, for the session to hold what is not activated ready; what its config cannot serve is in `unavailable`, with why. The catalogue maps each name to its capability class, whose `description` and `requires` let a tool list it without building anything ([activation.md](activation.md), "The body's catalogue").
 
 ## Member by member: who calls what, and when
 

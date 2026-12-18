@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping
 from typing import Any, ClassVar
 
 import numpy as np
@@ -203,6 +203,7 @@ class RobotSpeechCapability(Capability):
     synthesizer (specs/device.md, "``speech``"). ``voice`` is kept for a UI or a test."""
 
     embodiment = "reachy"
+    description = "Speak aloud, out of the robot's speaker"
 
     def __init__(
         self, voice: Voice, *, effects: Mapping[str, EffectStart], name: str = "speech"
@@ -210,7 +211,6 @@ class RobotSpeechCapability(Capability):
         self.voice = voice
         super().__init__(
             name,
-            "Speak aloud out of the robot's speaker",
             output=voice,
             instructions=speaking_prompt_section("out of the robot's speaker"),
             effects=effects,
@@ -300,19 +300,20 @@ class ReachyEmbodiment(Embodiment):
 
     type_name = "reachy"
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
-    provides: ClassVar[Sequence[str]] = (
-        "speech",
-        "robot_control",
-        "people",
-        "tracking",
-    )
-    requires: ClassVar[Mapping[str, Sequence[str]]] = {"tracking": ("people",)}
+    catalogue: ClassVar[Mapping[str, type[Capability]]] = {
+        "speech": RobotSpeechCapability,
+        "robot_control": RobotControlCapability,
+        "people": PeopleCapability,
+        "tracking": TrackingCapability,
+    }
 
     def __init__(
         self, config: ReachyConfig, *, bridge: ReachyMiniBridge | None = None
     ) -> None:
         super().__init__("Reachy Mini")
         self._config = config
+        # What its config cannot serve is never built (specs/activation.md, "The body's catalogue").
+        self.unavailable.update(config.unavailable)
         self._bridge: ReachyMiniBridge | None = bridge
         self._injected = bridge is not None
         self._running = False
@@ -375,7 +376,9 @@ class ReachyEmbodiment(Embodiment):
             ):
                 await bridge.set_face_detection(True)
             return
-        listed = self._config.capabilities
+        # Its whole catalogue its config can serve, activated or not: the session holds what the
+        # file does not activate ready (specs/activation.md, "The body's catalogue").
+        listed = self._servable()
         # The voice degrades independently of the rest of the robot: the bridge records a failed
         # synthesizer build rather than raising. Skipped for an injected fake (it carries its own
         # `say`, with nothing to report here).
@@ -401,9 +404,14 @@ class ReachyEmbodiment(Embodiment):
             self.add_capability(capability)
         self._built = True
 
+    def _servable(self) -> tuple[str, ...]:
+        """Its catalogue, minus what its config cannot serve."""
+        return tuple(n for n in self.catalogue if n not in self.unavailable)
+
     def _build_capabilities(self, bridge: ReachyMiniBridge) -> tuple[Capability, ...]:
-        """Each activated capability that came up (specs/reachy-embodiment.md, "The members")."""
-        listed = self._config.capabilities
+        """Each capability of its catalogue that came up (specs/reachy-embodiment.md, "The
+        members")."""
+        listed = self._servable()
         built: list[Capability] = []
         control = RobotControl(
             bridge, emotions=self._emotions, tracking=self._people is not None
@@ -443,6 +451,8 @@ class ReachyEmbodiment(Embodiment):
             self._people = PeopleInput(bridge)
         except Exception as exc:  # noqa: BLE001 - the people degrade alone, never the robot
             self.missing.append(f"People: {exc}")
+            self.unavailable["people"] = str(exc)
+            self.unavailable["tracking"] = "needs people, which is not available"
 
     async def disconnect(self) -> None:
         """Stop the bridge's session: the motion loop, the camera feed, the media session, the

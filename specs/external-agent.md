@@ -58,6 +58,7 @@ class AgentSetup(Protocol):
 - **The names and meanings are WICA's** (WICA's `specs/wica.md`). Entries are not part of it: the session registers them in `wica.world`, whichever agent runs.
 - **A call an agent does not support raises `ValueError`**, saying why: `"the realtime agent has no response guards"`. `Session.add` already catches a `ValueError`, undoes what the capability had registered and records `<capability>: <why>`. So no list of abilities is declared: the refusal is the declaration.
 - **`unregister_command` must undo a `register_command` made before `start()`**, since that is how a refused capability is undone.
+- **Once started, an agent takes and drops Commands, sections, guards and the output Command, or refuses** with a `ValueError` saying why: that is how a capability is activated and deactivated while it runs ([activation.md](activation.md), "With an external agent"). `ExternalAgent.cancel_command(call_id)` cancels one of its running Commands; it does nothing by default.
 - **`set_output_command(None)` clears the output**, as in WICA.
 
 ## The base class
@@ -105,7 +106,7 @@ class ExternalAgentContext:
 - **`parse`** turns the definition's `config` into the type's own settings and raises a `ValueError` on a wrong one, as a capability's does; the loader names the agent in front of it (`agent 'realtime': …`). `ParseContext` is the capabilities' ([capability.md](capability.md)).
 - **`needs(settings)` and `stands_for(settings)` read the settings**, since they may depend on them: the realtime agent needs the speaker and stands for `speech` only when its replies are set to audio. Both are empty by default.
 - **`from_definition`** builds the agent once the body is entered and the `Wica` exists. It takes its devices from the context. It opens nothing: `start()` does.
-- **`capabilities()`** is what the agent brings for the session to add like any other: the realtime agent brings the `speech_input` entry it writes what it heard to. The session adds them first, before the body's, under `agent.<name>`.
+- **`capabilities()`** is what the agent brings for the session to add like any other: the realtime agent brings the `speech_input` entry it writes what it heard to. The session adds them first, before the body's, under `agent.<name>`, pinned: they are never deactivated.
 - **`current_reply_mode`** says how its replies come right now: `"text"`, handed to the session's output Command, or `"audio"`, played by the agent itself, which then takes no output Command. An app reads it to know whether to add an output Command of its own. `"text"` by default.
 - **`notice()`** is a line for the page once the agent has started, that is not an error: replies nobody will hear. The session adds it to what is missing as `Agent: <line>`. `None` by default.
 - **`start()` and `stop()`** run on the session's loop. `start()` raising is an `Agent: <why>` line, and the session then runs as it does without an agent.
@@ -212,7 +213,7 @@ Applied with the plan that built this spec (`202612152306_external-agent.md`). W
 
 - **`Wica` building the external agent itself.** Once one external agent has run this way, the interface can move to the framework: `Wica` would take the agent's type, forward the setup calls and drive its lifecycle, and the session would go back to building only a `Wica`. What depends on devices and capabilities stays here.
 - **Changing agent while running**, a fallback from one agent to another, named agent definitions.
-- **Adding and removing a capability on a running session** asks an agent to take and drop Commands and sections while started ([realtime-agent.md](realtime-agent.md), "Open questions").
+- ~~**Adding and removing a capability on a running session**~~: built ([activation.md](activation.md)).
 - **Two agents on one World**, one answering and one thinking: WICA's own design; an external agent as either is not looked at here.
 
 ## Testing

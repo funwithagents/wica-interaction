@@ -25,7 +25,10 @@ from wica_interaction.app.system import AppSystem
 from wica_interaction.app.ui import (
     LatencyPanel,
     _label,
+    apply_ticks,
     build_ui,
+    capability_rows,
+    changeable,
     display_entry,
     entry_display,
     mute_label,
@@ -33,6 +36,7 @@ from wica_interaction.app.ui import (
     tick_view,
     tick_vision,
     toggle_mute,
+    turned_on,
 )
 from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
 from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
@@ -505,3 +509,70 @@ def test_an_agent_that_hears_by_itself_says_so_with_its_error_and_its_mute() -> 
         session=cast(Any, _AgentSession("the server closed the session")),
     )
     assert "⚠️ the server closed the session" in tick_asr(stopped)[1]
+
+
+# --- What the agent can do (specs/activation.md, "The page") -------------------------------------
+
+
+def _with_session() -> tuple[AppSystem, Any]:
+    from tests.fakes import scripted_wica_config
+    from wica_interaction.capabilities.page.capability import PageCapability
+    from wica_interaction.capability import Capability
+    from wica_interaction.session import Session
+
+    session = Session()
+    body = FakeEmbodiment()
+    assert session.enter(body)
+    assert session.init_agent(scripted_wica_config([]), persona="A test.")
+    for capability in body.capabilities():
+        session.add(capability, section=f"fake.{capability.name}")
+    session.add(Capability("eyes", "See things"), activated=False)
+    session.add(Capability("leader", "Lead"), activated=False)
+    session.add(Capability("follower", "Follow", requires=("leader",)), activated=False)
+    session.add(PageCapability())
+    session.unavailable["ears"] = "no key set"
+    system = AppSystem(
+        loop=session.loop,
+        display_name=body.display_name,
+        embodiment=body,
+        wica=session.wica,
+        missing=session.missing,
+        session=session,
+    )
+    return system, session
+
+
+def test_the_page_lists_each_capability_with_its_state_in_plain_words() -> None:
+    system, session = _with_session()
+    try:
+        rows = capability_rows(system).splitlines()
+        assert "| fake.speech | Speak | on |" in rows
+        assert "| eyes | See things | off |" in rows
+        assert (
+            "| page | Typed text from the page, and the replies shown there | always on |"
+            in rows
+        )
+        assert "| ears | | not available: no key set |" in rows
+        assert [value for _label, value in changeable(system)] == [
+            "fake.speech",
+            "fake.actions",
+            "eyes",
+            "leader",
+            "follower",
+        ]
+        assert turned_on(system) == ["fake.speech", "fake.actions"]
+    finally:
+        session.close()
+
+
+def test_a_tick_turns_one_on_and_a_refusal_is_shown_with_the_box_restored() -> None:
+    system, session = _with_session()
+    try:
+        value, refused = apply_ticks(system, ["fake.speech", "fake.actions", "eyes"])
+        assert value == ["fake.speech", "fake.actions", "eyes"] and refused == ""
+        value, refused = apply_ticks(system, ["fake.speech", "eyes", "follower"])
+        # fake.actions off, follower refused: it needs leader.
+        assert value == ["fake.speech", "eyes"]
+        assert refused == "⚠️ follower needs leader; turn leader on first"
+    finally:
+        session.close()

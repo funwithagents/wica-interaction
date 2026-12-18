@@ -1,0 +1,94 @@
+{
+  "persona_file": "../../prompts/computer.md",
+  "wica": {
+    "agent": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "api_key_env": "WICA_ANTHROPIC_API_KEY"
+    }
+  },
+  "embodiments": {
+    "computer": {
+      "type": "computer",
+      "config": {
+        "microphone": {
+          "type": "input-device",
+          "device": null
+        },
+        "speaker": {
+          "device": null
+        },
+        "camera": {
+          "device": null
+        },
+        "audio_processing": {
+          "echo_cancellation": {
+            "enabled": false,
+            "stream_delay_ms": 50
+          },
+          "noise_suppression": {
+            "enabled": false,
+            "level": 2
+          }
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "self_setup": {
+      "type": "self_setup",
+      "config": {
+        "locked": [
+          "hearing"
+        ]
+      }
+    },
+    "speech": {
+      "type": "speech",
+      "config": {
+        "module": {
+          "type": "phonon",
+          "voice": "Micah"
+        }
+      }
+    },
+    "hearing": {
+      "type": "hearing",
+      "config": {
+        "module": {
+          "type": "deepgram-v2",
+          "api_key_env": "DEEPGRAM_API_KEY",
+          "model": "flux-general-en"
+        },
+        "dictation_default_segmentation_mode": "trigger_word"
+      }
+    },
+    "hand_signs": {
+      "type": "hand_signs",
+      "config": {
+        "threshold": 0.55,
+        "fps": 10,
+        "max_hands": 2,
+        "hold_s": 0.3,
+        "release_hold_s": 0.5,
+        "device": null
+      }
+    }
+  },
+  "activated": {
+    "embodiment": {
+      "name": "computer",
+      "devices": [
+        "microphone",
+        "speaker",
+        "camera"
+      ],
+      "capabilities": []
+    },
+    "capabilities": [
+      "self_setup",
+      "hearing",
+      "hand_signs"
+    ]
+  }
+}

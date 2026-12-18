@@ -23,10 +23,12 @@ from wica_interaction.capability import BuildContext, Capability, ParseContext
 from wica_interaction.config import (
     WicaInteractionConfig,
     config_problems,
+    config_report,
     read_config_file,
 )
 from wica_interaction.embodiments.computer.config import ComputerConfig
 from wica_interaction.embodiments.reachy.config import ReachyConfig
+from wica_interaction.embodiments.reachy.robot_control import TrackingCapability
 from wica_interaction.registry import Registry
 
 REPO = Path(__file__).resolve().parents[1]
@@ -319,6 +321,15 @@ def test_each_realtime_template_loads(
     assert ("speaker" in cfg.body.slots) is audio_replies
 
 
+def test_the_self_setup_template_starts_with_hearing_and_holds_the_rest_ready() -> None:
+    cfg = WicaInteractionConfig.from_json_file(
+        str(REPO / "examples/configs/computer-self-setup.json")
+    )
+    assert [d.name for d in cfg.capabilities] == ["self_setup", "hearing"]
+    assert [d.name for d in cfg.ready] == ["speech", "hand_signs"]
+    assert cfg.unavailable == {}
+
+
 @pytest.mark.parametrize(
     "template", ["examples/configs/computer.json", "examples/configs/reachy.json"]
 )
@@ -340,21 +351,27 @@ def test_each_committed_template_loads(template: str) -> None:
     assert cfg.body.capabilities or "speech" in {d.name for d in cfg.capabilities}
 
 
-def test_several_definitions_of_one_type_may_wait_unactivated(tmp_path: Path) -> None:
-    """A definition not activated is kept in the file and not loaded: switching from one recognizer
-    to another is editing `activated` alone."""
+def test_several_definitions_of_one_type_may_wait_ready(tmp_path: Path) -> None:
+    """A definition not activated is parsed and held ready: switching from one recognizer to
+    another is editing `activated`, or turning one off and the other on while running
+    (specs/activation.md, "The config")."""
     config = _computer_file()
-    config["capabilities"]["hearing_cloud"] = {
-        "type": "hearing",
-        "config": {"module": "not even valid"},
-    }
+    config["capabilities"]["hearing_cloud"] = {"type": "hearing", "config": _hearing()}
     cfg = _load(tmp_path, config)
     assert [d.name for d in cfg.capabilities] == ["speech", "hearing", "hand_signs"]
+    assert [d.name for d in cfg.ready] == ["hearing_cloud"]
+    assert cfg.unavailable == {}
+
+    config["capabilities"]["hearing_cloud"]["config"] = {"module": "not even valid"}
+    with pytest.raises(ValueError, match="module"):
+        _load(tmp_path, config)  # parsed, activated or not
 
     config["capabilities"]["hearing_cloud"]["config"] = _hearing()
     config["activated"]["capabilities"] = ["hearing_cloud"]
-    (cloud,) = _load(tmp_path, config).capabilities
+    switched = _load(tmp_path, config)
+    (cloud,) = switched.capabilities
     assert cloud.name == "hearing_cloud" and cloud.type.type_name == "hearing"
+    assert [d.name for d in switched.ready] == ["speech", "hearing", "hand_signs"]
 
 
 # --- The shape and the rules (specs/configuration.md, "Rules") ------------------------------------
@@ -495,6 +512,9 @@ def test_a_definition_of_a_body_capabilitys_type_is_set_aside(tmp_path: Path) ->
     assert cfg.body.capabilities == ("speech",)
     assert cfg.set_aside == ("speech",)
     assert [d.name for d in cfg.capabilities] == ["hearing"]
+    # Not on at start, it waits ready: it may be turned on once the robot's own is off
+    # (specs/activation.md, "The config").
+    assert [d.name for d in cfg.ready] == ["speech"]
 
     # Set aside, it is still checked.
     config["capabilities"]["speech"]["config"]["player"] = {"device": "x"}
@@ -731,3 +751,151 @@ def test_a_definition_written_for_the_activated_body_type_loads(tmp_path: Path) 
     cfg = _load(tmp_path, _with_recorder(), registry=_registry_with(bound))
     assert parsed == ["laptop"]
     assert [d.name for d in cfg.capabilities][-1] == "notes"
+
+
+# --- What is not activated, the activation file, the check (specs/activation.md) ------------------
+
+
+def _not_activated(config: dict, name: str) -> dict:
+    config["activated"]["capabilities"].remove(name)
+    return config
+
+
+def test_a_definition_that_cannot_run_here_is_unavailable_unless_activated(
+    tmp_path: Path,
+) -> None:
+    """With the camera off, `hand_signs` activated refuses the file; not activated, it waits
+    unavailable with the reason, and the rest loads."""
+    config = _computer_file()
+    config["activated"]["embodiment"]["devices"] = ["microphone", "speaker"]
+    with pytest.raises(ValueError, match="'hand_signs' needs a camera"):
+        _load(tmp_path, config)
+    cfg = _load(tmp_path, _not_activated(config, "hand_signs"))
+    assert cfg.unavailable == {
+        "hand_signs": "needs a camera; embodiment 'laptop' fills no such slot"
+    }
+    assert [d.name for d in cfg.ready] == []
+
+
+def test_a_definition_written_for_another_body_type_is_unavailable_unless_activated(
+    tmp_path: Path,
+) -> None:
+    bound, parsed = _written_for("reachy")
+    config = _not_activated(_with_recorder(), "notes")
+    cfg = _load(tmp_path, config, registry=_registry_with(bound))
+    assert cfg.unavailable["notes"] == (
+        "is for a reachy embodiment; embodiment 'laptop' is a computer"
+    )
+    assert parsed == []  # its parse would read another body's config
+
+
+def test_a_definition_of_a_job_the_agent_does_is_unavailable_unless_activated(
+    tmp_path: Path,
+) -> None:
+    from tests.fakes import FakeExternalAgent
+
+    registry = Registry.installed()
+    registry.add_agent(FakeExternalAgent)
+    config = _not_activated(_computer_file(), "hearing")
+    del config["wica"]
+    config["agent"] = {"type": "fake_agent", "config": {"stands_for": ["hearing"]}}
+    cfg = _load(tmp_path, config, registry=registry)
+    assert (
+        cfg.unavailable["hearing"]
+        == "agent 'fake_agent' does the job of 'hearing' itself"
+    )
+
+
+def test_an_activated_definition_whose_class_requires_one_not_activated_is_refused(
+    tmp_path: Path,
+) -> None:
+    recorder, _ = _recorder()
+    recorder.requires = ("hearing",)
+    registry = _registry_with(recorder)
+    assert _load(tmp_path, _with_recorder(), registry=registry).capabilities
+    config = _not_activated(_with_recorder(), "hearing")
+    with pytest.raises(
+        ValueError, match="capability 'notes' needs 'hearing' activated"
+    ):
+        _load(tmp_path, config, registry=registry)
+
+
+def test_an_activation_file_replaces_the_block_whole(tmp_path: Path) -> None:
+    config = _computer_file()
+    del config["activated"]
+    on = {
+        "embodiment": {"name": "laptop", "devices": ["microphone", "speaker"]},
+        "capabilities": ["hearing"],
+    }
+    path = _write(tmp_path, config)
+    activation = _write(tmp_path, on, "on.json")
+    cfg = WicaInteractionConfig.from_json_file(path, activated=activation)
+    assert [d.name for d in cfg.capabilities] == ["hearing"]
+    assert [d.name for d in cfg.ready] == [
+        "speech"
+    ]  # no camera: hand_signs unavailable
+    assert set(cfg.unavailable) == {"hand_signs"}
+
+    # The main file's own block is ignored.
+    config["activated"] = _computer_file()["activated"]
+    cfg = WicaInteractionConfig.from_json_file(
+        _write(tmp_path, config), activated=activation
+    )
+    assert [d.name for d in cfg.capabilities] == ["hearing"]
+
+    # Its problems name it.
+    on["capabilities"] = ["nothing"]
+    _write(tmp_path, on, "on.json")
+    with pytest.raises(ValueError, match="on.json"):
+        WicaInteractionConfig.from_json_file(path, activated=activation)
+
+
+def test_the_report_lists_every_capability_with_its_state() -> None:
+    config = _robot_file()
+    config["capabilities"]["hand_signs"] = {"type": "hand_signs", "config": {}}
+    report = config_report(config)
+    assert report.problems == ()
+    assert report.body == "reachy (reachy)"
+    assert report.devices == {"microphone": True, "camera": True, "speaker": False}
+    states = {c.name: (c.state, c.reason) for c in report.capabilities}
+    assert states["reachy.speech"] == ("activated", "")
+    assert states["reachy.robot_control"] == ("ready", "")
+    assert states["reachy.people"][0] == "unavailable"
+    assert "face detection" in states["reachy.people"][1]
+    assert states["hearing"] == ("activated", "")
+    assert states["hand_signs"] == ("ready", "")
+    (hand_signs,) = [c for c in report.capabilities if c.name == "hand_signs"]
+    assert hand_signs.needs == ("camera",) and hand_signs.description
+    # A body's own are read off the classes of its catalogue, without building them.
+    (tracking,) = [c for c in report.capabilities if c.name == "reachy.tracking"]
+    assert tracking.description == TrackingCapability.description
+    assert tracking.requires == ("people",)
+
+
+def test_the_report_gives_every_problem_each_with_its_place() -> None:
+    config = _computer_file()
+    config["capabilities"]["hearing"]["config"] = {"module": "not even valid"}
+    config["capabilities"]["hand_signs"]["config"] = {"fps": "fast"}
+    config["activated"]["embodiment"]["devices"] = [
+        "microphone"
+    ]  # no speaker for speech
+    report = config_report(config)
+    where = [p.where for p in report.problems]
+    assert where == [
+        "capabilities.hearing",
+        "capabilities.hand_signs",
+        "capabilities.speech",
+    ]
+    # The loader stops at the first of them.
+    with pytest.raises(ValueError, match="module"):
+        WicaInteractionConfig.from_dict(config)
+
+
+def test_the_report_names_a_missing_extra_as_a_problem(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, "wica_interaction.embodiments.reachy", None)
+    report = config_report(_robot_file())
+    (problem,) = report.problems
+    assert problem.where == "embodiments.reachy"
+    assert "'reachy' extra" in problem.message

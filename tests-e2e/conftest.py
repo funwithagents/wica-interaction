@@ -226,12 +226,15 @@ def _running(
         _shutdown(system)
 
 
-def _computer(devices: Devices, out: Path, scenario: str) -> Iterator[E2E]:
+def _computer(
+    devices: Devices, out: Path, scenario: str, config_name: str = "computer.json"
+) -> Iterator[E2E]:
     """The computer embodiment's real system: the cable as its mic, an image file as its webcam,
-    echo cancellation on when the room plays its voice back, started, with the person in front."""
+    echo cancellation on when the room plays its voice back, started, with the person in front.
+    *config_name* is the committed end-to-end config it is built from."""
     camera = FileCamera(out / "camera.jpg")
     config_path = _fill(
-        "computer.json",
+        config_name,
         {
             "embodiments.computer.config.microphone.device": devices.mic,
             "embodiments.computer.config.speaker.device": devices.speaker,
@@ -260,6 +263,15 @@ def _computer(devices: Devices, out: Path, scenario: str) -> Iterator[E2E]:
 @pytest.fixture
 def computer(devices: Devices, keys: None, tmp_path: Path) -> Iterator[E2E]:
     yield from _computer(devices, tmp_path, "computer")
+
+
+@pytest.fixture
+def computer_self_setup(devices: Devices, keys: None, tmp_path: Path) -> Iterator[E2E]:
+    """The computer starting with hearing and `self_setup` only: its voice ready, off
+    (specs/activation.md, "Testing")."""
+    yield from _computer(
+        devices, tmp_path, "computer self-setup", "computer-self-setup.json"
+    )
 
 
 @pytest.fixture(scope="class")

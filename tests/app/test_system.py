@@ -1557,7 +1557,7 @@ def test_an_exporter_that_cannot_be_had_is_a_banner_line(
 
 def test_each_definition_is_prepared_before_the_body_is_entered() -> None:
     """A capability type's ``prepare`` runs with its parsed settings before the body is entered
-    (where the hand models' imports must happen), and only for what is activated."""
+    (where the hand models' imports must happen), for what is activated and for what is ready."""
     embodiment = FakeEmbodiment()
     prepared: list[tuple[Any, bool]] = []
 
@@ -1581,13 +1581,17 @@ def test_each_definition_is_prepared_before_the_body_is_entered() -> None:
     config = app_config(
         scripted_wica_config([]),
         body=embodiment,
-        extra=(("first", Prepared, {"n": 1}), ("second", Prepared, {"n": 2})),
+        extra=(("first", Prepared, {"n": 1}),),
+        ready=(("second", Prepared, {"n": 2}),),
     )
     system = build_system(config, embodiment)
     try:
         assert prepared == [({"n": 1}, False), ({"n": 2}, False)]
         assert embodiment.entered
-        assert {"first", "second"} <= {a.capability.name for a in system.capabilities}
+        assert "first" in {a.capability.name for a in system.capabilities}
+        assert system.session is not None
+        held = {h.name: h.activated for h in system.session.held}
+        assert held["first"] and not held["second"]
     finally:
         _shutdown(system)
 

@@ -45,7 +45,7 @@ The package is laid out as the elements are. The core imports none of the other 
 |---|---|
 | The embodiment | one per config file, entered at start and left at close |
 | The agent | one, chosen by the file |
-| The capabilities | the ones the file activates, all at start; one more can be added to a running session from code |
-| Not offered yet | taking a capability away while the agent runs, the agent turning one on by itself, moving the agent to another embodiment |
+| The capabilities | every one the file lists, built at start: those it activates on, the others ready; turned on and off while the agent runs, from the page, from code, or by the agent itself with `self_setup` ([guide](guides/turning-capabilities-on-and-off.md)) |
+| Not offered yet | changing the embodiment's devices while it runs, moving the agent to another embodiment |
 
 The design, with every guarantee and its rationale, is in the [specs](../specs/_index.md).

@@ -31,7 +31,7 @@ An embodiment is a class any package can provide. These three are the reference 
 
 The top half is the same as on the computer: `hearing` and `hand_signs` are the same objects, built over the robot's devices instead of the laptop's. The bottom half exists only in this embodiment.
 
-- **The robot speaks with its own voice.** Its `speech` capability is the robot's, so a `speech` defined in the config is set aside.
+- **The robot speaks with its own voice.** Its `speech` capability is the robot's, so a `speech` defined in the config is held ready, off, while the robot's is on.
 - **Its speaker device plays one thing:** the [realtime agent](agents.md)'s audio replies.
 - **A Nao or a Pepper has the same shape** over a `NaoqiBridge`: no `speaker` slot, a `touch` capability more, and a `robot_control` whose Commands are that robot's (wake up, stand, sit, the eyes, what the robot has installed).
 - **The computer is the top half alone**, with a `speech` capability from the config over its speaker.

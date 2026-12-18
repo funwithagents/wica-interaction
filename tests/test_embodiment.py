@@ -310,3 +310,15 @@ def test_a_capability_written_for_a_body_type_is_added_to_a_body_that_subclasses
     body.add_capability(_ForTheArm("draw", "Draw"))
 
     assert [c.name for c in body.capabilities()] == ["draw"]
+
+
+def test_a_body_stops_holding_a_capability_removed_from_it() -> None:
+    body = Embodiment("workbench")
+    first, second = Capability("first", "1"), Capability("second", "2")
+    body.add_capability(first)
+    body.add_capability(second)
+    assert body.remove_capability("first") is first
+    assert body.capabilities() == (second,)
+    with pytest.raises(KeyError):
+        body.remove_capability("first")
+    body.add_capability(Capability("first", "again"))  # the name is free again

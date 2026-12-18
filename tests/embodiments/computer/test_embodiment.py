@@ -107,7 +107,7 @@ def test_the_computer_is_its_three_devices_and_no_capability() -> None:
     assert list(embodiment.devices) == ["microphone", "speaker", "camera"]
     assert isinstance(embodiment.devices["camera"], CameraDevice)
     assert embodiment.capabilities() == ()
-    assert ComputerEmbodiment.provides == ()
+    assert ComputerEmbodiment.catalogue == {}
 
 
 @pytest.mark.parametrize(

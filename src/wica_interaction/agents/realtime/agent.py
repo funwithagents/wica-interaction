@@ -183,15 +183,18 @@ class RealtimeAgent(ExternalAgent):
                 "the realtime agent plays the server's audio ('reply_mode' is \"audio\"): "
                 "it takes no output Command"
             )
-        if self.engine is not None:
-            raise ValueError(
-                "the realtime agent takes its output Command before it starts only"
-            )
         if isinstance(fn, Command):
             # A ValueError: what the session refuses a capability on.
             message = "the realtime agent takes its output Command as a function"
             raise ValueError(message)  # noqa: TRY004
+        if self.engine is not None:
+            # While it runs with text replies, the next reply is said by the new one.
+            self.engine.set_voice(fn)
         self._output = fn
+
+    def cancel_command(self, call_id: str) -> None:
+        if self.engine is not None:
+            self.engine.cancel_command(call_id)
 
     @property
     def commands(self) -> dict[str, Command]:

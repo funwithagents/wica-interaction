@@ -1,0 +1,68 @@
+"""Functional tests for `wica-interaction check` (specs/activation.md, "The check that reports"):
+what it prints of a file and its exit code."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from wica_interaction.app.check import check, main
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def test_a_good_file_lists_what_it_describes_and_exits_with_zero() -> None:
+    text, code = check(str(REPO / "examples/configs/computer-self-setup.json"))
+    assert code == 0
+    assert "Body: computer (computer)" in text
+    assert "ready       speech" in text
+    assert "activated   hearing" in text
+    assert text.endswith("No problem.")
+
+
+def test_a_file_with_two_problems_lists_both_and_exits_with_one(tmp_path: Path) -> None:
+    config = json.loads((REPO / "examples/configs/computer.json").read_text("utf-8"))
+    config["capabilities"]["hearing"]["config"] = {"module": "not even valid"}
+    config["capabilities"]["hand_signs"]["config"]["fps"] = "fast"
+    path = tmp_path / "broken.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    text, code = check(str(path))
+    assert code == 1
+    assert "Problems (2):" in text
+    assert "  capabilities.hearing: " in text
+    assert "  capabilities.hand_signs: " in text
+
+
+def test_an_activation_file_replaces_the_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on = tmp_path / "on.json"
+    on.write_text(
+        json.dumps(
+            {
+                "embodiment": {"name": "computer", "devices": ["microphone"]},
+                "capabilities": ["hearing"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    code = main(
+        [
+            "--config",
+            str(REPO / "examples/configs/computer.json"),
+            "--activated",
+            str(on),
+        ]
+    )
+    printed = capsys.readouterr().out
+    assert code == 0
+    assert "Devices: microphone (off: speaker, camera)" in printed
+    assert "unavailable speech" in printed and "needs a speaker" in printed
+
+
+def test_an_unreadable_file_is_a_problem(tmp_path: Path) -> None:
+    text, code = check(str(tmp_path / "missing.json"))
+    assert code == 1
+    assert "could not read config file" in text

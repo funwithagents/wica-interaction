@@ -27,7 +27,7 @@ tests:
 
 What the agent can perceive and do has been wired by hand in the lifecycle: `build_system` registered `speech_input`, the hand entries and the body's inputs one after the other, `wire` registered the dictation Commands and the body's, and three places appended text to the persona. Each of these is a bundle of the same kind (World entries, Commands, and the instructions that teach the model to use them), but nothing named the bundle. So a new one, a game or a new sense, had no place to plug into and had to rewrite the lifecycle around itself.
 
-A **capability** is that bundle, named. It groups everything the agent needs for one thing. It is the unit the config lists and the lifecycle builds; later, the agent or the person will activate and deactivate it while the app runs ("Later").
+A **capability** is that bundle, named. It groups everything the agent needs for one thing. It is the unit the config lists and the lifecycle builds, and the agent or the person activates and deactivates it while the app runs ([activation.md](activation.md)).
 
 An **embodiment** stays what it is, the body that owns hardware ([embodiment.md](embodiment.md)), and becomes a **provider** of capabilities built on that hardware. It also **holds** capabilities others add to it: a package adds something to a robot whose code it does not own ("Capabilities bound to a body").
 
@@ -47,13 +47,13 @@ An **embodiment** stays what it is, the body that owns hardware ([embodiment.md]
 - **Named definitions.** Every embodiment and every capability in the config is a definition: a name chosen by the person, holding a `type` and a `config`, the type's own document. Two capability definitions can share a type.
 - **An embodiment type has a fixed catalogue of capabilities.** The file gives the body's own config and picks which of its catalogue are on; the body's capabilities take no settings, since what they need is in the body's config (the robot's is its bridge's config, untouched).
 - **One `activated` block** says what is activated at start: the embodiment with its devices and the capabilities of its catalogue that are on, then the capability definitions that are.
-- **A definition that is not activated is kept, not loaded.** Several definitions of one type can wait in the file (a local and a hosted recognizer); switching is an edit of `activated`. At most one definition of a type is activated at a time.
+- **A definition that is not activated is ready**: parsed when the file loads and built at start, off the agent ([activation.md](activation.md), "The config"). Several definitions of one type can wait in the file (a local and a hosted recognizer); switching is an edit of `activated`, or a change while the app runs. At most one capability of a kind is activated at a time.
 - **Instructions are sections of the system prompt**, one WICA prompt section per capability (`add_prompt_section`), added at startup in the order of `activated`, the body's capabilities first; not World entries.
 - **Text tied to a capability is that capability's instructions.** What states an ability the agent has (how it speaks, how it moves, how it follows a person) leaves the persona file for the capability that gives the ability, so the agent is never told of one it does not have. How to behave around a capability (be sparing with emotions, act in order) may stay in the persona: with the capability off, it applies to nothing.
 - **The voice is a capability's.** A `speech` capability carries the output Command and says how to speak to be heard ("How you speak"); how the model issues it is WICA's primer's to teach; the embodiment has no `voice`.
 - **`speech` is a capability a config defines**, a TTS engine over the body's speaker device, like `hearing` over its microphone ([device.md](device.md), "`speech`"). The robot keeps a `speech` of its own, in its catalogue, since its voice is its bridge's, like the rest of what it provides.
 - **One capability of a type is active**, and the body's own wins over a definition; a capability whose needed slot the body does not fill is refused ([device.md](device.md), "What is active").
-- **Without `speech`, the page provides the output**: a text-only `say` that plays nothing, so the replies show on the page, whatever the body ("`page`").
+- **Without `speech`, the page provides the output**: a text-only `say` that plays nothing, its fallback, which the session sets while no voice is activated, so the replies show on the page, whatever the body ("`page`"; [activation.md](activation.md), "The fallback output").
 - **Dictation is part of `hearing`.** It needs the recognizer `hearing` owns, and comes and goes with it.
 - **Typed text is the page's own input.** `hearing` owns `speech_input` and is its only writer; `page` owns `typed_input`. A typed line is no longer told to the model as heard.
 - **The config shape replaces the flat one in one change.** A file in the old shape is refused with a message naming the new one ([configuration.md](configuration.md)).
@@ -70,11 +70,15 @@ class Capability:
     ] = {}  # the slots it needs, and their kinds
     # the body type it is bound to, by type name
     embodiment: ClassVar[str | None] = None
+    description: str = ""  # one line, what the type gives: listed without building
+    requires: Sequence[str] = ()  # capabilities that must be activated for it
+    pinned: bool = False  # never deactivated once added (the page, `self_setup`)
 
     def __init__(
         self,
         name: str,  # the definition's name: what `activated` and the page use
-        description: str,  # one line, what it gives the agent
+        description: str
+        | None = None,  # one line, what it gives; the class's by default
         *,
         entries: Sequence[InputEntry] = (),  # the World entries it owns
         commands: Sequence[Command | Callable[..., Any]] = (),
@@ -82,10 +86,13 @@ class Capability:
         instructions: str = "",  # its section of the system prompt ("" for none)
         guards: Sequence[ResponseGuard] = (),
         effects: Mapping[str, EffectStart] | None = None,  # per Command name
-        requires: Sequence[str] = (),  # capabilities that must be added before it
+        requires: Sequence[str] | None = None,  # the class's by default
         producer: Producer
         | None = None,  # what writes its entries while the agent runs
+        fallback: Fallback | None = None,  # an output for when no voice is activated
     ) -> None: ...
+
+    def refuses_deactivation(self) -> str | None: ...  # a sentence, or None
 
     @classmethod
     def parse(cls, settings: Mapping[str, Any], context: ParseContext) -> Any: ...
@@ -112,7 +119,7 @@ class Producer(Protocol):
 - **Everything is optional but the name and the description.** A capability with only instructions is legitimate; so is one with only entries.
 - **The session never asks what kind of capability it holds.** It registers what the fields hold; a subclass's own attributes are for its UI.
 - **What a UI reads of a capability is its attributes.** The app's ASR panel reads the `HearingCapability`'s `bridge` and `mic`, the Vision panel the `HandSignsCapability`'s `gesture`. An app holds the capabilities it built; a UI that did not build one finds it with `session.find(HearingCapability)` ([session.md](session.md)).
-- **The description is not yet shown to the model.** It is what the catalog of ready capabilities will list ("Later").
+- **The description is shown to the model by `self_setup`**, in its catalog of what is on and ready ([activation.md](activation.md), "`self_setup`"); the page and `wica-interaction check` show it too. `description` and `requires` are declared on the class so a type is listed and checked without being built; `refuses_deactivation`, `pinned`, `Fallback` and `BuildContext.session` are [activation.md](activation.md)'s ("What `Capability` gains").
 
 ### Capabilities a config can define
 
@@ -237,12 +244,12 @@ The class ([embodiment.md](embodiment.md)) keeps the body as hardware and has tw
 
 `voice`, `commands()`, `inputs()`, `prompt_addendum` and `effects()` are gone; each is a field of one of the body's capabilities.
 
-- **The body is constructed from its config and the names of its activated capabilities**, so it builds only what is on: a robot not activating `robot_control` reads no emotion library, one not activating `people` builds no people input.
-- **The body adds what it built with `add_capability`**, in its `connect()`, each activated capability that came up.
+- **The body is constructed from its config and the names of its activated capabilities**, and builds its whole catalogue its config can serve, activated or not: the session holds what is not activated ready ([activation.md](activation.md), "The body's catalogue"). What its config cannot serve (the robot's `people` with no face detection) is not built, and is in `unavailable` with why.
+- **The body adds what it built with `add_capability`**, in its `connect()`, each capability that came up.
 - **`capabilities()` is read after `enter()`**, and returns what the body holds, in the order added: the lifecycle orders the body's own by `activated.embodiment.capabilities`.
 - **Degradation stays per component.** A body whose face detector failed returns no `people` capability and one `missing` line; its `speech` and `robot_control` are there.
 - **A body's capability is named under `activated.embodiment`**, a definition under `activated.capabilities`, so the two may share a name: where it is listed says whose it is.
-- **A body's capabilities are its type's catalogue** (`provides`). The computer provides none; the Reachy Mini `speech`, `robot_control`, `people` and `tracking`; a NAOqi robot those four, its own, and `touch`. They are not found by entry point and take no settings: the body's config parser refuses an activated one its config cannot serve ([computer-embodiment.md](computer-embodiment.md), [reachy-embodiment.md](reachy-embodiment.md), [naoqi-embodiment.md](naoqi-embodiment.md)).
+- **A body's capabilities are its type's catalogue** (`catalogue`, each name with its class; the class says what it gives, `description`, and what it needs activated, `requires`). The computer provides none; the Reachy Mini `speech`, `robot_control`, `people` and `tracking`; a NAOqi robot those four, its own, and `touch`. They are not found by entry point and take no settings: the body's config parser refuses an activated one its config cannot serve ([computer-embodiment.md](computer-embodiment.md), [reachy-embodiment.md](reachy-embodiment.md), [naoqi-embodiment.md](naoqi-embodiment.md)).
 
 ## `page`
 
@@ -250,7 +257,7 @@ The page is the process's shell in this step: there is always one, so `page` is 
 
 **Typed text.** The typed-text box writes `typed_input`, a one-shot input like `speech_input` ([app.md](app.md), "Inputs are transient"): it triggers a step, its TTL is `TYPED_INPUT_TTL` (5 s, as for speech), and `None` renders nothing. A typed line renders `Someone typed: "<text>"`, and the transcript shows it as `⌨️ "<text>"`. An empty or whitespace line is ignored. The "Typed text" section tells the model that a person may type to it as well as speak, and that a typed line is answered like a spoken one. Without `hearing` there is no `speech_input` at all, and typed text is the only way in.
 
-**The fallback output.** When no activated capability has an `output`, `page` supplies one: a `say` that plays nothing, answers `"OK"` (or the empty-text error for a tag with nothing in it), and whose description says the replies are shown as text. The "Your replies are shown as text" section comes with it, saying how to write to be read; like "How you speak", it does not name the tag, which WICA's primer teaches. So the `<say>` tag is still taught and the replies show on the page, on any body. A body that has a voice but failed to build it is not this case: its `speech` is there and answers with the TTS error ([embodiment.md](embodiment.md), "A voice that failed to build stays wired").
+**The fallback output.** `PageCapability(fallback=True)`, the default, carries one as its `fallback`, which the session sets while no activated capability has an `output` ([activation.md](activation.md), "The fallback output"); the app passes `fallback=False` when an external agent plays its replies itself. It is a `say` that plays nothing, answers `"OK"` (or the empty-text error for a tag with nothing in it), and whose description says the replies are shown as text. The "Your replies are shown as text" section comes with it, as a section of its own, `page.fallback`, there only while the fallback is the output, saying how to write to be read; like "How you speak", it does not name the tag, which WICA's primer teaches. So the `<say>` tag is still taught and the replies show on the page, on any body. A body that has a voice but failed to build it is not this case: its `speech` is there and answers with the TTS error ([embodiment.md](embodiment.md), "A voice that failed to build stays wired").
 
 ## With an external agent
 
@@ -260,12 +267,14 @@ A capability is added the same way when the agent is an external one ([external-
 
 `build_system` walks one list instead of naming each bundle, on a `Session` ([session.md](session.md)), which does the registering and the wiring as each capability is added:
 
-1. **Prepare**, then **enter** the activated embodiment: each activated definition's class `prepare`s it first, in order. Then, on the loop, each class's `before_enter` is given the constructed body, in the same order; one that raises is `<name>: <why>` and is not built. Then the body is entered. A raise there is "no embodiment": no body capability, and no `hearing`, `hand_signs` or `speech` (they need its devices), with the banner line as before.
-2. **Build** the activated capabilities, in order: each name of `activated.embodiment.capabilities` from `capabilities()`, then each definition of `activated.capabilities` through its class's `from_definition`, a definition set aside by the body's own capability of its type left out ([device.md](device.md), "What is active"). A definition whose class is written for the body's type is then added to the body, and its section is named after the body, like the body's own ("Capabilities bound to a body"). A name the body did not provide (it degraded) is skipped, its `missing` line already given.
+What the lifecycle builds is everything the file lists; what `activated` names is put on the agent, the rest is held ready ([activation.md](activation.md), "A session from a config").
+
+1. **Prepare**, then **enter** the activated embodiment: each definition's class that can run, activated or ready, `prepare`s it first, in order. Then, on the loop, each class's `before_enter` is given the constructed body, in the same order; one that raises is `<name>: <why>` and is not built. Then the body is entered. A raise there is "no embodiment": no body capability, and no `hearing`, `hand_signs` or `speech` (they need its devices), with the banner line as before.
+2. **Build** the capabilities: the activated ones in order, each name of `activated.embodiment.capabilities` from `capabilities()`, then each definition of `activated.capabilities` through its class's `from_definition`; then the ready ones, the rest of what the body holds, then the other definitions, a definition set aside by the body's own capability of its type among them ([device.md](device.md), "What is active"). A definition whose class is written for the body's type is then added to the body, and its section is named after the body, like the body's own ("Capabilities bound to a body"). A name the body did not provide (it degraded) is skipped, its `missing` line already given.
 3. **The agent**, with the config's persona file.
-4. **Each capability added to the session**, in the order of step 2, then `page`. Adding checks `requires` against what is already added (a miss is `<name>: needs <required>`), drops a second `output` with a banner line (only a `speech` carries one today, and one of a type is active, so this guards against a third-party capability), registers the entries, the Commands and the guards, adds the instructions as a WICA prompt section of its own, sets the output and hands the effects to the latency view. A key, Command or section name already held drops that capability with a banner line, whatever it had registered undone. So the persona reads: the persona file, then each section in the order of step 2, `page` last. A body's capability's section is named `<body>.<capability>` (`reachy.speech`), a definition's after the definition, the page's `page`.
-5. **Start**: the agent, then each producer, in order.
-6. **Close**: the agent, the producers in reverse order, then the body.
+4. **Each capability added to the session**, in the order of step 2, the ready ones held without being activated, then `page`. Adding checks `requires` against what is already added (a miss is `<name>: needs <required>`), drops a second `output` with a banner line (only a `speech` carries one today, and one of a type is active, so this guards against a third-party capability), registers the entries, the Commands and the guards, adds the instructions as a WICA prompt section of its own, sets the output and hands the effects to the latency view. A key, Command or section name already held drops that capability with a banner line, whatever it had registered undone. So the persona reads: the persona file, then each section in the order of step 2, `page` last. A body's capability's section is named `<body>.<capability>` (`reachy.speech`), a definition's after the definition, the page's `page`.
+5. **Start**: the agent, then each activated capability's producer, in order.
+6. **Close**: the agent, the running producers in reverse order, then the body.
 
 **What the model sees.** For each committed template, the Commands and the World entries are those of the flat config it replaces, the page adding `typed_input`. The persona text holds the same sections, reordered: the persona file now carries who the agent is and the rules that hold whatever is on, then come the body's capabilities' sections (the robot's "How you speak", "How you move", "The people around you", "Following a person"), then the definitions' in the order of `activated` (on the computer "How you speak" first, `speech` being listed first in its template, then "Dictation" and "Hand signs"), then the page's "Typed text".
 
@@ -273,10 +282,10 @@ A capability is added the same way when the agent is an external one ([external-
 
 Not built here; recorded so that nothing here has to be undone.
 
-- **Ready and activated.** A defined capability not in `activated` will be *ready*: built, its description in a catalog in the prompt. Activating it is the session's `add` on a running agent, which already starts its producer ([session.md](session.md), "The session"); a capability added to a body the session already holds then reaches the agent the same way. Deactivating undoes each, cancels its running Commands, and may be refused with a sentence the agent reads. The agent is told of a change it did not ask for by a one-shot World entry.
+- ~~**Ready and activated.**~~ Built: [activation.md](activation.md).
 - **Switching body.** Several embodiments defined, one activated; a switch enters the new body first, then moves the body's capabilities over, and rebinds each capability to the new body's device in the slot it needs ([device.md](device.md), "Later"). What the old body holds, its own capabilities and the ones added to it, is suspended with it, and comes back with it. The persona file then splits into a character shared by every body and the body's own part.
 - **Variants of a voice.** Several `speech` definitions can wait in a file (a local and a hosted voice), as several `hearing` do; switching is an edit of `activated`. On the robot a defined `speech` would need the robot to fill the `speaker` slot, which its bridge allows ([device.md](device.md), "Later").
-- **What the WICA framework provides for it.** Prompt sections added and removed by name, kept across a change of output Command, are used from startup already. `unregister_command` removes a Command, a call already issued running to its end; every provider accepts a history holding calls to a Command no longer offered. What remains is the app's: each capability's setup and teardown of its own, in place of the body's `enter` doing it for all.
+- **What the WICA framework provides for it.** Prompt sections added and removed by name, kept across a change of output Command, are used from startup already. `unregister_command` removes a Command, a call already issued running to its end; every provider accepts a history holding calls to a Command no longer offered. Each capability's own activation is the session's ([activation.md](activation.md)); hooks of its own beyond its producer's start and stop are that spec's "Later".
 - **A capability in a process of its own**, a store, installing at runtime, permissions.
 
 ## Testing
@@ -302,5 +311,5 @@ Not built here; recorded so that nothing here has to be undone.
 
 1. **What a capability brings to the config-driven app's page.** An app with its own UI shows its capabilities on its own page, from their states ([session.md](session.md)). Only this app's page, built for a config, would need a member to show a capability it does not know (a game's board). Deferred to a page built from what is activated.
 2. **`requires` on a resource** (a camera, a mic) and not only on a capability name: needed when a capability may take a camera that is not the activated body's. Deferred.
-3. **`requires` checked when the file loads, for a definition.** A definition that requires a capability the file does not activate (a bound one needing the robot's `people`) is a banner line when it is added, not a refusal of the file: `requires` is the built capability's, and the loader builds nothing. A class-level declaration would let the loader refuse it. Deferred to the check that reports every problem of a file at once.
-4. **Removing a capability from a body.** `remove_capability` is the other half of `add_capability`, as `remove_device` is of `add_device`. Nothing needs it before a capability can be taken off a running session ([session.md](session.md), open question 2). Deferred with it.
+3. ~~**`requires` checked when the file loads, for a definition.**~~ Settled: `requires` is declared on the class, and an activated definition whose class requires a capability not activated refuses the file ([activation.md](activation.md), "The config").
+4. ~~**Removing a capability from a body.**~~ Settled: `Embodiment.remove_capability` ([activation.md](activation.md), "The body's catalogue").

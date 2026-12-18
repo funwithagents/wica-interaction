@@ -49,6 +49,7 @@ class SpeechCapability(Capability):
     ``engine`` is the ``TTSEngine`` and ``voice`` its ``say``, the output Command."""
 
     type_name = "speech"
+    description = "Speak aloud"
     needs: ClassVar[Mapping[str, type[Device]]] = {"speaker": SpeakerDevice}
 
     def __init__(

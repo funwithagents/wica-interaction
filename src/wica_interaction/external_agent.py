@@ -155,6 +155,11 @@ class ExternalAgent:
     def set_output_command(self, fn: Callable[..., Any] | Command | None) -> None:
         raise self._unsupported("output Command")
 
+    def cancel_command(self, call_id: str) -> None:
+        """Cancel one of its running Commands, by the call id of its ``agent:command:<call_id>``
+        entry: what the session calls when the capability that gave the Command is deactivated
+        (specs/activation.md, "With an external agent"). Nothing by default."""
+
     # --- What the session reads and drives -------------------------------------------------------
 
     @property

@@ -39,7 +39,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [device.py](src/wica_interaction/device.py) | `Device` and its kinds (microphone, camera, speaker); `CameraFeed` and `StreamFeed` | device, gesture-input |
 | [external_agent.py](src/wica_interaction/external_agent.py) | The session's agent when it is not WICA's own: `AgentSetup`, `ExternalAgent`, `ExternalAgentContext` | external-agent |
 | [registry.py](src/wica_interaction/registry.py) | What is installed, by name: a config's `type` to its class, from entry points | session |
-| [session.py](src/wica_interaction/session.py) | `Session`, the Gradio-free assembly: a body, its capabilities and a WICA agent on one loop; `Session.from_config` | session |
+| [session.py](src/wica_interaction/session.py) | `Session`, the Gradio-free assembly: a body, its capabilities (activated or ready, turned on and off while it runs) and a WICA agent on one loop; `Session.from_config` | session, activation |
 | [speech_input.py](src/wica_interaction/speech_input.py) | The `speech_input` World entry, shared by `hearing` and the realtime agent | asr-bridge, realtime-agent |
 | [voice.py](src/wica_interaction/voice.py) | What every voice shares: the `say` Command's type, "How you speak", `speakable` text cleaning | embodiment |
 | [latency.py](src/wica_interaction/latency.py) | The latency measure: OpenTelemetry spans joined into one `ReactionRecord` per reaction | latency-view |
@@ -49,6 +49,7 @@ The Spec column names files under `specs/`, without `.md`.
 | Module | Role | Spec |
 |---|---|---|
 | [main.py](src/wica_interaction/app/main.py) | The `wica-interaction` entry point: load the config, build the body, `run_app` | app |
+| [check.py](src/wica_interaction/app/check.py) | `wica-interaction check`: what a config file describes and every problem in it, nothing started | activation |
 | [system.py](src/wica_interaction/app/system.py) | The app's lifecycle on a `Session`: `build_system`, start and stop, `run_app` | app, session, latency-view |
 | [ui.py](src/wica_interaction/app/ui.py) | The page: layout (`build_ui`), the `display_entry` hook, the live views | app, latency-view |
 | [latency_view.py](src/wica_interaction/app/latency_view.py) | Pure functions from latency records to what the page shows | latency-view |
@@ -77,6 +78,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [hand_signs/capability.py](src/wica_interaction/capabilities/hand_signs/capability.py) | `HandSignsCapability`: one `hand_gesture_<n>` entry per hand, over a camera | gesture-input, capability, session |
 | [hand_signs/gesture_input.py](src/wica_interaction/capabilities/hand_signs/gesture_input.py) | `GestureInput`: the camera feed through the hand and gesture pipeline to signs | gesture-input, latency-view |
 | [page/capability.py](src/wica_interaction/capabilities/page/capability.py) | `PageCapability`: `typed_input`, and a text-only `say` when nothing else has a voice | capability |
+| [self_setup/capability.py](src/wica_interaction/capabilities/self_setup/capability.py) | `SelfSetupCapability`: the agent turning its own capabilities on and off, the catalog in its prompt | activation |
 | [speech/capability.py](src/wica_interaction/capabilities/speech/capability.py) | `SpeechCapability`: a `TTSEngine` through a speaker, as the `say` output Command | device, capability |
 
 **`embodiments/computer/`** (spec: computer-embodiment)

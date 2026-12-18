@@ -425,13 +425,12 @@ class RobotControlCapability(Capability):
     robot's first motion, so each Command's effect is taken to start when the Command does."""
 
     embodiment = "naoqi"
+    description = "Move: wake up and rest, stand, the eyes, reactions, dances"
 
     def __init__(self, control: RobotControl, *, name: str = "robot_control") -> None:
         self.control = control
         super().__init__(
             name,
-            "Wake the robot, change its posture, colour its eyes, play and run what it has "
-            "installed",
             commands=control.commands(),
             instructions=moving_prompt_section(control),
         )
@@ -442,13 +441,13 @@ class TrackingCapability(Capability):
     "Following a person"; it requires ``people``."""
 
     embodiment = "naoqi"
+    description = "Follow a person with your head"
+    requires = ("people",)
 
     def __init__(self, control: RobotControl, *, name: str = "tracking") -> None:
         self.control = control
         super().__init__(
             name,
-            "Follow a person with the robot's head",
             commands=control.tracking_commands(),
             instructions=tracking_prompt_section(),
-            requires=("people",),
         )

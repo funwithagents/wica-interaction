@@ -139,15 +139,26 @@ def test_construction_does_no_io_and_enter_brings_the_body_up() -> None:
     run(scenario())
 
 
-def test_a_capability_not_listed_is_not_built() -> None:
+def test_what_is_not_activated_is_built_and_what_cannot_be_served_is_unavailable() -> (
+    None
+):
+    """Only `robot_control` activated, the robot builds its whole catalogue its config can serve,
+    for the session to hold ready, its voice's language set; with people perception off, `people`
+    and `tracking` are unavailable, with why (specs/activation.md, "The body's catalogue")."""
+
     async def scenario() -> None:
         embodiment, _, robot = await _entered(
             "robot_control", voice=VoiceConfig(language="French")
         )
         try:
-            assert [c.name for c in embodiment.capabilities()] == ["robot_control"]
-            # No voice activated: its language is not set on the robot either.
-            assert not [a for name, a in robot.commands if name == "set_language"]
+            assert [c.name for c in embodiment.capabilities()] == [
+                "speech",
+                "robot_control",
+                "touch",
+            ]
+            assert [a for name, a in robot.commands if name == "set_language"]
+            assert sorted(embodiment.unavailable) == ["people", "tracking"]
+            assert "people perception" in embodiment.unavailable["people"]
         finally:
             await embodiment.exit()
 
@@ -234,6 +245,12 @@ def test_with_people_the_robot_sees_them_and_tracking_follows_them() -> None:
                 "tracking",
                 "touch",
             ]
+            # Each is the class its catalogue names, described as that class says, so what the
+            # check lists without building is what the agent is told once built.
+            catalogue = type(embodiment).catalogue
+            for capability in embodiment.capabilities():
+                assert type(capability) is catalogue[capability.name]
+                assert capability.description == catalogue[capability.name].description
             people = _capability(embodiment, "people")
             assert isinstance(people, PeopleCapability)
             assert people.producer is people.people

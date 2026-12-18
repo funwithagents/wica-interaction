@@ -6,7 +6,7 @@ shared with the robot."""
 from __future__ import annotations
 
 import scenarios
-from support import E2E
+from support import E2E, wait_until
 
 
 def test_startup(computer: E2E) -> None:
@@ -23,6 +23,51 @@ def test_each_hand_sign_reaches_the_agent(computer: E2E) -> None:
 
 def test_nothing_is_heard_while_muted(computer: E2E) -> None:
     scenarios.muted(computer)
+
+
+def _speech_on(e2e: E2E) -> bool:
+    session = e2e.system.session
+    assert session is not None
+    return any(h.name == "speech" and h.activated for h in session.held)
+
+
+def test_asked_out_loud_the_agent_turns_its_voice_on_then_off(
+    computer_self_setup: E2E,
+) -> None:
+    """Started with its voice ready and off, the agent is asked out loud to speak: it turns
+    `speech` on and its reply is played; asked to stop speaking aloud, it turns it off and its
+    reply is shown as text (specs/activation.md, "Testing")."""
+    e2e = computer_self_setup
+    scenarios.startup(e2e)
+    assert not _speech_on(e2e)
+
+    since = scenarios.begin(e2e, "turn the voice on")
+    e2e.person.say("Please turn on your voice, then say hello to me out loud.")
+    turned = e2e.run.expect_action(
+        "activate_capability",
+        where={"name": "speech"},
+        within=scenarios.REPLY_WITHIN_S,
+    )
+    assert turned.ok, turned.detail
+    assert wait_until(lambda: _speech_on(e2e), scenarios.REPLY_WITHIN_S)
+    spoken = e2e.run.expect_action(
+        "say", state="complete", within=scenarios.SPOKEN_WITHIN_S
+    )
+    assert spoken.ok, spoken.detail
+    assert e2e.system.session is not None
+    assert e2e.system.session.output_holder == "speech"
+    scenarios.assert_checks(e2e, since=since)
+
+    since = scenarios.begin(e2e, "turn the voice off")
+    e2e.person.say("Thank you. Now turn your voice off, and just write to me.")
+    off = e2e.run.expect_action(
+        "deactivate_capability",
+        where={"name": "speech"},
+        within=scenarios.REPLY_WITHIN_S,
+    )
+    assert off.ok, off.detail
+    assert wait_until(lambda: not _speech_on(e2e), scenarios.REPLY_WITHIN_S)
+    assert e2e.system.session.output_holder == "page"
 
 
 class TestConversation:

@@ -650,6 +650,7 @@ class FakeBodyConfig:
     name: str = "fake"
     capabilities: tuple[str, ...] = ()
     slots: Mapping[str, type[Device]] = field(default_factory=_all_slots)
+    unavailable: Mapping[str, str] = field(default_factory=dict)
 
 
 def app_config(
@@ -665,6 +666,7 @@ def app_config(
     tts: FakeTTSEngine | None = None,
     slots: Mapping[str, type[Device]] | None = None,
     extra: Sequence[tuple[str, type[Capability], Any]] = (),
+    ready: Sequence[tuple[str, type[Capability], Any]] = (),
     persona: str | None = "You are a test double.",
     persona_path: str | None = None,
     agent: AgentDefinition | None = None,
@@ -672,7 +674,8 @@ def app_config(
     """The `WicaInteractionConfig` a lifecycle test builds the system from: *wica*; *body*'s capabilities
     activated, in its order; then the app's, in order `speech` (when given, over *tts*, a fresh
     `FakeTTSEngine` when `None`), `hearing` (when given), `hand_signs` (when given), and any
-    *extra* definition as (name, type, settings). `hearing` runs over *asr* (a
+    *extra* definition as (name, type, settings); *ready* the definitions held ready, not
+    activated, in the same form. `hearing` runs over *asr* (a
     fresh `FakeASREngine` when `None`, *asr_calls* recording each build) and `hand_signs` over
     *models* (`fake_hearing`, `fake_hand_signs`). The persona is *persona_path*, else a file
     holding *persona* (none with ``None``)."""
@@ -699,6 +702,7 @@ def app_config(
             else FakeBodyConfig(capabilities=activated)
         ),
         capabilities=tuple(definitions),
+        ready=tuple(CapabilityDefinition(n, k, v) for n, k, v in ready),
         base_dir=".",
         persona_file=persona_path
         if persona_path is not None
@@ -716,6 +720,12 @@ def utterance(*pieces: str, close: bool = True) -> OutputStream:
     if close:
         stream.close()
     return stream
+
+
+def allow_late_commands(wica: Wica) -> None:
+    """Let WICA's scripted model call a Command bound after its first call: it checks its script
+    against the tools bound then, and a capability activated later binds its Commands after."""
+    agent_of(wica).model._validated = True  # type: ignore[attr-defined]
 
 
 def agent_of(wica: Wica) -> wica_agent.Agent:
@@ -773,6 +783,14 @@ class FakeExternalAgent(ExternalAgent):
         self.sections: dict[str, str] = {}
         self.output: Any = None
         self.log: list[str] = []
+        # The calls it refuses once started, by method name; the call ids it was asked to cancel.
+        self.refuse_once_started: set[str] = set()
+        self.cancelled: list[str] = []
+        self._running = False
+
+    def _refuse(self, call: str) -> None:
+        if self._running and call in self.refuse_once_started:
+            raise ValueError(f"the fake agent takes no {call} once started")
 
     @classmethod
     def parse(cls, settings: Mapping[str, Any], context: Any) -> FakeAgentSettings:
@@ -803,6 +821,7 @@ class FakeExternalAgent(ExternalAgent):
         return cls(settings, context)
 
     def register_command(self, fn: Callable[..., Any] | Command) -> None:
+        self._refuse("register_command")
         name = fn.name if isinstance(fn, Command) else fn.__name__
         if name in self.commands:
             raise ValueError(f"a Command named {name!r} is already registered")
@@ -827,7 +846,11 @@ class FakeExternalAgent(ExternalAgent):
         del self.sections[name]
 
     def set_output_command(self, fn: Callable[..., Any] | Command | None) -> None:
+        self._refuse("set_output_command")
         self.output = fn
+
+    def cancel_command(self, call_id: str) -> None:
+        self.cancelled.append(call_id)
 
     @property
     def output_command_name(self) -> str | None:
@@ -852,9 +875,11 @@ class FakeExternalAgent(ExternalAgent):
         if self.settings.fail_start:
             raise RuntimeError("the server refused the session")
         self.log.append("start")
+        self._running = True
 
     async def stop(self) -> None:
         self.log.append("stop")
+        self._running = False
 
 
 def fake_agent(**settings: Any) -> AgentDefinition:
