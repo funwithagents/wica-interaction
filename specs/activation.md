@@ -205,7 +205,7 @@ The page provides a text-only `say` when no capability has a voice ([capability.
 - **Nothing is switched on in the robot for a capability that is ready.** What runs in the robot is its bridge's config: face detection runs when that config enables it, whether `people` is activated or not. The body's switches stay the bridge's.
 - **`Embodiment.unavailable`** holds the names it did not build and why, read after `enter()`.
 - **`Embodiment.remove_capability(name)`** is the other half of `add_capability`: the body stops holding it, and returns it. A `KeyError` for a name it does not hold. Taking it off the agent is the session's `remove`, done first.
-- **`Embodiment.describes`**, a mapping from a catalogue name to one line, lets the check list a body's catalogue without building it.
+- **`Embodiment.catalogue`** maps each name of the catalogue to its capability class, replacing `provides` and the body-level `requires`. The check lists a body's catalogue without building it from the classes: each one's `description` and `requires` are class attributes, the same ones the built capability carries, so a description is written once, on its class.
 
 ## The config
 
@@ -383,7 +383,7 @@ Applied with the plan that builds this spec.
 | [session.md](session.md) | `Held`, `Outcome`, `Change`, the calls of "The session" above, the loop rule; `from_config`; open question 2 closed |
 | [configuration.md](configuration.md) | Every definition parsed; `ready` and `unavailable`; the activation file; `config_report`; the rules that change |
 | [device.md](device.md) | "What is active": the three rules at runtime, set aside becoming ready |
-| [embodiment.md](embodiment.md) | The whole catalogue built, `unavailable`, `describes`, `remove_capability` |
+| [embodiment.md](embodiment.md) | The whole catalogue built, `unavailable`, `catalogue` (name to class), `remove_capability` |
 | [reachy-embodiment.md](reachy-embodiment.md), [naoqi-embodiment.md](naoqi-embodiment.md) | What each builds, and what its config cannot serve as unavailable |
 | [external-agent.md](external-agent.md) | The calls while running, `cancel_command`, what the agent brings pinned |
 | [realtime-agent.md](realtime-agent.md) | Commands and the output Command while running; the two open questions it closes |

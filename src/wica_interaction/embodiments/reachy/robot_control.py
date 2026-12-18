@@ -216,6 +216,7 @@ class RobotControlCapability(Capability):
     behind them."""
 
     embodiment = "reachy"
+    description = "Move: play emotions, read and set the motors"
 
     def __init__(
         self,
@@ -227,7 +228,6 @@ class RobotControlCapability(Capability):
         self.control = control
         super().__init__(
             name,
-            "Play the robot's emotions and manage its motors",
             commands=control.commands()[:3],
             instructions=moving_prompt_section(emotions),
             effects={
@@ -244,13 +244,13 @@ class TrackingCapability(Capability):
     ``tracking=True``."""
 
     embodiment = "reachy"
+    description = "Follow a person with your head"
+    requires = ("people",)
 
     def __init__(self, control: RobotControl, *, name: str = "tracking") -> None:
         self.control = control
         super().__init__(
             name,
-            "Follow a person with the robot's head",
             commands=control.commands()[3:],
             instructions=tracking_prompt_section(),
-            requires=("people",),
         )

@@ -111,8 +111,13 @@ An empty `config` is the bridge's default, the offline `fake`, with nothing stre
 class NaoqiEmbodiment(Embodiment):
     type_name = "naoqi"
     fills = {"microphone": MicrophoneDevice, "camera": CameraDevice}
-    provides = ("speech", "robot_control", "people", "tracking", "touch")
-    requires = {"tracking": ("people",)}
+    catalogue = {
+        "speech": RobotSpeechCapability,
+        "robot_control": RobotControlCapability,
+        "people": PeopleCapability,
+        "tracking": TrackingCapability,  # requires ("people",)
+        "touch": TouchCapability,
+    }
 
     display_name: str  # "NAOqi robot" until connect(), then "Nao" or "Pepper"
     config: NaoqiConfig  # its parsed config

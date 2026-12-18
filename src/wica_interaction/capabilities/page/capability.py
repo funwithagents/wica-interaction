@@ -93,6 +93,7 @@ class PageCapability(Capability):
     """Typed text from a page, and the replies shown there. ``typed`` is the producer the page's
     text box writes through (``submit``)."""
 
+    description = "Typed text from the page, and the replies shown there"
     pinned = True
 
     def __init__(self, *, fallback: bool = True, name: str = "page") -> None:
@@ -103,7 +104,6 @@ class PageCapability(Capability):
         self.typed = TypedText()
         super().__init__(
             name,
-            "Typed text from the page, and the replies shown there",
             entries=(
                 InputEntry(
                     key=TYPED_INPUT,

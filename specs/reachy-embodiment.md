@@ -113,8 +113,12 @@ Its validation errors are the bridge's `ConfigError`, a `ValueError` subclass, s
 ```python
 class ReachyEmbodiment(Embodiment):
     type_name = "reachy"
-    provides = ("speech", "robot_control", "people", "tracking")
-    requires = {"tracking": ("people",)}
+    catalogue = {
+        "speech": RobotSpeechCapability,
+        "robot_control": RobotControlCapability,
+        "people": PeopleCapability,
+        "tracking": TrackingCapability,  # requires ("people",)
+    }
 
     def __init__(
         self,

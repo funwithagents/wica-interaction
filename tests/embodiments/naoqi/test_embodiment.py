@@ -245,6 +245,12 @@ def test_with_people_the_robot_sees_them_and_tracking_follows_them() -> None:
                 "tracking",
                 "touch",
             ]
+            # Each is the class its catalogue names, described as that class says, so what the
+            # check lists without building is what the agent is told once built.
+            catalogue = type(embodiment).catalogue
+            for capability in embodiment.capabilities():
+                assert type(capability) is catalogue[capability.name]
+                assert capability.description == catalogue[capability.name].description
             people = _capability(embodiment, "people")
             assert isinstance(people, PeopleCapability)
             assert people.producer is people.people

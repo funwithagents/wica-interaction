@@ -28,6 +28,7 @@ from wica_interaction.config import (
 )
 from wica_interaction.embodiments.computer.config import ComputerConfig
 from wica_interaction.embodiments.reachy.config import ReachyConfig
+from wica_interaction.embodiments.reachy.robot_control import TrackingCapability
 from wica_interaction.registry import Registry
 
 REPO = Path(__file__).resolve().parents[1]
@@ -865,6 +866,10 @@ def test_the_report_lists_every_capability_with_its_state() -> None:
     assert states["hand_signs"] == ("ready", "")
     (hand_signs,) = [c for c in report.capabilities if c.name == "hand_signs"]
     assert hand_signs.needs == ("camera",) and hand_signs.description
+    # A body's own are read off the classes of its catalogue, without building them.
+    (tracking,) = [c for c in report.capabilities if c.name == "reachy.tracking"]
+    assert tracking.description == TrackingCapability.description
+    assert tracking.requires == ("people",)
 
 
 def test_the_report_gives_every_problem_each_with_its_place() -> None:

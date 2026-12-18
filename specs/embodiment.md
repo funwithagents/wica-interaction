@@ -38,9 +38,8 @@ class EmbodimentView:  # what the page shows of the body, read on the page's tim
 class Embodiment:
     type_name: ClassVar[str | None] = None  # set by a body a config can define
     fills: ClassVar[Mapping[str, type[Device]]] = {}  # the devices it has, by slot
-    provides: ClassVar[Sequence[str]] = ()  # its catalogue of capabilities
-    requires: ClassVar[Mapping[str, Sequence[str]]] = {}
-    describes: ClassVar[Mapping[str, str]] = {}  # one line per catalogue name
+    # its capabilities, by name, with their classes: what each gives and needs is the class's
+    catalogue: ClassVar[Mapping[str, type[Capability]]] = {}
 
     def __init__(self, display_name: str) -> None: ...
 

@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterable, AsyncIterator, Callable, Mapping
 from typing import Any, ClassVar
 
 import numpy as np
@@ -203,6 +203,7 @@ class RobotSpeechCapability(Capability):
     synthesizer (specs/device.md, "``speech``"). ``voice`` is kept for a UI or a test."""
 
     embodiment = "reachy"
+    description = "Speak aloud, out of the robot's speaker"
 
     def __init__(
         self, voice: Voice, *, effects: Mapping[str, EffectStart], name: str = "speech"
@@ -210,7 +211,6 @@ class RobotSpeechCapability(Capability):
         self.voice = voice
         super().__init__(
             name,
-            "Speak aloud out of the robot's speaker",
             output=voice,
             instructions=speaking_prompt_section("out of the robot's speaker"),
             effects=effects,
@@ -300,18 +300,11 @@ class ReachyEmbodiment(Embodiment):
 
     type_name = "reachy"
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
-    provides: ClassVar[Sequence[str]] = (
-        "speech",
-        "robot_control",
-        "people",
-        "tracking",
-    )
-    requires: ClassVar[Mapping[str, Sequence[str]]] = {"tracking": ("people",)}
-    describes: ClassVar[Mapping[str, str]] = {
-        "speech": "Speak aloud, out of the robot's speaker",
-        "robot_control": "Move: play emotions, read and set the motors",
-        "people": "Know who is in front of you, and who comes close",
-        "tracking": "Follow a person with your head",
+    catalogue: ClassVar[Mapping[str, type[Capability]]] = {
+        "speech": RobotSpeechCapability,
+        "robot_control": RobotControlCapability,
+        "people": PeopleCapability,
+        "tracking": TrackingCapability,
     }
 
     def __init__(
@@ -413,7 +406,7 @@ class ReachyEmbodiment(Embodiment):
 
     def _servable(self) -> tuple[str, ...]:
         """Its catalogue, minus what its config cannot serve."""
-        return tuple(n for n in self.provides if n not in self.unavailable)
+        return tuple(n for n in self.catalogue if n not in self.unavailable)
 
     def _build_capabilities(self, bridge: ReachyMiniBridge) -> tuple[Capability, ...]:
         """Each capability of its catalogue that came up (specs/reachy-embodiment.md, "The

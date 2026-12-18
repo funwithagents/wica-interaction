@@ -111,8 +111,8 @@ The three kinds ship with WICA Interaction, in the core, because its capabilitie
 class Embodiment:
     type_name: ClassVar[str | None] = None  # set by a body a config can define
     fills: ClassVar[Mapping[str, type[Device]]] = {}  # the devices it has, by slot
-    provides: ClassVar[Sequence[str]] = ()  # its catalogue of capabilities
-    requires: ClassVar[Mapping[str, Sequence[str]]] = {}  # within the catalogue
+    # its capabilities, by name, with their classes
+    catalogue: ClassVar[Mapping[str, type[Capability]]] = {}
 
     def __init__(self, display_name: str) -> None: ...
 
@@ -156,10 +156,10 @@ class Embodiment:
 A definition's `type` under `embodiments` names an `Embodiment` subclass that sets `type_name` and implements two classmethods, found by entry point: `[project.entry-points."wica_interaction.embodiments"]`, each entry naming its class. The app declares its own two there, and the registry is where a name finds its class ([session.md](session.md), "The registry").
 
 - **`parse(name, config, *, devices, capabilities, path)` runs when the file loads**, with the devices and the capabilities of the body the file activates, and returns the body's config: an object with its `name`, its activated `capabilities`, and `slots`, the slots this body will fill and their kinds (`{"microphone": MicrophoneDevice, …}`): its activated devices. It refuses an activated capability its config cannot serve, as today.
-- **`fills` is the devices the body type has**, by slot, with their kinds: what `activated.embodiment.devices` may name, as `provides` is what `activated.embodiment.capabilities` may. A name outside it refuses the file, listing the ones the type has.
+- **`fills` is the devices the body type has**, by slot, with their kinds: what `activated.embodiment.devices` may name, as the catalogue's names are what `activated.embodiment.capabilities` may. A name outside it refuses the file, listing the ones the type has.
 - **`from_config(config)`** constructs the body, with no I/O. `WicaInteractionConfig.embodiment()` calls it for the body a loaded config describes, which is what the app's entry point and `Session.from_config` use ([app.md](app.md), "Wiring and lifecycle"; [session.md](session.md)).
 - **Required of a class that sets `type_name`**, checked where the class is defined, as for a capability class.
-- **The catalogue is `provides`**, and `requires` says which of its capabilities needs another (the robot's `tracking` needs `people`).
+- **The catalogue is `catalogue`**, each capability the body can provide by name with its class. What one gives and which others it needs are its class's own `description` and `requires` (the robot's `TrackingCapability.requires` is `("people",)`), so a capability's facts have one home, read without building it: by the check, by the loader's rule that a capability's requirement is activated with it, and by the agent's catalog once built.
 - **A body whose package cannot be imported** refuses the file, naming the extra to install when its entry gives one (`reachy = "wica_interaction.embodiments.reachy:ReachyEmbodiment [reachy]"`).
 - **An unknown type** refuses the file, naming the installed ones. `Body`, `BODIES` and `body_named` leave `config.py`.
 

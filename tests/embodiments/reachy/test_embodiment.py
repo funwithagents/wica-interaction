@@ -200,6 +200,12 @@ def test_a_robot_with_a_detector_sees_people_and_may_follow_them() -> None:
                     break
                 await asyncio.sleep(0.02)
             assert bridge.people.value.active
+            # Each is the class its catalogue names, described as that class says, so what the
+            # check lists without building is what the agent is told once built.
+            catalogue = type(embodiment).catalogue
+            for capability in embodiment.capabilities():
+                assert type(capability) is catalogue[capability.name]
+                assert capability.description == catalogue[capability.name].description
 
             people = _capability(embodiment, "people")
             assert isinstance(people.producer, PeopleInput)

@@ -451,14 +451,14 @@ def _shape(data: Mapping[str, Any], *, registry: Registry | None = None) -> _Tag
         chosen.get("capabilities"), "activated.embodiment.capabilities", problems
     )
     for name in of_body:
-        if name not in body.provides:
+        if name not in body.catalogue:
             problems.append(
                 f"embodiment {body_name!r} provides no {name!r} capability "
                 f"(a {body.type_name} provides "
-                f"{', '.join(repr(p) for p in body.provides) or 'none'})"
+                f"{', '.join(repr(p) for p in body.catalogue) or 'none'})"
             )
-    for name, required in body.requires.items():
-        for needed in required:
+    for name, capability_type in body.catalogue.items():
+        for needed in capability_type.requires:
             if name in of_body and needed not in of_body:
                 problems.append(f"{name!r} needs {needed!r} activated")
 
@@ -635,7 +635,7 @@ def _examine(
             exam.problem("agent", _bare(str(exc), path), exc)
         stands_for = agent.type.stands_for(agent.settings) if agent is not None else ()
 
-        for name in body_type.provides:
+        for name, own_type in body_type.catalogue.items():
             reason = body_config.unavailable.get(name, "")
             if not reason and name in stands_for:
                 reason = "the agent does that job itself"
@@ -648,9 +648,9 @@ def _examine(
                 Listed(
                     f"{body_name}.{name}",
                     name,
-                    body_type.describes.get(name, ""),
+                    own_type.description,
                     (),
-                    tuple(body_type.requires.get(name, ())),
+                    tuple(own_type.requires),
                     state,
                     reason if state == "unavailable" else "",
                 )

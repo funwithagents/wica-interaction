@@ -9,6 +9,7 @@ The spec was reviewed when the pull request was opened (Draft PR #61) and implem
 ## As built
 
 - **Step 2**: every call held on a running WICA agent from its loop (registration, removal, sections, guards, the output, `cancel_command`); nothing changed in the framework. WICA's scripted model checks its script against the tools bound at its first call, so the tests let it call a Command activated later (`allow_late_commands`).
+- **The catalogue as classes** (after review): `Embodiment.catalogue`, each name with its capability class, replaced `provides`, the body-level `requires` and the planned `describes`. Each body capability declares its `description` and `requires` on its class, so the check and the built capability read the same line, written once.
 - **Step 1 came last**: the other specs were brought in line once the code had settled, in the same pull request, so none was left `Updated`.
 - **`fake_server.py` needed no change**: it already takes the tools of a later `session.update`.
 - **Where the spec moved while building** (recorded in it): `add` takes `pinned`; `Session.update_instructions`; a robot config's `unavailable` read from its bridge's config; a definition whose extra is missing unavailable when not activated; a name in `locked` that is not a capability a banner line, not a refusal; a call to a dropped Command fails as an unknown one; `config_report` takes `source`.
@@ -20,7 +21,7 @@ Core:
 
 - `src/wica_interaction/capability.py` — `description` and `requires` on the class, `pinned`, `refuses_deactivation`, `Fallback`, `BuildContext.session`
 - `src/wica_interaction/session.py` — `Held`, `Outcome`, `Change`; `add(activated=)`, `activate`, `deactivate`, `remove` and their coroutines; the lock and the loop rule; the fallback output; `unavailable`, `held`, `on_change`; `from_config` building and holding everything
-- `src/wica_interaction/embodiment.py` — `unavailable`, `describes`, `remove_capability`
+- `src/wica_interaction/embodiment.py` — `unavailable`, `catalogue`, `remove_capability`
 - `src/wica_interaction/external_agent.py` — `cancel_command` on `ExternalAgent` and `AgentSetup`
 - `src/wica_interaction/config.py` — every definition parsed, `ready` and `unavailable`, class-level `requires` checked, the activation file, `config_report`
 - `src/wica_interaction/__init__.py` — the new public names
@@ -93,7 +94,7 @@ What does not hold is fixed in the framework first, as a plan of its own there, 
 
 ### 4. The bodies' catalogue
 
-1. `embodiment.py`: `unavailable`, `describes`, `remove_capability`.
+1. `embodiment.py`: `unavailable`, `catalogue` (name to class), `remove_capability`.
 2. `BodyConfig`: `unavailable`. The Reachy Mini's and the NAOqi robot's `parse` fill it for what is not activated and refuse what is, with the same words.
 3. Each robot's `connect()` builds every servable capability; `tracking` with `people`; a failure there in `unavailable` with its `missing` line.
 4. Tests: each body's own, `tests/test_embodiment.py`.

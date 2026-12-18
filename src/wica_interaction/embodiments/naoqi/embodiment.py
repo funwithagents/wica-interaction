@@ -22,7 +22,7 @@ import contextlib
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from typing import Any, ClassVar
 
 import numpy as np
@@ -308,6 +308,7 @@ class RobotSpeechCapability(Capability):
     bridge publishes no stamp of the first sound."""
 
     embodiment = "naoqi"
+    description = "Speak aloud, in the robot's own voice"
 
     def __init__(
         self, voice: Voice, *, deaf_while_speaking: bool, name: str = "speech"
@@ -315,7 +316,6 @@ class RobotSpeechCapability(Capability):
         self.voice = voice
         super().__init__(
             name,
-            "Speak aloud in the robot's own voice",
             output=voice,
             instructions=speech_prompt_section(deaf_while_speaking=deaf_while_speaking),
         )
@@ -382,20 +382,12 @@ class NaoqiEmbodiment(Embodiment):
 
     type_name = "naoqi"
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
-    provides: ClassVar[Sequence[str]] = (
-        "speech",
-        "robot_control",
-        "people",
-        "tracking",
-        "touch",
-    )
-    requires: ClassVar[Mapping[str, Sequence[str]]] = {"tracking": ("people",)}
-    describes: ClassVar[Mapping[str, str]] = {
-        "speech": "Speak aloud, in the robot's own voice",
-        "robot_control": "Move: wake up and rest, stand, the eyes, reactions, dances",
-        "people": "Know who is in front of you",
-        "tracking": "Follow a person with your head",
-        "touch": "Feel a touch on your head",
+    catalogue: ClassVar[Mapping[str, type[Capability]]] = {
+        "speech": RobotSpeechCapability,
+        "robot_control": RobotControlCapability,
+        "people": PeopleCapability,
+        "tracking": TrackingCapability,
+        "touch": TouchCapability,
     }
 
     def __init__(
@@ -500,7 +492,7 @@ class NaoqiEmbodiment(Embodiment):
 
     def _servable(self) -> tuple[str, ...]:
         """Its catalogue, minus what its config cannot serve."""
-        return tuple(n for n in self.provides if n not in self.unavailable)
+        return tuple(n for n in self.catalogue if n not in self.unavailable)
 
     def _build_capabilities(self, bridge: NaoqiBridge) -> tuple[Capability, ...]:
         """Each capability of its catalogue that came up (specs/naoqi-embodiment.md, "The

@@ -643,12 +643,12 @@ class PeopleCapability(Capability):
     ``PeopleInput`` (who is present, whom the head follows), for a UI to read."""
 
     embodiment = "reachy"
+    description = "Know who is in front of you, and who comes close"
 
     def __init__(self, people: PeopleInput, *, name: str = "people") -> None:
         self.people = people
         super().__init__(
             name,
-            "See the people in front of the robot",
             entries=people.entries,
             instructions=people_prompt_section(),
             producer=people,

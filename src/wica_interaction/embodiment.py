@@ -26,7 +26,7 @@ import numpy as np
 import numpy.typing as npt
 
 # Re-exported for the bodies: a body's capability declares its entries and delivers through these.
-from wica_interaction.capability import Deliver, InputEntry, written_for
+from wica_interaction.capability import Capability, Deliver, InputEntry, written_for
 from wica_interaction.device import CameraDevice, Device
 from wica_interaction.voice import EMPTY_UTTERANCE, Voice
 
@@ -92,11 +92,9 @@ class Embodiment:
     type_name: ClassVar[str | None] = None
     # The devices it has, by slot, with their kinds: a config activates the ones to fill.
     fills: ClassVar[Mapping[str, type[Device]]] = {}
-    # Its catalogue: the capabilities it can provide, and which of them need another.
-    provides: ClassVar[Sequence[str]] = ()
-    requires: ClassVar[Mapping[str, Sequence[str]]] = {}
-    # One line per capability of its catalogue: what it gives, listed without building.
-    describes: ClassVar[Mapping[str, str]] = {}
+    # Its catalogue: the capabilities it can provide, by name, with their classes. What each gives
+    # (`description`) and needs activated (`requires`) is its class's, read without building.
+    catalogue: ClassVar[Mapping[str, type[Capability]]] = {}
 
     def __init__(self, display_name: str) -> None:
         # "computer", "Reachy Mini": the page title, and the banner line when `enter` raises.
