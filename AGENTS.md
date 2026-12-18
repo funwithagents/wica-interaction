@@ -34,7 +34,7 @@ The Spec column names files under `specs/`, without `.md`.
 | Module | Role | Spec |
 |---|---|---|
 | [config.py](src/wica_interaction/config.py) | The one config file: its shape, the rules across its sections, the loader (`WicaInteractionConfig`) | configuration, device |
-| [embodiment.py](src/wica_interaction/embodiment.py) | `Embodiment`, the body: devices by slot, `enter`/`exit`, the capabilities bound to it, its page `view()` | embodiment, device |
+| [embodiment.py](src/wica_interaction/embodiment.py) | `Embodiment`, the body: devices by slot, `enter`/`exit`, `start`/`stop`, the capabilities bound to it, its page `view()` | embodiment, device |
 | [capability.py](src/wica_interaction/capability.py) | `Capability`: the entries, Commands, output, instructions, guards, effects and producer for one thing | capability, device |
 | [device.py](src/wica_interaction/device.py) | `Device` and its kinds (microphone, camera, speaker); `CameraFeed` and `StreamFeed` | device, gesture-input |
 | [embodiment_switch.py](src/wica_interaction/embodiment_switch.py) | The plan of a body switch, changing nothing: `plan_switch`, `EmbodimentSwitchPlan`; `misfit`, why a capability cannot run with a body | embodiment-switch |
