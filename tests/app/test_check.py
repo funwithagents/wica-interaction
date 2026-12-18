@@ -75,3 +75,22 @@ def test_a_file_with_two_bodies_prints_a_block_per_body() -> None:
     assert "Body: reachy (reachy), defined" in text
     assert "suspended   hand_signs" in text
     assert "activated   reachy.speech" in text
+
+
+def test_a_body_kept_ready_is_printed_so(tmp_path: Path) -> None:
+    source = REPO / "examples/configs/computer-and-reachy.json"
+    config = json.loads(source.read_text())
+    config["embodiments"]["reachy"]["keep_ready"] = True
+    # The persona files stay where the template has them.
+    config["persona_file"] = str(source.parent / config["persona_file"])
+    for body in config["embodiments"].values():
+        if "persona_file" in body:
+            body["persona_file"] = str(source.parent / body["persona_file"])
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(config))
+    text, code = check(str(path))
+    assert code == 0, text
+    assert (
+        "Body: reachy (reachy), kept ready (connected at start, while another body is the "
+        "agent's)" in text
+    )

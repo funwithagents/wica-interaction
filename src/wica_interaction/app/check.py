@@ -33,6 +33,8 @@ def format_report(report: ConfigReport, *, path: str) -> str:
         if body.state == "activated":
             continue
         state = body.state + (f": {body.reason}" if body.reason else "")
+        if body.keep_ready and body.state == "defined":
+            state = "kept ready (connected at start, while another body is the agent's)"
         lines += ["", f"Body: {body.name} ({body.type}), {state}"]
         if body.devices:
             lines.append(f"Devices: {_devices(body.devices)}")

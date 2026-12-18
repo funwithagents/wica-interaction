@@ -561,6 +561,8 @@ def body_rows(system: AppSystem) -> str:
         state = _BODY_STATES.get(held.state, held.state)
         if held.state == "defined" and held.error:
             state = f"could not start: {held.error}"
+        elif held.keep_ready and held.state == "ready":
+            state = "ready, kept ready"
         what = held.embodiment.description or held.embodiment.display_name
         rows.append(f"| {held.name} | {what} | {state} |")
     for name, why in session.unavailable_bodies.items():
@@ -582,6 +584,27 @@ def use_body(system: AppSystem, name: str | None) -> str:
     if session is None or not name:
         return ""
     outcome = session.switch_embodiment(name, by="person")
+    return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
+
+
+def ready_body(system: AppSystem, name: str | None) -> str:
+    """Get *name* ready without switching to it, as the person: connected, a simulator started,
+    nothing of it on the agent (specs/embodiment-switch.md, "The page"). The refusal, or
+    nothing."""
+    session = system.session
+    if session is None or not name:
+        return ""
+    outcome = session.prepare_embodiment(name)
+    return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
+
+
+def shut_down_body(system: AppSystem, name: str | None) -> str:
+    """Shut down *name*, ready and not in use, as the person: disconnected, a simulator stopped.
+    The refusal, or nothing."""
+    session = system.session
+    if session is None or not name:
+        return ""
+    outcome = session.release_embodiment(name)
     return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
 
 
@@ -766,6 +789,10 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                             scale=3,
                         )
                         use_this_body = gr.Button("Use this body", scale=1)
+                        # Getting a body ready ahead makes the switch to it quick; shutting it
+                        # down frees the robot or the simulator.
+                        get_body_ready = gr.Button("Get it ready", scale=1)
+                        shut_body_down = gr.Button("Shut it down", scale=1)
                     body_refused = gr.Markdown("")
 
                 # What the agent can do: each capability's state, and a box to turn it on or off
@@ -838,6 +865,16 @@ def build_ui(system: AppSystem) -> gr.Blocks:
         # The switch blocks until the body is ready, in its own worker: the page stays usable.
         use_this_body.click(  # pyright: ignore[reportAttributeAccessIssue]
             lambda name: use_body(system, name),
+            inputs=body_choice,
+            outputs=body_refused,
+        )
+        get_body_ready.click(  # pyright: ignore[reportAttributeAccessIssue]
+            lambda name: ready_body(system, name),
+            inputs=body_choice,
+            outputs=body_refused,
+        )
+        shut_body_down.click(  # pyright: ignore[reportAttributeAccessIssue]
+            lambda name: shut_down_body(system, name),
             inputs=body_choice,
             outputs=body_refused,
         )

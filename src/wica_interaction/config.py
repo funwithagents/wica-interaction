@@ -55,7 +55,7 @@ _OLD_SECTIONS = {
 
 # The keys of a definition, a capability's; an embodiment's adds its part of the persona.
 DEFINITION_KEYS = frozenset({"type", "config"})
-EMBODIMENT_KEYS = frozenset({"type", "config", "persona_file"})
+EMBODIMENT_KEYS = frozenset({"type", "config", "persona_file", "keep_ready"})
 # A capability definition may name the bodies it is for (specs/embodiment-switch.md, "A definition
 # for some bodies only").
 CAPABILITY_KEYS = frozenset({"type", "config", "embodiments"})
@@ -110,6 +110,9 @@ class BodyDefinition:
     persona_file: str | None = None
     capabilities: Sequence[CapabilityDefinition] = ()
     ready: Sequence[CapabilityDefinition] = ()
+    # Made ready at start and kept ready once switched away from (specs/embodiment-switch.md,
+    # "A body kept ready").
+    keep_ready: bool = False
     suspended: Mapping[str, str] = field(default_factory=dict)
     unavailable: Mapping[str, str] = field(default_factory=dict)
 
@@ -278,7 +281,7 @@ def _definition_problems(
     unknown = sorted(set(definition) - keys)
     if unknown:
         if "persona_file" in keys:
-            holds = "its 'type', its 'config' and its 'persona_file'"
+            holds = "its 'type', its 'config', its 'persona_file' and 'keep_ready'"
         elif "embodiments" in keys:
             holds = "its 'type', its 'config' and the 'embodiments' it is for"
         else:
@@ -447,6 +450,12 @@ def _shape(data: Mapping[str, Any], *, registry: Registry | None = None) -> _Tag
                 problems.append(
                     f"'persona_file' of embodiment {body_name!r} must be a non-empty string: "
                     "the path of the body's part of the persona"
+                )
+            keep_ready = definition.get("keep_ready")
+            if keep_ready is not None and not isinstance(keep_ready, bool):
+                problems.append(
+                    f"'keep_ready' of embodiment {body_name!r} must be true or false: whether "
+                    "the body is made ready at start and kept ready when switched away from"
                 )
     problems.where = "embodiments"
     defined = capabilities or {}
@@ -710,6 +719,8 @@ class BodyReport:
     reason: str
     devices: Mapping[str, bool]
     capabilities: tuple[Listed, ...]
+    # Made ready at start and kept ready once switched away from.
+    keep_ready: bool = False
 
 
 @dataclass(frozen=True)
@@ -848,6 +859,7 @@ def _examine(
                 tuple(on_devices),
                 tuple(on_body),
                 os.path.abspath(os.path.join(base_dir, part)) if part else None,
+                definition.get("keep_ready") is True,
             )
         first = bodies[start]
         body_label = f"{start} ({first.type.type_name})"
@@ -1081,6 +1093,7 @@ def _examine(
                 type=body.type,
                 config=body.config,
                 persona_file=body.persona_file,
+                keep_ready=body.keep_ready,
                 capabilities=tuple(on_with),
                 ready=tuple(ready_with),
                 suspended=suspended_with,
@@ -1116,6 +1129,7 @@ def _examine(
                     "",
                     {slot: slot in body.devices for slot in body.type.fills},
                     tuple(rows),
+                    body.keep_ready,
                 )
             )
         # The starting body's listing, as one body was listed: its catalogue then the
@@ -1166,6 +1180,7 @@ class _ReadBody:
     devices: tuple[str, ...]
     capabilities: tuple[str, ...]
     persona_file: str | None
+    keep_ready: bool = False
 
 
 def _runs_with(registry: Registry, kind: str, body: _ReadBody) -> bool:

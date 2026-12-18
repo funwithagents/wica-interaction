@@ -13,3 +13,9 @@ pytestmark = pytest.mark.requires("audio")
 
 def test_the_agent_switches_to_the_robot_and_back(computer_and_reachy: E2E) -> None:
     scenarios.switching(computer_and_reachy)
+
+
+def test_the_agent_switches_to_a_robot_kept_ready_and_back(
+    computer_and_kept_reachy: E2E,
+) -> None:
+    scenarios.switching_with_a_body_kept_ready(computer_and_kept_reachy)
