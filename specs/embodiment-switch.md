@@ -52,6 +52,7 @@ This spec lets the agent's body be changed while the session runs:
 - a switch is **planned, checked, then applied at once**: the plan says what is deactivated with the old body, activated with the new one, suspended, resumed and rebound, and a plan with a problem changes nothing;
 - applying it is **the old body deactivated, then the new one activated**, back to back;
 - a capability that reads a device is **one object, rebound** to the new body's device: `hearing` to its microphone, `hand_signs` to its camera;
+- a capability definition may say **which bodies it is for** (`embodiments`): with another body it is suspended, so each body can have its own of a kind (a voice, a recognizer);
 - the persona is **a character and the body's own part**, the second replaced at a switch;
 - the switch is asked from code, from the page, or by the agent (`switch_embodiment`, in `self_setup`);
 - an external agent changes body with the session, or refuses the switch.
@@ -70,9 +71,11 @@ It is built on activation at runtime ([activation.md](activation.md)).
 - **Applying it is deactivating the old body, then activating the new one**, with nothing in between. Nothing in it can refuse: what could was in the plan.
 - **A capability that reads a device is rebound, or else built again.** One whose class implements `Capability.rebind` stays one object and is given the new body's device at a switch: the recognizer, the hand models, the mute and the Commands are kept. One whose class does not is built again from its definition over the new body, under the same name: what it held is lost, and nothing else changes for the agent. The four capabilities of the library that read a device implement `rebind`.
 - **How a capability or an external agent changes body is its own choice, and optional.** `rebind` and `change_embodiment` are what a class implements to do it better than being built again; nothing obliges it to. A capability with neither `rebind` nor a definition (added in code) cannot change body: it is suspended, with that reason. A body has nothing to implement: its hooks are optional, and being entered again after an exit is pinned by each body's tests.
-- **A capability is activated or suspended.** Suspended is turned on and not able to run with the activated body, with the reason: a slot the body does not fill, a kind the body's own capability holds. It is on again, by itself, at the switch that removes the reason.
+- **A capability is activated or suspended.** Suspended is turned on and not able to run with the activated body, with the reason: a slot the body does not fill, a kind the body's own capability holds, a body its definition is not for. It is on again, by itself, at the switch that removes the reason.
 - **A body's own capabilities are activated and deactivated with it.** With a body that is not the activated one they are not activated at all, and not suspended: suspended is for a capability that stays turned on and does not fit the body. Which of them are on is kept per body: as the file says the first time, as they were when the body was last deactivated afterwards.
 - **The switch waits for the Commands it would disturb**, those of the capabilities it deactivates, suspends or rebinds, and for the output Command when it changes. It waits until none is running, up to a timeout, then is refused.
+- **A definition says which bodies it is for**, in its own block: `embodiments`, a list of body names beside `type` and `config`. Without it, it is for every body. Which bodies a definition is for is part of what it is, not of what is on: `activated` stays the list of what is turned on.
+- **One definition of a type is activated per body**, not per file: two of a type may both be activated when no body is in both their `embodiments`.
 - **The activation block names the starting body and holds each body's lists.** Today's form, one object, stays valid for a file with one body.
 - **The persona is two files**: the top-level `persona_file`, the character, shared by every body; and a `persona_file` in a body's definition, that body's part. A file with one body and one persona file runs as before.
 - **The agent switches through `self_setup`**: one more Command, `switch_embodiment(name)`, and the bodies listed in its section.
@@ -178,6 +181,40 @@ Here the laptop is activated at start, and the agent speaks with the defined `sp
 - **`capabilities` is one list for every body**: the definitions that are activated. With a body where one cannot run, it is suspended.
 - **The activation file** ([activation.md](activation.md), "Activation in a file of its own") holds the block in either form.
 
+### A definition for some bodies only
+
+```json
+"capabilities": {
+  "hearing": {
+    "type": "hearing",
+    "embodiments": [
+      "laptop"
+    ],
+    "config": { "…": "a recognizer on the computer" }
+  },
+  "robot_hearing": {
+    "type": "hearing",
+    "embodiments": [
+      "reachy"
+    ],
+    "config": { "…": "another recognizer, for the robot's microphone" }
+  }
+},
+"activated": {
+  "embodiment": "laptop",
+  "capabilities": [
+    "hearing",
+    "robot_hearing"
+  ]
+}
+```
+
+- **`embodiments` names the bodies the definition is for**, by their names in `embodiments`, each once. Left out, the definition is for every body, limited only by what it needs.
+- **With a body it is not for, an activated definition is suspended**: `is for laptop`. At the switch back it is resumed, like any suspended capability. Here the laptop hears with `hearing`, the robot with `robot_hearing`, and each is suspended while the other body is activated.
+- **Not activated, it is ready with its bodies and unavailable with the others**, with the same reason.
+- **It is built with the first of its bodies that is made ready**, never with another: the starting body when it is one of them, else the first of them prepared.
+- **It is the definition's, not the class's**: a class says what it needs (`needs`) and which body type it is written for (`embodiment`); a definition narrows that to some bodies of the file. Two definitions of one class may be for different bodies.
+
 ### Rules
 
 Each body is checked as the one body is today ([configuration.md](configuration.md), "Rules"). What changes:
@@ -191,9 +228,10 @@ Each body is checked as the one body is today ([configuration.md](configuration.
 | an activated capability of a body that its config cannot serve refuses the file, whichever body it is | It would fail at the moment the body is activated |
 | an activated definition can run with the starting body, or is suspended with it | The file still says what runs at start |
 | an activated definition can run with at least one defined body | Else it is on nowhere: a mistake |
-| at most one activated definition per type | Unchanged |
+| `embodiments` in a capability definition is a non-empty list of defined bodies, each once | It names the bodies the definition is for |
+| at most one activated definition of a type with each body: two of a type are refused when they can be on with the same body (one of them has no `embodiments`, or a body is in both) | One capability of a kind on the agent at a time; a voice per body is allowed |
 
-**Can run with a body** is the three rules of [device.md](device.md), "What is active", asked of that body: each slot it needs is filled, its class is written for that body's type or for none, and the body's own list does not activate a capability of its kind. They now give a state per body instead of refusing the file:
+**Can run with a body** is the three rules of [device.md](device.md), "What is active", asked of that body: each slot it needs is filled, its class is written for that body's type or for none, and the body's own list does not activate a capability of its kind; and a fourth: the body is one its definition is for. They now give a state per body instead of refusing the file:
 
 | With a body, an activated definition… | Is |
 |---|---|
@@ -201,6 +239,7 @@ Each body is checked as the one body is today ([configuration.md](configuration.
 | is of a kind the body's own list activates | suspended: `reachy's own speech is on` |
 | needs a slot the body does not fill | suspended: `needs a camera; nao has none activated` |
 | is written for another body type | suspended: `is for a reachy embodiment` |
+| is for other bodies (its `embodiments`) | suspended: `is for laptop` |
 
 - **With one body defined** a definition that cannot run with it refuses the file, as today.
 - **A definition that is not activated** is, per body, ready or unavailable, as today.
@@ -233,6 +272,7 @@ class WicaInteractionConfig:
     def embodiment(self, name: str | None = None) -> Embodiment: ...
 ```
 
+- **`CapabilityDefinition` gains `embodiments`**: the bodies it is for, as the file names them, or `None` for every body.
 - **`body`, `body_type`, `capabilities`, `ready`, `unavailable` and `set_aside` stay**, and are the starting body's. Code written for one body reads what it read.
 - **`embodiment(name)`** constructs that body through its class, with no I/O; without a name, the starting one.
 - **`config_report`** gains the bodies: each with its type, its devices, its state at start (`activated`, `defined`, `unavailable` and why), and each capability's state per body. `wica-interaction check` prints one block per body.
@@ -318,6 +358,7 @@ class Session:
         activated=True,
         pinned=None,
         body: str | None = None,
+        embodiments: Sequence[str] | None = None,
     ) -> bool: ...
 
     def prepare_embodiment(self, name: str) -> Outcome: ...
@@ -345,6 +386,7 @@ class EmbodimentSwitch:
 - **`enter(embodiment)` is unchanged**: it enters the starting body, which is activated. The session names it after `add_embodiment` when it was added first, else after its `display_name`.
 - **`add_embodiment(name, embodiment, persona="", capabilities=None)`** holds a body, defined, with its part of the persona. *capabilities* names, in its catalogue, its own that are on the first time it is activated: all of them when `None` (a body built in code), the file's `activated.embodiments` list for a body a file defines. A name already held is refused.
 - **`add(..., body=name)`** holds a capability as **that body's own**: it can be on the agent only while that body is activated. Without `body`, it belongs to no body, as today.
+- **`add(..., embodiments=names)`** holds a capability that belongs to no body and is **for those bodies only**, as a definition's `embodiments` makes it: with another body it is suspended, `is for laptop`. A capability built from a definition takes the definition's. `Held` gains `embodiments` (`None`: every body).
 - **`Held` gains `body` and `suspended`**: the body it belongs to (`None`: none), and the reason it is suspended (`None` when it is not). `activated` stays "on the agent": a suspended capability has `activated` false and a reason.
 - **A body's own capability is unavailable while its body is not the activated one**, with the reason: `reachy is not the activated body`. `Held.activated` is false for it; whether it comes on with its body is the session's own record, per body.
 - **`activate`** of a capability that cannot run with the activated body is refused with the reason it would be suspended for, and of another body's own with the reason above. Of a suspended one whose reason is gone (the body's own `speech` was turned off), it puts it on. Nothing comes on by itself outside a switch.
@@ -404,6 +446,7 @@ class EmbodimentSwitchPlan:
 - **What is suspended**, among the capabilities that belong to no body, with the reason the agent and the page read:
   - a capability whose slot the target does not fill: `needs a camera; reachy has none`;
   - a capability written for another body type: `is for a reachy embodiment`;
+  - a capability whose definition is for other bodies: `is for laptop`;
   - a capability of a kind one of the target's own holds, the body's own winning: `reachy's own speech is on`;
   - a capability that requires one that is deactivated or suspended: `needs robot_control`;
   - a capability that would be rebound and cannot change body: neither `rebind` nor a definition (`cannot change body: it has no rebind and no definition to build it from`).

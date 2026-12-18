@@ -197,7 +197,7 @@ The page provides a text-only `say` when no capability has a voice ([capability.
 
 ### With several bodies
 
-`Held` gains `body`, the body a capability belongs to (`None`: none), and `suspended`, why it is suspended (`None`: it is not). `add(..., body=name)` holds a body's own capability. `activate` refuses what cannot run with the activated body, with the reason, and puts a suspended capability back on once its reason is gone; `deactivate` of a suspended one makes it ready. The catalog of `self_setup` lists what is suspended, and the bodies ([embodiment-switch.md](embodiment-switch.md), "The session", "``self_setup``").
+`Held` gains `body`, the body a capability belongs to (`None`: none), and `suspended`, why it is suspended (`None`: it is not). `add(..., body=name)` holds a body's own capability, `add(..., embodiments=names)` one that is for those bodies only. `activate` refuses what cannot run with the activated body, with the reason, and puts a suspended capability back on once its reason is gone; `deactivate` of a suspended one makes it ready. The catalog of `self_setup` lists what is suspended, and the bodies ([embodiment-switch.md](embodiment-switch.md), "The session", "``self_setup``").
 
 ## The body's catalogue
 
