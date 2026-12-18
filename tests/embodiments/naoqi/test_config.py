@@ -50,7 +50,7 @@ def test_the_bridge_block_is_the_bridges_own_config_untouched() -> None:
             "cameras": {"top": {"enabled": True, "resolution": "vga"}},
         },
         "perception": {"people": {"enabled": True}},
-        "awareness": {"engagement_mode": "SemiEngaged"},
+        "state": {"awareness": {"engagement_mode": "SemiEngaged"}},
     }
     cfg = _parse(
         {
