@@ -11,7 +11,11 @@ import pytest
 from wica import Command, OutputStream
 
 from tests.agents.realtime.harness import Harness, run, settle, until
-from wica_interaction.agents.realtime.engine import BACKGROUND_MARKER, SessionError
+from wica_interaction.agents.realtime.engine import (
+    BACKGROUND_MARKER,
+    UNHEARD_NOTE,
+    SessionError,
+)
 from wica_interaction.agents.realtime.judge import InterruptQuestion
 from wica_interaction.speech_input import SPEECH_INPUT
 
@@ -104,6 +108,8 @@ def test_a_tool_call_runs_the_command_and_gets_exactly_one_output() -> None:
         assert h.server.outputs()[call] == "waved right"
         (execution,) = h.commands().values()
         assert execution.state == "complete" and execution.result == "waved right"
+        # The output holds the outcome: the World keeps no entry for a finished call.
+        assert h.in_world() == {}
         # The completion asks for a reply.
         await until(lambda: h.server.sent("response.create"))
         assert [c.name for c in h.ended] == ["_wave"]
@@ -117,6 +123,60 @@ def test_a_tool_call_runs_the_command_and_gets_exactly_one_output() -> None:
         try:
             await scenario(h)
         finally:
+            await h.close()
+
+    asyncio.run(main())
+
+
+def test_a_call_is_in_the_world_while_it_runs_and_retired_once_answered() -> None:
+    """A running call is an entry the model can cancel by id; each call, cancelled, failed or
+    complete, leaves the World once its output is sent, so finished calls do not pile up."""
+    release = asyncio.Event()
+
+    async def _hold() -> str:
+        """Hold until released."""
+        await release.wait()
+        return "released"
+
+    async def main() -> None:
+        h = Harness()
+        h.engine.register_command(Command(_hold))
+        h.engine.register_command(Command(_fall))
+        await h.start()
+        try:
+            h.server.start_response()
+            held = h.server.call("_hold", {})
+            cut = h.server.call("_hold", {})
+            fell = h.server.call("_fall", {})
+            h.server.finish_response()
+            await until(lambda: fell in h.server.outputs())
+            running = h.in_world()
+            assert sorted(e.state for e in running.values()) == ["running", "running"]
+            (first, second) = sorted(running, key=lambda k: int(k.rsplit("c", 1)[1]))
+            await until(
+                lambda: "Actions still running, by id:" in h.server.instructions
+            )
+            assert (
+                f"- {first.removeprefix('agent:command:')}: " in h.server.instructions
+            )
+
+            assert h.engine.cancel_command(second.removeprefix("agent:command:"))
+            await until(lambda: cut in h.server.outputs())
+            assert h.server.outputs()[cut] == "cancelled"
+            assert list(h.in_world()) == [first]
+
+            release.set()
+            await until(lambda: held in h.server.outputs())
+            assert h.server.outputs()[held] == "released"
+            assert h.in_world() == {}
+            await until(lambda: "Actions still running" not in h.server.instructions)
+            assert sorted(c.state for c in h.ended) == [
+                "cancelled",
+                "complete",
+                "failed",
+            ]
+        finally:
+            release.set()
             await h.close()
 
     asyncio.run(main())
@@ -212,8 +272,11 @@ def test_a_reply_goes_to_the_output_command_and_is_complete_when_the_call_return
         await until(lambda: h.voice.said == ["Hello there."])
         (say,) = h.says().values()
         assert say.state == "running" and say.args == {"text": "Hello there."}
+        assert list(h.in_world()) == list(h.says())  # in the World while it is said
         h.voice.release.set()
         await until(lambda: next(iter(h.says().values())).state == "complete")
+        # Said: the server holds it, and the World no longer does.
+        assert h.in_world() == {}
         assert [i.is_output for i in h.started] == [True]
         assert [(e.name, e.state, e.is_output) for e in h.ended] == [
             ("say", "complete", True)
@@ -243,6 +306,12 @@ def test_a_reply_the_voice_did_not_say_is_deleted_and_fails_with_why() -> None:
         assert say.state == "failed"
         assert say.error == "Not said: app 'follow-me' is playing and runs alone."
         assert [(e.name, e.state) for e in h.ended] == [("say", "failed")]
+        # In its place, the model is told why, and asked for no reply.
+        assert h.server.user_items() == [
+            f"{BACKGROUND_MARKER} {UNHEARD_NOTE}{say.error}"
+        ]
+        await settle()
+        assert h.server.sent("response.create") == []
 
     run(scenario)
 
@@ -259,6 +328,11 @@ def test_a_reply_refused_after_its_response_is_deleted_at_once() -> None:
         await until(lambda: h.server.sent("conversation.item.delete"))
         (say,) = h.says().values()
         assert say.state == "failed"
+        assert h.server.user_items() == [
+            f"{BACKGROUND_MARKER} {UNHEARD_NOTE}TTS error: the robot is unreachable"
+        ]
+        await settle()
+        assert h.server.sent("response.create") == []
 
     run(scenario)
 
@@ -283,6 +357,7 @@ def test_a_cut_reply_is_replaced_by_the_words_heard() -> None:
         assert h.server.assistant_items() == ["one two"]
         (say,) = h.says().values()
         assert say.state == "cancelled"
+        assert h.in_world() == {}
 
     run(scenario)
 

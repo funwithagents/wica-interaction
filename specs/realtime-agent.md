@@ -103,6 +103,7 @@ At most one response is active, and at most one request waits.
 - `register_command` before `start()`; the tool schemas come from each Command's tool. Once started, `register_command` and `unregister_command` raise `ValueError` ("Open questions").
 - A tool call becomes a task running the Command and a World entry `agent:command:c<n>` holding a `wica.CommandExecution`: `running`, then `complete`, `failed` or `cancelled`. The entry does not trigger: the agent reports the completion itself.
 - **Every call gets exactly one output**, at its terminal state: the result, `failed: <error>` or `cancelled`. An unknown name and unreadable arguments are failures of the call.
+- **The entry is unregistered once its output is sent.** The output puts the outcome in the server's history, as a WICA step's observation puts it in WICA's, and WICA's own agent unregisters a terminal entry once a step has observed it. So the World holds the calls still running and no others, and does not grow with every call over a long session. A cancelled call is unregistered the same way: its `cancelled` output is sent first.
 - After the output, a reply is requested when the Command has `triggers_on_completion`, through the gate.
 - **`cancel_command(call_id)`** is a built-in tool: it cancels what runs under that id, a Command's task or a reply being said. The model finds the id in the instructions.
 - **`stop_speaking()`** is the other: it cuts everything being said before the reply that carries the call. If the model calls it and says nothing in the same reply, one follow-up reply is requested, so the stop is acknowledged aloud.
@@ -124,7 +125,7 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 - It is listed with the running actions in the instructions, by id and with the start of its text.
 - `cancel_command` with its id cuts that reply and no other.
 - It gets no tool output and asks for no reply when it ends.
-- The four most recent finished ones stay in the World; older ones are unregistered.
+- **Its entry is unregistered once it ends**, whatever ended it. The server then holds the reply as said, or the correction of a reply cut or not said, so the entry has nothing left to tell, as a call's once its output is sent ("Commands"). The page learns of the end from `on_agent_command_ended`, not from the entry.
 
 ### The reply mode
 
@@ -159,7 +160,7 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 - **The text goes to the session's output Command**, the one `set_output_command` gave: each reply is one call, its text streamed as it arrives (an `OutputStream`, or the whole text for a Command that takes a `str`), as WICA's agent does for a `<say>` tag. The voice's cleaning of what reaches its engine is the voice's own ([embodiment.md](embodiment.md)).
 - **With no output Command at `start()`**, replies are written to the World and to the Events and nobody hears them: one line ("The reply mode").
 - **A reply has all been said when its call returns**: an output Command returns once it has spoken. No polling.
-- **A call that answers anything but `"OK"` was not heard.** Every voice answers `"OK"` once everything was spoken, and says why otherwise without raising: `"TTS error: …"`, or a body that refuses to speak while it plays something alone ([naoqi-embodiment.md](naoqi-embodiment.md), "Exclusive behaviors"). The reply is then deleted from the server's history, which held it as said, and its execution ends `failed` with that answer, so the model sees why its words were not heard. A call that raises is the same. An answer that is not a string (an outside output Command returning nothing) counts as said.
+- **A call that answers anything but `"OK"` was not heard.** Every voice answers `"OK"` once everything was spoken, and says why otherwise without raising: `"TTS error: …"`, or a body that refuses to speak while it plays something alone ([naoqi-embodiment.md](naoqi-embodiment.md), "Exclusive behaviors"). The reply is then deleted from the server's history, which held it as said, and its execution ends `failed` with that answer. In its place, a background event tells the model why its words were not heard: `Your last reply was not heard: <the answer>`, without the reply's text, which may still be arriving when the voice answers. It asks for no reply: a body that refused to speak would refuse that one too, so the model reads it at its next turn. A call that raises is the same. An answer that is not a string (an outside output Command returning nothing) counts as said.
 - **Cutting a reply cancels its call.** The output Command stops as it does for WICA's agent.
 - **What was heard is an estimate.** An output Command reports nothing of how far it got, so the agent counts the text as heard at a speaking rate (14 characters a second) from the call's start, after a fixed lead (0.3 s) for the first sound. The latency view's `EffectStart` cannot be used for this: it is a declaration read from traces afterwards, not a moment the agent can read while it runs. After a cut, the server's history is corrected: the reply is deleted and an assistant message holding the words counted as heard is added. A cut reply with nothing heard is deleted and nothing is added.
 
@@ -361,7 +362,7 @@ One plan, in this order:
 - a triggering entry becomes one event item and one request; a burst shares one; a lapsed reason sends none and reports a dropped trigger;
 - an entry of `person_entries` becomes a plain user message, alone in its item;
 - a tool call runs the Command, writes its execution and sends exactly one output, for a result, a failure, a cancel and an unknown name;
-- a reply's text reaches the output Command as it arrives and is written as a running execution, complete when the call returns; a cut cancels the call, deletes the reply and adds the words counted as heard; a call that answers other than `"OK"` deletes the reply and fails its execution with that answer;
+- a reply's text reaches the output Command as it arrives and is written as a running execution, complete when the call returns; a cut cancels the call, deletes the reply and adds the words counted as heard; a call that answers other than `"OK"` deletes the reply, fails its execution with that answer and tells the model why, asking for no reply;
 - a completed transcript is written to `speech_input`, out of the prompt, and asks for a reply;
 - with audio replies: audio is played by reply in real time, through a sink when the speaker has one and on its output device otherwise; a reply is complete when all of it was played; a cut drops the rest and truncates at the position heard; late audio of a cancelled response is not played; an output Command is refused;
 - the Reachy Mini's speaker device: its slot, its sink feeding the robot's playback, a file that activates it and one that does not;

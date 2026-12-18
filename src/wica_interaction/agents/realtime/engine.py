@@ -72,10 +72,11 @@ _logger = logging.getLogger(__name__)
 
 COMMAND_KEY_PREFIX = "agent:command:"
 BACKGROUND_MARKER = "[background event, not said by the person]"
+# What replaces a reply that was not said, before why.
+UNHEARD_NOTE = "Your last reply was not heard: "
 CANCEL_COMMAND = "cancel_command"
 STOP_SPEAKING = "stop_speaking"
 _SAY_TEXT_SHOWN = 80
-_KEPT_FINISHED_SAYS = 4
 _SPEECH_POLL_S = 0.1
 _RETRY_DELAY_S = 1.0
 
@@ -278,7 +279,7 @@ class RealtimeEngine:
         self._create_in_flight: _Request | None = None
         # Text replies the voice did not say, deleted from the server's history once their
         # response is done.
-        self._unheard: set[str] = set()
+        self._unheard: dict[str, str] = {}  # item id: why it was not heard
         self._overtaken: _Request | None = None
         self._pending: _Request | None = None
         self._retry_timer: asyncio.TimerHandle | None = None
@@ -302,7 +303,6 @@ class RealtimeEngine:
         self._silent_stops = 0
         self._interrupted: str | None = None
         self._says: dict[str, _Say] = {}
-        self._finished_says: list[str] = []
         self._speech_watch: asyncio.Task[None] | None = None
         self._cancelled_response: str | None = None
 
@@ -982,8 +982,7 @@ class RealtimeEngine:
         for item_id in [
             i for i in self._unheard if self._item_response.get(i) == response_id
         ]:
-            self._unheard.discard(item_id)
-            self._delete_item(item_id)
+            self._drop_unheard(item_id, self._unheard.pop(item_id))
         self._close_reaction(response_id, status, spoke, server_stages(response))
         self._pump()
 
@@ -1411,9 +1410,13 @@ class RealtimeEngine:
         )
         # Always answered, cancelled included: a call without an output stays "running".
         self._send_output(server_call_id, _outcome(execution))
+        # The output put the outcome in the server's history, so the entry has nothing left to
+        # tell: it is retired, as WICA's own agent retires one its step has observed
+        # (specs/realtime-agent.md, "Commands").
+        entry = self._world.get_entry(key)
+        self._world.unregister(key)
         self._refresh_instructions()
         if triggers_step:
-            entry = self._world.get_entry(key)
             self._request(
                 _Request(
                     unconditional=True,
@@ -1575,9 +1578,16 @@ class RealtimeEngine:
             self._end_say(item_id, "failed", None, str(error))
             response_id = self._item_response.get(item_id)
             if self._response_active and response_id == self._active_response_id:
-                self._unheard.add(item_id)
+                self._unheard[item_id] = str(error)
             else:
-                self._delete_item(item_id)
+                self._drop_unheard(item_id, str(error))
+
+    def _drop_unheard(self, item_id: str, why: str) -> None:
+        """Delete a reply that was not said, and tell the model why in its place: a background
+        event, asking for no reply, since a body that refused to speak would refuse that one
+        too (specs/realtime-agent.md, "Text replies")."""
+        self._delete_item(item_id)
+        self._send_user_item(f"{BACKGROUND_MARKER} {UNHEARD_NOTE}{why}")
 
     def _delete_item(self, item_id: str) -> None:
         self._send({"type": "conversation.item.delete", "item_id": item_id})
@@ -1616,9 +1626,9 @@ class RealtimeEngine:
                 triggers_step=False,
             )
         )
-        self._finished_says.append(say.key)
-        while len(self._finished_says) > _KEPT_FINISHED_SAYS:
-            self._world.unregister(self._finished_says.pop(0))
+        # The server holds the reply as said, or our correction once it was cut or not said: the
+        # entry is retired, as a call's is once answered (specs/realtime-agent.md, "Speaking").
+        self._world.unregister(say.key)
         self._refresh_instructions()
 
     async def _watch_audio(self) -> None:
