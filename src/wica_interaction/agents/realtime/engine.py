@@ -1411,9 +1411,13 @@ class RealtimeEngine:
         )
         # Always answered, cancelled included: a call without an output stays "running".
         self._send_output(server_call_id, _outcome(execution))
+        # The output put the outcome in the server's history, so the entry has nothing left to
+        # tell: it is retired, as WICA's own agent retires one its step has observed
+        # (specs/realtime-agent.md, "Commands").
+        entry = self._world.get_entry(key)
+        self._world.unregister(key)
         self._refresh_instructions()
         if triggers_step:
-            entry = self._world.get_entry(key)
             self._request(
                 _Request(
                     unconditional=True,

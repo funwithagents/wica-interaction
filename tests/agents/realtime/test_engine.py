@@ -102,8 +102,8 @@ def test_a_tool_call_runs_the_command_and_gets_exactly_one_output() -> None:
         h.server.finish_response()
         await until(lambda: call in h.server.outputs())
         assert h.server.outputs()[call] == "waved right"
-        (execution,) = h.commands().values()
-        assert execution.state == "complete" and execution.result == "waved right"
+        # The output holds the outcome: the World keeps no entry for a finished call.
+        assert h.commands() == {}
         # The completion asks for a reply.
         await until(lambda: h.server.sent("response.create"))
         assert [c.name for c in h.ended] == ["_wave"]
@@ -117,6 +117,60 @@ def test_a_tool_call_runs_the_command_and_gets_exactly_one_output() -> None:
         try:
             await scenario(h)
         finally:
+            await h.close()
+
+    asyncio.run(main())
+
+
+def test_a_call_is_in_the_world_while_it_runs_and_retired_once_answered() -> None:
+    """A running call is an entry the model can cancel by id; each call, cancelled, failed or
+    complete, leaves the World once its output is sent, so finished calls do not pile up."""
+    release = asyncio.Event()
+
+    async def _hold() -> str:
+        """Hold until released."""
+        await release.wait()
+        return "released"
+
+    async def main() -> None:
+        h = Harness()
+        h.engine.register_command(Command(_hold))
+        h.engine.register_command(Command(_fall))
+        await h.start()
+        try:
+            h.server.start_response()
+            held = h.server.call("_hold", {})
+            cut = h.server.call("_hold", {})
+            fell = h.server.call("_fall", {})
+            h.server.finish_response()
+            await until(lambda: fell in h.server.outputs())
+            running = h.commands()
+            assert sorted(e.state for e in running.values()) == ["running", "running"]
+            (first, second) = sorted(running, key=lambda k: int(k.rsplit("c", 1)[1]))
+            await until(
+                lambda: "Actions still running, by id:" in h.server.instructions
+            )
+            assert (
+                f"- {first.removeprefix('agent:command:')}: " in h.server.instructions
+            )
+
+            assert h.engine.cancel_command(second.removeprefix("agent:command:"))
+            await until(lambda: cut in h.server.outputs())
+            assert h.server.outputs()[cut] == "cancelled"
+            assert list(h.commands()) == [first]
+
+            release.set()
+            await until(lambda: held in h.server.outputs())
+            assert h.server.outputs()[held] == "released"
+            assert h.commands() == {}
+            await until(lambda: "Actions still running" not in h.server.instructions)
+            assert sorted(c.state for c in h.ended) == [
+                "cancelled",
+                "complete",
+                "failed",
+            ]
+        finally:
+            release.set()
             await h.close()
 
     asyncio.run(main())
