@@ -1,100 +1,129 @@
 # Agent instructions
 
-Start at [specs/_index.md](specs/_index.md) for an overview of the specs and their status before making design decisions or writing code — it lists each spec and whether it's still open ("Draft"/"Not started"), design-validated ("Stable"), or built ("Implemented"). For what's been (or is being) built, see [plans/_index.md](plans/_index.md), which lists each implementation plan and its status ("Todo"/"In progress"/"Done").
+Start at [specs/_index.md](specs/_index.md) before making design decisions or writing code: it lists each spec and its status. For the architecture, read [specs/_overview.md](specs/_overview.md). For what has been or is being built, see [plans/_index.md](plans/_index.md).
 
 ## Project map
 
-Where things live. This is a coarse, module-level map — for the full file inventory use `git ls-files`; for design detail follow the spec links.
+A coarse map: where things live and which spec governs them. The detail is in each module's docstring and in its spec; the full inventory is `git ls-files`.
 
 ### Top-level layout
 
 | Path | What's there |
 |---|---|
-| `README.md` | The landing page, kept short: what the app is, how it works in one diagram, the commands to try it, what to change in the config, a capability in a few lines, the links into `docs/`, its status. The detail lives in `docs/` |
-| `CONTRIBUTING.md` | How the project is run: one maintainer, no external pull requests for now, feedback through issues |
-| `docs/` | The consumer documentation, entered through [docs/index.md](docs/index.md) (by task): [getting-started.md](docs/getting-started.md); [architecture.md](docs/architecture.md), the four elements (agent, embodiment, device, capability), with one page each and a run from the config file to a reaction under `architecture/`; `reference/` — the config file ([configuration.md](docs/reference/configuration.md): every section, the templates, what a loader rejects), the install ([install.md](docs/reference/install.md): the extras, the platforms, the first-run downloads) and the agent's surface ([agent.md](docs/reference/agent.md): the World entries, the Commands, the persona sections, the transcript); `guides/` — one page per task (the realtime agent, hand signs, dictation, personas, latency, benchmarking, limits, troubleshooting, the library), with one page per body under `guides/embodiments/` and one per kind of element to write (a capability, an embodiment, an agent) under `guides/extending/` (the computer, the Reachy Mini, the Nao and the Pepper). One home per fact: a reference page owns it, every other page links there; the specs stay the normative design, and this file the operating manual ([specs/project.md](specs/project.md) "Repo shape"); `diagrams/` holds the pages' diagrams, each an HTML file rendered to a light and a dark PNG by `render.sh` |
-| `prompts/` | One persona per embodiment, `computer.md`, `reachy.md` and `naoqi.md`, selected by the config's `persona_file` ([specs/app.md](specs/app.md) "World, Commands, persona") |
-| `examples/configs/` | The config templates, copied and adapted by a user ([specs/configuration.md](specs/configuration.md)), listed with what each needs in its `README.md`: one per embodiment, `computer.json`, `reachy.json`, `naoqi.json`, and the realtime agent's, `computer-realtime.json`, `computer-realtime-openai.json`, `reachy-realtime.json`, `reachy-realtime-hosted.json`, `naoqi-realtime.json` ([specs/realtime-agent.md](specs/realtime-agent.md)). Their `persona_file` paths are relative to the folder (`../../prompts/…`) |
-| `examples/front_door/` | A capability and an embodiment of your own, runnable from the terminal with no device: `capability.py` (a state, an event, two Commands, instructions and a producer), `embodiment.py` (a body with a device of its own kind, the bell, bringing that capability over it), `main.py` (the session and the terminal), with the example's own `config.json` (the agent) and `persona.md`. The README and [docs/guides/extending/](docs/guides/extending/capability.md) quote them, each quote marked `<!-- from <file> -->`; `tests/examples/` runs it on a scripted agent and checks the quotes against the files |
-| `src/wica_interaction/` | The library itself, in five areas ([specs/project.md](specs/project.md), "Layout"): the core at the top level, one package per embodiment under `embodiments/`, one per capability under `capabilities/`, one per external agent under `agents/`, the reference app under `app/` (see below) |
-| `specs/` | Pre-implementation design docs, one per concept, each with a `**Status:**` — indexed by [specs/_index.md](specs/_index.md) |
-| `plans/` | Implementation plans turning settled specs into buildable steps — indexed by [plans/_index.md](plans/_index.md) |
-| `analysis/` | Working analyses — dated write-ups exploring a direction before any spec exists (e.g. benchmarking models); not specs, govern no code |
-| `tests/` | Fast, deterministic, no-network tests; mirrors the `src/wica_interaction/` module structure, embodiment subpackages included (`tests/embodiments/computer/`, `tests/embodiments/reachy/`, `tests/embodiments/naoqi/`); `test_project_map.py` keeps this map and the spec frontmatter honest, `test_docs.py` the documentation (links and anchors, the tables that mirror code — [specs/project.md](specs/project.md) "Documentation checks") |
-| `.github/workflows/` | The CI workflow: the static gate and the fast tier on every pull request and push to `main` ([specs/ci.md](specs/ci.md)) |
-| `.github/actions/` | The CI's own composite action: `apt-install`, the Linux system packages installed through a cache of their `.deb` files ([specs/ci.md](specs/ci.md), "System packages") |
-| `tests-e2e/` | Opt-in live tests that call real external services or load real models (not collected by default `pytest`): the end-to-end tier, every module real and only the devices replaced ([specs/e2e.md](specs/e2e.md)) |
+| `README.md`, `CONTRIBUTING.md` | The short landing page; how the project is run (one maintainer, feedback through issues) |
+| `docs/` | The consumer documentation, entered through [docs/index.md](docs/index.md): `getting-started.md`, `architecture.md` and `architecture/`, `reference/` (the config file, the install, the agent's surface), `guides/` (one page per task, one per body under `embodiments/`, one per kind of element to write under `extending/`), `diagrams/` (HTML rendered to a light and a dark PNG by `render.sh`). One home per fact: a reference page owns it, every other page links there ([specs/project.md](specs/project.md), "Repo shape") |
+| `prompts/` | One persona per embodiment (`computer.md`, `reachy.md`, `naoqi.md`), selected by the config's `persona_file` |
+| `examples/configs/` | The config templates a user copies, listed in its `README.md`; their `persona_file` paths are relative to the folder ([specs/configuration.md](specs/configuration.md)) |
+| `examples/front_door/` | A capability and an embodiment of your own, runnable with no device. The README and `docs/guides/extending/` quote its files (each quote marked `<!-- from <file> -->`); `tests/examples/` runs it and checks the quotes |
+| `src/wica_interaction/` | The library (below) |
+| `specs/` | Design docs, one per concept, each with a status |
+| `plans/` | Implementation plans, each with a status |
+| `analysis/` | Dated working analyses; not specs, they govern no code |
+| `tests/` | The fast tier: deterministic, no network, mirroring the package. `test_project_map.py` guards this map and the spec frontmatter, `test_docs.py` the documentation (links, anchors, the tables that mirror code), `test_layout.py` the import rules |
+| `tests-e2e/` | The opt-in live tier ([specs/e2e.md](specs/e2e.md)) |
+| `.github/` | The CI workflow and its `apt-install` composite action ([specs/ci.md](specs/ci.md)) |
 
 ### `src/wica_interaction/` modules
 
-<!-- One row per concept module. Keep this in sync with the code (a test enforces it). -->
+Five areas ([specs/project.md](specs/project.md), "Layout"): the core at the top level, one package per embodiment under `embodiments/`, one per capability under `capabilities/`, one per external agent under `agents/`, the reference app under `app/`. The core imports none of the others, and a body, a capability or an external agent imports only the core.
 
-The core is the top-level modules; a body is a package under `embodiments/`, a capability one under `capabilities/`, an external agent one under `agents/`, the Gradio app is `app/`. The core imports none of them, and a body, a capability or an external agent imports only the core (`tests/test_layout.py`).
+The Spec column names files under `specs/`, without `.md`.
+
+**Core**
 
 | Module | Role | Spec |
 |---|---|---|
-| [config.py](src/wica_interaction/config.py) | The one config file: its shape (`wica`, an external agent as one `{type, config}` definition under `agent` when WICA's own is not used, the body as one `{type, config}` definition under `embodiments`, the capabilities as definitions under `capabilities`, what is `activated`), the rules across them (`config_problems`), and `WicaInteractionConfig`, loaded like every config of the family (`from_dict`, `from_json`, `from_json_file`): each `type` finds its class in the registry, the body's `config` goes to that class's `parse`, each activated definition's to its own; a capability whose needed slot the body does not fill is refused, so is one written for another body type, and a definition of the type of a capability the body activates itself is set aside | [configuration.md](specs/configuration.md), [device.md](specs/device.md) |
-| [app/main.py](src/wica_interaction/app/main.py) | The `wica-interaction` entry point, one for every body: load the config, construct the body it describes through its class, `run_app` | [app.md](specs/app.md) |
-| [embodiment.py](src/wica_interaction/embodiment.py) | `Embodiment`, the body the lifecycle is written against: an ordinary class, usable as an empty body or subclassed. Its devices by slot (`add_device`, `remove_device`, `device`), `enter`/`exit` around the body's own `connect`/`disconnect`, the capabilities bound to it (`add_capability`, the call the body uses for its own and anyone for theirs; `capabilities()`, all it holds), `view()` (`EmbodimentView`: what the page shows of it), and `parse`/`from_config` for a body a config can define | [embodiment.md](specs/embodiment.md), [device.md](specs/device.md) |
-| [external_agent.py](src/wica_interaction/external_agent.py) | The session's agent when it is not WICA's own: `AgentSetup`, the calls the session makes on either agent (`Wica` satisfies it as it is), `ExternalAgent`, the base class a config's `agent` block names by type, found by entry point (group `wica_interaction.agents`), with what it needs of the body (`needs`) and the capability types it does the job of (`stands_for`), and `ExternalAgentContext`, what it is built from: the `Wica` with no agent of its own, the body, the loop | [external-agent.md](specs/external-agent.md) |
-| [speech_input.py](src/wica_interaction/speech_input.py) | What was heard, as one World entry: its key `speech_input`, its time-to-live and how the page labels it, shared by `hearing` and the realtime agent | [asr-bridge.md](specs/asr-bridge.md), [realtime-agent.md](specs/realtime-agent.md) |
-| [agents/realtime/agent.py](src/wica_interaction/agents/realtime/agent.py) | `RealtimeAgent`, the `realtime` external agent: its settings parsed, the devices it takes (the microphone; the speaker with audio replies), the `hearing` capability it brings (`speech_input`, out of the prompt), the setup calls, `start` (the connection, the voice or the player, the judge, the engine, the microphone) and `stop`, its `error()`, its `mic` mute switch for the page | [realtime-agent.md](specs/realtime-agent.md) |
-| [agents/realtime/config.py](src/wica_interaction/agents/realtime/config.py) | Its settings (`RealtimeSettings`): the server (a websocket URL with an optional token variable, or a hosted session), `reply_mode` (audio, text, or whichever the session allows), barge-in, `mute_while_speaking`, the interrupt judge, the person's own entries; `needs` and `stands_for` by reply mode | [realtime-agent.md](specs/realtime-agent.md) |
-| [agents/realtime/engine.py](src/wica_interaction/agents/realtime/engine.py) | The session logic, free of any device: the World rendered into instructions, event items and tools, what the person typed sent as their own words, the gate on replies, tool calls as Commands with the two built-in tools, each reply a running `say` said by the voice or the player, a cut and the history's correction, what the person said written to `speech_input` inside a perception span (from where the server placed the end of their speech), the interrupt judge, and WICA's agent Events and reaction and Command spans | [realtime-agent.md](specs/realtime-agent.md) |
-| [agents/realtime/connection.py](src/wica_interaction/agents/realtime/connection.py) | `Connection`, the seam to a server (JSON events both ways), and the websocket one | [realtime-agent.md](specs/realtime-agent.md) |
-| [agents/realtime/huggingface.py](src/wica_interaction/agents/realtime/huggingface.py) | What is Hugging Face's speech-to-speech server's own: the hosted session's allocation (the URL a secret, a refusal's status and code only), the refusal codes the gate waits or drops on, its own account of a spoken turn read from a finished response as stages (`server_stages`) | [realtime-agent.md](specs/realtime-agent.md) |
-| [agents/realtime/playback.py](src/wica_interaction/agents/realtime/playback.py) | What is being said and how much was heard: `ClockPlayer` and `SpeakerPlayer` (the server's audio on the body's speaker, through `play_stream`, with its clock), `ClockVoice` and `CommandVoice` (the reply's text handed to the session's output Command, complete when its call returns, the heard part a speaking-rate estimate) | [realtime-agent.md](specs/realtime-agent.md) |
-| [agents/realtime/judge.py](src/wica_interaction/agents/realtime/judge.py) | The interrupt judge: the question, STOP or CONTINUE, asked of a model WICA's providers build | [realtime-agent.md](specs/realtime-agent.md) |
-| [agents/realtime/audio.py](src/wica_interaction/agents/realtime/audio.py) | The microphone as the server wants it: the agent's own resampler (any rate and channel count to 16-bit mono at the session's rate), the mute switch, the microphone read, converted and sent, silent while muted or, with `mute_while_speaking`, while a reply is said, and its clock (`AudioClock`: a position in the audio sent back to when it was captured) | [realtime-agent.md](specs/realtime-agent.md) |
-| [agents/realtime/fake_server.py](src/wica_interaction/agents/realtime/fake_server.py) | A scripted realtime server with no model: the protocol behaviour the agent depends on, driven by hand or answering from a script (turns found by loudness, replies as text, a tone or a tool call); in-process for the fast tests, as a websocket server (`python -m …fake_server`) for the end-to-end tests and for trying the app | [realtime-agent.md](specs/realtime-agent.md) |
-| [capability.py](src/wica_interaction/capability.py) | The capability: `Capability`, the package of World entries (`InputEntry`), Commands, output, instructions, guards, effects and producer the agent needs for one thing — an ordinary class, used directly or subclassed by a capability with parts of its own, whose constructor builds them; one a config can define sets `type_name`, declares the slots it `needs`, and implements `parse` and `from_definition` (checked when the class is defined), taking its devices from the `BuildContext`; one written for a body type says so (`embodiment`, `written_for`), reads that body (`embodiment_of`) and may give it something before it connects (`before_enter`) | [capability.md](specs/capability.md), [device.md](specs/device.md) |
-| [device.py](src/wica_interaction/device.py) | Devices: the hardware a capability reads or drives. `Device` and its kinds (`MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`; a client subclasses `Device` for its own), and what a camera gives whoever reads it: `CameraFeed`, the latest-value frame slot, with `CameraSource` and `StreamFeed`, its adapter over a frame source | [device.md](specs/device.md), [gesture-input.md](specs/gesture-input.md) |
-| [voice.py](src/wica_interaction/voice.py) | What every voice shares: the `Voice` type of the `say` output Command, `speaking_prompt_section` ("How you speak"), and what reaches a TTS being sayable: `speakable`, which both voices hand their TTS — a `<say>` tag's body cleaned as it streams (ellipsis runs collapsed, markup, emoji and invisible characters dropped, whitespace collapsed), or `None` with nothing sayable left | [embodiment.md](specs/embodiment.md) |
-| [capabilities/hearing/asr_bridge.py](src/wica_interaction/capabilities/hearing/asr_bridge.py) | Speech-in: wraps the `ASREngine`, maps closed segments to `on_final_segment` (final only) + a live partial view, hosts the dictation Commands | [asr-bridge.md](specs/asr-bridge.md) |
-| [capabilities/hearing/mic.py](src/wica_interaction/capabilities/hearing/mic.py) | The mic the person can mute: `MutableMic`, the source the ASR engine reads, wrapping the source the body's microphone device gives and feeding silence of the same length while muted | [asr-bridge.md](specs/asr-bridge.md) |
-| [capabilities/hearing/capability.py](src/wica_interaction/capabilities/hearing/capability.py) | `HearingCapability`: built over a `MicrophoneDevice` (its source asked at the recognizer's own format, through the mutable mic), the engine and the `AsrBridge` its attributes; gives the agent `speech_input`, the dictation Commands and the "Dictation" section | [asr-bridge.md](specs/asr-bridge.md), [capability.md](specs/capability.md), [session.md](specs/session.md) |
-| [capabilities/hand_signs/gesture_input.py](src/wica_interaction/capabilities/hand_signs/gesture_input.py) | Vision-in: runs the embodiment's camera feed (a latest-value slot — the bridge's `camera` feed (`bridge.camera`), or a `StreamFeed` over a webcam `FrameSource`) through `vision-modules`' hand + gesture pipeline, reduces each hand to one sign of the app's vocabulary (`stop`, `like`, `ok`, counts …), delivers changes to the World's per-hand `hand_gesture_<n>` entries (triggering the agent whenever a sign is shown), each delivered sign inside a perception span from its first frame; owns the "Hand signs" persona section | [gesture-input.md](specs/gesture-input.md), [latency-view.md](specs/latency-view.md) |
-| [capabilities/hand_signs/capability.py](src/wica_interaction/capabilities/hand_signs/capability.py) | `HandSignsCapability`: its settings (`HandSignsConfig`), a `GestureInput` over the feed of a `CameraDevice` (its `gesture`), one `hand_gesture_<n>` entry per hand and the "Hand signs" section; `prepare` imports the hand models' libraries before a body is entered | [gesture-input.md](specs/gesture-input.md), [capability.md](specs/capability.md), [session.md](specs/session.md) |
-| [capabilities/page/capability.py](src/wica_interaction/capabilities/page/capability.py) | `PageCapability`, the page the app builds always: typed text as `typed_input` (`submit`), and the text-only `say` it provides when no other capability has a voice | [capability.md](specs/capability.md) |
-| [capabilities/speech/capability.py](src/wica_interaction/capabilities/speech/capability.py) | `SpeechCapability`, a voice a config defines: a `TTSEngine` playing through a `SpeakerDevice` (through its sink when it has one), its `say` as the output Command, the "How you speak" section saying where the voice comes out, the first sound as its effect | [device.md](specs/device.md), [capability.md](specs/capability.md) |
-| [registry.py](src/wica_interaction/registry.py) | The registry: what is installed, by name. `Registry.installed()` reads the entry points packages declare (the body types, the capability types, the external agent types) and turns a config's `type` into its class, loaded only when looked up; a name two packages declare is refused when used; `add_embodiment` and `add_capability` put a class in from code | [session.md](specs/session.md) |
-| [session.py](src/wica_interaction/session.py) | The library's assembly, Gradio-free: `Session`, a body, the capabilities added to it and a WICA agent on one owned loop — `enter`, `init_agent`, `add` (each capability's entries, Commands, guards, prompt section, output and effects wired at once, all undone when one is refused; its producer started when the session is), `start`, `close`, `find`; and `Session.from_config`, which builds what a config describes, a capability written for the body given it before it is entered and added to it; what any app builds on | [session.md](specs/session.md) |
-| [app/system.py](src/wica_interaction/app/system.py) | The app's lifecycle on a `Session`, embodiment-agnostic: `build_system` is `Session.from_config` plus the page's capability and the latency view's collection (the OpenTelemetry SDK installed, the collector); `_serve` starts and stops it; `run_app` | [app.md](specs/app.md), [session.md](specs/session.md), [latency-view.md](specs/latency-view.md) |
-| [app/ui.py](src/wica_interaction/app/ui.py) | The Gradio presentation layer: the `display_entry` hook, the page layout (`build_ui` — WICA's `wica.contrib.gradio` observability panels next to the app's own ASR + Vision panel and the Camera panel over the embodiment's `view()`, the latency view's glance line and timeline, and its debug row), the live views its timers poll | [app.md](specs/app.md), [latency-view.md](specs/latency-view.md) |
-| [latency.py](src/wica_interaction/latency.py) | The latency view's measure: the OpenTelemetry SDK installed once per process, a collector joining the spans of the agent and the libraries with WICA's records into one `ReactionRecord` per reaction (an origin, every step typed as work, configured wait or not measured, the effect start each Command's `EffectStart` declares), the app's own `perception` span for hand signs and the robot's people, the statistics per trigger kind | [latency-view.md](specs/latency-view.md) |
-| [app/latency_view.py](src/wica_interaction/app/latency_view.py) | What the page shows of the latency records: pure functions from a snapshot to the glance line, the live timeline, the summary, the table rows and the waterfall (work solid, a configured wait light, not measured hatched) | [latency-view.md](specs/latency-view.md) |
-| [embodiments/computer/config.py](src/wica_interaction/embodiments/computer/config.py) | The computer embodiment's config: its three devices, `microphone` (asr-engine's `audio_source` document), `speaker` and `camera`, each on by default and turned off with `enabled`, and `audio_processing`; the slots it fills | [computer-embodiment.md](specs/computer-embodiment.md) |
-| [embodiments/computer/embodiment.py](src/wica_interaction/embodiments/computer/embodiment.py) | `ComputerEmbodiment`, a body of devices only: `ComputerMicrophoneDevice` (the processed source, or a capture of the device), `ComputerSpeakerDevice` (the echo canceller's sink when it runs), `ComputerCameraDevice` (a paced `WebcamSource` behind a feed); `connect` builds the audio-processing coordinator | [computer-embodiment.md](specs/computer-embodiment.md) |
-| [embodiments/computer/audio_processing.py](src/wica_interaction/embodiments/computer/audio_processing.py) | The computer's mic processing: one WebRTC coordinator doing echo cancellation (TTS far-end reference) and noise suppression, bridging the TTS sink to the ASR source | [audio-processing.md](specs/audio-processing.md) |
-| [embodiments/reachy/config.py](src/wica_interaction/embodiments/reachy/config.py) | The Reachy Mini embodiment's config: a `reachy-mini-bridge` config, whole and untouched, the slots the robot fills (its microphone, camera and speaker), and the rules that refuse an activated capability it cannot serve (`speech` with no `tts`, `people` with no face detection running) | [reachy-embodiment.md](specs/reachy-embodiment.md) |
-| [embodiments/reachy/embodiment.py](src/wica_interaction/embodiments/reachy/embodiment.py) | `ReachyEmbodiment`: one `ReachyMiniBridge`, its public `bridge` (built on first read, readable before the body is entered), started in `connect`, behind its three devices (`RobotMicrophoneDevice` over the mic source, `RobotCameraDevice` over `RobotCameraFeed`, a no-op-lifecycle adapter over `bridge.camera`, `RobotSpeakerDevice` for audio already made, the realtime agent's replies) and its four capabilities, added with `add_capability` like anyone else's: `speech` (`RobotSpeechCapability`, a voice of its own over the bridge's `say`), `robot_control` (the emotions and motors), `people`, `tracking` | [reachy-embodiment.md](specs/reachy-embodiment.md) |
-| [embodiments/reachy/robot_control.py](src/wica_interaction/embodiments/reachy/robot_control.py) | The robot's action commands and the two capabilities over them, `RobotControlCapability` and `TrackingCapability`: non-raising WICA commands wrapping `reachy-mini-bridge` verbs — play an emotion (its description naming the names), get/set motor state, and, when the robot sees people, start/stop following a person with its head (presence, breathing, wobbling stay bridge-managed) | [reachy-embodiment.md](specs/reachy-embodiment.md) |
-| [embodiments/reachy/people.py](src/wica_interaction/embodiments/reachy/people.py) | The people in front of the robot, the `people` capability (`PeopleCapability`, holding its `PeopleInput`, the entries and producer): the bridge's people present and head tracking worded into one entry per concept — `person_event` (arrived, left: waking the agent), the standing `people_in_view`, `personal_space` (waking the agent when who is inside changes) and `tracked_person`; the persona's "The people around you" section | [reachy-embodiment.md](specs/reachy-embodiment.md) |
-| [embodiments/reachy/view.py](src/wica_interaction/embodiments/reachy/view.py) | What the page shows of the robot (its `view()`): the camera with each detected face boxed and labelled `#<id>` (the followed one thicker), mirrored like a selfie, and the head line and the people present as a Markdown table | [reachy-embodiment.md](specs/reachy-embodiment.md) |
-| [embodiments/naoqi/config.py](src/wica_interaction/embodiments/naoqi/config.py) | The NAOqi embodiment's config: a `naoqi-bridge` config, whole and untouched, under `bridge`, the body's own `voice` and `microphone` blocks next to it, the slots the robot fills (its microphone and its top camera), and the rules that refuse what is activated and the bridge's config does not run (the `microphone` with no audio stream, the `camera` with no top-camera stream, `people` with no people perception) | [naoqi-embodiment.md](specs/naoqi-embodiment.md) |
-| [embodiments/naoqi/embodiment.py](src/wica_interaction/embodiments/naoqi/embodiment.py) | `NaoqiEmbodiment` (a Nao or a Pepper, as the robot reports it): one `NaoqiBridge`, its public `bridge` (built on first read, readable before the body is entered), started in `connect`, behind its two devices (`RobotMicrophoneDevice` over `RobotMicSource`, silent while the robot speaks: the `SpeechGate`; `RobotCameraDevice` over `RobotCameraFeed`, the top camera) and its five capabilities, added with `add_capability` like anyone else's: `speech` (`RobotSpeechCapability`, the robot's own voice said sentence by sentence), `robot_control`, `people`, `tracking`, `touch` | [naoqi-embodiment.md](specs/naoqi-embodiment.md) |
-| [embodiments/naoqi/robot_control.py](src/wica_interaction/embodiments/naoqi/robot_control.py) | The robot's action commands and the two capabilities over them, `RobotControlCapability` and `TrackingCapability`: non-raising WICA commands wrapping `naoqi-bridge` verbs — wake up and rest, stand and (a Nao only) sit, the eyes' colour, what the robot's catalog holds (reactions, dances, arm, hand and head movements, each described by its names), and start/stop following a person with its head (NAOqi's basic awareness); the "Your body", "How you move" and "What you can play" sections | [naoqi-embodiment.md](specs/naoqi-embodiment.md) |
-| [embodiments/naoqi/people.py](src/wica_interaction/embodiments/naoqi/people.py) | The people NAOqi perceives, the `people` capability (`PeopleCapability`, holding its `PeopleInput`, the entries and producer): `person_event` (arrived, left: waking the agent on whom it attends to), the standing `people_in_view` and `tracked_person`; the "The people around you" section | [naoqi-embodiment.md](specs/naoqi-embodiment.md) |
-| [embodiments/naoqi/touch.py](src/wica_interaction/embodiments/naoqi/touch.py) | A touch on the robot's head, the `touch` capability (`TouchCapability`, holding its `TouchInput`): `touch_event`, a stroke over several sensors written as one touch; the "Touch" section | [naoqi-embodiment.md](specs/naoqi-embodiment.md) |
-| [embodiments/naoqi/view.py](src/wica_interaction/embodiments/naoqi/view.py) | What the page shows of the robot (its `view()`): the top camera mirrored, which robot it is, the posture, whom the head follows and the people present as a Markdown table | [naoqi-embodiment.md](specs/naoqi-embodiment.md) |
+| [config.py](src/wica_interaction/config.py) | The one config file: its shape, the rules across its sections, the loader (`WicaInteractionConfig`) | configuration, device |
+| [embodiment.py](src/wica_interaction/embodiment.py) | `Embodiment`, the body: devices by slot, `enter`/`exit`, the capabilities bound to it, its page `view()` | embodiment, device |
+| [capability.py](src/wica_interaction/capability.py) | `Capability`: the entries, Commands, output, instructions, guards, effects and producer for one thing | capability, device |
+| [device.py](src/wica_interaction/device.py) | `Device` and its kinds (microphone, camera, speaker); `CameraFeed` and `StreamFeed` | device, gesture-input |
+| [external_agent.py](src/wica_interaction/external_agent.py) | The session's agent when it is not WICA's own: `AgentSetup`, `ExternalAgent`, `ExternalAgentContext` | external-agent |
+| [registry.py](src/wica_interaction/registry.py) | What is installed, by name: a config's `type` to its class, from entry points | session |
+| [session.py](src/wica_interaction/session.py) | `Session`, the Gradio-free assembly: a body, its capabilities and a WICA agent on one loop; `Session.from_config` | session |
+| [speech_input.py](src/wica_interaction/speech_input.py) | The `speech_input` World entry, shared by `hearing` and the realtime agent | asr-bridge, realtime-agent |
+| [voice.py](src/wica_interaction/voice.py) | What every voice shares: the `say` Command's type, "How you speak", `speakable` text cleaning | embodiment |
+| [latency.py](src/wica_interaction/latency.py) | The latency measure: OpenTelemetry spans joined into one `ReactionRecord` per reaction | latency-view |
 
-**Keep this map current:** when you add, rename, or remove a `src/wica_interaction/` module or a root directory, update the map in the same change — same discipline as keeping spec/plan statuses honest (below). A test (`tests/test_project_map.py`) enforces that every `src/wica_interaction/*.py` module appears here and vice-versa — and that the spec frontmatter (see below) stays honest too.
+**`app/`**, the Gradio reference app
+
+| Module | Role | Spec |
+|---|---|---|
+| [main.py](src/wica_interaction/app/main.py) | The `wica-interaction` entry point: load the config, build the body, `run_app` | app |
+| [system.py](src/wica_interaction/app/system.py) | The app's lifecycle on a `Session`: `build_system`, start and stop, `run_app` | app, session, latency-view |
+| [ui.py](src/wica_interaction/app/ui.py) | The page: layout (`build_ui`), the `display_entry` hook, the live views | app, latency-view |
+| [latency_view.py](src/wica_interaction/app/latency_view.py) | Pure functions from latency records to what the page shows | latency-view |
+
+**`agents/realtime/`**, the `realtime` external agent (spec: realtime-agent)
+
+| Module | Role |
+|---|---|
+| [agent.py](src/wica_interaction/agents/realtime/agent.py) | `RealtimeAgent`: the devices it takes, the `hearing` it brings, `start`/`stop` |
+| [config.py](src/wica_interaction/agents/realtime/config.py) | `RealtimeSettings`; `needs` and `stands_for` by reply mode |
+| [engine.py](src/wica_interaction/agents/realtime/engine.py) | The session logic, free of any device: World to instructions and tools, replies, cuts, spans |
+| [connection.py](src/wica_interaction/agents/realtime/connection.py) | `Connection`, the seam to a server, and the websocket one |
+| [huggingface.py](src/wica_interaction/agents/realtime/huggingface.py) | What is specific to Hugging Face's speech-to-speech server |
+| [playback.py](src/wica_interaction/agents/realtime/playback.py) | What is being said and how much was heard: the players and the voices |
+| [judge.py](src/wica_interaction/agents/realtime/judge.py) | The interrupt judge (STOP or CONTINUE) |
+| [audio.py](src/wica_interaction/agents/realtime/audio.py) | The microphone as the server wants it: resampler, mute, `AudioClock` |
+| [fake_server.py](src/wica_interaction/agents/realtime/fake_server.py) | A scripted realtime server with no model, in-process or as a websocket server |
+
+**`capabilities/`**
+
+| Module | Role | Spec |
+|---|---|---|
+| [hearing/capability.py](src/wica_interaction/capabilities/hearing/capability.py) | `HearingCapability`: `speech_input` and the dictation Commands over a microphone | asr-bridge, capability, session |
+| [hearing/asr_bridge.py](src/wica_interaction/capabilities/hearing/asr_bridge.py) | `AsrBridge`: the `ASREngine`'s final segments and live partial view | asr-bridge |
+| [hearing/mic.py](src/wica_interaction/capabilities/hearing/mic.py) | `MutableMic`: silence while the person has muted the mic | asr-bridge |
+| [hand_signs/capability.py](src/wica_interaction/capabilities/hand_signs/capability.py) | `HandSignsCapability`: one `hand_gesture_<n>` entry per hand, over a camera | gesture-input, capability, session |
+| [hand_signs/gesture_input.py](src/wica_interaction/capabilities/hand_signs/gesture_input.py) | `GestureInput`: the camera feed through the hand and gesture pipeline to signs | gesture-input, latency-view |
+| [page/capability.py](src/wica_interaction/capabilities/page/capability.py) | `PageCapability`: `typed_input`, and a text-only `say` when nothing else has a voice | capability |
+| [speech/capability.py](src/wica_interaction/capabilities/speech/capability.py) | `SpeechCapability`: a `TTSEngine` through a speaker, as the `say` output Command | device, capability |
+
+**`embodiments/computer/`** (spec: computer-embodiment)
+
+| Module | Role |
+|---|---|
+| [config.py](src/wica_interaction/embodiments/computer/config.py) | Its config: `microphone`, `speaker`, `camera`, `audio_processing` |
+| [embodiment.py](src/wica_interaction/embodiments/computer/embodiment.py) | `ComputerEmbodiment`, a body of devices only |
+| [audio_processing.py](src/wica_interaction/embodiments/computer/audio_processing.py) | Echo cancellation and noise suppression on the mic (spec: audio-processing) |
+
+**`embodiments/reachy/`** (spec: reachy-embodiment)
+
+| Module | Role |
+|---|---|
+| [config.py](src/wica_interaction/embodiments/reachy/config.py) | Its config: a `reachy-mini-bridge` config, the slots it fills, what it refuses |
+| [embodiment.py](src/wica_interaction/embodiments/reachy/embodiment.py) | `ReachyEmbodiment`: one `ReachyMiniBridge` behind three devices and four capabilities |
+| [robot_control.py](src/wica_interaction/embodiments/reachy/robot_control.py) | `RobotControlCapability` and `TrackingCapability`: emotions, motors, head following |
+| [people.py](src/wica_interaction/embodiments/reachy/people.py) | `PeopleCapability`: who is in view, arrivals, personal space, the tracked person |
+| [view.py](src/wica_interaction/embodiments/reachy/view.py) | What the page shows of the robot |
+
+**`embodiments/naoqi/`**, a Nao or a Pepper (spec: naoqi-embodiment)
+
+| Module | Role |
+|---|---|
+| [config.py](src/wica_interaction/embodiments/naoqi/config.py) | Its config: a `naoqi-bridge` config, `voice`, `microphone`, the slots it fills, what it refuses |
+| [embodiment.py](src/wica_interaction/embodiments/naoqi/embodiment.py) | `NaoqiEmbodiment`: one `NaoqiBridge` behind two devices and five capabilities |
+| [robot_control.py](src/wica_interaction/embodiments/naoqi/robot_control.py) | `RobotControlCapability` and `TrackingCapability`: posture, eyes, the catalog, head following |
+| [people.py](src/wica_interaction/embodiments/naoqi/people.py) | `PeopleCapability`: who is in view, arrivals, the tracked person |
+| [touch.py](src/wica_interaction/embodiments/naoqi/touch.py) | `TouchCapability`: a touch on the robot's head |
+| [view.py](src/wica_interaction/embodiments/naoqi/view.py) | What the page shows of the robot |
+
+**Keep this map current, and keep it short.** When you add, rename or remove a module or a root directory, update the map in the same change; `tests/test_project_map.py` checks that every `src/wica_interaction/**/*.py` module (`__init__.py` aside) has a row and that no row is stale. A row is one line that says what the module is: what it does in detail belongs in its docstring and its spec, not here. This file is loaded into every agent session.
 
 ## Keeping statuses current
 
-Specs and plans both carry a status, and you are responsible for keeping it honest as work progresses — update it in the same change that does the work, not as an afterthought:
+Specs and plans carry a `**Status:**` line under their title and a Status column in their index ([specs/_index.md](specs/_index.md), which has the legend, and [plans/_index.md](plans/_index.md)). Change both in the same change that does the work, and add a row to the index for every new spec or plan.
 
-- **Spec status** (`**Status:**` line near the top of each spec, and the Status column in [specs/_index.md](specs/_index.md)) tracks *design maturity* and *whether the code reflects the spec*, as a lifecycle: `Not started` → `Draft` (open questions remain) → `Stable` (design settled, reviewed and validated — open questions are deferrals only — but **not necessarily implemented yet**) → `Implemented` (a `Done` plan has built it and the code matches the spec). Keep the `**Status:**` line and the index row in sync.
-  - **`Stable` is the design-review gate, not an implementation claim.** Promote `Draft` → `Stable` once the core design is settled and its remaining open questions are genuine deferrals (not load-bearing unknowns) — this is where the design is validated *before* code is written. No implementation is required to be `Stable`.
-  - **`Implemented` means code matches.** Promote `Stable` → `Implemented` only once a plan implementing it is `Done` (lint, type check, tests all pass — see Verification). This is the one transition that asserts design and code are in sync.
-  - **When you edit an `Implemented` spec in a way that requires new code, set its status to `Updated` in the same change.** `Updated` means the design is settled but the existing implementation now lags it — a stronger warning than `Stable`, because there is stale code to fix, not just code to write. Then write a new implementation plan for the gap (see below) and, once that plan is `Done`, flip the spec back to `Implemented`. This `Implemented → Updated → Implemented` loop keeps a spec's status an honest signal of whether the code actually matches it — never leave a re-designed spec sitting at `Implemented`.
-  - A purely editorial edit to a `Stable` or `Implemented` spec (typos, clarifications, reordering — nothing that changes what the code should do) keeps its status; it does **not** need `Updated`.
-- **Plan status** (`**Status:**` line near the top of each plan, and the Status column in [plans/_index.md](plans/_index.md)) tracks *implementation progress*: `Todo` → `In progress` → `Done`. Mark a plan `Done` only once it's implemented and verified (lint, type check, tests all pass — see Verification). Keep the `**Status:**` line and the index row in sync.
-- Whenever you add a spec or plan, add its row to the relevant `_index.md`; whenever you change a status, change it in both the file and the index.
+- **Spec:** `Not started` → `Draft` (open questions remain) → `Stable` → `Implemented`.
+  - `Stable` is the design-review gate: the design is settled and the remaining open questions are deferrals. It claims nothing about code.
+  - `Implemented` means the code matches: promote only once a plan implementing it is `Done`.
+  - Editing an `Implemented` spec in a way that needs new code sets it to `Updated` in the same change. Write a plan for the gap, and flip it back to `Implemented` when that plan is `Done`. Never leave a re-designed spec at `Implemented`.
+  - An editorial edit (typos, clarifications, reordering) keeps the status.
+- **Plan:** `Todo` → `In progress` → `Done`, the last only once implemented and verified (see Verification).
 
 ## Spec frontmatter
 
-Every spec opens with a YAML frontmatter block naming the code and tests it governs:
+Every spec opens with a YAML block naming the code and tests it governs, the scope the spec-drift checks diff against:
 
 ```
 ---
@@ -105,43 +134,37 @@ tests:
 ---
 ```
 
-This is the **spec → code/tests** mapping — the inverse of the module → spec column in the Project map above. Its job is to give the **spec-drift checks** an explicit, version-controlled scope: the exact files to diff a spec against, so a checker never has to guess which code implements a given spec. `code:` names the implementation the spec specifies; `tests:` names the tests that pin its behavior (may be empty/absent).
-
-The mapping is **many-to-many**: a file can be governed by several specs, so the same path legitimately appears in more than one spec's frontmatter.
-
-**Keep it current** (same discipline as statuses): when you move, rename, or delete a file a spec governs — or add a new `src/wica_interaction/` module — update the affected spec's `code:`/`tests:` in the same change. `tests/test_project_map.py` enforces three invariants: every listed path exists, every spec declares a non-empty `code:` list, and every concept module in `src/wica_interaction/` is named by at least one spec (`__init__.py` is exempt as package glue).
+The mapping is many-to-many. Update it in the same change when you move, rename, delete or add a file a spec governs. `tests/test_project_map.py` enforces that every spec has a non-empty `code:` list, that an `Implemented` spec names only paths that exist, and that every module (`__init__.py` aside) is named by at least one spec.
 
 ## Testing
 
-- Write functional tests: exercise what a feature/function actually does (inputs → outputs, state changes, side effects), not just that it runs or matches its signature.
-- Avoid trivial/tautological tests — e.g. asserting a constant, asserting an object is not `None`, asserting a mock was called. If a test would pass for a broken implementation, it's not worth writing.
+- Write functional tests: exercise what a feature actually does (inputs → outputs, state changes, side effects), not just that it runs or matches its signature.
+- Avoid trivial or tautological tests (asserting a constant, that an object is not `None`, that a mock was called). If a test would pass for a broken implementation, it is not worth writing.
 - Prefer driving the public API the way a real caller would over asserting on internals.
 
 ### Live/e2e tests
 
-Some tests call real external services over the network, or load real models. They live in `tests-e2e/`, a directory separate from `tests/`, so the default `uv run pytest` never runs them — no network access or credentials are needed for the normal dev loop. Run them explicitly (`uv run pytest tests-e2e -rs`, the `-rs` printing why each skipped test skipped), and only when you actually want to verify against a live service. Tests that lack their required credentials should **skip**, not fail, so the tier is safe to run with only the keys you happen to have: `tests-e2e/support.require_env(NAME)` skips when the variable is unset. Today the tier holds the end-to-end scenarios of the three embodiments ([specs/e2e.md](specs/e2e.md)): for the computer and the Reachy Mini, the real app with a virtual audio cable as its mic (`WICA_E2E_MIC_DEVICE`, BlackHole on macOS), needing `WICA_ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY`; the computer (`test_computer.py`) with an image file as its webcam, the robot (`test_reachy.py`) in the MuJoCo sim the bridge's harness spawns, hand photos as props of its scene (on macOS its camera needs the viewer: `REACHY_MINI_E2E_SIM_VIEWER=1`). The Nao (`test_naoqi.py`) runs on a naoqi-sim the bridge's harness starts in Docker (`NAOQI_E2E_SIM_VERSION`: `2.1` or `2.8` for a Nao, `2.5` for a Pepper), the person's voice played into the sim's fake microphone, with no cable; it needs the same two keys, the sim's images (`uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.5 2.8`) and Docker; the default `uv sync --dev` installs naoqi-sim next to the Reachy simulator. The front-door example's test (`test_front_door.py`) runs `examples/front_door/embodiment.py` with the tier's model and needs `WICA_ANTHROPIC_API_KEY` alone, with no device. The realtime agent's tests (`test_realtime.py`, and its own tests in `test_reachy.py` and `test_naoqi.py`) need no key: they start the fake realtime server the package ships, or, on the computer, use the server `WICA_E2E_REALTIME_URL` names. A missing key or device skips, and `WICA_E2E_FAIL_ON_MISSING=1` makes it fail instead (`NAOQI_E2E_TARGET=sim` for a sim that cannot start). The first run downloads the hand models and the phonon voice, a few hundred megabytes.
+Tests that call real services or load real models live in `tests-e2e/`, which the default `uv run pytest` never collects. Run them explicitly, and only to verify against the real thing: `uv run pytest tests-e2e -rs` (`-rs` prints why each skipped test skipped). A test that lacks a key or a device **skips**, through `tests-e2e/support.require_env(NAME)`; `WICA_E2E_FAIL_ON_MISSING=1` makes it fail instead.
+
+What each test needs (the keys `WICA_ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY`, a virtual audio cable as `WICA_E2E_MIC_DEVICE`, the Reachy sim, Docker and the naoqi-sim images for the Nao, nothing for the realtime agent's) is in [specs/e2e.md](specs/e2e.md). The first run downloads a few hundred megabytes of models.
 
 ## Developing against a sibling checkout
 
-The six first-party dependencies (`wica`, `asr-engine`, `tts-engine`, `reachy-mini-bridge`, `naoqi-bridge`, `vision-modules`) are git sources on their `main` branch, each pinned to an exact commit by `uv.lock` ([specs/project.md](specs/project.md) "Sibling sources"). To pick up a newer commit of one: `uv lock --upgrade-package <name>` (for instance `reachy-mini-bridge`), then `uv sync --dev`, and commit `uv.lock` with the change that needs it.
+The six first-party dependencies (`wica`, `asr-engine`, `tts-engine`, `reachy-mini-bridge`, `naoqi-bridge`, `vision-modules`) are git sources on their `main` branch, each pinned to a commit by `uv.lock` ([specs/project.md](specs/project.md), "Sibling sources"). To pick up a newer commit of one: `uv lock --upgrade-package <name>`, then `uv sync --dev`, and commit `uv.lock` with the change that needs it.
 
-To work on a sibling locally against this app, point its `[tool.uv.sources]` entry at the checkout for the duration — `<name> = { path = "../<repo>", editable = true }` — then `uv sync --dev`. `tts-engine` alone also needs `[tool.uv] override-dependencies = ["tts-engine"]`, because the bridge names it by a GitHub URL in its own metadata and uv refuses two different URLs for one package (the spec has the detail). Either edit is an **uncommitted convenience**: revert it before committing — the declared dependency is always the GitHub source.
+To work on a sibling locally, point its `[tool.uv.sources]` entry at the checkout, `<name> = { path = "../<repo>", editable = true }`, then `uv sync --dev`. `tts-engine` also needs `[tool.uv] override-dependencies = ["tts-engine"]` (the spec says why). Either edit is an **uncommitted convenience**: revert it before committing.
 
-## The two simulators
-
-The Reachy Mini simulator and naoqi-sim share one MuJoCo, 3.15 or later and below 4 ([specs/project.md](specs/project.md) "One MuJoCo for both simulators"), so the default `uv sync --dev` installs both into one environment. An environment made before that, with MuJoCo 3.3.x or 4.x, or a `.venv-naoqi-sim` left from the time each simulator had its own, is synced again or deleted.
+Both simulators share one MuJoCo (3.15 or later, below 4), so `uv sync --dev` installs them into one environment. Sync again, or delete, an environment made with another MuJoCo or a leftover `.venv-naoqi-sim`.
 
 ## Implementation plans
 
-- Write implementation plans as files in the [plans](plans/) folder.
-- Name each file `YYYYMMDDHHmm_plan-title.md`: a compact date-time prefix, then an underscore, then a kebab-case title (words separated by `-`).
-  - Example: `202607201830_world-registry-refactor.md`
-- Give each plan a `**Status:**` line just under its title (`Todo`/`In progress`/`Done`) and add a row for it to [plans/_index.md](plans/_index.md). Keep both current as work progresses (see "Keeping statuses current" above).
-- Start from [plans/_plan-template.md](plans/_plan-template.md).
+- Write plans as files in [plans/](plans/), starting from [plans/_plan-template.md](plans/_plan-template.md).
+- Name each `YYYYMMDDHHmm_plan-title.md`, for example `202607201830_world-registry-refactor.md`.
+- Give each a `**Status:**` line under its title and a row in [plans/_index.md](plans/_index.md).
 
 ## Verification
 
-After any code change, run linting, formatting, type checking, and tests (see Commands), and fix any failures before considering the work done. `ruff format .` rewrites files in place — its changes belong in the same change as the work.
+After any code change, run the lint, the formatter, the type check and the tests below, and fix any failure before considering the work done. `ruff format .` rewrites files in place: its changes belong in the same change as the work.
 
 ## Commands
 
