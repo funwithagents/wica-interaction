@@ -1,10 +1,10 @@
 # Embodiments
 
-An embodiment is the agent's body: the thing it lives in. A run has exactly one. It does three things:
+An embodiment is the agent's body: the thing it lives in. The agent has one at a time; a file may hold several, and the agent can be switched from one to another while it talks ([switching bodies](../guides/switching-bodies.md)). It does three things:
 
 - it **holds devices**: a microphone, a camera, a speaker, each in a named slot ([devices](devices.md));
 - it **brings its own capabilities**, the ones only this body can provide: a robot's moves, the people it sees ([capabilities](capabilities.md));
-- it **connects and disconnects** the hardware, once, around the run.
+- it **connects and disconnects** the hardware, and **starts and stops** running while it is the agent's body: a body made ready for a switch is connected, not started.
 
 [Back to the four elements](../architecture.md).
 

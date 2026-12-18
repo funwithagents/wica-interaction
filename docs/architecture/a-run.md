@@ -16,7 +16,7 @@ The **registry** turns each `type` into a class, from what the installed package
 ## Start-up, in order
 
 1. **The file is loaded and checked**: every type is found, every needed slot is filled, one capability per type.
-2. **The embodiment is entered**: it connects and opens its devices.
+2. **The embodiment is entered, then started**: it connects and opens its devices, then starts running (a robot's bridge, its streams and behaviours).
 3. **The agent is built** with the persona and an empty World.
 4. **Each capability is added**: the embodiment's own, then the file's, then the page. Its entries, Commands, prompt section and voice are wired at once.
 5. **The session starts**: the agent, then each capability's producer.
