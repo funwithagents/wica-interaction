@@ -148,7 +148,29 @@ The mapping is many-to-many. Update it in the same change when you move, rename,
 
 Tests that call real services or load real models live in `tests-e2e/`, which the default `uv run pytest` never collects. Run them explicitly, and only to verify against the real thing: `uv run pytest tests-e2e -rs` (`-rs` prints why each skipped test skipped). A test that lacks a key or a device **skips**, through `tests-e2e/support.require_env(NAME)`; `WICA_E2E_FAIL_ON_MISSING=1` makes it fail instead.
 
-What each test needs (the keys `WICA_ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY`, a virtual audio cable as `WICA_E2E_MIC_DEVICE`, the Reachy sim, Docker and the naoqi-sim images for the Nao, nothing for the realtime agent's) is in [specs/e2e.md](specs/e2e.md). The first run downloads a few hundred megabytes of models.
+What each file needs (the full account is [specs/e2e.md](specs/e2e.md)):
+
+| File | Keys | Devices and simulators |
+|---|---|---|
+| `test_computer.py` | `WICA_ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY` | the cable |
+| `test_reachy.py` | both, except its two realtime tests | the cable; the Reachy sim with a camera |
+| `test_naoqi.py` | both, except its realtime test | Docker and the naoqi-sim images; `NAOQI_E2E_SIM_VERSION` picks 2.1 (the default), 2.5 or 2.8, and the realtime test skips when it is set to anything but 2.8 |
+| `test_realtime.py` | none: the fake server, or the server at `WICA_E2E_REALTIME_URL` | the cable |
+| `test_front_door.py` | `WICA_ANTHROPIC_API_KEY` | none |
+
+On macOS:
+
+| Variable | Value | What it does |
+|---|---|---|
+| `WICA_E2E_MIC_DEVICE` | `BlackHole 2ch` | the cable: the app listens on it, the test plays the person's voice into it |
+| `REACHY_MINI_E2E_SIM_VIEWER` | `1` | gives the Reachy sim its camera, which it lacks headless; opens a MuJoCo window, so it needs an unlocked GUI session |
+| `WICA_E2E_SPEAKER_DEVICE` | optional, `BlackHole 16ch` | gives the computer's tests an echo; without it the app speaks on the default output |
+
+```
+WICA_E2E_MIC_DEVICE="BlackHole 2ch" REACHY_MINI_E2E_SIM_VIEWER=1 uv run pytest tests-e2e -rs
+```
+
+On Linux (null sinks, a headless sim rendered through EGL), see specs/e2e.md, "Platforms". The first run downloads a few hundred megabytes of models.
 
 ## Developing against a sibling checkout
 

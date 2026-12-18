@@ -25,6 +25,9 @@ dist/
 # Agent worktrees: whole checkouts of this repo, which `ruff` would walk
 .claude/worktrees/
 
+# The MuJoCo viewer's log, written where the live tier runs
+MUJOCO_LOG.TXT
+
 # OS cruft
 .DS_Store
 
