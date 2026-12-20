@@ -80,6 +80,9 @@ class ExternalAgent:
     since what an agent takes from the body may depend on them."""
 
     type_name: ClassVar[str] = ""
+    # The loggers this external agent type drives, its own package included: their records are the
+    # component's when no step names one (specs/logging.md, "The component of a line").
+    loggers: ClassVar[tuple[str, ...]] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)

@@ -16,7 +16,7 @@ tests:
 
 # Component logs
 
-**Status:** Stable
+**Status:** Implemented
 
 ## Purpose
 
@@ -26,7 +26,7 @@ This spec gives each log line the **component** it belongs to (a body, a capabil
 
 ## Decided
 
-- **A component is a definition**: a body under its name, a capability definition under its name, `agent` for the agent (WICA's own or the external one), `app` for what belongs to none. A body's own capabilities (`reachy.speech`) are the body's: they share its bridge.
+- **A component is a definition**: a body under its name, a capability definition under its name (a capability added from code too, under its name: the app's `page`), `agent` for the agent (WICA's own or the external one), `app` for what belongs to none. A body's own capabilities (`reachy.speech`) are the body's: they share its bridge.
 - **The component is found in three ways, in order**: what the session is doing when the line is written; else the logger the line comes from, as the component's type declares it; else `app`.
 - **Configured per definition**, with a `logs` key next to `type` and `config`, and defaults in a top-level `logging` block.
 - **Files go in one folder per run**, the last runs kept.
@@ -38,9 +38,13 @@ This spec gives each log line the **component** it belongs to (a body, a capabil
 # src/wica_interaction/log_context.py
 def current_component() -> str | None: ...
 
+
 @contextmanager
-def in_component(name: str) -> Iterator[None]: ...  # sync code, and the tasks it creates
+def in_component(
+    name: str,
+) -> Iterator[None]: ...  # sync code, and the tasks it creates
 async def as_component(name: str, awaitable: Awaitable[T]) -> T: ...  # one coroutine
+
 
 def claim(component: str, loggers: Iterable[str], *, kind: str) -> None: ...
 def component_of(record: logging.LogRecord) -> str: ...
@@ -87,7 +91,7 @@ A logger two held components claim (two `hearing` definitions both drive `asr_en
 
 **3. Otherwise `app`**: the app's own lines (`wica_interaction.app`, the session's between steps), and any library nobody claimed (`httpx`, `gradio`).
 
-**The prefix** shows it, padded, after the level:
+**The prefix** shows it after the level, padded to the longest component name the file defines:
 
 ```
 13:15:02.512 INFO    [naoqi]      naoqi_sim.sim: NAOqi 2.1 (sim): starting the containers

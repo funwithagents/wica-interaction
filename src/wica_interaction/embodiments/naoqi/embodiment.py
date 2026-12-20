@@ -381,6 +381,12 @@ class NaoqiEmbodiment(Embodiment):
     """
 
     type_name = "naoqi"
+    loggers = (
+        "wica_interaction.embodiments.naoqi",
+        "naoqi_bridge",
+        "naoqi_sim",
+        "naoqi_viewer",
+    )
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
     description: ClassVar[str] = "A humanoid robot, a Nao or a Pepper"
     catalogue: ClassVar[Mapping[str, type[Capability]]] = {

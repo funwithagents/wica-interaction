@@ -53,6 +53,10 @@ class SpeechCapability(Capability):
     ``engine`` is the ``TTSEngine`` and ``voice`` its ``say``, the output Command."""
 
     type_name = "speech"
+    loggers = (
+        "wica_interaction.capabilities.speech",
+        "tts_engine",
+    )
     description = "Speak aloud"
     needs: ClassVar[Mapping[str, type[Device]]] = {"speaker": SpeakerDevice}
 

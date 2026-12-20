@@ -1,0 +1,212 @@
+"""Which component a log line belongs to (specs/logging.md, "The component of a line"): the step
+the session is working for, else the loggers a held component's type claims, else `app`."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+from typing import Any
+
+import pytest
+
+from tests.fakes import FakeEmbodiment, app_config, scripted_wica_config
+from wica_interaction.capability import BuildContext, Capability, ParseContext
+from wica_interaction.log_context import (
+    claim,
+    component_of,
+    current_component,
+    in_component,
+    reset,
+)
+from wica_interaction.session import Session
+
+
+def _record(name: str) -> logging.LogRecord:
+    return logging.LogRecord(name, logging.INFO, __file__, 1, "a line", (), None)
+
+
+# --- The context ----------------------------------------------------------------------------------
+
+
+def test_a_task_created_under_a_component_keeps_it_and_a_thread_does_not() -> None:
+    seen: dict[str, str | None] = {}
+
+    async def main() -> None:
+        async def later() -> None:
+            await asyncio.sleep(0)
+            seen["task"] = current_component()
+
+        with in_component("hearing"):
+            task = asyncio.create_task(later())
+        seen["after"] = current_component()
+        await task
+
+    asyncio.run(main())
+    with in_component("hearing"):
+        thread = threading.Thread(
+            target=lambda: seen.__setitem__("thread", current_component())
+        )
+        thread.start()
+        thread.join()
+
+    assert seen == {"task": "hearing", "after": None, "thread": None}
+
+
+# --- Claims ---------------------------------------------------------------------------------------
+
+
+def test_the_longest_claimed_prefix_wins_and_nothing_claimed_is_the_app() -> None:
+    claim("naoqi", ["naoqi_sim", "naoqi_bridge"], kind="naoqi")
+    claim("recorder", ["naoqi_sim.audio_output"], kind="recorder")
+
+    assert component_of(_record("naoqi_sim.sim")) == "naoqi"
+    assert component_of(_record("naoqi_sim")) == "naoqi"
+    assert component_of(_record("naoqi_sim.audio_output.player")) == "recorder"
+    # A prefix matches whole names only.
+    assert component_of(_record("naoqi_simulator")) == "app"
+    assert component_of(_record("httpx")) == "app"
+
+
+def test_a_logger_two_components_claim_gives_their_type() -> None:
+    claim("hearing_cloud", ["asr_engine"], kind="hearing")
+    claim("hearing_local", ["asr_engine"], kind="hearing")
+    assert component_of(_record("asr_engine.modules.batch")) == "hearing"
+
+    claim("other", ["asr_engine"], kind="something_else")
+    assert component_of(_record("asr_engine")) == "app"
+
+
+def test_the_step_being_worked_for_wins_over_a_claim_and_reset_forgets() -> None:
+    claim("naoqi", ["naoqi_sim"], kind="naoqi")
+    with in_component("hand_signs"):
+        assert component_of(_record("naoqi_sim.sim")) == "hand_signs"
+    reset()
+    assert component_of(_record("naoqi_sim.sim")) == "app"
+
+
+# --- The session sets it ----------------------------------------------------------------------------
+
+
+class _Body(FakeEmbodiment):
+    """A body whose entry logs, then logs again from a task it leaves running."""
+
+    loggers = ("acme_body",)
+
+    async def enter(self) -> None:
+        await super().enter()
+        logging.getLogger("tests.body").info("connecting")
+
+        async def pump() -> None:
+            await asyncio.sleep(0)
+            logging.getLogger("tests.body").info("pumping")
+
+        self.pump = asyncio.create_task(pump())
+
+
+class _Producer:
+    """A producer that logs when started, then from a task it starts."""
+
+    entries: tuple[Any, ...] = ()
+
+    async def start(self, deliver: Any) -> None:
+        logging.getLogger("tests.producer").info("started")
+
+        async def run() -> None:
+            await asyncio.sleep(0)
+            logging.getLogger("tests.producer").info("running")
+
+        self.task = asyncio.create_task(run())
+
+    async def stop(self) -> None:
+        self.task.cancel()
+
+
+def _probe_type() -> type[Capability]:
+    class _Probe(Capability):
+        type_name = "probe"
+        description = "A probe"
+        loggers = ("acme_probe",)
+
+        @classmethod
+        def parse(cls, settings: Any, context: ParseContext) -> Any:
+            return settings
+
+        @classmethod
+        def from_definition(
+            cls, name: str, settings: Any, context: BuildContext
+        ) -> Capability:
+            logging.getLogger("tests.probe").info("building")
+            return cls(name, producer=_Producer())
+
+    return _Probe
+
+
+def test_the_session_names_each_step_and_its_tasks_by_component(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+
+    def _tag(record: logging.LogRecord) -> bool:
+        # As the app's handlers do: the component found when the line is written.
+        record.component = component_of(record)
+        return True
+
+    caplog.handler.addFilter(_tag)
+    body = _Body()
+    config = app_config(
+        scripted_wica_config([]), body=body, extra=(("probe", _probe_type(), {}),)
+    )
+    session = Session.from_config(config, embodiment=body)
+    try:
+        session.start()
+        asyncio.run_coroutine_threadsafe(asyncio.sleep(0.05), session.loop).result(2)
+        name = session.embodiment_name
+        by_message = {
+            r.getMessage(): r.component  # type: ignore[attr-defined]
+            for r in caplog.records
+            if r.name.startswith("tests.") or r.name == "acme_probe"
+        }
+        # Lines written under the context keep it, tasks included.
+        assert by_message["connecting"] == name
+        assert by_message["pumping"] == name
+        assert by_message["building"] == "probe"
+        assert by_message["started"] == "probe"
+        assert by_message["running"] == "probe"
+        # Outside any step, the claimed loggers name their component.
+        assert component_of(_record("acme_probe.worker")) == "probe"
+        assert component_of(_record("acme_body.thread")) == name
+        assert component_of(_record("wica.agent")) == "agent"
+    finally:
+        session.close()
+
+
+def test_a_bodys_own_capability_logs_as_the_body(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+
+    def _tag(record: logging.LogRecord) -> bool:
+        record.component = component_of(record)
+        return True
+
+    caplog.handler.addFilter(_tag)
+    session = Session()
+    try:
+        assert session.enter(FakeEmbodiment())
+        assert session.init_agent(scripted_wica_config([]))
+        body = session.embodiment_name
+        assert body is not None
+        own = Capability("watch", "The body's own", producer=_Producer())
+        assert session.add(own, section=f"{body}.watch", body=body)
+        session.start()
+        asyncio.run_coroutine_threadsafe(asyncio.sleep(0.05), session.loop).result(2)
+    finally:
+        session.close()
+
+    components = {
+        r.getMessage(): r.component  # type: ignore[attr-defined]
+        for r in caplog.records
+        if r.name == "tests.producer"
+    }
+    assert components == {"started": body, "running": body}

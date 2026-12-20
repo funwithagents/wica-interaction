@@ -115,7 +115,8 @@ def test_a_line_carries_the_time_the_level_and_the_part_it_comes_from() -> None:
     line = handler.format(record)
 
     assert re.fullmatch(
-        r"\d\d:\d\d:\d\d\.\d{3} INFO    wica_interaction\.session: Entering naoqi", line
+        r"\d\d:\d\d:\d\d\.\d{3} INFO    \[app\]   wica_interaction\.session: Entering naoqi",
+        line,
     ), line
 
 
@@ -153,7 +154,12 @@ def _run(
     """`run_app` with *argv*, its logging setup recorded instead of applied (so `caplog` keeps its
     handler), the build and the page stubbed. Returns the values logging was configured with."""
     configured: list[str | None] = []
-    monkeypatch.setattr(system_module, "configure_logging", configured.append)
+
+    def _configure(value: str | None, settings: Any = None, **_: Any) -> None:
+        if settings is None:  # the first call, before the file is read
+            configured.append(value)
+
+    monkeypatch.setattr(system_module, "configure_logging", _configure)
     monkeypatch.setattr(
         system_module, "build_system", lambda *_: system_module._degraded_system("x")
     )
@@ -270,3 +276,131 @@ def test_run_app_says_what_each_block_extends(
 
     lines = [r.getMessage() for r in caplog.records if r.name == "wica_interaction.app"]
     assert "embodiments.laptop extends computer:laptop" in lines
+
+
+# --- Where each component's lines go (specs/logging.md, "Where lines go") --------------------------
+
+
+def _settings(tmp_path: Any, **components: Any) -> Any:
+    from wica_interaction.config import ComponentLogs, LoggingSettings
+
+    return LoggingSettings(
+        directory=str(tmp_path / "logs"),
+        components={
+            name: ComponentLogs(**fields) for name, fields in components.items()
+        },
+    )
+
+
+def _say(component: str, logger: str, message: str, level: int = logging.INFO) -> None:
+    from wica_interaction.log_context import in_component
+
+    with in_component(component):
+        logging.getLogger(logger).log(level, message)
+
+
+def test_each_component_goes_to_the_main_log_its_file_or_both(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = _settings(
+        tmp_path,
+        naoqi={"to": ("file",)},
+        hearing={"to": ("main", "file")},
+    )
+    folder = configure_logging(None, settings)
+    assert folder is not None
+
+    _say("naoqi", "naoqi_sim.sim", "starting the containers")
+    _say("hearing", "asr_engine", "model loaded")
+    _say("agent", "wica.agent", "agent starting")
+
+    terminal = capsys.readouterr().err
+    assert "starting the containers" not in terminal
+    assert re.search(r"\[hearing\] +asr_engine: model loaded", terminal)
+    assert re.search(r"\[agent\] +wica\.agent: agent starting", terminal)
+    assert "starting the containers" in (folder / "naoqi.log").read_text()
+    assert "model loaded" in (folder / "hearing.log").read_text()
+    # main.log holds what the terminal held, and only that.
+    main = (folder / "main.log").read_text()
+    assert "model loaded" in main and "agent starting" in main
+    assert "starting the containers" not in main
+    # A component that goes nowhere near a file has none.
+    assert not (folder / "agent.log").exists()
+
+
+def test_a_component_at_debug_in_its_file_leaves_the_terminal_at_info(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = _settings(
+        tmp_path,
+        naoqi={"to": ("file",), "level": logging.DEBUG, "loggers": ("naoqi_sim",)},
+    )
+    folder = configure_logging(None, settings)
+    assert folder is not None
+
+    # Its loggers are lowered, so its debug lines are made at all.
+    assert logging.getLogger("naoqi_sim").level == logging.DEBUG
+    _say("naoqi", "naoqi_sim.sim", "a detail", logging.DEBUG)
+    _say("app", "wica_interaction.app", "an app detail", logging.DEBUG)
+
+    assert "a detail" in (folder / "naoqi.log").read_text()
+    assert "detail" not in capsys.readouterr().err
+
+
+def test_the_run_folder_is_named_by_the_start_and_old_runs_are_pruned(
+    tmp_path: Any,
+) -> None:
+    from datetime import UTC, datetime
+
+    from wica_interaction.config import ComponentLogs, LoggingSettings
+
+    logs = tmp_path / "logs"
+    for name in ("2026-12-01_10-00-00", "2026-12-02_10-00-00", "2026-12-03_10-00-00"):
+        (logs / name).mkdir(parents=True)
+    (logs / "keep-me").mkdir()
+    settings = LoggingSettings(
+        directory=str(logs),
+        keep_runs=2,
+        components={"naoqi": ComponentLogs(to=("file",))},
+    )
+
+    folder = configure_logging(
+        None, settings, started=datetime(2026, 12, 20, 13, 14, 17, tzinfo=UTC)
+    )
+
+    assert folder == logs / "2026-12-20_13-14-17"
+    assert sorted(p.name for p in logs.iterdir()) == [
+        "2026-12-03_10-00-00",
+        "2026-12-20_13-14-17",
+        "keep-me",
+    ]
+
+
+def test_nothing_is_written_when_nothing_goes_to_a_file(tmp_path: Any) -> None:
+    settings = _settings(tmp_path, naoqi={"level": logging.DEBUG})
+    assert configure_logging(None, settings) is None
+    assert not (tmp_path / "logs").exists()
+
+
+def test_native_stderr_comes_back_as_lines_of_its_own_component(tmp_path: Any) -> None:
+    import os
+    import time
+
+    from wica_interaction.config import LoggingSettings
+
+    settings = LoggingSettings(
+        directory=str(tmp_path / "logs"), to=("file",), native=True
+    )
+    folder = configure_logging(None, settings)
+    assert folder is not None
+
+    os.write(2, b"I0000 gl_context.cc:407] GL version: 2.1\n")
+
+    native = folder / "native.log"
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and not (
+        native.exists() and "GL version" in native.read_text()
+    ):
+        time.sleep(0.02)
+    assert "[native]" in native.read_text()
+    assert "GL version: 2.1" in native.read_text()

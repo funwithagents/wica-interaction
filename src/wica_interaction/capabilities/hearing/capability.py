@@ -114,6 +114,10 @@ class HearingCapability(Capability):
     ``mic`` the mic the engine reads, the person's mute."""
 
     type_name = "hearing"
+    loggers = (
+        "wica_interaction.capabilities.hearing",
+        "asr_engine",
+    )
     needs: ClassVar[Mapping[str, type[Device]]] = {"microphone": MicrophoneDevice}
     description = "Hear what people say, and take a longer dictated passage on request"
 

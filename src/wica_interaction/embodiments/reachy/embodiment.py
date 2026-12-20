@@ -313,6 +313,11 @@ class ReachyEmbodiment(Embodiment):
     """
 
     type_name = "reachy"
+    loggers = (
+        "wica_interaction.embodiments.reachy",
+        "reachy_mini_bridge",
+        "reachy_mini",
+    )
     description: ClassVar[str] = "A Reachy Mini, a small desktop robot"
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
     catalogue: ClassVar[Mapping[str, type[Capability]]] = {

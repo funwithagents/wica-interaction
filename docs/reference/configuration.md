@@ -666,6 +666,41 @@ A preset makes no choice for your app: no voice, no persona, no motion, nothing 
 
 A problem in a block that extends names the chain it was resolved from: `… (the config extends presets/my-mac.json, which extends naoqi:sim-desktop)`. `wica-interaction check --resolved` prints the file as the app reads it, every `extends` merged.
 
+## `logs` and `logging`: where the lines go
+
+Each log line names the body, capability or agent it belongs to, in brackets, and each definition can say where its lines go:
+
+```json
+"naoqi": {
+  "type": "naoqi",
+  "logs": {
+    "to": [
+      "file"
+    ],
+    "level": "DEBUG"
+  },
+  "config": {
+    "extends": "naoqi:sim-desktop"
+  }
+}
+```
+
+| `logs` key | Values | What it does |
+|---|---|---|
+| `to` | `["main"]`, `["file"]`, `["main", "file"]` | the terminal, a file of its own, or both; left out, what `logging.to` says |
+| `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | the level of its lines, wherever they go; left out, the terminal's level for each logger |
+
+A `logs` key goes next to `type` and `config` in a body, a capability or the `agent`. The top-level `logging` block holds the rest, every key optional:
+
+| `logging` key | Default | What it does |
+|---|---|---|
+| `directory` | `"logs"` | where the run folders go, relative to the config file |
+| `to` | `["main"]` | where a component without a `to` of its own goes, the app's own lines included |
+| `keep_runs` | `10` | how many run folders are kept; older ones are deleted at start |
+| `native` | `false` | brings in what native libraries write straight to stderr, as the component `native` |
+
+With any component going to `file`, each run has a folder, `logs/2026-12-20_13-14-17/`, holding `main.log` (what the terminal showed) and `<component>.log` for each component that goes to a file. Which component a line belongs to, and how far that reaches, is in [specs/logging.md](../../specs/logging.md).
+
 ## Checking a file
 
 ```
@@ -702,7 +737,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the six (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
 - a definition whose `config` is wrong, whether it is activated or not: every definition is checked;
 - an activated definition whose type requires a capability that is not activated, the message naming it;
-- a shape that does not hold: no body under `embodiments`, a definition without a `type` or with a key beside `type` and `config` (and, for a body, `persona_file` and `keep_ready`, true or false; for a capability, `embodiments`, a non-empty list of defined bodies), an `activated` missing or naming a body that is not defined, a body given in both `activated.embodiment` and `activated.embodiments`, a definition activated that can run with no defined body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated that can be on with the same body, `page` defined (the app builds it);
+- a shape that does not hold: no body under `embodiments`, a definition without a `type` or with a key beside `type`, `config` and `logs` (and, for a body, `persona_file` and `keep_ready`, true or false; for a capability, `embodiments`, a non-empty list of defined bodies), a `logs` or a `logging` holding another key or a value of another shape, an `activated` missing or naming a body that is not defined, a body given in both `activated.embodiment` and `activated.embodiments`, a definition activated that can run with no defined body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated that can be on with the same body, `page` defined (the app builds it);
 - capabilities that do not go together: `tracking` without `people`;
 - a device the body does not have (`speaker` on a Nao), or an activated capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own (not activated, it is unavailable instead);
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;

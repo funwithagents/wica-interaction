@@ -22,6 +22,9 @@ dist/
 # A local copy of a config template (docs/getting-started.md)
 *.local.json
 
+# The run folders of the logs (specs/logging.md)
+logs/
+
 # Agent worktrees: whole checkouts of this repo, which `ruff` would walk
 .claude/worktrees/
 

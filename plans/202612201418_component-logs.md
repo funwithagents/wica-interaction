@@ -1,6 +1,6 @@
 # Component logs
 
-**Status:** In progress
+**Status:** Done
 
 Implements `specs/logging.md`, and the keys it adds to `specs/configuration.md` ("The shape", "Rules"). Each log line names the body, capability or agent it belongs to; per component, the main log, a file of its own or both, at its own level; one folder per run; native stderr captured on request. It leaves out the logs on the page and the relay of naoqi-sim's containers.
 

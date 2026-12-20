@@ -54,6 +54,8 @@ from wica_interaction.embodiment_switch import (
     plan_switch,
 )
 from wica_interaction.external_agent import ExternalAgent, ExternalAgentContext
+from wica_interaction.log_context import APP, claim, in_component
+from wica_interaction.log_context import reset as reset_claims
 
 if TYPE_CHECKING:
     from wica_interaction.capability import Deliver
@@ -101,6 +103,16 @@ def _overrides(cls: type, name: str) -> bool:
     staticmethod or a plain function counts as well as a classmethod."""
     owner = next((k for k in cls.__mro__ if name in vars(k)), None)
     return owner is not None and owner is not Capability
+
+
+# The agent's component, WICA's own or an external one (specs/logging.md).
+_AGENT = "agent"
+
+
+def _claim_body(name: str, embodiment: Embodiment) -> None:
+    """Body *name* owns the records of the loggers its type drives."""
+    kind = type(embodiment).type_name or name
+    claim(name, type(embodiment).loggers, kind=kind)
 
 
 # Per-step bound on each teardown coroutine, so a hung provider connection or media session cannot
@@ -297,6 +309,11 @@ class _Refused(Exception):
         self.sentence = sentence if sentence is not None else line
 
 
+def _component(slot: _Slot) -> str:
+    """The component *slot* logs as: its body for a body's own capability, else its name."""
+    return slot.body or slot.name
+
+
 def kind_of(capability: Capability) -> str:
     """What "one capability of a kind at a time" compares: its class's ``type_name``, else its own
     name (the robot's ``speech`` and a ``speech`` definition are one kind)."""
@@ -309,6 +326,9 @@ class Session:
     ``close``; ``activate`` and ``deactivate`` while it runs (specs/activation.md)."""
 
     def __init__(self, *, latency: LatencyCollector | None = None) -> None:
+        # One session per process: the loggers its components claim start afresh
+        # (specs/logging.md, "The component of a line").
+        reset_claims()
         self.loop = asyncio.new_event_loop()
         self._thread = threading.Thread(
             target=self.loop.run_forever, name="wica-interaction-loop", daemon=True
@@ -403,10 +423,11 @@ class Session:
         for definition in definitions.values():
             if not _overrides(definition.type, "prepare"):
                 continue
-            logger.info("Preparing %s", definition.name)
             began = time.monotonic()
-            definition.type.prepare(definition.settings)
-            logger.info("Prepared %s (%s)", definition.name, _took(began))
+            with in_component(definition.name):
+                logger.info("Preparing %s", definition.name)
+                definition.type.prepare(definition.settings)
+                logger.info("Prepared %s (%s)", definition.name, _took(began))
 
         given = dict(embodiments or {})
         if embodiment is not None:
@@ -511,7 +532,10 @@ class Session:
             if not written_for(definition.type, type(body.embodiment)):
                 continue
             try:
-                await definition.type.before_enter(definition.settings, body.embodiment)
+                with in_component(definition.name):
+                    await definition.type.before_enter(
+                        definition.settings, body.embodiment
+                    )
             except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
                 self.missing.append(f"{definition.name}: {exc}")
                 self.unavailable[definition.name] = str(exc)
@@ -577,12 +601,13 @@ class Session:
                 # With the starting body, one whose slot is empty is tried all the same: its
                 # build fails with its own line, next to the device's.
             try:
-                logger.info("Building %s (%s)", name, definition.type.type_name)
                 began = time.monotonic()
-                capability = definition.type.from_definition(
-                    name, definition.settings, context
-                )
-                logger.info("Built %s (%s)", name, _took(began))
+                with in_component(name):
+                    logger.info("Building %s (%s)", name, definition.type.type_name)
+                    capability = definition.type.from_definition(
+                        name, definition.settings, context
+                    )
+                    logger.info("Built %s (%s)", name, _took(began))
                 # One written for the body is the body's: it holds it with its own, and its
                 # section is named after it (specs/capability.md, "Capabilities bound to a body").
                 if own:
@@ -641,6 +666,13 @@ class Session:
             while name in self._bodies:
                 name += "'"
             body = self._bodies[name] = _Body(name, embodiment)
+            _claim_body(name, embodiment)
+        with in_component(body.name):
+            return self._enter(body)
+
+    def _enter(self, body: _Body) -> bool:
+        """``enter``, working for *body*."""
+        embodiment = body.embodiment
         label = _label(body.name, embodiment)
         logger.info("Entering %s", label)
         began = time.monotonic()
@@ -675,6 +707,12 @@ class Session:
         return True
 
     def init_agent(self, config: WicaConfig, *, persona: str = "") -> bool:
+        """``_init_agent``, working for the agent, which claims WICA's loggers."""
+        claim(_AGENT, ("wica",), kind=_AGENT)
+        with in_component(_AGENT):
+            return self._init_agent(config, persona=persona)
+
+    def _init_agent(self, config: WicaConfig, *, persona: str = "") -> bool:
         """Build the WICA agent on the session's loop, its persona set to *persona*, and attach the
         latency collector. A key unset, any other WICA config error and a provider whose extra is
         not installed are each one ``Agent: …`` line; returns whether the agent was built."""
@@ -705,6 +743,17 @@ class Session:
         return True
 
     def init_external_agent(
+        self, definition: AgentDefinition, *, persona: str = "", base_dir: str = ""
+    ) -> bool:
+        """``_init_external_agent``, working for the agent, which claims WICA's loggers and its
+        class's."""
+        claim(_AGENT, ("wica", *definition.type.loggers), kind=_AGENT)
+        with in_component(_AGENT):
+            return self._init_external_agent(
+                definition, persona=persona, base_dir=base_dir
+            )
+
+    def _init_external_agent(
         self, definition: AgentDefinition, *, persona: str = "", base_dir: str = ""
     ) -> bool:
         """Build the external agent *definition* names (specs/external-agent.md, "The session"): a ``Wica``
@@ -795,6 +844,7 @@ class Session:
             first_on=tuple(capabilities) if capabilities is not None else None,
             keep_ready=keep_ready,
         )
+        _claim_body(name, embodiment)
 
     @property
     def bodies(self) -> tuple[HeldBody, ...]:
@@ -990,6 +1040,13 @@ class Session:
                     self.missing.append(refused.line)
                     return False
             self._slots.append(slot)
+            component = _component(slot)
+            if item.body is None:
+                claim(
+                    component,
+                    type(capability).loggers,
+                    kind=type(capability).type_name or component,
+                )
             if slot.activated:
                 state = "activated"
             elif activate and elsewhere:
@@ -998,7 +1055,8 @@ class Session:
                 state = f"suspended: {item.suspended}"
             else:
                 state = "ready"
-            logger.info("Added %s, %s", name, state)
+            with in_component(component):
+                logger.info("Added %s, %s", name, state)
             for entry in capability.entries:
                 if entry.display_fn is not None:
                     self._labels[entry.key] = entry.display_fn
@@ -1529,54 +1587,60 @@ class Session:
                 return Outcome(False, "the session is closed")
             if waited and body.error:
                 return Outcome(False, f"could not start {name}: {body.error}")
-            body.state, body.error = "preparing", ""
-            label = _label(name, body.embodiment)
-            logger.info(
-                "Getting %s ready%s",
-                label,
-                " in the background" if body.keep_ready and not self._switching else "",
+            with in_component(name):
+                return await self._aprepare(body)
+
+    async def _aprepare(self, body: _Body) -> Outcome:
+        """``aprepare_embodiment`` once *body*'s lock is held, working for it."""
+        name = body.name
+        body.state, body.error = "preparing", ""
+        label = _label(name, body.embodiment)
+        logger.info(
+            "Getting %s ready%s",
+            label,
+            " in the background" if body.keep_ready and not self._switching else "",
+        )
+        began = time.monotonic()
+        failed = await self._abefore_enter(body)
+        before = len(body.embodiment.missing)
+        try:
+            await body.embodiment.enter()
+        except asyncio.CancelledError:
+            body.state = "defined"
+            await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
+            raise
+        except Exception as exc:  # noqa: BLE001 - a body that cannot be entered costs nothing
+            body.state, body.error = "defined", str(exc)
+            logger.info("%s not ready: %s", name, exc)
+            return Outcome(False, f"could not start {name}: {exc}")
+        body.entry += 1
+        body.entered = True
+        # Its own lines, named after it: another body is the agent's (specs/session.md, "What
+        # the session logs").
+        self.missing.extend(
+            f"{name}: {line}" for line in body.embodiment.missing[before:]
+        )
+        if self._closed:
+            body.state, body.entered = "defined", False
+            await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
+            return Outcome(False, "the session is closed")
+        if not body.built:
+            definition = body.definition
+            built = self._build_body(
+                body,
+                wanted=set(),
+                suspended={},
+                skip=failed,
+                allowed=None
+                if definition is None
+                else {d.name for d in (*definition.capabilities, *definition.ready)}
+                | set(definition.suspended),
             )
-            began = time.monotonic()
-            failed = await self._abefore_enter(body)
-            before = len(body.embodiment.missing)
-            try:
-                await body.embodiment.enter()
-            except asyncio.CancelledError:
-                body.state = "defined"
-                await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
-                raise
-            except Exception as exc:  # noqa: BLE001 - a body that cannot be entered costs nothing
-                body.state, body.error = "defined", str(exc)
-                logger.info("%s not ready: %s", name, exc)
-                return Outcome(False, f"could not start {name}: {exc}")
-            body.entry += 1
-            body.entered = True
-            # Its own lines, named after it: another body is the agent's (specs/session.md, "What
-            # the session logs").
-            self.missing.extend(
-                f"{name}: {line}" for line in body.embodiment.missing[before:]
-            )
-            if self._closed:
-                body.state, body.entered = "defined", False
-                await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
-                return Outcome(False, "the session is closed")
-            if not body.built:
-                definition = body.definition
-                built = self._build_body(
-                    body,
-                    wanted=set(),
-                    suspended={},
-                    skip=failed,
-                    allowed=None
-                    if definition is None
-                    else {d.name for d in (*definition.capabilities, *definition.ready)}
-                    | set(definition.suspended),
-                )
-                for item in built:
-                    await self._ahold(item, activate=item.wanted)
-                body.built = True
-            body.state = "ready"
-            logger.info("%s ready (%s)", name, _took(began))
+            for item in built:
+                await self._ahold(item, activate=item.wanted)
+            body.built = True
+        body.state = "ready"
+        logger.info("%s ready (%s)", name, _took(began))
         return Outcome(True, f"{name} is ready")
 
     async def arelease_embodiment(self, name: str) -> Outcome:
@@ -1938,7 +2002,8 @@ class Session:
         producer = slot.capability.producer
         if slot.producing and producer is not None:
             try:
-                await asyncio.wait_for(producer.stop(), _SHUTDOWN_TIMEOUT_S)
+                with in_component(_component(slot)):
+                    await asyncio.wait_for(producer.stop(), _SHUTDOWN_TIMEOUT_S)
             except Exception:
                 logger.exception("capability %r failed to stop", slot.name)
         slot.producing = False
@@ -2143,6 +2208,11 @@ class Session:
         why it did not start."""
         if body.started:
             return None
+        with in_component(body.name):
+            return await self._start_entered(body)
+
+    async def _start_entered(self, body: _Body) -> str | None:
+        """``_start_body``, working for *body*."""
         try:
             await asyncio.wait_for(body.embodiment.start(), _START_TIMEOUT_S)
         except TimeoutError:
@@ -2162,7 +2232,8 @@ class Session:
         if not (body.started or force):
             return
         body.started = False
-        await _bounded(body.embodiment.stop(), "stop", timeout=_EXIT_TIMEOUT_S)
+        with in_component(body.name):
+            await _bounded(body.embodiment.stop(), "stop", timeout=_EXIT_TIMEOUT_S)
 
     async def _exit_body(self, body: _Body) -> None:
         """Stop *body*, then exit it, which nothing on the agent reads any more; bounded."""
@@ -2174,7 +2245,8 @@ class Session:
             if not body.entered:
                 return
             body.entered = False
-            await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
+            with in_component(body.name):
+                await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
 
     # --- What the session holds ------------------------------------------------------------------
 
@@ -2241,11 +2313,13 @@ class Session:
         if self.wica is None:
             return
         logger.info("Starting the agent and the capabilities")
-        self.wica.start()
+        with in_component(_AGENT):
+            self.wica.start()
         agent = self.external_agent
         if agent is not None:
             try:
-                asyncio.run_coroutine_threadsafe(agent.start(), self.loop).result()
+                with in_component(_AGENT):
+                    asyncio.run_coroutine_threadsafe(agent.start(), self.loop).result()
             except Exception as exc:  # noqa: BLE001 - the session runs on, without an agent
                 self.missing.append(f"Agent: {exc}")
                 self.wica.stop()
@@ -2288,7 +2362,8 @@ class Session:
         if producer is None or slot.deliver is None:
             return
         try:
-            await producer.start(slot.deliver)
+            with in_component(_component(slot)):
+                await producer.start(slot.deliver)
         except Exception:
             logger.exception("capability %r failed to start", slot.name)
         # Stopped at a deactivation or at close all the same: a half-started one releases there.
@@ -2314,11 +2389,13 @@ class Session:
             timeout=_SETTLE_TIMEOUT_S + _EXIT_TIMEOUT_S + _SHUTDOWN_TIMEOUT_S,
         )
         if self.external_agent is not None and self._started:
-            self._run_bounded(self.external_agent.stop(), step="agent.stop")
+            with in_component(_AGENT):
+                self._run_bounded(self.external_agent.stop(), step="agent.stop")
         if self.wica is not None:
             step_began = time.monotonic()
             try:
-                self.wica.close()
+                with in_component(_AGENT):
+                    self.wica.close()
             except Exception:  # one teardown step must not abort the rest
                 logger.exception("teardown step 'wica.close' failed")
             else:
@@ -2327,49 +2404,57 @@ class Session:
             producer = slot.capability.producer
             if producer is not None and slot.producing:
                 slot.producing = False
-                self._run_bounded(producer.stop(), step=f"{slot.name}.stop")
+                with in_component(_component(slot)):
+                    self._run_bounded(producer.stop(), step=f"{slot.name}.stop")
         # Every body entered exits, the activated one last, after its `on_deactivation` and its
         # stop.
         activated = self._bodies.get(self.embodiment_name or "")
         for body in self._bodies.values():
             if body.entered and body is not activated:
-                if body.started:
-                    body.started = False
+                with in_component(body.name):
+                    if body.started:
+                        body.started = False
+                        self._run_bounded(
+                            body.embodiment.stop(),
+                            step=f"{body.name}.stop",
+                            timeout=_EXIT_TIMEOUT_S,
+                        )
+                    body.entered = False
                     self._run_bounded(
-                        body.embodiment.stop(),
-                        step=f"{body.name}.stop",
+                        body.embodiment.exit(),
+                        step=f"{body.name}.exit",
                         timeout=_EXIT_TIMEOUT_S,
                     )
-                body.entered = False
-                self._run_bounded(
-                    body.embodiment.exit(),
-                    step=f"{body.name}.exit",
-                    timeout=_EXIT_TIMEOUT_S,
-                )
         if self.embodiment is not None:
-            if self._started:
-                self._run_bounded(
-                    self.embodiment.on_deactivation(),
-                    step=f"{self.embodiment_name}.on_deactivation",
-                    timeout=_HOOK_TIMEOUT_S,
-                )
-            if activated is None or activated.started:
-                if activated is not None:
-                    activated.started = False
-                self._run_bounded(
-                    self.embodiment.stop(),
-                    step=f"{self.embodiment_name}.stop",
-                    timeout=_EXIT_TIMEOUT_S,
-                )
-            if activated is not None:
-                activated.entered = False
-            self._run_bounded(
-                self.embodiment.exit(),
-                step=f"{self.embodiment_name}.exit",
-                timeout=_EXIT_TIMEOUT_S,
-            )
+            with in_component(self.embodiment_name or APP):
+                self._close_activated(activated)
         logger.info("Closed (%s)", _took(began))
         self.loop.call_soon_threadsafe(self.loop.stop)
+
+    def _close_activated(self, activated: _Body | None) -> None:
+        """``close``'s last steps: the activated body deactivated, stopped and exited."""
+        assert self.embodiment is not None
+        if self._started:
+            self._run_bounded(
+                self.embodiment.on_deactivation(),
+                step=f"{self.embodiment_name}.on_deactivation",
+                timeout=_HOOK_TIMEOUT_S,
+            )
+        if activated is None or activated.started:
+            if activated is not None:
+                activated.started = False
+            self._run_bounded(
+                self.embodiment.stop(),
+                step=f"{self.embodiment_name}.stop",
+                timeout=_EXIT_TIMEOUT_S,
+            )
+        if activated is not None:
+            activated.entered = False
+        self._run_bounded(
+            self.embodiment.exit(),
+            step=f"{self.embodiment_name}.exit",
+            timeout=_EXIT_TIMEOUT_S,
+        )
 
     async def _settle_bodies(self) -> None:
         """Cancel at once the preparations of bodies kept ready, which nobody waits for; let the

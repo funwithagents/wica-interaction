@@ -44,6 +44,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [session.py](src/wica_interaction/session.py) | `Session`, the Gradio-free assembly: a body, its capabilities (activated or ready, turned on and off while it runs) and a WICA agent on one loop; `Session.from_config` | session, activation |
 | [speech_input.py](src/wica_interaction/speech_input.py) | The `speech_input` World entry, shared by `hearing` and the realtime agent | asr-bridge, realtime-agent |
 | [voice.py](src/wica_interaction/voice.py) | What every voice shares: the `say` Command's type, "How you speak", `speakable` text cleaning | embodiment |
+| [log_context.py](src/wica_interaction/log_context.py) | Which component a log line belongs to: the step being worked for, else the loggers a type claims | logging |
 | [latency.py](src/wica_interaction/latency.py) | The latency measure: OpenTelemetry spans joined into one `ReactionRecord` per reaction | latency-view |
 
 **`app/`**, the Gradio reference app
@@ -55,7 +56,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [system.py](src/wica_interaction/app/system.py) | The app's lifecycle on a `Session`: `build_system`, start and stop, `run_app` | app, session, latency-view |
 | [ui.py](src/wica_interaction/app/ui.py) | The page: layout (`build_ui`), the `display_entry` hook, the live views | app, latency-view |
 | [latency_view.py](src/wica_interaction/app/latency_view.py) | Pure functions from latency records to what the page shows | latency-view |
-| [logs.py](src/wica_interaction/app/logs.py) | The terminal's logs: the format, the default levels, `--log-level` | app |
+| [logs.py](src/wica_interaction/app/logs.py) | The logs: the format, the levels, `--log-level`, each component to the main log, its own file or both | app, logging |
 
 **`agents/realtime/`**, the `realtime` external agent (spec: realtime-agent)
 

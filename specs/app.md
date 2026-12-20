@@ -17,7 +17,7 @@ tests:
 
 # App
 
-**Status:** Updated
+**Status:** Implemented
 
 > **Code layout.** [app/system.py](../src/wica_interaction/app/system.py) holds the **wiring + lifecycle** (`build_system`, the `AppSystem` snapshot, `_start`, `_shutdown`, `run_app`), on a [Session](../src/wica_interaction/session.py), the library's assembly that any app builds on ([session.md](session.md)); [app/ui.py](../src/wica_interaction/app/ui.py) the **Gradio presentation layer** (the `display_entry` hook, `build_ui` returning an `AppUi` handle, the ASR/Vision live views its timer polls); each embodiment's `app/main.py` is a `main()` of a few lines that loads its config, constructs its embodiment, and calls `run_app`. The three framework-observability panels — Conversation, World state, Reaction — are WICA's reusable `wica.contrib.gradio` components (the `wica[gradio]` extra — `wica-framework/specs/gradio-contrib.md`), which `build_ui` places. `system` imports `build_ui` from `app_ui`; `app_ui` depends on `system` only for the `AppSystem` type, so there is no import cycle.
 
@@ -164,16 +164,16 @@ A robot's simulator can take a minute to come up, and the page opens only once t
 **The format** carries the time and the logger's name, so each line says which part it comes from:
 
 ```
-12:56:31.373 INFO    wica_interaction.app: Loaded examples/configs/computer.json: body computer, 3 capabilities activated, 0 ready
-12:56:31.374 INFO    wica_interaction.session: Preparing hand_signs
-12:56:35.124 INFO    wica_interaction.session: Prepared hand_signs (3.8 s)
-12:56:35.124 INFO    wica_interaction.session: Entering computer
-12:56:35.141 INFO    wica_interaction.session: computer connected (0.0 s)
-12:56:35.150 INFO    wica_interaction.session: Building speech (speech)
-12:56:38.252 INFO    wica_interaction.session: Built speech (3.1 s)
-12:56:38.996 INFO    wica_interaction.session: Building the agent (huggingface-hub, openai/gpt-oss-120b)
-12:56:38.997 WARNING wica_interaction.session: Agent: environment variable 'WICA_HF_TOKEN' is not set
-12:56:39.134 INFO    wica_interaction.app: Built in 7.8 s
+12:56:31.373 INFO    [app]        wica_interaction.app: Loaded examples/configs/computer.json: body computer, 3 capabilities activated, 0 ready
+12:56:31.374 INFO    [hand_signs] wica_interaction.session: Preparing hand_signs
+12:56:35.124 INFO    [hand_signs] wica_interaction.session: Prepared hand_signs (3.8 s)
+12:56:35.124 INFO    [computer]   wica_interaction.session: Entering computer
+12:56:35.141 INFO    [computer]   wica_interaction.session: computer connected (0.0 s)
+12:56:35.150 INFO    [speech]     wica_interaction.session: Building speech (speech)
+12:56:38.252 INFO    [speech]     wica_interaction.session: Built speech (3.1 s)
+12:56:38.996 INFO    [agent]      wica_interaction.session: Building the agent (huggingface-hub, openai/gpt-oss-120b)
+12:56:38.997 WARNING [agent]      wica_interaction.session: Agent: environment variable 'WICA_HF_TOKEN' is not set
+12:56:39.134 INFO    [app]        wica_interaction.app: Built in 7.8 s
 ```
 
 `%(asctime)s.%(msecs)03d %(levelname)-7s %(name)s: %(message)s`, the time as `%H:%M:%S`, on stderr.

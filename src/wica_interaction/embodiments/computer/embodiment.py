@@ -366,6 +366,7 @@ class ComputerEmbodiment(Embodiment):
     It provides no capability of its own."""
 
     type_name = "computer"
+    loggers = ("wica_interaction.embodiments.computer",)
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
     description: ClassVar[str] = "the computer you run on"
 

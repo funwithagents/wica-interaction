@@ -31,6 +31,7 @@ import os
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from wica import Wica
@@ -262,14 +263,15 @@ def run_app(
         f"the {ENV_VAR} variable, else the app's defaults.",
     )
     args = parser.parse_args()
+    started = datetime.now().astimezone()
     # The option wins over the variable; a bad value is refused under the name it was given by.
-    source, value = (
+    source, log_level = (
         ("--log-level", args.log_level)
         if args.log_level
         else (ENV_VAR, os.environ.get(ENV_VAR))
     )
     try:
-        configure_logging(value)
+        configure_logging(log_level)
     except ValueError as exc:
         parser.error(f"{source}: {exc}")
 
@@ -284,6 +286,11 @@ def run_app(
         app_logger.error("%s", exc)
         system = _degraded_system(str(exc))
     else:
+        # Again with the file's own settings: where each component's lines go
+        # (specs/logging.md).
+        folder = configure_logging(log_level, app_config.logging, started=started)
+        if folder is not None:
+            app_logger.info("Logging to %s", folder)
         app_logger.info("%s", loaded_line(args.config, app_config))
         for place, chain in app_config.extends.items():
             app_logger.info("%s extends %s", place, ", then ".join(chain))
