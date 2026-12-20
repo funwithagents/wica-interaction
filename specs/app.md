@@ -17,7 +17,7 @@ tests:
 
 # App
 
-**Status:** Implemented
+**Status:** Updated
 
 > **Code layout.** [app/system.py](../src/wica_interaction/app/system.py) holds the **wiring + lifecycle** (`build_system`, the `AppSystem` snapshot, `_start`, `_shutdown`, `run_app`), on a [Session](../src/wica_interaction/session.py), the library's assembly that any app builds on ([session.md](session.md)); [app/ui.py](../src/wica_interaction/app/ui.py) the **Gradio presentation layer** (the `display_entry` hook, `build_ui` returning an `AppUi` handle, the ASR/Vision live views its timer polls); each embodiment's `app/main.py` is a `main()` of a few lines that loads its config, constructs its embodiment, and calls `run_app`. The three framework-observability panels — Conversation, World state, Reaction — are WICA's reusable `wica.contrib.gradio` components (the `wica[gradio]` extra — `wica-framework/specs/gradio-contrib.md`), which `build_ui` places. `system` imports `build_ui` from `app_ui`; `app_ui` depends on `system` only for the `AppSystem` type, so there is no import cycle.
 
@@ -194,6 +194,8 @@ A robot's simulator can take a minute to come up, and the page opens only once t
 - **`<logger>=<level>`** sets one logger and its children: `--log-level naoqi_sim=DEBUG,asr_engine.engine=INFO`.
 
 Items apply in order, a later one winning. A logger's name holds no `=`. A value that does not parse stops the command with a usage error naming the item and where the value came from (`--log-level: 'loud' is not a level …`, or `WICA_INTERACTION_LOG: …` when the option was not given), before anything is read. `wica-interaction check` logs nothing and takes no `--log-level`.
+
+**Each line also names its component**, a body, a capability, the agent or the app, and the file says per component whether its lines go to this log, to a file of their own, or both ([logging.md](logging.md)).
 
 **What `run_app` logs itself**, under `wica_interaction.app`:
 

@@ -15,7 +15,7 @@ tests:
 
 # Configuration
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -130,6 +130,7 @@ Each library's document is nested **verbatim** where it belongs, so a library ad
 | `embodiments` | no | the body, as one named definition | the body's package |
 | `capabilities` | no | the app's capabilities, each a named definition | each capability class |
 | `activated` | with `embodiments` | the body and the capabilities activated at start | this app |
+| `logging` | no | where the logs go: the run folders, the default destination, native output ([logging.md](logging.md)) | this app |
 
 - **A definition is a name and an object holding a `type` and a `config`**, for an embodiment and a capability alike: `{"type": …, "config": {…}}`. The app reads `type`; the `config` is the type's own document, which the app never reads into. `type` is required; `config` may be left out, which is `{}`. Any other key is refused.
 - **`embodiments` and `capabilities` are maps keyed by name**, not lists: a name is unique by construction, `activated` refers to definitions by it, and a dotted path (`embodiments.laptop.config.mic.device`) reaches any field. A key written twice in one object is refused when the file is read, since `json` would keep the last silently.
@@ -211,7 +212,8 @@ A file breaking one is refused by the loader, with a message naming what is wron
 
 | Rule | Why |
 |---|---|
-| a definition is an object with a `type` (a string) and an optional `config` (an object), nothing else; a capability's may add `embodiments`, a non-empty list of defined bodies, each once, or `null` for every body | The app reads `type`; the rest is the type's |
+| a definition is an object with a `type` (a string) and an optional `config` (an object), nothing else; a capability's may add `embodiments`, a non-empty list of defined bodies, each once, or `null` for every body; any definition may add `logs` ([logging.md](logging.md), "The config") | The app reads `type`; the rest is the type's |
+| `logging` and each `logs` hold only their keys, with values of their shape ([logging.md](logging.md), "The config") | A misspelt key never loads as the default |
 | no key appears twice in one object | `json` would keep the last silently |
 | `embodiments` holds at least one definition; a body's definition may add its `persona_file`, and `keep_ready` (true or false) | Several bodies, one activated at a time ([embodiment-switch.md](embodiment-switch.md)) |
 | `activated` is present with `embodiments`; its `embodiment` names the starting body, as a string or as an object holding that body's lists | What runs is said in one place |
@@ -350,6 +352,8 @@ class WicaInteractionConfig:
     # Each definition whose config extends, by place ("embodiments.naoqi"): its chain, nearest
     # first ("`extends`").
     extends: Mapping[str, tuple[str, ...]] = {}
+    # Where the logs go: `logging` and each definition's `logs`, by component (specs/logging.md).
+    logging: LoggingSettings = LoggingSettings()
 
     @classmethod
     def from_dict(
