@@ -39,7 +39,8 @@ The Spec column names files under `specs/`, without `.md`.
 | [device.py](src/wica_interaction/device.py) | `Device` and its kinds (microphone, camera, speaker); `CameraFeed` and `StreamFeed` | device, gesture-input |
 | [embodiment_switch.py](src/wica_interaction/embodiment_switch.py) | The plan of a body switch, changing nothing: `plan_switch`, `EmbodimentSwitchPlan`; `misfit`, why a capability cannot run with a body | embodiment-switch |
 | [external_agent.py](src/wica_interaction/external_agent.py) | The session's agent when it is not WICA's own: `AgentSetup`, `ExternalAgent`, `ExternalAgentContext` | external-agent |
-| [registry.py](src/wica_interaction/registry.py) | What is installed, by name: a config's `type` to its class, from entry points | session |
+| [extends.py](src/wica_interaction/extends.py) | `extends`: a definition's `config` merged over a preset its type ships or a file of its own | configuration |
+| [registry.py](src/wica_interaction/registry.py) | What is installed, by name: a config's `type` to its class and its presets, from entry points | session |
 | [session.py](src/wica_interaction/session.py) | `Session`, the Gradio-free assembly: a body, its capabilities (activated or ready, turned on and off while it runs) and a WICA agent on one loop; `Session.from_config` | session, activation |
 | [speech_input.py](src/wica_interaction/speech_input.py) | The `speech_input` World entry, shared by `hearing` and the realtime agent | asr-bridge, realtime-agent |
 | [voice.py](src/wica_interaction/voice.py) | What every voice shares: the `say` Command's type, "How you speak", `speakable` text cleaning | embodiment |

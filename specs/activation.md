@@ -291,6 +291,9 @@ class ConfigReport:
     devices: Mapping[str, bool]  # each device the body type has, and whether it is on
     capabilities: tuple[Listed, ...]  # the body's catalogue, then the definitions
     problems: tuple[Problem, ...]
+    # Each definition whose config extends, by place ("embodiments.naoqi"): its chain, nearest
+    # first (specs/configuration.md, "`extends`").
+    extends: Mapping[str, tuple[str, ...]] = {}
 
 
 def config_report(
@@ -302,7 +305,10 @@ def config_report(
 - **It goes further than the shape**: each definition's `parse` is run, and the body's, so a wrong setting is one more problem and not a stop.
 - **It builds nothing and enters no body.** A state is what the file says: a definition that will fail to build (a key unset) is still listed as ready.
 - **A body or a capability whose extra is not installed** is a problem naming the extra, not a failure of the check.
+- **It reads the resolved file** ([configuration.md](configuration.md), "`extends`"): an `extends` that cannot be resolved is a problem at `<place>.config.extends`, and the definition is read as written without it, so its other problems are still listed.
 - **The command**: `wica-interaction check --config my.json [--activated on.json]` prints the body with its devices, then one line per capability (its state, its kind, its description, what it needs, why it is unavailable), then the problems. It exits with 1 when there is a problem, else 0. `wica-interaction --config my.json` keeps running the app.
+  - **A block that extends says so**: `Extends: presets/my-mac.json, then naoqi:sim-desktop` under its body, an indented `extends …` under a capability's line, `Agent extends: …` for the agent.
+  - **`--resolved`** prints the file with every `extends` merged and removed, as indented JSON, instead of the report: what the app will read. It exits with 1, printing the problems instead, when an `extends` cannot be resolved.
 
 ## `self_setup`
 
@@ -442,7 +448,7 @@ Fast tier, over a `FakeEmbodiment` and WICA's scripted `fake` provider.
 
 Each body's tests: its whole servable catalogue built; what its config cannot serve unavailable with its reason.
 
-`tests/app/test_check.py`: the command's output and exit code for a good file and a file with two problems. `tests/app/test_app_ui.py`: the rows and their plain-word states, a tick turning one on, a refusal shown and the box restored.
+`tests/app/test_check.py`: the command's output and exit code for a good file and a file with two problems; a body over a file that extends a preset shows its chain; an `extends` that cannot be resolved is one problem and the definition's other problems are still listed; `--resolved` prints the merged document, and the problem with exit code 1 when it cannot. `tests/app/test_app_ui.py`: the rows and their plain-word states, a tick turning one on, a refusal shown and the box restored.
 
 The realtime agent's tests, on its fake server: a Command registered while running reaches the server's tools and can be called; one removed is gone from them, and a late call to it is answered with the error; the output Command swapped with text replies.
 

@@ -8,6 +8,9 @@ code:
   - src/wica_interaction/embodiments/naoqi/config.py
   - prompts/naoqi.md
   - examples/configs/naoqi.json
+  - src/wica_interaction/embodiments/naoqi/presets/robot.json
+  - src/wica_interaction/embodiments/naoqi/presets/sim-desktop.json
+  - src/wica_interaction/embodiments/naoqi/presets/sim-headless.json
 tests:
   - tests/embodiments/naoqi/fakes.py
   - tests/embodiments/naoqi/test_embodiment.py
@@ -54,16 +57,13 @@ The body is one definition under `embodiments` ([configuration.md](configuration
     "naoqi": {
       "type": "naoqi",
       "config": {
+        "extends": "naoqi:robot",
         "bridge": {
-          "backend": "real",
           "robot": { "ip": "192.168.1.42" },
-          "streams": { "audio": { "enabled": true, "channel": "front" }, "cameras": { "top": { "enabled": true, "resolution": "qvga", "fps": 10 } } },
-          "perception": { "people": { "enabled": true } },
           "state": { "awareness": { "enabled": false, "engagement_mode": "SemiEngaged", "tracking_mode": "Head" }, "restore_at_stop": false },
           "exclusive": { "kinds": ["app"] }
         },
-        "voice": { "language": "English" },
-        "microphone": { "while_speaking": false, "resume_after_s": 0.5 }
+        "voice": { "language": "English" }
       }
     }
   },
@@ -98,10 +98,27 @@ class NaoqiConfig:
   - `backend` — `"fake"` (the bridge's default: an in-process stand-in, no robot), `"sim"` (naoqi-sim: Aldebaran's NAOqi in Docker, a Nao on 2.1 or 2.8 and a Pepper on 2.5, started or borrowed by the bridge) or `"real"` (a Nao or a Pepper at `robot.ip`).
   - `streams`, `perception`, `state`, `exclusive`, `sim`, `viewer` — the bridge's. `state` is the robot's state the bridge sets when it starts and puts back when it stops ("The robot's state" below). `exclusive` names what plays alone, by kind or by NAOqi name, ("Exclusive behaviors" below); empty, the bridge's default, nothing does.
 - **The bridge's config is never rewritten from what is activated; what it does not run is refused**, the rule of every body ([reachy-embodiment.md](reachy-embodiment.md), "Configuration"). In the bridge's config every stream and perception is off by default, so `from_definition` raises a `ValueError` naming the field to set for: the `microphone` device without `bridge.streams.audio.enabled`, the `camera` device without `bridge.streams.cameras.top.enabled`, `people` without `bridge.perception.people.enabled`. The reverse is allowed: a stream or a perception the bridge runs and nothing activated reads. (Until 2026-12-15 the loader switched the two streams on itself; one switch per thing, written where the bridge reads it, replaced that.)
+- **On the simulator, an input the agent reads must be fed.** naoqi-sim feeds the robot's microphones and its top camera from nothing by default (`audio_input.source` and `video_input.top.source` are `"none"`), and a silent microphone says nothing about why. With `bridge.backend: "sim"` and a sim the bridge starts (`bridge.sim.spawn` other than `"never"`), `from_definition` refuses:
+  - the `microphone` device when the sim's `audio_input.source` is `"none"`: set `bridge.sim.config.audio_input.source` to `"mic"` (the computer's microphone) or `"fake"` (what code plays into it);
+  - the `camera` device when `video_input.top.source` is `"none"`: set `bridge.sim.config.video_input.top.source` to `"webcam"` or `"render"` (the simulated scene).
+
+  No `sim.config` is naoqi-sim's defaults, so it is refused the same way. A sim the bridge borrows (`"never"`) runs what it was started with, which the file does not describe, so it is not checked. The `sim-*` presets set both inputs ("Presets" below); the rule is for a block written by hand, until the body's own config derives the inputs from what is activated.
 - **`tracking` requires `people`** (`requires`, checked by the shared loader): its Commands take a person's number from the people in view.
 - **`voice.language`** — the robot's text-to-speech language (`"English"`, `"French"`, whatever the robot has installed), set in `start()` when `speech` can be served; `null` or absent keeps the one the robot is set to.
 - **`microphone`** — what a recognizer is fed while the robot speaks ("The microphone" below): `while_speaking` (default `false`) and `resume_after_s` (default `0.5`, a number ≥ 0). A device's setting, so it sits in the body's config and not in `hearing`'s, which is a recognizer's and the same on every body.
 - **The catalogue takes no settings**: `speech`, `robot_control`, `people`, `tracking`, `touch` are on when `activated.embodiment.capabilities` names them.
+
+### Presets
+
+Three presets, by where the robot runs ([configuration.md](configuration.md), "Presets"), in `embodiments/naoqi/presets/`. Each says where the robot is and switches on what the catalogue and the devices read: both streams and people perception. Each writes out, under `bridge`, every field of `backend`, `streams` and `perception`, `robot` for `naoqi:robot`, and for the `sim-*` ones `sim` with the blocks of its naoqi-sim config that say where it runs (`naoqi`, `viewer`, `audio_input`, `audio_output`, `video_input`), at the bridge's or naoqi-sim's default unless the table says otherwise. naoqi-sim's `robot` block is left out: it follows the NAOqi version, so a Pepper is the version alone. Nothing else: the voice, the robot's state, what plays alone and the microphone's gate are the file's.
+
+| Preset | Where | `bridge` |
+|---|---|---|
+| `naoqi:robot` | a Nao or a Pepper on the network | `backend: "real"`; `robot` with its port and timeout, its `ip` left to the file (the bridge refuses a `real` backend without it) |
+| `naoqi:sim-desktop` | naoqi-sim on this computer, with a window | `backend: "sim"`; `sim.spawn: "auto"`; `sim.config`: a Nao (`naoqi.version: "2.1"`), the viewer's window (`viewer.headless: false`), the computer's microphone as the robot's (`audio_input.source: "mic"`), the webcam as its top camera (`video_input.top: {"source": "webcam", "device": 0}`), the robot's voice on the computer's speakers (`audio_output.mode: "play"`) |
+| `naoqi:sim-headless` | naoqi-sim with no window and no person in front of it: a server, CI | `backend: "sim"`; `sim.spawn: "auto"`; `sim.config`: a Nao (`naoqi.version: "2.1"`), no window, the microphone fed by code (`audio_input.source: "fake"`), the rendered scene as the top camera (`video_input.top.source: "render"`), the robot's voice played nowhere (`audio_output.mode: "silent"`) |
+
+All three add `streams.audio.enabled`, `streams.cameras.top.enabled` and `perception.people.enabled`, each `true`. A Pepper is `"naoqi": {"version": "2.5"}` over a `sim-*` preset; another webcam, `"device": 1`. A machine's own setup is a file extending one of them.
 
 An empty `config` is the bridge's default, the offline `fake`, with nothing streaming: a file that activates nothing of the body. A `sim` backend needs the `naoqi-sim` extra installed, or the config fails to load naming it (the bridge's rule). The bridge's errors are its `ConfigError`, a `ValueError` subclass, so the loader's one error type holds. A key of the `config` outside `bridge`, `voice` and `microphone` is refused, and so is one inside the two blocks the body owns.
 
@@ -323,7 +340,7 @@ The app neither wakes nor rests the robot, at start, at a switch or at close: th
 
 `tests/embodiments/naoqi/` — the bridge's own `fake` backend (no robot, no `qi`, no Docker), whose robot records every command in NAOqi's terms, starts with its motors off, serves a fixed catalog and lets a test raise NAOqi's events:
 
-- **Config:** the `bridge` block is the bridge's config, untouched; an empty `config` is the fake with the body's defaults; what is configured and not activated stays as written; an activated `microphone`, `camera` or `people` the bridge's config does not run is refused, naming the field; a malformed `config` is a `ValueError` naming the field; `tracking` without `people` is refused by the loader; the committed template loads.
+- **Config:** the `bridge` block is the bridge's config, untouched; an empty `config` is the fake with the body's defaults; what is configured and not activated stays as written; an activated `microphone`, `camera` or `people` the bridge's config does not run is refused, naming the field; a malformed `config` is a `ValueError` naming the field; `tracking` without `people` is refused by the loader; on a sim the bridge starts, the `microphone` with the sim's audio input `"none"` (set or left out) and the `camera` with its top camera's `"none"` are each refused naming the field, and accepted on a borrowed sim (`spawn: "never"`); each preset parses with the bridge's loader, and a file activating the whole catalogue and both devices over it loads; the committed template loads.
 - **Connect / what the body provides:** construction does no I/O and fills only the activated slots; the bridge is readable before the body is entered; entered again, the body keeps the capabilities it built, which another body refuses; the name is the family's before and the robot's after; entering connects the bridge, starts nothing and builds each activated capability, and only those; starting starts the bridge and sets the voice's language, stopping stops it with the connection kept; nothing wakes or rests the robot; on a fake that says it is a Pepper, the name, no `sit_down`, the body section and the page's robot line; with `people` and `tracking`, the people capability with its producer and the tracking pair; the voice is told it hears nothing only when the gate closes; the language is set on the robot; a robot that cannot be reached raises with the offline hint; exiting disconnects the bridge.
 - **`say`:** a streaming output Command named `say`; the cleaned text reaches the robot and `say` answers `"OK"`; nothing sayable answers the empty error without a call; a failing voice is a readable `TTS error`; the first sentence is spoken before the tag closes; a cancel stops the robot's speech; sentences written while the robot speaks are said in one call; a sentence is cut only where it ends.
 - **The microphone:** the gate closes while speaking and reopens after the delay; the device's source declares the robot's format and passes its audio on; while the robot speaks the recognizer receives silence of the same length, and the audio again after; a session that ends under the source is a `capture_error`.

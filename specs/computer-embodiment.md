@@ -4,6 +4,7 @@ code:
   - src/wica_interaction/embodiments/computer/config.py
   - src/wica_interaction/device.py
   - prompts/computer.md
+  - src/wica_interaction/embodiments/computer/presets/laptop.json
 tests:
   - tests/embodiments/computer/test_embodiment.py
   - tests/embodiments/computer/test_config.py
@@ -85,6 +86,40 @@ class ComputerConfig:
 - **`mic` and `tts` are refused**, each with a message naming the new place: `microphone`; a `speech` definition under `capabilities` ([device.md](device.md), "`speech`"). Any other key of the config is refused as unknown.
 - **The catalogue is empty**, so a name under `activated.embodiment.capabilities` is refused.
 
+### Presets
+
+One preset ([configuration.md](configuration.md), "Presets"), `computer:laptop`, in `embodiments/computer/presets/laptop.json`: the computer as the templates run it, every field of its four blocks written out.
+
+```json
+{
+  "microphone": {
+    "type": "input-device",
+    "device": null
+  },
+  "speaker": {
+    "device": null
+  },
+  "camera": {
+    "device": 0
+  },
+  "audio_processing": {
+    "echo_cancellation": {
+      "enabled": true,
+      "stream_delay_ms": 50
+    },
+    "noise_suppression": {
+      "enabled": false,
+      "level": 2
+    }
+  }
+}
+```
+
+- **The echo canceller is on**, unlike the body's default. With the laptop's speakers the microphone hears the agent's voice, and without the canceller the agent answers itself. It needs the `audio-processing` extra; without it, the microphone is raw and the banner says so ([audio-processing.md](audio-processing.md)).
+- **With headphones, it goes off over the preset**: `"audio_processing": {"echo_cancellation": {"enabled": false}}` next to the `extends`. A canceller with no echo to learn from treats what the microphone hears while the voice plays as echo, so talking over the agent would not reach the recognizer. That is the one field a headphones setup changes, so it is written in the file, not in a second preset.
+- **One preset, named by where it runs**: the computer the app runs on. A machine's devices (a microphone by name, another webcam) are a file of the person's own that extends it.
+- **The body's own defaults do not change**: a `computer` block written without `extends` keeps the canceller off, as today.
+
 ## `ComputerEmbodiment`
 
 ```python
@@ -152,7 +187,7 @@ The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecyc
 
 `tests/embodiments/computer/` — deterministic, no audio device, no camera, no provider ([testing.md](testing.md)):
 
-- **Config:** `ComputerEmbodiment.parse` and `WicaInteractionConfig.from_json_file` on a file with a `computer` definition yield its `ComputerConfig`: `microphone`, `speaker`, `audio_processing`, `camera`; absent sections are the devices at their defaults; `slots` names the devices the file activates, none when it lists none; `enabled` in a device's block is refused; `mic` and `tts` are refused, each naming the new place; a section that is not an object, an unknown key in one, an unknown key in the config: each raises `ValueError` naming the file; a capability named under the body is refused; the `audio_processing` cases are in [audio-processing.md](audio-processing.md).
+- **Config:** `ComputerEmbodiment.parse` and `WicaInteractionConfig.from_json_file` on a file with a `computer` definition yield its `ComputerConfig`: `microphone`, `speaker`, `audio_processing`, `camera`; absent sections are the devices at their defaults; `slots` names the devices the file activates, none when it lists none; `enabled` in a device's block is refused; `mic` and `tts` are refused, each naming the new place; a section that is not an object, an unknown key in one, an unknown key in the config: each raises `ValueError` naming the file; a capability named under the body is refused; the `audio_processing` cases are in [audio-processing.md](audio-processing.md); `computer:laptop` resolves and parses to the canceller on at 50 ms and every other field at its default, and a file activating the three devices over it loads.
 - **Devices:** the body is constructed with the devices the file activates, and no other; with processing off the microphone's source is a capture of the configured device at the preferred format, a field the config sets winning, and its `error` is `None`; a `coordinator_factory` returning a fake coordinator makes the source its `source` and `error` its `capture_error`; with echo cancellation on the speaker's `sink` is the coordinator's, `bind_rate` reaches `bind_far_rate` and `output_latency` is the coordinator's, and with it off the speaker has no sink and no latency to report; a factory raising `ImportError`, or an exception nobody foresaw, degrades to `Audio processing: …` in `missing` with the plain microphone and a speaker without a sink; `disconnect` closes the coordinator.
 - **Webcam:** `WebcamSource` over an injected fake `OpenCVSource`-like object: `read()` paces to `fps`, the first read returning at once and a later one returning what the device holds when its interval ends (not a frame held back from its start); an `open()` that raises sets `capture_error` and a later success clears it; `close()` makes `read()` return `None` promptly; an open that completes after `close()` is released; a device whose stream ends after each frame (as an image file's does) is reopened in the same poll, delivering every poll with no `capture_error`, while a device that has delivered nothing yet is not reopened; a stream that ends and whose reopen fails sets `capture_error` (`camera open failed`), and the source heals once the device opens again. The camera device's `feed(fps=…)` returns a `StreamFeed` whose `capture_error` is that webcam's (an unopenable device shows through it, and through the device's `error`) and whose `open()` / `close()` open and close the device.
 

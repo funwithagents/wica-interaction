@@ -1,11 +1,13 @@
 ---
 code:
   - src/wica_interaction/config.py
+  - src/wica_interaction/extends.py
   - src/wica_interaction/embodiments/computer/config.py
   - src/wica_interaction/embodiments/reachy/config.py
   - src/wica_interaction/embodiments/naoqi/config.py
 tests:
   - tests/test_config.py
+  - tests/test_extends.py
   - tests/embodiments/computer/test_config.py
   - tests/embodiments/reachy/test_config.py
   - tests/embodiments/naoqi/test_config.py
@@ -29,7 +31,7 @@ Each library the app is built on defines and validates its own config, and the a
 - **The robot**: `ReachyMiniConfig.from_dict(...)` (`reachy-mini-bridge/specs/core/config.md`), the bridge's own declarative config.
 - **A NAOqi robot**: `NaoqiBridgeConfig.from_dict(...)` (`naoqi-bridge/specs/config.md`) for the `bridge` block of its `config`; the `voice` and `microphone` blocks next to it are the body's own ([naoqi-embodiment.md](naoqi-embodiment.md), "Configuration").
 
-Each library's document is nested **verbatim** where it belongs, so a library adding or renaming a field needs no change here, and a reader can follow each block straight to that library's spec. Two blocks leave one field to the body, which the capability refuses in its own settings: the recognizer's `audio_source` (the microphone is the body's, [asr-bridge.md](asr-bridge.md), "The mic is the embodiment's") and the voice's `player` (so is the speaker, [device.md](device.md), "`speech`"). The robot's config is the bridge's own, handed over untouched.
+Each library's document is nested **verbatim** where it belongs, so a library adding or renaming a field needs no change here, and a reader can follow each block straight to that library's spec. Two blocks leave one field to the body, which the capability refuses in its own settings: the recognizer's `audio_source` (the microphone is the body's, [asr-bridge.md](asr-bridge.md), "The mic is the embodiment's") and the voice's `player` (so is the speaker, [device.md](device.md), "`speech`"). The robot's config is the bridge's own, handed over untouched. A block may be written short, over a preset or a file of its own ("`extends`" below), but it is merged before anything reads it, and what reaches the library is still one whole document in its own shape.
 
 ## The shape
 
@@ -227,6 +229,7 @@ A file breaking one is refused by the loader, with a message naming what is wron
 | an activated definition whose class `requires` a capability is activated with it | `requires` is declared on the class ([activation.md](activation.md), "The config") |
 | a `type` that no installed capability class or body class provides | refused, naming the installed ones |
 | a `type` that two installed packages declare | refused, naming both, unless the registry was given one from code ([session.md](session.md), "The registry") |
+| an `extends` that is not a preset of the definition's type the type ships, nor a path ending in `.json` to a file holding a JSON object; a preset extending a file; a chain that loops | A short block must still say where its rest comes from ("`extends`") |
 
 `config_problems(data, registry=None) -> list[str]` returns every broken rule of the file's shape in plain words (empty when none), for a caller that wants to show them all; the loader raises on the first. `config_report` goes further, every definition and the body parsed, every problem tied to its place, every capability with its state ([activation.md](activation.md), "The check that reports"); the loader and it share one reading of the file, so they cannot disagree. The body's catalogue is its class's, found in the registry (the installed one by default). The rules that read a body's own config are its class's, raised when it parses it.
 
@@ -235,6 +238,91 @@ A file breaking one is refused by the loader, with a message naming what is wron
 ### Several bodies
 
 A file may define several bodies; one is activated at a time, and the agent's body can be switched while the session runs. `activated.embodiment` is then the starting body's name, and `activated.embodiments` holds each body's activated `devices` and `capabilities`; the object form of `activated.embodiment` stays valid, for that body. Each body is checked as one body is; an activated definition that cannot run with the starting body is suspended there when another body can run it, and refuses the file when none can. The top-level `persona_file` is the character every body shares, a body's `persona_file` its own part. The loader gives `bodies` (one `BodyDefinition` each), `start` and `unavailable_bodies`, and keeps every other field for the starting body. The detail, the rules and the report are [embodiment-switch.md](embodiment-switch.md), "The config".
+
+## `extends`: presets and shared files
+
+A definition's `config` may start from another document and say only what differs from it. The robots' blocks are long: about 40% of the fields are defaults written out, a quarter say where the robot runs (the robot at an address, the simulator with a window, the simulator headless), and a sixth repeat what `activated` already implies, such as streams and perception switched on. The same "where it runs" part is copied into every file run on one machine.
+
+```json
+"naoqi": {
+  "type": "naoqi",
+  "config": {
+    "extends": "naoqi:sim-desktop",
+    "bridge": {
+      "exclusive": {
+        "kinds": [
+          "app"
+        ]
+      }
+    }
+  }
+}
+```
+
+**`extends` is a key of a definition's `config`**, for a body, a capability or the external agent alike: inside the `config` object (written first by convention), never a key of the definition beside `type`. Inside, because one rule then holds for every config document: a definition's block, a preset and a file of your own each name their base the same way, and chain the same way. Beside `type`, files would still need it inside them to chain, so the key would live in two places. Its value is one of:
+
+- **a preset**, `"<type>:<name>"`: a document the type ships, found by the type's name ("Presets" below). The `<type>` must be the definition's own `type`: `"naoqi:sim-desktop"` in a `reachy` definition is refused.
+- **a file**, a path ending in `.json`: a document of your own, relative to the file that holds the `extends` (the config file for the config's own blocks, the extending file for a file's own), or absolute. Telling the two forms apart by the `.json` suffix keeps a Windows drive letter (`C:\…`) from reading as a preset.
+
+**`extends` is interim.** It shortens the configs while each type still takes its library's config whole. When a body gets a config of its own, its presets become that type's built-in profiles, picked by `config.profile` where `extends` was, its overrides become the type's fields or an `advanced` patch over the library config the type generates, and `extends` is removed; a file still using it is then refused, saying what replaced it. The version is below 1.0.0, so the shape may still break.
+
+**The document it names is a partial `config` of that type**, in the type's own shape: a JSON object, which may itself hold an `extends`. Nothing about it is shared across types, so `extends` needs no common format: each type keeps its own config shape ("Each library owns its schema" above).
+
+**The merge**, from the deepest document up, each one over the one it extends:
+
+- objects merge key by key, recursively;
+- anything else replaces: a list, a string, a number, a boolean, `null`;
+- where an object meets a value that is not one, the extending side's value wins whole;
+- **`null` is a value, not a deletion**: naoqi-bridge reads `null` as "leave as found", so `"language": null` over a preset's `"English"` gives `null`. (The rule that an absent key and `null` are the same holds for the file's top-level keys only.)
+- the `extends` key itself is removed from the result.
+
+**A chain may be as long as it needs**, and a loop is refused, naming the chain: `presets/a.json extends presets/b.json, which extends presets/a.json`. A preset may extend another preset of its type, never a file: what ships with a type depends on nothing on the machine. A file may extend a file or a preset.
+
+**What a type's `parse` receives is the merged document**, as if it had been written out whole: the bridges' loaders and our `parse` functions do not change, and never see `extends`. The block a library is handed is still its own document, whole.
+
+**Where the result is resolved**: before the file is read for anything else, in every loader and in the check ("Loading", step 0). `config_problems`, which reads the file's shape only, does not resolve: a broken `extends` is a problem of the definition it is in, reported by the loader and the check.
+
+**Problems name where they come from.**
+
+- A problem with `extends` itself is the definition's, at `<where>.config.extends`: a value that is neither form, a file that is missing, unreadable or not a JSON object, a preset of another type, an unknown preset (naming the type's presets, or saying it ships none), a preset extending a file, a loop.
+- A problem raised while the type parses a block that extends names the chain it was resolved from, after the owner's message: `bridge.sim.config.video_input.top: unknown key 'devise' (the config extends presets/my-mac.json, which extends naoqi:sim-desktop)`. Which document a given field came from is not traced (Open question 2).
+
+**The resolved document can be printed**: `wica-interaction check --resolved --config my.json` prints the file with every `extends` merged, as JSON, instead of the report ([activation.md](activation.md), "The check that reports").
+
+**Not in `extends`**: the file's top-level keys (one file extending a whole other file), `wica`'s block (WICA's own document, not a definition), and `activated` (an activation file does that, [activation.md](activation.md), "Activation in a file of its own").
+
+### Presets
+
+**A preset is a JSON file shipped with its type**, in a `presets` folder next to the module the type's entry point names: `wica_interaction/embodiments/naoqi/presets/sim-desktop.json` is `"naoqi:sim-desktop"`. The file's stem is the preset's name.
+
+- **Found without importing the type's class.** The registry locates the folder from the entry point's module name with `importlib.util.find_spec`, which imports the module's parent packages and not the module itself. So a robot's presets resolve, and the check reports on them, on an install without the robot's extra; the bridge's own loader then refuses what it must ([session.md](session.md), "The registry").
+- **For a class added from code** (`registry.add_embodiment`), the folder next to the class's own module.
+- **A package of its own** ships presets the same way: a `presets` folder beside the module of its entry point, included in its wheel.
+- **Named by where the body runs**: `robot`, `sim-desktop`, `sim-headless` for a robot, `laptop` for the computer.
+- **What a preset is about**: where the body runs (the backend and its connection, the simulator's window and inputs, the computer's devices and its microphone's processing), and the switches the body's activatable parts need (streams, perception, face detection), so a file that activates them loads with no more said. It makes no choice for an app: no voice, no persona, no aliveness settings, nothing about what plays alone. Where a block it writes holds such a field (the face detector's `score_threshold` beside its `enabled`), the field is at its library's default, and the app's file sets its own.
+- **Written out in full, to be read.** Every field of the blocks a preset is about is written, a default included: `streams.audio.channel: "front"` is in `naoqi:robot` even though it is the bridge's default. A person opens the preset and sees the whole setup it gives, not a diff against defaults written elsewhere. A block outside what the preset is about is not written at all.
+- **A default written in a preset stops following its library.** A renamed or removed field is caught, since the tests parse every preset with its library's loader. A default the library changes is not: the preset keeps the old value until it is edited. That is the price of a preset that can be read; a preset's values are reviewed when its library's pin is raised.
+
+| Type | Presets | Spec |
+|---|---|---|
+| `naoqi` | `robot`, `sim-desktop`, `sim-headless` | [naoqi-embodiment.md](naoqi-embodiment.md), "Presets" |
+| `reachy` | `robot`, `sim-desktop`, `sim-headless` | [reachy-embodiment.md](reachy-embodiment.md), "Presets" |
+| `computer` | `laptop` | [computer-embodiment.md](computer-embodiment.md), "Presets" |
+| the capabilities, the external agents | none yet; `extends` takes a file | |
+
+**A machine's own preset is a file.** The setup of one machine (a webcam index, a robot's address) lives in one file that every config on it extends:
+
+```
+~/wica/
+├── naoqi-sim.json          the config run
+├── presets/
+│   └── my-mac.json         { "extends": "naoqi:sim-desktop", "bridge": { "sim": { "config": { "video_input": { "top": { "device": 1 } } } } } }
+└── persona.md
+```
+
+`naoqi-sim.json` writes `"extends": "presets/my-mac.json"` in its `naoqi` block, and its own choices next to it. The block resolves in three steps, each changing only what it names: the built-in `naoqi:sim-desktop`, then `presets/my-mac.json` over it (the webcam becomes device 1), then the block's own fields.
+
+**The templates are written on the presets**: each holds only what differs from them and from the types' defaults, and the configuration reference lists every field.
 
 ## Loading
 
@@ -259,6 +347,9 @@ class WicaInteractionConfig:
     ready: Sequence[CapabilityDefinition] = ()
     # The definitions that cannot run in this file, by name, with why.
     unavailable: Mapping[str, str] = {}
+    # Each definition whose config extends, by place ("embodiments.naoqi"): its chain, nearest
+    # first ("`extends`").
+    extends: Mapping[str, tuple[str, ...]] = {}
 
     @classmethod
     def from_dict(
@@ -283,6 +374,24 @@ class CapabilityDefinition:
 
 def read_config_file(path: str) -> dict[str, Any]: ...
 def config_problems(data: Mapping[str, Any], *, registry=None) -> list[str]: ...
+
+
+# src/wica_interaction/extends.py
+@dataclass(frozen=True)
+class Resolved:
+    # The document with every definition's `extends` merged and removed.
+    data: dict[str, Any]
+    # For each definition that extends: its dotted place ("embodiments.naoqi") and the chain,
+    # nearest first ("presets/my-mac.json", "naoqi:sim-desktop").
+    chains: Mapping[str, tuple[str, ...]]
+    # Each `extends` that could not be resolved: its place and why. The definition keeps its
+    # block as written, without `extends`.
+    problems: Mapping[str, str]
+
+
+def resolve_extends(
+    data: Mapping[str, Any], *, base_dir: str, registry=None
+) -> Resolved: ...
 ```
 
 **Three loaders, as in every config of the family.** WICA, tts-engine, asr-engine and the bridge each load their config with `from_dict` (a parsed document), `from_json` (a JSON string) and `from_json_file` (a file); this config does the same:
@@ -293,6 +402,7 @@ def config_problems(data: Mapping[str, Any], *, registry=None) -> list[str]: ...
 
 `from_dict`, in order:
 
+0. **`extends`** (`resolve_extends`): each definition's `config` merged over what its `extends` names ("`extends`"), its relative paths located against `base_dir`. The first unresolved `extends` raises a `ValueError`, at its place. Everything below reads the resolved document. A definition that is not an object, or a `config` that is not one, is left as it is for the shape to refuse.
 1. **The shape** (`config_problems`): an unknown or old-shape key, and every rule above that needs no library, raise a `ValueError` carrying the first.
 2. **`wica`** → `WicaConfig.from_dict(data["wica"], base_dir=base_dir)`.
 3. **The body**: its class looked up in the registry, which loads it **then**, and its `parse(name, config, devices=…, capabilities=…, path=…)` returns the body's config.
@@ -328,7 +438,17 @@ This composition rests on each library exposing a `from_dict` constructor that r
 - A body whose class cannot be loaded raises a `ValueError` naming the extra, while a computer file still loads; body classes are found by entry point, the app's own two by name through the installed package's metadata.
 - A capability class's `parse` raising something other than `ValueError` surfaces as a `ValueError` naming the definition.
 - Each committed template loads, and so does each end-to-end config.
+- `tests/test_extends.py`, through `resolve_extends` and the loaders:
+  - the merge: objects key by key at every depth, lists and scalars replaced, `null` kept over a value, an object replaced by a scalar and the reverse, `extends` removed from the result;
+  - a file relative to the config, a file relative to the file that extends it, an absolute path; a preset found by type and name; a file extending a preset; a chain of three resolved in order;
+  - refused, each at `<where>.config.extends` with its reason: a value that is neither form, a missing file, a file that is not JSON or not an object, a preset of another type, an unknown preset (the type's presets named), a type that ships none, a preset extending a file, a loop (the chain named);
+  - a definition of each kind (a body, a capability, the agent) extends; `wica` and the top level do not (an `extends` there is an unknown key);
+  - a problem the type's `parse` raises on a resolved block names its chain;
+  - the presets of a type whose class cannot be imported are still found (a registry whose entry point names a module that raises on import);
+  - the loader, the check and `--resolved` see the same resolved document.
 
 ## Open questions
 
 1. **A single shared `api_key_env` per provider.** The blocks name their keys independently; whether to allow one top-level key reference shared across them is deferred.
+2. **Which document a field came from.** A problem names the whole chain of the block it is in, not the document that set the faulty field. Tracing each field to its document means following the owner's error paths, which each library writes its own way. Deferred until a chain longer than two makes the chain hard to read.
+3. **`extends` for a whole file**, at the top level. Left out: one file extending another moves the persona, the agent and what is activated out of sight. A machine's setup is per body, which a definition's `extends` covers.
