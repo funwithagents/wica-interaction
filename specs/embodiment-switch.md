@@ -211,7 +211,7 @@ Here the laptop is activated at start, and the agent speaks with the defined `sp
 - **Not activated, it is ready with its bodies and unavailable with the others**, with the same reason. Once built, with one of its bodies made ready, it stays unavailable while another body is activated: `Held.unavailable` gives the reason, the catalog leaves it out and the page shows "not available: is for reachy", and turning it on is refused with it.
 - **It is built with the first of its bodies that is made ready**, never with another: the starting body when it is one of them, else the first of them prepared.
 - **It is the definition's, not the class's**: a class says what it needs (`needs`) and which body type it is written for (`embodiment`); a definition narrows that to some bodies of the file. Two definitions of one class may be for different bodies.
-- **Two definitions of one type overlap by their lists, not by what can run.** `hearing` with no key and `robot_hearing` for `[reachy]` are refused together, even when `hearing` could never run with the robot: a definition for every body and an override for one is written as two lists, `hearing` for the other bodies.
+- **Two definitions of one type overlap by their lists, not by what can run.** `hearing` with no key and `robot_hearing` for `[reachy]` are refused together, even when `hearing` could never run with the robot: a definition for every body and an override for one is written as two lists, `hearing` for the other bodies ("Later").
 - **One reason for one state.** With several bodies, a definition that is not for a body, or cannot run with it, has that reason before "the body's own of its kind is on", at start as at a switch.
 - **The agent's job is checked against every activated definition**, whichever bodies it is for: one of a type the external agent does the job of would be suspended with every body, and refuses the file.
 - **`Session.add(..., embodiments=)`** checks the names: an empty list or a body the session does not hold is a `missing` line, and nothing is added.
@@ -627,6 +627,7 @@ Applied with the plan that builds this spec.
 - **A switch written back** to the activation file.
 - **Changing agent while running.**
 - **Several bodies activated at once.**
+- **A default and an override for one body.** A definition that names a body would win over one without `embodiments` on that body, the latter suspended there (`nao_hearing is for nao`); two lists that name the same body would still be refused. It only accepts files that are refused today ("A definition for some bodies only"), so no file that loads now changes meaning and the API stays as it is. To settle then: whether the default comes back on that body when the override is turned off while it runs.
 
 ## Testing
 
