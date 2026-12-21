@@ -95,7 +95,7 @@ A logger two held components claim (two `hearing` definitions both drive `asr_en
 
 ```
 13:15:02.512 INFO    [naoqi]      naoqi_sim.sim: NAOqi 2.1 (sim): starting the containers
-13:15:03.174 INFO    [hearing]    wica_interaction.session: Built hearing (hearing, 0.2 s)
+13:15:03.174 INFO    [hearing]    wica_interaction.session: Built hearing (0.2 s)
 13:15:03.180 INFO    [agent]      wica_interaction.session: Building the agent (huggingface-hub, openai/gpt-oss-120b)
 ```
 
