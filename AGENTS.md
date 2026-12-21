@@ -55,6 +55,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [system.py](src/wica_interaction/app/system.py) | The app's lifecycle on a `Session`: `build_system`, start and stop, `run_app` | app, session, latency-view |
 | [ui.py](src/wica_interaction/app/ui.py) | The page: layout (`build_ui`), the `display_entry` hook, the live views | app, latency-view |
 | [latency_view.py](src/wica_interaction/app/latency_view.py) | Pure functions from latency records to what the page shows | latency-view |
+| [logs.py](src/wica_interaction/app/logs.py) | The terminal's logs: the format, the default levels, `--log-level` | app |
 
 **`agents/realtime/`**, the `realtime` external agent (spec: realtime-agent)
 
