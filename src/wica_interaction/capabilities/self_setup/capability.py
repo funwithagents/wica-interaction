@@ -221,7 +221,9 @@ class SelfSetupCapability(Capability):
         if name in self.locked:
             return f"{name} is not yours to switch to; the person does it on the page"
         if current is not None and current in self.locked and name != current:
-            return f"{current} is not yours to leave; the person does it on the page"
+            return (
+                f"{current} is not yours to switch from; the person does it on the page"
+            )
         return (await self.session.aswitch_embodiment(name, by="agent")).message
 
     def _description(self, name: str) -> str:

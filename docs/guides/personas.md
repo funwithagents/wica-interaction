@@ -11,7 +11,9 @@ The persona is what makes the agent a voice assistant or a small robot: a Markdo
 | [prompts/reachy.md](../../prompts/reachy.md) | the Reachy Mini's part | `persona_file` in the reachy definition |
 | [prompts/naoqi.md](../../prompts/naoqi.md) | a Nao's or a Pepper's part | `persona_file` in the naoqi definition |
 
-The agent's persona is the character, then the part of the body it has; when its body is switched, the part is replaced ([switching-bodies.md](switching-bodies.md)). Either may be left out: a file with only the top-level `persona_file` gives the agent that file whole, whatever its body. The same files serve WICA's own agent and the realtime agent ([realtime-agent.md](realtime-agent.md)). The paths resolve relative to the config file ([../reference/configuration.md](../reference/configuration.md#persona_file-who-the-agent-is)). A character that cannot be read is an `Agent:` banner line: the page opens, the agent does not; a body's part that cannot be read is a line of its own, and the body has no part.
+The agent's persona is the character, then the part of the body it has; when its body is switched, the part is replaced ([switching-bodies.md](switching-bodies.md)). Either may be left out: a file with only the top-level `persona_file` gives the agent that file whole, whatever its body. The same files serve WICA's own agent and the realtime agent ([realtime-agent.md](realtime-agent.md)). The paths resolve relative to the config file ([../reference/configuration.md](../reference/configuration.md#persona_file-who-the-agent-is)). **A config written before the split** names one of the body files, such as `prompts/computer.md`, as its top-level `persona_file`. That file is now only the body's part: such a config gives the agent no character. Point the top-level `persona_file` at `prompts/character.md` and the body's own at its file, as the templates in `examples/configs/` do.
+
+A character that cannot be read is an `Agent:` banner line: the page opens, the agent does not; a body's part that cannot be read is a line of its own, and the body has no part.
 
 ## What the files say
 

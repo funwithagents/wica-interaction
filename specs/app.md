@@ -122,7 +122,7 @@ An external agent that hears by itself (the realtime agent) stands for `hearing`
 
 ### The agent's body
 
-With several bodies, the Interaction tab shows **"The agent's body"** above "What the agent can do": one row per body with its state in plain words ("in use", "ready", "not started", "getting ready…", "could not start: …", "not available: …"), and a choice with a button, "Use this body", which switches the agent's body as the person. The heading and the camera view follow the body in use. In "What the agent can do", a suspended capability reads "paused: <reason>" and another body's own "comes with <body>" ([embodiment-switch.md](embodiment-switch.md), "The page").
+With several bodies, the Interaction tab shows **"The agent's body"** above "What the agent can do": one row per body with its state in plain words ("in use", "ready", "not ready", "getting ready…", "could not start: …", "not available: …"), and a choice with a button, "Use this body", which switches the agent's body as the person. The heading and the camera view follow the body in use. In "What the agent can do", a suspended capability reads "paused: <reason>" and another body's own "comes with <body>" ([embodiment-switch.md](embodiment-switch.md), "The page").
 
 ## Typed-text input
 

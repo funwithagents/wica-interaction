@@ -116,13 +116,16 @@ def plan_switch(
     output_holder: str | None = None,
     output_is_fallback: bool = False,
     output_command: str | None = None,
+    agent_voice: bool = False,
     stands_for: Sequence[str] = (),
     refusals: Sequence[str] = (),
     force: bool = False,
 ) -> EmbodimentSwitchPlan:
     """The plan of switching from *source* to *target*, over the *capabilities* the session holds
     in the order added. *output_holder* carries the output Command now (a fallback when
-    *output_is_fallback*), whose name is *output_command*; *stands_for* are the capability types
+    *output_is_fallback*), whose name is *output_command*; *agent_voice* is whether the external
+    agent says the replies itself, on the body's speaker, which a switch always changes;
+    *stands_for* are the capability types
     the external agent does the job of; *refusals* are problems the caller found itself (the
     target unavailable or not ready, an external agent's refusal, a switch in progress). *force*
     passes a capability's refusal to be turned off."""
@@ -190,10 +193,14 @@ def plan_switch(
     else:
         coming = [*activated, *(r.name for r in staying)]
         output = next((n for n in coming if by_name[n].voice), None)
-    if (
-        output_command
-        and output_holder is not None
-        and (output_holder in leaving or output != output_holder)
+    # A reply in progress is waited for whenever the voice saying it changes: a capability's that
+    # leaves or is replaced, or the external agent's own, played on the old body's speaker.
+    if output_command and (
+        agent_voice
+        or (
+            output_holder is not None
+            and (output_holder in leaving or output != output_holder)
+        )
     ):
         commands.append(output_command)
 

@@ -31,9 +31,11 @@ session goes on without that part.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import contextlib
 import logging
 import threading
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
@@ -79,6 +81,8 @@ _HOOK_TIMEOUT_S = 10.0
 # A body's start: a robot's bridge starting its feeds and setting the robot's state.
 _START_TIMEOUT_S = 30.0
 _EXIT_TIMEOUT_S = 30.0
+# How long `close` lets a preparation or a switch in progress end before it cancels it.
+_SETTLE_TIMEOUT_S = 30.0
 # How often a switch looks again at the Commands it waits for.
 _WAIT_POLL_S = 0.05
 # Why a capability that reads a device cannot change body (specs/embodiment-switch.md, "Without
@@ -285,6 +289,9 @@ class Session:
         self._agent_definition: AgentDefinition | None = None
         self._switching = False
         self._switch_listeners: list[Callable[[EmbodimentSwitch], None]] = []
+        # The preparations and switches in progress, each in its task: what `close` waits for
+        # before it tears anything down.
+        self._body_tasks: set[asyncio.Task[Any]] = set()
 
     # --- Building --------------------------------------------------------------------------------
 
@@ -770,7 +777,12 @@ class Session:
         if self._closed:
             coro.close()
             return default
-        return asyncio.run_coroutine_threadsafe(coro, self.loop).result()
+        future = asyncio.run_coroutine_threadsafe(coro, self.loop)
+        try:
+            return future.result()
+        except concurrent.futures.CancelledError:
+            # `close` cancelled it: a preparation or a switch that did not end in time.
+            return default
 
     # --- Changes, on the loop --------------------------------------------------------------------
 
@@ -1322,6 +1334,28 @@ class Session:
     async def aprepare_embodiment(self, name: str) -> Outcome:
         """``prepare_embodiment``, on the loop. It does not take the session's lock while the body
         enters: the agent goes on with its body meanwhile."""
+        if self._closed:
+            return Outcome(False, "the session is closed")
+        with self._body_task():
+            return await self._prepare(name)
+
+    @contextlib.contextmanager
+    def _body_task(self) -> Iterator[None]:
+        """Record the current task as a preparation or a switch in progress, for ``close``."""
+        task = asyncio.current_task()
+        if task is None or task in self._body_tasks:
+            yield
+            return
+        self._body_tasks.add(task)
+        try:
+            yield
+        finally:
+            self._body_tasks.discard(task)
+
+    async def _prepare(self, name: str) -> Outcome:
+        """Make *name* ready (specs/embodiment-switch.md, "Making a body ready"). A body whose
+        entry ends once the session is closing is exited again; one whose entry is cancelled (by
+        ``close``) is exited too, so that nothing it opened is left connected."""
         body = self._bodies.get(name)
         if body is None:
             return Outcome(False, self._no_body(name))
@@ -1336,11 +1370,19 @@ class Session:
             failed = await self._abefore_enter(body)
             try:
                 await body.embodiment.enter()
+            except asyncio.CancelledError:
+                body.state = "defined"
+                await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
+                raise
             except Exception as exc:  # noqa: BLE001 - a body that cannot be entered costs nothing
                 body.state, body.error = "defined", str(exc)
                 return Outcome(False, f"could not start {name}: {exc}")
             body.entry += 1
             body.entered = True
+            if self._closed:
+                body.state, body.entered = "defined", False
+                await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
+                return Outcome(False, "the session is closed")
             if not body.built:
                 definition = body.definition
                 built = self._build_body(
@@ -1361,13 +1403,20 @@ class Session:
 
     async def arelease_embodiment(self, name: str) -> Outcome:
         """``release_embodiment``, on the loop."""
+        if self._closed:
+            return Outcome(False, "the session is closed")
         body = self._bodies.get(name)
         if body is None:
             return Outcome(False, self._no_body(name))
         if body.state == "activated":
             return Outcome(False, f"{name} is the activated body")
+        if self._switching:
+            # The body may be the switch's target, about to be started and activated.
+            return Outcome(False, f"cannot release {name}: a switch is in progress")
+        if body.state == "preparing":
+            return Outcome(False, f"cannot release {name}: it is getting ready")
         if body.state != "ready":
-            return Outcome(True, f"{name} is not started")
+            return Outcome(True, f"{name} is not ready")
         await self._exit_body(body)
         return Outcome(True, f"{name} is stopped")
 
@@ -1460,6 +1509,8 @@ class Session:
             output_holder=self._output_holder,
             output_is_fallback=self._output_is_fallback,
             output_command=self.output_command_name,
+            agent_voice=self.external_agent is not None
+            and self.external_agent.current_reply_mode == "audio",
             stands_for=self._stands_for,
             refusals=refusals,
             force=force,
@@ -1491,12 +1542,22 @@ class Session:
         wait_s: float = 10.0,
     ) -> Outcome:
         """``switch_embodiment``, on the loop."""
+        if self._closed:
+            return Outcome(False, "the session is closed")
         if name == self.embodiment_name:
             return Outcome(True, f"{name} is already your body")
         if name not in self._bodies:
             return Outcome(False, self._no_body(name))
         if self._switching:
             return Outcome(False, "another switch is in progress")
+        with self._body_task():
+            return await self._switch(name, by=by, force=force, wait_s=wait_s)
+
+    async def _switch(
+        self, name: str, *, by: By, force: bool, wait_s: float
+    ) -> Outcome:
+        """The switch itself: prepared, planned, started, waited for, applied
+        (specs/embodiment-switch.md, "Applying it")."""
         self._switching = True
         target = self._bodies[name]
         # A body this switch makes ready is released again when it refuses
@@ -1506,12 +1567,14 @@ class Session:
         source: _Body | None = None
         lines: list[str] = []
         try:
-            prepared = await self.aprepare_embodiment(name)
+            prepared = await self._prepare(name)
             if not prepared.done:
                 return prepared
             async with self._locked():
                 plan = self._plan(name, force=force, switching=False)
-                if plan.ok:
+                if self._closed:
+                    refusal = Outcome(False, "the session is closed")
+                elif plan.ok:
                     # Started before the wait, so that what begins during a slow start is still
                     # waited for (specs/embodiment-switch.md, "Applying it", step 1).
                     why = await self._start_body(target)
@@ -1855,17 +1918,22 @@ class Session:
     async def _ends(self, source: _Body | None, target: _Body) -> None:
         """The bodies' own ends, side by side: the old body's ``on_deactivation``, its stop and its
         exit, the new body's ``on_activation`` (specs/embodiment-switch.md, "Applying it", step
-        5)."""
+        5). Before the session starts there are no hooks: no body has been activated yet, and
+        ``start`` runs ``on_activation`` of the body activated then."""
+        hooks = self._started
 
         async def old() -> None:
             if source is None:
                 return
-            await _bounded(source.embodiment.on_deactivation(), "on_deactivation")
+            if hooks:
+                await _bounded(source.embodiment.on_deactivation(), "on_deactivation")
             await self._exit_body(source)
 
-        await asyncio.gather(
-            old(), _bounded(target.embodiment.on_activation(), "on_activation")
-        )
+        async def new() -> None:
+            if hooks:
+                await _bounded(target.embodiment.on_activation(), "on_activation")
+
+        await asyncio.gather(old(), new())
 
     async def _start_body(self, body: _Body) -> str | None:
         """Start *body*, entered, unless it runs already; bounded. ``None`` once it runs, else
@@ -1879,6 +1947,8 @@ class Session:
             return f"it did not start within {_START_TIMEOUT_S:g} s"
         except Exception as exc:
             logger.exception("starting %r failed", body.name)
+            # What the start brought up before it raised is stopped, as after a timeout.
+            await self._stop_body(body, force=True)
             return str(exc) or type(exc).__name__
         body.started = True
         return None
@@ -1997,10 +2067,19 @@ class Session:
         """Tear down in dependency order: the agent, each running producer in reverse order, the
         body, then the loop. The producers stop before the body exits, since what they read is the
         body's. Each step is isolated and bounded: one that raises or hangs is logged and the rest
-        still run. A second call does nothing. Never call it from the loop's own thread."""
+        still run. A second call does nothing. Never call it from the loop's own thread.
+
+        A preparation or a switch in progress ends first, so that no body is entered behind the
+        teardown and none is exited in the middle of a switch (specs/embodiment-switch.md,
+        "Closing during a switch")."""
         if self._closed:
             return
         self._closed = True
+        self._run_bounded(
+            self._settle_bodies(),
+            step="bodies.settle",
+            timeout=_SETTLE_TIMEOUT_S + _EXIT_TIMEOUT_S + _SHUTDOWN_TIMEOUT_S,
+        )
         if self.external_agent is not None and self._started:
             self._run_bounded(self.external_agent.stop(), step="agent.stop")
         if self.wica is not None:
@@ -2020,29 +2099,71 @@ class Session:
             if body.entered and body is not activated:
                 if body.started:
                     body.started = False
-                    self._run_bounded(body.embodiment.stop(), step=f"{body.name}.stop")
+                    self._run_bounded(
+                        body.embodiment.stop(),
+                        step=f"{body.name}.stop",
+                        timeout=_EXIT_TIMEOUT_S,
+                    )
                 body.entered = False
-                self._run_bounded(body.embodiment.exit(), step=f"{body.name}.exit")
+                self._run_bounded(
+                    body.embodiment.exit(),
+                    step=f"{body.name}.exit",
+                    timeout=_EXIT_TIMEOUT_S,
+                )
         if self.embodiment is not None:
             if self._started:
                 self._run_bounded(
-                    self.embodiment.on_deactivation(), step="embodiment.on_deactivation"
+                    self.embodiment.on_deactivation(),
+                    step="embodiment.on_deactivation",
+                    timeout=_HOOK_TIMEOUT_S,
                 )
             if activated is None or activated.started:
                 if activated is not None:
                     activated.started = False
-                self._run_bounded(self.embodiment.stop(), step="embodiment.stop")
+                self._run_bounded(
+                    self.embodiment.stop(),
+                    step="embodiment.stop",
+                    timeout=_EXIT_TIMEOUT_S,
+                )
             if activated is not None:
                 activated.entered = False
-            self._run_bounded(self.embodiment.exit(), step="embodiment.exit")
+            self._run_bounded(
+                self.embodiment.exit(), step="embodiment.exit", timeout=_EXIT_TIMEOUT_S
+            )
         self.loop.call_soon_threadsafe(self.loop.stop)
 
-    def _run_bounded(self, coro: Coroutine[Any, Any, Any], *, step: str) -> None:
-        """Run one teardown coroutine on the loop, bounded by ``_SHUTDOWN_TIMEOUT_S``; log and
-        swallow any failure (a timeout cancels it) so the next step still runs."""
+    async def _settle_bodies(self) -> None:
+        """Let the preparations and switches in progress end, up to ``_SETTLE_TIMEOUT_S``; past
+        it, cancel them and wait for what they do when cancelled (a preparation exits the body it
+        was entering), up to ``_EXIT_TIMEOUT_S``."""
+        tasks = {t for t in self._body_tasks if not t.done()}
+        if not tasks:
+            return
+        _, pending = await asyncio.wait(tasks, timeout=_SETTLE_TIMEOUT_S)
+        if not pending:
+            return
+        logger.warning(
+            "closing: %d body preparation(s) or switch(es) still running after %g s, cancelled",
+            len(pending),
+            _SETTLE_TIMEOUT_S,
+        )
+        for task in pending:
+            task.cancel()
+        await asyncio.wait(pending, timeout=_EXIT_TIMEOUT_S)
+
+    def _run_bounded(
+        self,
+        coro: Coroutine[Any, Any, Any],
+        *,
+        step: str,
+        timeout: float = _SHUTDOWN_TIMEOUT_S,
+    ) -> None:
+        """Run one teardown coroutine on the loop, bounded by *timeout* (``_SHUTDOWN_TIMEOUT_S``
+        by default; a body's stop and exit have the bound a switch gives them); log and swallow
+        any failure (a timeout cancels it) so the next step still runs."""
         future = asyncio.run_coroutine_threadsafe(coro, self.loop)
         try:
-            future.result(_SHUTDOWN_TIMEOUT_S)
+            future.result(timeout)
         except (
             Exception
         ):  # one teardown step must not abort the rest (a timeout lands here too)

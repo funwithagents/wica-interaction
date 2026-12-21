@@ -434,3 +434,50 @@ def test_at_a_switch_it_reads_the_new_microphone_and_settles_its_reply_mode_agai
             session.close()
     finally:
         server.close()
+
+
+def test_forced_to_audio_a_switch_refuses_a_body_without_a_speaker_and_waits_for_its_reply() -> (
+    None
+):
+    """In "audio" the server's voice is the agent's own, on the body's speaker
+    (specs/embodiment-switch.md, "With an external agent"): a body with no speaker is refused,
+    and a switch to one with a speaker waits for the reply being said."""
+    server = _ServerThread({})
+    try:
+        settings = RealtimeAgent.parse(
+            {"server": {"url": server.url}, "reply_mode": "audio"},
+            None,  # type: ignore[arg-type]
+        )
+        laptop = FakeEmbodiment(
+            mic=FakeAudioSource(AudioFormat(16000, 1)),
+            voice=False,
+            display_name="laptop",
+        )
+        robot = FakeEmbodiment(
+            mic=FakeAudioSource(AudioFormat(16000, 1)),
+            devices=("microphone", "camera"),
+            display_name="robot",
+        )
+        desk = FakeEmbodiment(
+            mic=FakeAudioSource(AudioFormat(16000, 1)), voice=False, display_name="desk"
+        )
+        config = app_config(
+            WicaConfig(),
+            body=laptop,
+            agent=AgentDefinition("realtime", RealtimeAgent, settings),
+        )
+        session = Session.from_config(config, embodiment=laptop)
+        session.add_embodiment("robot", robot)
+        session.add_embodiment("desk", desk)
+        try:
+            session.start()
+            outcome = session.switch_embodiment("robot")
+            assert outcome.message == (
+                "cannot switch to robot: the agent needs a speaker; robot has none activated"
+            )
+            assert session.prepare_embodiment("desk").done
+            assert "say" in session.plan_embodiment_switch("desk").commands
+        finally:
+            session.close()
+    finally:
+        server.close()

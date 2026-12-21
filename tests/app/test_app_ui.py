@@ -626,7 +626,7 @@ def test_the_bodies_are_listed_in_plain_words_and_one_can_be_used() -> None:
         assert several_bodies(system)
         rows = body_rows(system)
         assert "| laptop | laptop | in use |" in rows
-        assert "| robot | A small robot. | not started |" in rows
+        assert "| robot | A small robot. | not ready |" in rows
         assert switchable(system) == ["robot"]
         assert heading(system) == "# Talk to a WICA agent embodied in a laptop"
         assert tick_view(system)[1] == "_No camera frame yet._\n\nlaptop view"

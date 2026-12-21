@@ -537,7 +537,7 @@ def apply_ticks(system: AppSystem, ticked: list[str]) -> tuple[list[str], str]:
 _BODY_STATES = {
     "activated": "in use",
     "ready": "ready",
-    "defined": "not started",
+    "defined": "not ready",
     "preparing": "getting ready…",
 }
 

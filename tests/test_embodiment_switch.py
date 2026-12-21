@@ -8,10 +8,10 @@ import asyncio
 import threading
 import time
 from collections.abc import Iterator, Mapping
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import pytest
-from wica import Content, OutputStream, TextPart
+from wica import CommandExecution, Content, OutputStream, TextPart
 
 from tests.fakes import (
     FakeEmbodiment,
@@ -26,6 +26,7 @@ from wica_interaction.capabilities.page.capability import (
     PageCapability,
 )
 from wica_interaction.capability import BuildContext, Capability, InputEntry
+from wica_interaction.config import AgentDefinition
 from wica_interaction.device import Device, MicrophoneDevice, SpeakerDevice
 from wica_interaction.embodiment_switch import (
     BodyRecord,
@@ -242,7 +243,11 @@ def test_a_ready_body_is_not_started_and_the_switch_starts_it_before_anything_re
 
     assert session.switch_embodiment("robot").done
     assert running_at_rebind == [True]
+    # Before the session starts a switch runs no hook; `start` runs the activated body's, once.
+    assert setup.robot.hooks == ["start"]
+    session.start()
     assert setup.robot.hooks == ["start", "on_activation"]
+    assert "on_deactivation" not in setup.laptop.hooks
 
 
 def test_a_body_that_fails_to_start_refuses_the_switch_and_is_released(
@@ -258,7 +263,8 @@ def test_a_body_that_fails_to_start_refuses_the_switch_and_is_released(
     assert session.embodiment is setup.laptop
     assert setup.ears.rebinds == [] and _held(session, "speech").activated
     assert {b.name: b.state for b in session.bodies}["robot"] == "defined"
-    assert robot.hooks == ["start", "exit"]
+    # What the start brought up before it raised is stopped, then the body released.
+    assert robot.hooks == ["start", "stop", "exit"]
 
     # Fixed, the next switch goes through.
     robot.start_fault = None
@@ -1005,3 +1011,206 @@ def test_an_external_agent_that_needs_a_slot_refuses_a_body_without_it(
     assert outcome.message == (
         "cannot switch to robot: the agent needs a speaker; robot has none activated"
     )
+
+
+# --- A reply the external agent says itself -----------------------------------------------------
+
+
+class SpeakingAgent(FakeExternalAgent):
+    """An external agent that says its replies itself, on the body's speaker, as the realtime
+    agent does in audio: no capability holds the voice, its replies run as `say`."""
+
+    @property
+    def current_reply_mode(self) -> Literal["audio", "text"]:
+        return "audio"
+
+    @property
+    def output_command_name(self) -> str | None:
+        return "say"
+
+
+def test_the_plan_waits_for_the_agents_own_voice_whenever_it_says_the_replies() -> None:
+    records = [CapabilityRecord("thinking", "thinking", "thinking", activated=True)]
+    target = BodyRecord("robot", "ready")
+    said_by_agent = plan_switch(
+        "laptop", target, records, output_command="say", agent_voice=True
+    )
+    assert said_by_agent.commands == ("say",)
+    # Handed to the output Command of a capability that stays, it is not waited for.
+    assert plan_switch("laptop", target, records, output_command="say").commands == ()
+
+
+def test_a_switch_waits_for_a_reply_the_external_agent_is_saying(
+    session: Session,
+) -> None:
+    laptop, robot = _laptop(), _robot()
+    session.add_embodiment("laptop", laptop)
+    session.add_embodiment("robot", robot)
+    assert session.enter(laptop)
+    settings = FakeExternalAgent.parse({"needs": ["microphone"]}, None)
+    assert session.init_external_agent(
+        AgentDefinition("fake_agent", SpeakingAgent, settings)
+    )
+    session.start()
+    wica = session.wica
+    assert wica is not None
+    key = "agent:command:reply1"
+
+    def reply(state: Literal["running", "complete"]) -> None:
+        async def write() -> None:
+            if not wica.world.is_registered(key):
+                wica.world.register(
+                    key, CommandExecution, serialize_fn=lambda value, previous: []
+                )
+            wica.world.update(key, CommandExecution("say", {"text": ""}, state))
+
+        asyncio.run_coroutine_threadsafe(write(), session.loop).result(3)
+
+    # "I am switching to the robot" is being said on the laptop's speaker.
+    reply("running")
+    assert session.prepare_embodiment("robot").done
+    assert session.plan_embodiment_switch("robot").commands == ("say",)
+    outcome = session.switch_embodiment("robot", wait_s=0.2)
+    assert outcome.message == "cannot switch to robot now: still running: say"
+    assert session.embodiment is laptop
+
+    # Said whole, the switch goes through.
+    reply("complete")
+    assert session.switch_embodiment("robot").done
+    assert session.embodiment is robot
+
+
+# --- Closing during a preparation or a switch ---------------------------------------------------
+
+
+def _slow_robot(gate: threading.Event) -> FakeEmbodiment:
+    """A robot whose connection waits for *gate*."""
+    robot = _robot()
+    original = robot.connect
+
+    async def slow_connect() -> None:
+        await asyncio.to_thread(gate.wait, 5)
+        await original()
+
+    robot.connect = slow_connect  # type: ignore[method-assign]
+    return robot
+
+
+def _in_thread(call: Any) -> tuple[threading.Thread, list[Any]]:
+    result: list[Any] = []
+    # A daemon: a call that never returns fails its test instead of holding the run open.
+    thread = threading.Thread(target=lambda: result.append(call()), daemon=True)
+    thread.start()
+    return thread, result
+
+
+def test_close_during_a_preparation_waits_for_it_and_leaves_the_body_exited() -> None:
+    session = Session()
+    gate = threading.Event()
+    robot = _slow_robot(gate)
+    Setup(session, robot=robot)
+    switching, outcome = _in_thread(lambda: session.switch_embodiment("robot"))
+    assert _wait_until(lambda: any(b.state == "preparing" for b in session.bodies))
+
+    closing, _ = _in_thread(session.close)
+    time.sleep(0.2)
+    assert closing.is_alive()  # waiting for the preparation, nothing torn down yet
+    gate.set()
+    closing.join(10)
+    switching.join(10)
+    assert not closing.is_alive()
+    assert outcome[0].message == "the session is closed"
+    # Entered behind close's back, it was exited again: no robot left connected.
+    assert robot.connects == 1 and robot.exited and not robot.entered
+
+
+def test_close_cancels_a_preparation_that_does_not_end_and_exits_the_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("wica_interaction.session._SETTLE_TIMEOUT_S", 0.2)
+    session = Session()
+    robot = _robot()
+
+    async def hung_connect() -> None:
+        await asyncio.sleep(3600)
+
+    robot.connect = hung_connect  # type: ignore[method-assign]
+    Setup(session, robot=robot)
+    preparing, outcome = _in_thread(lambda: session.prepare_embodiment("robot"))
+    assert _wait_until(lambda: any(b.state == "preparing" for b in session.bodies))
+
+    started = time.monotonic()
+    session.close()
+    preparing.join(5)
+    assert time.monotonic() - started < 5
+    assert outcome[0].message == "the session is closed"
+    # What a cut connection may have opened is closed.
+    assert robot.hooks == ["exit"]
+
+
+def test_close_during_a_switch_lets_it_end_before_tearing_down() -> None:
+    session = Session()
+    gate = threading.Event()
+    robot = _robot()
+    original = robot.start
+
+    async def slow_start() -> None:
+        await asyncio.to_thread(gate.wait, 5)
+        await original()
+
+    robot.start = slow_start  # type: ignore[method-assign]
+    setup = Setup(session, robot=robot)
+    session.start()
+    switching, outcome = _in_thread(lambda: session.switch_embodiment("robot"))
+    assert _wait_until(
+        lambda: {b.name: b.state for b in session.bodies}["robot"] == "ready"
+    )
+
+    closing, _ = _in_thread(session.close)
+    time.sleep(0.2)
+    gate.set()
+    switching.join(10)
+    closing.join(10)
+    assert outcome[0].done, outcome[0].message
+    # The switch ended whole, then close tore down the body it left: never one in the middle.
+    assert setup.laptop.hooks[-3:] == ["on_deactivation", "stop", "exit"]
+    assert robot.hooks[-3:] == ["on_deactivation", "stop", "exit"]
+    assert robot.exited and setup.laptop.exited
+
+
+def test_a_switch_or_a_preparation_asked_once_closed_is_refused() -> None:
+    session = Session()
+    setup = Setup(session)
+    session.close()
+    assert session.switch_embodiment("robot").message == "the session is closed"
+    assert session.prepare_embodiment("robot").message == "the session is closed"
+    assert setup.robot.connects == 0
+
+
+# --- Releasing a body -----------------------------------------------------------------------------
+
+
+def test_a_body_is_not_released_during_a_switch_nor_while_it_gets_ready(
+    session: Session,
+) -> None:
+    gate = threading.Event()
+    robot = _slow_robot(gate)
+    Setup(session, robot=robot)
+
+    preparing, _ = _in_thread(lambda: session.prepare_embodiment("robot"))
+    assert _wait_until(lambda: any(b.state == "preparing" for b in session.bodies))
+    outcome = session.release_embodiment("robot")
+    assert outcome.message == "cannot release robot: it is getting ready"
+    gate.set()
+    preparing.join(5)
+    assert session.release_embodiment("robot").message == "robot is stopped"
+
+    gate.clear()
+    switching, switched = _in_thread(lambda: session.switch_embodiment("robot"))
+    assert _wait_until(lambda: any(b.state == "preparing" for b in session.bodies))
+    outcome = session.release_embodiment("robot")
+    assert outcome.message == "cannot release robot: a switch is in progress"
+    gate.set()
+    switching.join(5)
+    assert switched[0].done
+    assert session.embodiment is robot and not robot.exited

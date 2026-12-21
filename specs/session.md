@@ -118,7 +118,7 @@ class Added:
 
   A `ValueError` at steps 4 to 6 (a key, a Command name or a section name already held) is `<name>: <exc>`. Whatever this capability had registered is undone: entries unregistered, Commands removed with `unregister_command`, guards removed. The section is the last of these steps, so a refusal never leaves one. It returns `False`. A kept capability's entries' `display_fn` join `entry_labels`.
 - **`start()`** starts the agent, then each activated capability's producer with its `deliver`, in the order added, on the loop. Without an agent nothing starts. A producer that raises is logged and stays silent, and the next one still starts.
-- **`close()`** tears down, each step isolated and bounded by 5 s: `wica.close()`, then each running producer's `stop()` in reverse order, then `embodiment.stop()` and `embodiment.exit()`, then the loop stops. A second call does nothing. It runs from any thread but the loop's.
+- **`close()`** tears down, each step isolated and bounded: first a body's preparation or a switch in progress is let end ([embodiment-switch.md](embodiment-switch.md), "Closing during a switch"), then `wica.close()`, then each running producer's `stop()` in reverse order (5 s each), then `embodiment.stop()` and `embodiment.exit()` (30 s each, the bound a switch gives them), then the loop stops. A second call does nothing. It runs from any thread but the loop's.
 - **`Added.deliver`** is `None` for a capability held without an agent.
 - **`find(kind)`** returns the first capability held, activated or ready, that is an instance of `kind`, else `None`. It is how a UI that did not build a capability reaches its parts: `session.find(HearingCapability).bridge`.
 
@@ -151,7 +151,7 @@ A capability written for the body is added to the body, with `add_capability`, o
 
 ### Several bodies
 
-A session can hold several bodies, one activated: `add_embodiment`, `bodies`, `prepare_embodiment`, `plan_embodiment_switch`, `switch_embodiment`, `release_embodiment` and `on_embodiment_switch`, their coroutines for a caller on the loop, all on the lock of activation. A switch is planned by `embodiment_switch.py`, a pure function of what the session holds, and applied at once: the old body deactivated, then the new one activated, after the Commands it would disturb have ended. `close()` exits every body entered, the activated one last, after its `on_deactivation`. `start()` runs the starting body's `on_activation`. The persona is the character, then the activated body's part. The detail is [embodiment-switch.md](embodiment-switch.md), "The session".
+A session can hold several bodies, one activated: `add_embodiment`, `bodies`, `prepare_embodiment`, `plan_embodiment_switch`, `switch_embodiment`, `release_embodiment` and `on_embodiment_switch`, their coroutines for a caller on the loop, all on the lock of activation. A switch is planned by `embodiment_switch.py`, a pure function of what the session holds, and applied at once: the old body deactivated, then the new one activated, after the Commands it would disturb have ended. `close()` first lets a preparation or a switch in progress end (cancelled past 30 s), then exits every body entered, the activated one last, after its `on_deactivation`. `start()` runs the starting body's `on_activation`. The persona is the character, then the activated body's part. The detail is [embodiment-switch.md](embodiment-switch.md), "The session".
 
 ## The registry
 
