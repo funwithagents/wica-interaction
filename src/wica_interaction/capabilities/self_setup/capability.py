@@ -241,6 +241,8 @@ class SelfSetupCapability(Capability):
                 continue
             if held.body is not None and held.body != body:
                 continue  # another body's own: the agent has it by switching
+            if held.unavailable is not None:
+                continue  # for other bodies only: offered once one of them is activated
             line = f"- {held.name}: {held.capability.description}"
             if held.suspended is not None:
                 suspended.append(f"{line} ({held.suspended})")

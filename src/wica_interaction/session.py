@@ -121,6 +121,9 @@ class Held:
     # The bodies it is for (None: every body), from its definition or from `add`
     # (specs/embodiment-switch.md, "A definition for some bodies only").
     embodiments: tuple[str, ...] | None = None
+    # Off, and cannot be turned on with the activated body, which it is not for: why (None: it
+    # can, or it is on or suspended).
+    unavailable: str | None = None
 
 
 @dataclass(frozen=True)
@@ -190,7 +193,14 @@ class _Slot:
     # The bodies it is for (None: every body).
     embodiments: tuple[str, ...] | None = None
 
-    def held(self) -> Held:
+    def held(self, current: str | None = None) -> Held:
+        """Its record, with the body named *current* activated."""
+        off_here = (
+            self.body is None
+            and not self.activated
+            and self.suspended is None
+            and current is not None
+        )
         return Held(
             self.name,
             self.capability,
@@ -199,6 +209,7 @@ class _Slot:
             self.body,
             self.suspended,
             self.embodiments,
+            self.not_for(current) if off_here and current is not None else None,
         )
 
     def not_for(self, body: str) -> str | None:
@@ -500,15 +511,15 @@ class Session:
             name = definition.name
             if (skip and name in skip) or (allowed is not None and name not in allowed):
                 continue
+            if (
+                definition.embodiments is not None
+                and prefix not in definition.embodiments
+            ):
+                continue  # for other bodies: built with the first of them made ready
             own = definition.type.embodiment is not None
             if own and not written_for(definition.type, type(embodiment)):
                 continue
             if not own:
-                if (
-                    definition.embodiments is not None
-                    and prefix not in definition.embodiments
-                ):
-                    continue  # for other bodies: built with the first of them made ready
                 why = _needs_misfit(definition.type, embodiment, prefix)
                 if not starting and (name not in self._unbuilt or why is not None):
                     continue  # built already with another body, or cannot run with this one
@@ -833,6 +844,18 @@ class Session:
                 "give 'body' or 'embodiments', not both"
             )
             return False
+        if embodiments is not None:
+            if not embodiments:
+                self.missing.append(
+                    f"{capability.name}: 'embodiments' names no body; leave it out for every body"
+                )
+                return False
+            unknown = [n for n in embodiments if n not in self._bodies]
+            if unknown:
+                self.missing.append(
+                    f"{capability.name}: there is no body named {unknown[0]!r}"
+                )
+                return False
         for_bodies = tuple(embodiments) if embodiments is not None else None
         current = self.embodiment_name
         why = (
@@ -2037,7 +2060,7 @@ class Session:
     @property
     def held(self) -> tuple[Held, ...]:
         """Every capability held, activated or ready, in the order added."""
-        return tuple(s.held() for s in self._slots)
+        return tuple(s.held(self.embodiment_name) for s in self._slots)
 
     @property
     def capabilities(self) -> tuple[Added, ...]:

@@ -1148,3 +1148,44 @@ def test_only_a_capability_definition_may_name_its_bodies() -> None:
     assert any(
         "embodiment 'laptop' has unknown key(s): 'embodiments'" in p for p in problems
     )
+
+
+def test_null_embodiments_is_every_body(tmp_path: Path) -> None:
+    config = _a_hearing_per_body()
+    config["capabilities"]["hand_signs"]["embodiments"] = None
+    assert config_report(config).problems == ()
+    assert _load(tmp_path, config).definitions["hand_signs"].embodiments is None
+
+
+def test_a_definition_for_other_bodies_gives_that_reason_with_the_starting_one(
+    tmp_path: Path,
+) -> None:
+    """One reason for one state, whichever body the run starts with: `speech` for the laptop is
+    suspended with the robot as "is for laptop", at start as at a switch, not as "the robot's own
+    speech is on"."""
+    config = _two_bodies()
+    config["capabilities"]["speech"]["embodiments"] = ["laptop"]
+    config["activated"]["embodiment"] = "reachy"
+    cfg = _load(tmp_path, config)
+    assert cfg.bodies["reachy"].suspended["speech"] == "is for laptop"
+    assert "speech" not in cfg.set_aside
+
+
+def test_a_definition_of_a_job_the_agent_does_is_refused_whatever_body_it_is_for(
+    tmp_path: Path,
+) -> None:
+    """Activated for the robot only, it would be suspended with every body ("the agent does the
+    job of hearing itself") and never run: the file is refused, as with the starting body."""
+    from tests.fakes import FakeExternalAgent
+
+    registry = Registry.installed()
+    registry.add_agent(FakeExternalAgent)
+    config = _a_hearing_per_body()
+    config["activated"]["capabilities"].remove("hearing")
+    del config["wica"]
+    config["agent"] = {"type": "fake_agent", "config": {"stands_for": ["hearing"]}}
+    with pytest.raises(
+        ValueError,
+        match="does the job of 'hearing' itself; 'robot_hearing' cannot be activated",
+    ):
+        _load(tmp_path, config, registry=registry)

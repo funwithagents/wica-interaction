@@ -588,7 +588,7 @@ A definition may say which bodies it is for, with `embodiments` next to its `typ
 }
 ```
 
-Both go in `activated.capabilities`: the computer hears with `hearing`, the robot with `robot_hearing`, and each is suspended while the other body is the agent's. Without `embodiments`, a definition is for every body, as far as the devices it needs allow. Two definitions of one type are activated together only when no body is in both lists.
+Both go in `activated.capabilities`: the computer hears with `hearing`, the robot with `robot_hearing`, and each is suspended while the other body is the agent's. Without `embodiments`, or with `null`, a definition is for every body, as far as the devices it needs allow. Two definitions of one type are activated together only when no body is in both lists: for a default and an override, name the bodies of each. A definition of a type the external agent does the job of is refused whatever bodies it is for.
 
 ### An activation file
 

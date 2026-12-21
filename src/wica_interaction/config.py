@@ -862,12 +862,9 @@ def _examine(
                 data.get("agent"),
                 registry=registry,
                 context=context,
-                activated={
-                    name: defined[name]["type"]
-                    for name in names
-                    if _runs_with(registry, defined[name]["type"], first)
-                    and _is_for(defined[name], start)
-                },
+                # Every activated definition, whatever body it runs with: one the agent does the
+                # job of would be suspended with every body, and never run.
+                activated={name: defined[name]["type"] for name in names},
                 path=path,
             )
         except ValueError as exc:
@@ -1006,14 +1003,18 @@ def _examine(
             # One capability of a kind is on at start: the body's own, when its list activates
             # one of this type's name, and the definition waits (specs/device.md, "What is
             # active").
-            if defined[name]["type"] in first.capabilities:
+            why = misfits[name].get(start)
+            # With several bodies, a misfit is the reason first, as at a switch: one reason for
+            # one state, whichever body the run starts with.
+            if defined[name]["type"] in first.capabilities and (
+                why is None or not several
+            ):
                 set_aside.append(name)
                 if several:
                     suspended_at_start[name] = (
                         f"{start}'s own {defined[name]['type']} is on"
                     )
                 continue
-            why = misfits[name].get(start)
             if why is not None and not several:
                 exam.problem(f"capabilities.{name}", f"capability {name!r} {why}")
                 continue
@@ -1166,15 +1167,6 @@ class _ReadBody:
     devices: tuple[str, ...]
     capabilities: tuple[str, ...]
     persona_file: str | None
-
-
-def _runs_with(registry: Registry, kind: str, body: _ReadBody) -> bool:
-    """Whether a definition of type *kind* is written for *body*'s type (an unknown type: yes,
-    its problem is recorded elsewhere)."""
-    try:
-        return written_for(registry.capability(kind), body.type)
-    except (ValueError, KeyError):
-        return True
 
 
 def _bare(message: str, path: str) -> str:

@@ -206,11 +206,15 @@ Here the laptop is activated at start, and the agent speaks with the defined `sp
 }
 ```
 
-- **`embodiments` names the bodies the definition is for**, by their names in `embodiments`, each once. Left out, the definition is for every body, limited only by what it needs.
+- **`embodiments` names the bodies the definition is for**, by their names in `embodiments`, each once. Left out, or `null` (what a file extending another writes to undo a list), the definition is for every body, limited only by what it needs.
 - **With a body it is not for, an activated definition is suspended**: `is for laptop`. At the switch back it is resumed, like any suspended capability. Here the laptop hears with `hearing`, the robot with `robot_hearing`, and each is suspended while the other body is activated.
-- **Not activated, it is ready with its bodies and unavailable with the others**, with the same reason.
+- **Not activated, it is ready with its bodies and unavailable with the others**, with the same reason. Once built, with one of its bodies made ready, it stays unavailable while another body is activated: `Held.unavailable` gives the reason, the catalog leaves it out and the page shows "not available: is for reachy", and turning it on is refused with it.
 - **It is built with the first of its bodies that is made ready**, never with another: the starting body when it is one of them, else the first of them prepared.
 - **It is the definition's, not the class's**: a class says what it needs (`needs`) and which body type it is written for (`embodiment`); a definition narrows that to some bodies of the file. Two definitions of one class may be for different bodies.
+- **Two definitions of one type overlap by their lists, not by what can run.** `hearing` with no key and `robot_hearing` for `[reachy]` are refused together, even when `hearing` could never run with the robot: a definition for every body and an override for one is written as two lists, `hearing` for the other bodies.
+- **One reason for one state.** With several bodies, a definition that is not for a body, or cannot run with it, has that reason before "the body's own of its kind is on", at start as at a switch.
+- **The agent's job is checked against every activated definition**, whichever bodies it is for: one of a type the external agent does the job of would be suspended with every body, and refuses the file.
+- **`Session.add(..., embodiments=)`** checks the names: an empty list or a body the session does not hold is a `missing` line, and nothing is added.
 
 ### Rules
 

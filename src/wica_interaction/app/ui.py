@@ -472,6 +472,8 @@ def capability_rows(system: AppSystem) -> str:
             state = f"comes with {held.body}"
         elif held.suspended is not None:
             state = f"paused: {held.suspended}"
+        elif held.unavailable is not None:
+            state = f"not available: {held.unavailable}"
         elif held.pinned:
             state = "always on"
         else:
@@ -493,9 +495,11 @@ def changeable(system: AppSystem) -> list[tuple[str, str]]:
 
 
 def _changeable(session: Session, held: Any) -> bool:
-    """Neither pinned nor another body's own."""
-    return not held.pinned and (
-        held.body is None or held.body == session.embodiment_name
+    """Neither pinned, nor another body's own, nor off for other bodies only."""
+    return (
+        not held.pinned
+        and held.unavailable is None
+        and (held.body is None or held.body == session.embodiment_name)
     )
 
 

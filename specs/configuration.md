@@ -158,7 +158,7 @@ The app's own capabilities, the ones no body provides. Each definition's `type` 
 
 - **Several definitions may share a type**, under different names and with different configs: a local and a hosted recognizer, a French and an English one. Every definition is parsed and, when it can run in this file, built and held **ready**; switching from one to the other is an edit of `activated`, or a change while the app runs. One not activated that cannot run here (a slot not filled, another body type, a job an external agent does) is **unavailable**, with why ([activation.md](activation.md), "The config").
 - **A definition may share a name with a capability of the body's catalogue**: `activated` says whose each name is.
-- **A definition may name the bodies it is for**: `embodiments`, a list of body names beside `type` and `config`. With another body it is suspended, or unavailable when it is not activated; left out, it is for every body ([embodiment-switch.md](embodiment-switch.md), "A definition for some bodies only").
+- **A definition may name the bodies it is for**: `embodiments`, a list of body names beside `type` and `config`. With another body it is suspended, or unavailable when it is not activated; left out or `null`, it is for every body ([embodiment-switch.md](embodiment-switch.md), "A definition for some bodies only").
 
 | Type | Its `config` | Needs | Spec |
 |---|---|---|---|
@@ -209,7 +209,7 @@ A file breaking one is refused by the loader, with a message naming what is wron
 
 | Rule | Why |
 |---|---|
-| a definition is an object with a `type` (a string) and an optional `config` (an object), nothing else; a capability's may add `embodiments`, a non-empty list of defined bodies, each once | The app reads `type`; the rest is the type's |
+| a definition is an object with a `type` (a string) and an optional `config` (an object), nothing else; a capability's may add `embodiments`, a non-empty list of defined bodies, each once, or `null` for every body | The app reads `type`; the rest is the type's |
 | no key appears twice in one object | `json` would keep the last silently |
 | `embodiments` holds at least one definition; a body's definition may add its `persona_file` | Several bodies, one activated at a time ([embodiment-switch.md](embodiment-switch.md)) |
 | `activated` is present with `embodiments`; its `embodiment` names the starting body, as a string or as an object holding that body's lists | What runs is said in one place |

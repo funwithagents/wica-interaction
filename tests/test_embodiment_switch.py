@@ -1275,9 +1275,10 @@ def _note_type() -> type[Capability]:
     return Note
 
 
-def _a_voice_per_body() -> Session:
-    """A session from a config of two bodies, the laptop starting, every definition activated:
-    `laptop_voice` is for the laptop, `robot_voice` for the robot, `notes` for both."""
+def _a_voice_per_body(*, robot_voice_on: bool = True) -> Session:
+    """A session from a config of two bodies, the laptop starting, every definition activated
+    (`robot_voice` only when *robot_voice_on*): `laptop_voice` is for the laptop, `robot_voice`
+    for the robot, `notes` for both."""
     from tests.fakes import FakeBodyConfig, persona_file
     from wica_interaction.config import (
         BodyDefinition,
@@ -1295,6 +1296,7 @@ def _a_voice_per_body() -> Session:
         wica=scripted_wica_config([]),
         body=laptop_config,
         capabilities=(laptop_voice, notes),
+        unavailable={} if robot_voice_on else {"robot_voice": "is for robot"},
         base_dir=".",
         persona_file=persona_file(CHARACTER),
         bodies={
@@ -1303,13 +1305,15 @@ def _a_voice_per_body() -> Session:
                 None,
                 laptop_config,
                 capabilities=(laptop_voice, notes),
-                suspended={"robot_voice": "is for robot"},
+                suspended={"robot_voice": "is for robot"} if robot_voice_on else {},
+                unavailable={} if robot_voice_on else {"robot_voice": "is for robot"},
             ),
             "robot": BodyDefinition(
                 "robot",
                 None,
                 robot_config,
-                capabilities=(robot_voice, notes),
+                capabilities=(robot_voice, notes) if robot_voice_on else (notes,),
+                ready=() if robot_voice_on else (robot_voice,),
                 suspended={"laptop_voice": "is for laptop"},
             ),
         },
@@ -1319,7 +1323,9 @@ def _a_voice_per_body() -> Session:
             "robot_voice": robot_voice,
             "notes": notes,
         },
-        activated_names=("laptop_voice", "robot_voice", "notes"),
+        activated_names=("laptop_voice", "robot_voice", "notes")
+        if robot_voice_on
+        else ("laptop_voice", "notes"),
     )
     robot = FakeEmbodiment(
         display_name="robot", devices=("microphone",), voice=False, commands=()
@@ -1395,3 +1401,55 @@ def test_a_capability_added_for_some_bodies_is_suspended_with_the_others(
     assert session.switch_embodiment("laptop").done
     assert _held(session, "greeting").suspended == "is for robot"
     assert "greet" not in setup.agent.commands
+
+
+def test_a_definition_for_another_body_that_is_off_cannot_be_turned_on_until_that_body_is_used() -> (
+    None
+):
+    """Off and for the robot, `robot_voice` is unavailable with the laptop, also once the robot is
+    ready and it is built: not in the catalog, refused with its reason. With the robot activated
+    it is ready to turn on."""
+    from wica_interaction.capabilities.self_setup.capability import (
+        SelfSetupCapability,
+    )
+
+    session = _a_voice_per_body(robot_voice_on=False)
+    try:
+        setup = SelfSetupCapability(session)
+        assert session.add(setup)
+        assert session.unavailable["robot_voice"] == "is for robot"
+        assert session.prepare_embodiment("robot").done
+        held = _held(session, "robot_voice")
+        assert not held.activated and held.suspended is None
+        assert held.unavailable == "is for robot"
+        assert "robot_voice" not in setup.catalog()
+        assert session.activate("robot_voice").message == (
+            "robot_voice cannot be turned on with laptop: is for robot"
+        )
+
+        assert session.switch_embodiment("robot").done
+        assert _held(session, "robot_voice").unavailable is None
+        off = setup.catalog().split("Off, ready to turn on:")[1]
+        assert "- robot_voice:" in off
+        # Off and for the laptop, the laptop's voice is now the unavailable one.
+        assert session.deactivate("laptop_voice").done
+        assert _held(session, "laptop_voice").unavailable == "is for laptop"
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize(
+    ("embodiments", "line"),
+    [
+        (["robto"], "greeting: there is no body named 'robto'"),
+        ([], "greeting: 'embodiments' names no body; leave it out for every body"),
+    ],
+    ids=["unknown-body", "empty"],
+)
+def test_the_bodies_a_capability_is_added_for_are_checked(
+    session: Session, embodiments: list[str], line: str
+) -> None:
+    Setup(session)
+    assert not session.add(Capability("greeting", "Greet"), embodiments=embodiments)
+    assert session.missing[-1] == line
+    assert "greeting" not in [h.name for h in session.held]
