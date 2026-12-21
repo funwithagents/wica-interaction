@@ -1054,6 +1054,32 @@ def _a_hearing_per_body() -> dict:
     return config
 
 
+def test_a_body_kept_ready_is_said_so_by_the_loader_and_the_report(
+    tmp_path: Path,
+) -> None:
+    config = _two_bodies()
+    config["embodiments"]["reachy"]["keep_ready"] = True
+    cfg = _load(tmp_path, config)
+    assert cfg.bodies["reachy"].keep_ready
+    assert not cfg.bodies["laptop"].keep_ready
+    report = config_report(config)
+    assert [(b.name, b.keep_ready) for b in report.bodies] == [
+        ("laptop", False),
+        ("reachy", True),
+    ]
+
+
+def test_keep_ready_must_be_true_or_false() -> None:
+    config = _two_bodies()
+    config["embodiments"]["reachy"]["keep_ready"] = "yes"
+    assert config_problems(config) == [
+        (
+            "'keep_ready' of embodiment 'reachy' must be true or false: whether the body is "
+            "made ready at start and kept ready when switched away from"
+        )
+    ]
+
+
 def test_a_definition_for_some_bodies_is_suspended_with_the_others(
     tmp_path: Path,
 ) -> None:

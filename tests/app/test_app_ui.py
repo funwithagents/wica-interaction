@@ -581,7 +581,9 @@ def test_a_tick_turns_one_on_and_a_refusal_is_shown_with_the_box_restored() -> N
 # --- The agent's body (specs/embodiment-switch.md, "The page") ----------------------------------
 
 
-def _two_bodies() -> tuple[AppSystem, FakeEmbodiment, FakeEmbodiment]:
+def _two_bodies(
+    *, keep_ready: bool = False
+) -> tuple[AppSystem, FakeEmbodiment, FakeEmbodiment]:
     from wica_interaction.capability import Capability
     from wica_interaction.session import Session
 
@@ -597,7 +599,7 @@ def _two_bodies() -> tuple[AppSystem, FakeEmbodiment, FakeEmbodiment]:
     robot.description = "A small robot."  # type: ignore[misc]
     session = Session()
     session.add_embodiment("laptop", laptop)
-    session.add_embodiment("robot", robot)
+    session.add_embodiment("robot", robot, keep_ready=keep_ready)
     assert session.enter(laptop)
     assert session.add(Capability("speech", "Speak aloud", output=laptop.say))
     system = AppSystem(
@@ -645,6 +647,40 @@ def test_the_bodies_are_listed_in_plain_words_and_one_can_be_used() -> None:
         assert use_body(system, "laptop") == ""
         assert "| robot.actions | Act | comes with robot |" in capability_rows(system)
         assert ("robot.actions", "robot.actions") not in changeable(system)
+    finally:
+        system.session.close()
+
+
+def test_a_body_can_be_got_ready_and_released_from_the_page() -> None:
+    from wica_interaction.app.ui import body_rows, ready_body, release_body
+
+    system, _laptop, robot = _two_bodies()
+    assert system.session is not None
+    try:
+        assert ready_body(system, "robot") == ""
+        assert "| robot | A small robot. | ready |" in body_rows(system)
+        assert robot.connects == 1 and not robot.running
+        assert release_body(system, "robot") == ""
+        assert "| robot | A small robot. | not ready |" in body_rows(system)
+        assert robot.exited
+        # The body in use cannot be released; one that cannot connect says why.
+        assert release_body(system, "laptop") == "⚠️ laptop is the activated body"
+        robot._raise_on_enter = "the robot is off"
+        assert (
+            ready_body(system, "robot") == "⚠️ could not start robot: the robot is off"
+        )
+    finally:
+        system.session.close()
+
+
+def test_a_body_kept_ready_is_said_so() -> None:
+    from wica_interaction.app.ui import body_rows
+
+    system, _laptop, _robot = _two_bodies(keep_ready=True)
+    assert system.session is not None
+    try:
+        assert system.session.prepare_embodiment("robot").done
+        assert "| robot | A small robot. | ready, kept ready |" in body_rows(system)
     finally:
         system.session.close()
 

@@ -567,6 +567,8 @@ class FakeEmbodiment(Embodiment):
         self.start_fault: str | None = None
         self.start_hang = False
         self.running = False
+        # Whether its connect never ends, as a simulator still coming up.
+        self.connect_hang = False
 
     @property
     def cameras(self) -> list[ScriptedCameraFeed]:
@@ -584,6 +586,8 @@ class FakeEmbodiment(Embodiment):
         return tuple(names)
 
     async def connect(self) -> None:
+        if self.connect_hang:  # a robot or a simulator slow to come up
+            await asyncio.sleep(3600)
         if self._raise_on_enter is not None:
             raise RuntimeError(self._raise_on_enter)
         self.loop = asyncio.get_running_loop()

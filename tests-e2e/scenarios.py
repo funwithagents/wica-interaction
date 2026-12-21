@@ -862,3 +862,24 @@ def switching(e2e: E2E) -> None:
     assert session.output_holder == "speech"
     assert "play_emotion" not in wica.agent.commands
     _answered(e2e)
+
+
+def switching_with_a_body_kept_ready(e2e: E2E) -> None:
+    """The switch with the robot kept ready (specs/embodiment-switch.md, "A body kept ready"): it
+    is made ready while the agent talks with the computer, the switch there and back goes as
+    ever, and switched away from, the robot stays ready."""
+    session = e2e.system.session
+    assert session is not None
+
+    def robot() -> Any:
+        return next(b for b in session.bodies if b.name == "reachy")
+
+    deadline = time.monotonic() + 120
+    while robot().state != "ready" and time.monotonic() < deadline:
+        assert not robot().error, robot().error
+        time.sleep(0.5)
+    assert robot().state == "ready", robot().state
+    assert robot().keep_ready and session.embodiment_name == "computer"
+
+    switching(e2e)
+    assert robot().state == "ready"

@@ -153,12 +153,15 @@ class Setup:
         *,
         robot: FakeEmbodiment | None = None,
         agent: FakeExternalAgent | None = None,
+        keep_ready: bool = False,
     ) -> None:
         self.session = session
         self.laptop = _laptop()
         self.robot = robot if robot is not None else _robot()
         session.add_embodiment("laptop", self.laptop, persona=LAPTOP_PART)
-        session.add_embodiment("robot", self.robot, persona=ROBOT_PART)
+        session.add_embodiment(
+            "robot", self.robot, persona=ROBOT_PART, keep_ready=keep_ready
+        )
         assert session.enter(self.laptop)
         assert session.init_agent(scripted_wica_config(script or []), persona=CHARACTER)
         assert session.wica is not None
@@ -286,6 +289,221 @@ def test_a_start_that_hangs_refuses_the_switch_at_its_bound(
     assert session.embodiment is setup.laptop
     # What the cut start brought up is stopped, then the body released.
     assert robot.hooks == ["start", "stop", "exit"]
+
+
+# --- A body kept ready -------------------------------------------------------------------------
+
+
+def _body(session: Session, name: str) -> Any:
+    (found,) = [b for b in session.bodies if b.name == name]
+    return found
+
+
+def test_a_body_kept_ready_is_made_ready_when_the_session_starts(
+    session: Session,
+) -> None:
+    setup = Setup(session, keep_ready=True)
+    assert _body(session, "robot").state == "defined"
+    assert setup.robot.connects == 0
+
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "ready")
+    assert _body(session, "robot").keep_ready
+    # Connected, not started, and nothing of it on the agent.
+    assert setup.robot.connects == 1 and not setup.robot.running
+    assert session.embodiment is setup.laptop
+    assert "wave" not in setup.agent.commands
+
+
+def test_the_session_runs_while_a_body_kept_ready_is_still_getting_ready(
+    session: Session,
+) -> None:
+    robot = _robot()
+    robot.connect_hang = True
+    setup = Setup(session, robot=robot, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "preparing")
+    # The agent's body is turned on and off as ever meanwhile.
+    assert session.deactivate("speech").done
+    assert session.activate("speech").done
+    assert session.embodiment is setup.laptop
+
+
+def test_closing_cancels_a_body_kept_ready_still_getting_ready_at_once() -> None:
+    """Nobody waits for it: close cancels it without the wait a switch in progress gets, and
+    what its connection brought up is taken down."""
+    session = Session()
+    robot = _robot()
+    robot.connect_hang = True
+    Setup(session, robot=robot, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "preparing")
+    started = time.monotonic()
+    session.close()
+    assert time.monotonic() - started < 5  # not the 30 s a switch in progress is given
+    assert "exit" in robot.hooks
+
+
+@pytest.mark.parametrize(
+    "failing_agent", [False, True], ids=["no-agent", "agent-fails"]
+)
+def test_a_body_kept_ready_is_made_ready_without_an_agent_or_when_it_fails_to_start(
+    failing_agent: bool,
+) -> None:
+    """The session still runs, and can switch: its bodies kept ready come up all the same."""
+    session = Session()
+    try:
+        laptop, robot = _laptop(), _robot()
+        session.add_embodiment("laptop", laptop)
+        session.add_embodiment("robot", robot, keep_ready=True)
+        assert session.enter(laptop)
+        if failing_agent:
+            assert session.init_external_agent(
+                fake_agent(needs=["microphone"], fail_start=True)
+            )
+        session.start()
+        assert _wait_until(lambda: _body(session, "robot").state == "ready")
+        assert robot.connects == 1
+    finally:
+        session.close()
+
+
+def _gated_robot(gate: threading.Event, *, fault: str | None = None) -> FakeEmbodiment:
+    """A robot whose connection waits for *gate*, then fails with *fault* when given one; how
+    many connections were tried is in ``tries``."""
+    robot = _robot()
+    original = robot.connect
+    tries: list[int] = []
+
+    async def gated_connect() -> None:
+        tries.append(1)
+        await asyncio.to_thread(gate.wait, 5)
+        if fault is not None:
+            raise RuntimeError(fault)
+        await original()
+
+    robot.connect = gated_connect  # type: ignore[method-assign]
+    robot.tries = tries  # type: ignore[attr-defined]
+    return robot
+
+
+@pytest.mark.parametrize("fault", [None, "the robot is off"], ids=["ready", "fails"])
+def test_a_switch_asked_while_a_body_kept_ready_gets_ready_takes_its_outcome(
+    session: Session, fault: str | None
+) -> None:
+    """Waited for, not connected twice: ready, the switch goes on; failed, it says why at once."""
+    gate = threading.Event()
+    robot = _gated_robot(gate, fault=fault)
+    Setup(session, robot=robot, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "preparing")
+    switching, outcome = _in_thread(lambda: session.switch_embodiment("robot"))
+    time.sleep(0.1)
+    gate.set()
+    switching.join(5)
+    assert robot.tries == [1]  # type: ignore[attr-defined]
+    if fault is None:
+        assert outcome[0].done, outcome[0].message
+        assert session.embodiment is robot
+    else:
+        assert outcome[0].message == f"could not start robot: {fault}"
+        assert _body(session, "robot").state == "defined"
+
+
+def test_closing_gives_a_cancelled_body_kept_ready_its_whole_exit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its exit is bounded as in a switch, not by the few seconds of a teardown step."""
+    monkeypatch.setattr("wica_interaction.session._SHUTDOWN_TIMEOUT_S", 0.1)
+    session = Session()
+    robot = _robot()
+    robot.connect_hang = True
+    original = robot.disconnect
+
+    async def slow_disconnect() -> None:
+        await asyncio.sleep(0.5)  # a simulator taking its time to come down
+        await original()
+
+    robot.disconnect = slow_disconnect  # type: ignore[method-assign]
+    Setup(session, robot=robot, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "preparing")
+    session.close()
+    assert "exit" in robot.hooks
+
+
+def test_a_body_kept_ready_is_only_stopped_when_switched_away_from(
+    session: Session,
+) -> None:
+    setup = Setup(session, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "ready")
+
+    assert session.switch_embodiment("robot").done
+    assert session.switch_embodiment("laptop").done
+    assert _body(session, "robot").state == "ready"
+    assert setup.robot.hooks == ["start", "on_activation", "on_deactivation", "stop"]
+    assert not setup.robot.running and not setup.robot.exited
+
+    # Back to it with no new connection: only started again.
+    assert session.switch_embodiment("robot").done
+    assert setup.robot.connects == 1 and setup.robot.running
+    # The laptop, not kept ready, was exited when switched away from.
+    assert setup.laptop.exited
+
+
+def test_a_body_kept_ready_that_cannot_connect_stays_defined_and_says_why(
+    session: Session,
+) -> None:
+    robot = _robot(raise_on_enter="the simulator did not come up")
+    setup = Setup(session, robot=robot, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").error != "")
+    assert _body(session, "robot").state == "defined"
+    assert _body(session, "robot").error == "the simulator did not come up"
+    assert session.embodiment is setup.laptop
+
+    # Fixed, a switch prepares it on demand.
+    robot._raise_on_enter = None
+    assert session.switch_embodiment("robot").done
+
+
+def test_a_refused_switch_leaves_a_body_kept_ready_ready(session: Session) -> None:
+    robot = _robot()
+    robot.start_fault = "motors jammed"
+    Setup(session, robot=robot, keep_ready=True)
+
+    outcome = session.switch_embodiment("robot")
+    assert outcome.message == "could not start robot: motors jammed"
+    # The switch made it ready itself, and it stays ready: it is kept ready.
+    assert _body(session, "robot").state == "ready"
+    assert "exit" not in robot.hooks
+
+
+def test_close_cancels_a_body_still_getting_ready_and_takes_it_down(
+    session: Session,
+) -> None:
+    robot = _robot()
+    robot.connect_hang = True
+    Setup(session, robot=robot, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "preparing")
+
+    session.close()
+    assert robot.hooks == ["exit"]
+    assert _body(session, "robot").state == "defined"
+
+
+def test_a_body_kept_ready_can_be_released_and_made_ready_again(
+    session: Session,
+) -> None:
+    setup = Setup(session, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "ready")
+    assert session.release_embodiment("robot").done
+    assert _body(session, "robot").state == "defined" and setup.robot.exited
+    assert session.prepare_embodiment("robot").done
+    assert setup.robot.connects == 2
 
 
 # --- The plan ----------------------------------------------------------------------------------
