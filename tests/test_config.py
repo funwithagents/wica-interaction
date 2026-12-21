@@ -1035,3 +1035,157 @@ def test_the_report_lists_each_body() -> None:
     assert reachy["hand_signs"].state == "activated"
     laptop = {c.name: c for c in report.bodies[0].capabilities}
     assert laptop["hand_signs"].state == "suspended"
+
+
+# --- Definitions for some bodies only (specs/embodiment-switch.md) -----------------------------
+
+
+def _a_hearing_per_body() -> dict:
+    """The two bodies, each hearing with its own definition: `hearing` is for the laptop,
+    `robot_hearing`, a second definition of the same type, for the robot."""
+    config = _two_bodies()
+    config["capabilities"]["hearing"]["embodiments"] = ["laptop"]
+    config["capabilities"]["robot_hearing"] = {
+        "type": "hearing",
+        "embodiments": ["reachy"],
+        "config": _hearing(),
+    }
+    config["activated"]["capabilities"].append("robot_hearing")
+    return config
+
+
+def test_a_definition_for_some_bodies_is_suspended_with_the_others(
+    tmp_path: Path,
+) -> None:
+    cfg = _load(tmp_path, _a_hearing_per_body())
+    laptop, reachy = cfg.bodies["laptop"], cfg.bodies["reachy"]
+    assert cfg.definitions["hearing"].embodiments == ("laptop",)
+    assert cfg.definitions["robot_hearing"].embodiments == ("reachy",)
+    assert cfg.definitions["hand_signs"].embodiments is None
+    assert [d.name for d in laptop.capabilities] == ["speech", "hearing"]
+    assert laptop.suspended["robot_hearing"] == "is for reachy"
+    assert [d.name for d in reachy.capabilities] == [
+        "hand_signs",
+        "robot_hearing",
+    ]
+    assert reachy.suspended["hearing"] == "is for laptop"
+    # The starting body's fields: what is on with the laptop.
+    assert [d.name for d in cfg.capabilities] == ["speech", "hearing"]
+    assert "robot_hearing" in cfg.activated_names
+    report = config_report(_a_hearing_per_body())
+    on_laptop = {c.name: c for c in report.bodies[0].capabilities}
+    assert on_laptop["robot_hearing"].state == "suspended"
+    assert on_laptop["robot_hearing"].reason == "is for reachy"
+
+
+def test_a_definition_for_some_bodies_not_activated_is_ready_only_with_them(
+    tmp_path: Path,
+) -> None:
+    config = _a_hearing_per_body()
+    config["activated"]["capabilities"].remove("robot_hearing")
+    cfg = _load(tmp_path, config)
+    assert "robot_hearing" in [d.name for d in cfg.bodies["reachy"].ready]
+    assert cfg.bodies["laptop"].unavailable["robot_hearing"] == "is for reachy"
+    assert cfg.unavailable["robot_hearing"] == "is for reachy"
+    assert "robot_hearing" not in [d.name for d in cfg.ready]
+
+
+@pytest.mark.parametrize(
+    ("embodiments", "message"),
+    [
+        ("reachy", "'capabilities.robot_hearing.embodiments' must be a non-empty list"),
+        ([], "'capabilities.robot_hearing.embodiments' must be a non-empty list"),
+        (
+            ["nao"],
+            (
+                "'capabilities.robot_hearing.embodiments' names 'nao', which "
+                "'embodiments' does not define"
+            ),
+        ),
+        (
+            ["reachy", "reachy"],
+            "'capabilities.robot_hearing.embodiments' names 'reachy' twice",
+        ),
+    ],
+    ids=["not-a-list", "empty", "unknown-body", "twice"],
+)
+def test_the_bodies_a_definition_is_for_are_checked(
+    embodiments: Any, message: str
+) -> None:
+    config = _a_hearing_per_body()
+    config["capabilities"]["robot_hearing"]["embodiments"] = embodiments
+    problems = [p.message for p in config_report(config).problems]
+    assert any(message in p for p in problems), problems
+
+
+def test_two_definitions_of_a_type_are_refused_only_when_a_body_has_both() -> None:
+    config = _a_hearing_per_body()
+    assert config_report(config).problems == ()
+    del config["capabilities"]["robot_hearing"]["embodiments"]
+    problems = [p.message for p in config_report(config).problems]
+    assert any(
+        "'hearing' and 'robot_hearing' are both of type 'hearing' and both for 'laptop'"
+        in p
+        for p in problems
+    ), problems
+
+
+def test_a_definition_for_no_body_that_can_run_it_refuses_the_file() -> None:
+    config = _a_hearing_per_body()
+    # The laptop has no camera: hand_signs for the laptop alone can run nowhere.
+    config["capabilities"]["hand_signs"]["embodiments"] = ["laptop"]
+    problems = [p.message for p in config_report(config).problems]
+    assert any(
+        "capability 'hand_signs' can run with no defined embodiment" in p
+        for p in problems
+    ), problems
+
+
+def test_only_a_capability_definition_may_name_its_bodies() -> None:
+    config = _a_hearing_per_body()
+    config["embodiments"]["laptop"]["embodiments"] = ["laptop"]
+    problems = [p.message for p in config_report(config).problems]
+    assert any(
+        "embodiment 'laptop' has unknown key(s): 'embodiments'" in p for p in problems
+    )
+
+
+def test_null_embodiments_is_every_body(tmp_path: Path) -> None:
+    config = _a_hearing_per_body()
+    config["capabilities"]["hand_signs"]["embodiments"] = None
+    assert config_report(config).problems == ()
+    assert _load(tmp_path, config).definitions["hand_signs"].embodiments is None
+
+
+def test_a_definition_for_other_bodies_gives_that_reason_with_the_starting_one(
+    tmp_path: Path,
+) -> None:
+    """One reason for one state, whichever body the run starts with: `speech` for the laptop is
+    suspended with the robot as "is for laptop", at start as at a switch, not as "the robot's own
+    speech is on"."""
+    config = _two_bodies()
+    config["capabilities"]["speech"]["embodiments"] = ["laptop"]
+    config["activated"]["embodiment"] = "reachy"
+    cfg = _load(tmp_path, config)
+    assert cfg.bodies["reachy"].suspended["speech"] == "is for laptop"
+    assert "speech" not in cfg.set_aside
+
+
+def test_a_definition_of_a_job_the_agent_does_is_refused_whatever_body_it_is_for(
+    tmp_path: Path,
+) -> None:
+    """Activated for the robot only, it would be suspended with every body ("the agent does the
+    job of hearing itself") and never run: the file is refused, as with the starting body."""
+    from tests.fakes import FakeExternalAgent
+
+    registry = Registry.installed()
+    registry.add_agent(FakeExternalAgent)
+    config = _a_hearing_per_body()
+    config["activated"]["capabilities"].remove("hearing")
+    del config["wica"]
+    config["agent"] = {"type": "fake_agent", "config": {"stands_for": ["hearing"]}}
+    with pytest.raises(
+        ValueError,
+        match="does the job of 'hearing' itself; 'robot_hearing' cannot be activated",
+    ):
+        _load(tmp_path, config, registry=registry)

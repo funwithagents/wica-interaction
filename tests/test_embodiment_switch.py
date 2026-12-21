@@ -1214,3 +1214,242 @@ def test_a_body_is_not_released_during_a_switch_nor_while_it_gets_ready(
     switching.join(5)
     assert switched[0].done
     assert session.embodiment is robot and not robot.exited
+
+
+# --- Definitions for some bodies only (specs/embodiment-switch.md) -----------------------------
+
+
+def _tone_type() -> type[Capability]:
+    """A voice a config can define, of kind `tone`, reading no device; what each object said is
+    kept on it."""
+
+    class Tone(Capability):
+        type_name: ClassVar[str | None] = "tone"
+
+        def __init__(self, name: str) -> None:
+            self.said: list[str] = []
+
+            async def say(text: OutputStream) -> str:
+                """Speak aloud."""
+                self.said.append(await text.read())
+                return "OK"
+
+            super().__init__(name, "A voice", output=say)
+
+        @classmethod
+        def parse(cls, settings: Mapping[str, Any], context: Any) -> Any:
+            return dict(settings)
+
+        @classmethod
+        def from_definition(
+            cls, name: str, settings: Any, context: BuildContext
+        ) -> Any:
+            return cls(name)
+
+    return Tone
+
+
+def _note_type() -> type[Capability]:
+    """A capability a config can define, reading no device, with a Command."""
+
+    class Note(Capability):
+        type_name: ClassVar[str | None] = "note"
+
+        def __init__(self, name: str) -> None:
+            async def note() -> str:
+                """Take a note."""
+                return "noted"
+
+            super().__init__(name, "Notes", commands=(note,))
+
+        @classmethod
+        def parse(cls, settings: Mapping[str, Any], context: Any) -> Any:
+            return dict(settings)
+
+        @classmethod
+        def from_definition(
+            cls, name: str, settings: Any, context: BuildContext
+        ) -> Any:
+            return cls(name)
+
+    return Note
+
+
+def _a_voice_per_body(*, robot_voice_on: bool = True) -> Session:
+    """A session from a config of two bodies, the laptop starting, every definition activated
+    (`robot_voice` only when *robot_voice_on*): `laptop_voice` is for the laptop, `robot_voice`
+    for the robot, `notes` for both."""
+    from tests.fakes import FakeBodyConfig, persona_file
+    from wica_interaction.config import (
+        BodyDefinition,
+        CapabilityDefinition,
+        WicaInteractionConfig,
+    )
+
+    tone, note = _tone_type(), _note_type()
+    laptop_voice = CapabilityDefinition("laptop_voice", tone, {}, ("laptop",))
+    robot_voice = CapabilityDefinition("robot_voice", tone, {}, ("robot",))
+    notes = CapabilityDefinition("notes", note, {})
+    laptop_config = FakeBodyConfig(name="laptop")
+    robot_config = FakeBodyConfig(name="robot")
+    config = WicaInteractionConfig(
+        wica=scripted_wica_config([]),
+        body=laptop_config,
+        capabilities=(laptop_voice, notes),
+        unavailable={} if robot_voice_on else {"robot_voice": "is for robot"},
+        base_dir=".",
+        persona_file=persona_file(CHARACTER),
+        bodies={
+            "laptop": BodyDefinition(
+                "laptop",
+                None,
+                laptop_config,
+                capabilities=(laptop_voice, notes),
+                suspended={"robot_voice": "is for robot"} if robot_voice_on else {},
+                unavailable={} if robot_voice_on else {"robot_voice": "is for robot"},
+            ),
+            "robot": BodyDefinition(
+                "robot",
+                None,
+                robot_config,
+                capabilities=(robot_voice, notes) if robot_voice_on else (notes,),
+                ready=() if robot_voice_on else (robot_voice,),
+                suspended={"laptop_voice": "is for laptop"},
+            ),
+        },
+        start="laptop",
+        definitions={
+            "laptop_voice": laptop_voice,
+            "robot_voice": robot_voice,
+            "notes": notes,
+        },
+        activated_names=("laptop_voice", "robot_voice", "notes")
+        if robot_voice_on
+        else ("laptop_voice", "notes"),
+    )
+    robot = FakeEmbodiment(
+        display_name="robot", devices=("microphone",), voice=False, commands=()
+    )
+    session = Session.from_config(
+        config, embodiments={"laptop": _laptop(), "robot": robot}
+    )
+    assert session.wica is not None
+    allow_late_commands(session.wica)
+    return session
+
+
+def test_each_body_has_its_own_voice_and_a_definition_for_both_stays() -> None:
+    session = _a_voice_per_body()
+    try:
+        assert session.missing == []
+        wica = session.wica
+        assert wica is not None
+        assert _held(session, "laptop_voice").activated
+        assert _held(session, "laptop_voice").embodiments == ("laptop",)
+        assert session.output_command_name == "say"
+        # Not built with a body it is not for: it waits for the robot.
+        assert "robot_voice" not in [h.name for h in session.held]
+        assert session.activate("robot_voice").message == (
+            "robot_voice is not available: is for robot"
+        )
+        notes = _held(session, "notes").capability
+
+        assert session.prepare_embodiment("robot").done
+        assert _held(session, "robot_voice").suspended == "is for robot"
+        plan = session.plan_embodiment_switch("robot")
+        assert plan.suspended == {"laptop_voice": "is for laptop"}
+        assert plan.resumed == ("robot_voice",)
+        assert "notes" in plan.kept
+        assert plan.output == "robot_voice"
+
+        assert session.switch_embodiment("robot").done
+        assert _held(session, "laptop_voice").suspended == "is for laptop"
+        assert _held(session, "robot_voice").activated
+        assert _held(session, "notes").capability is notes
+        assert _held(session, "notes").activated
+        assert "note" in agent_of(wica).commands
+        assert session.activate("laptop_voice").message == (
+            "laptop_voice cannot be turned on with robot: is for laptop"
+        )
+
+        assert session.switch_embodiment("laptop").done
+        assert _held(session, "laptop_voice").activated
+        assert _held(session, "robot_voice").suspended == "is for robot"
+        assert _held(session, "notes").activated
+    finally:
+        session.close()
+
+
+def test_a_capability_added_for_some_bodies_is_suspended_with_the_others(
+    session: Session,
+) -> None:
+    setup = Setup(session)
+
+    async def greet() -> str:
+        """Greet the person."""
+        return "greeted"
+
+    assert session.add(
+        Capability("greeting", "Greet", commands=(greet,)), embodiments=["robot"]
+    )
+    assert _held(session, "greeting").suspended == "is for robot"
+    assert "greet" not in setup.agent.commands
+    assert session.prepare_embodiment("robot").done
+    assert session.switch_embodiment("robot").done
+    assert _held(session, "greeting").activated
+    assert "greet" in setup.agent.commands
+    assert session.switch_embodiment("laptop").done
+    assert _held(session, "greeting").suspended == "is for robot"
+    assert "greet" not in setup.agent.commands
+
+
+def test_a_definition_for_another_body_that_is_off_cannot_be_turned_on_until_that_body_is_used() -> (
+    None
+):
+    """Off and for the robot, `robot_voice` is unavailable with the laptop, also once the robot is
+    ready and it is built: not in the catalog, refused with its reason. With the robot activated
+    it is ready to turn on."""
+    from wica_interaction.capabilities.self_setup.capability import (
+        SelfSetupCapability,
+    )
+
+    session = _a_voice_per_body(robot_voice_on=False)
+    try:
+        setup = SelfSetupCapability(session)
+        assert session.add(setup)
+        assert session.unavailable["robot_voice"] == "is for robot"
+        assert session.prepare_embodiment("robot").done
+        held = _held(session, "robot_voice")
+        assert not held.activated and held.suspended is None
+        assert held.unavailable == "is for robot"
+        assert "robot_voice" not in setup.catalog()
+        assert session.activate("robot_voice").message == (
+            "robot_voice cannot be turned on with laptop: is for robot"
+        )
+
+        assert session.switch_embodiment("robot").done
+        assert _held(session, "robot_voice").unavailable is None
+        off = setup.catalog().split("Off, ready to turn on:")[1]
+        assert "- robot_voice:" in off
+        # Off and for the laptop, the laptop's voice is now the unavailable one.
+        assert session.deactivate("laptop_voice").done
+        assert _held(session, "laptop_voice").unavailable == "is for laptop"
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize(
+    ("embodiments", "line"),
+    [
+        (["robto"], "greeting: there is no body named 'robto'"),
+        ([], "greeting: 'embodiments' names no body; leave it out for every body"),
+    ],
+    ids=["unknown-body", "empty"],
+)
+def test_the_bodies_a_capability_is_added_for_are_checked(
+    session: Session, embodiments: list[str], line: str
+) -> None:
+    Setup(session)
+    assert not session.add(Capability("greeting", "Greet"), embodiments=embodiments)
+    assert session.missing[-1] == line
+    assert "greeting" not in [h.name for h in session.held]

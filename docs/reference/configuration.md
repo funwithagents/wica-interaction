@@ -44,7 +44,7 @@ Each library's block is **that library's own document, nested verbatim**: `wica`
 - **Every body and every capability is a definition**: a name you choose, holding a `type` and a `config`, the type's own settings. `type` is required; `config` may be left out when the type needs none. Nothing else goes next to them.
 - **A body comes with its devices.** The computer has a microphone, a speaker and a camera; the Reachy Mini its own microphone, camera and speaker; a Nao or a Pepper its own microphone and camera. You say which are on, under `activated.embodiment.devices`. A capability is built over the device it needs (`hearing` the microphone, `hand_signs` the camera, `speech` the speaker), and a file that activates one whose device is not on is refused.
 - **A body may come with capabilities too.** Its type has a fixed list of them, its catalogue (the robot's `speech`, `people`…; the computer has none): you never define them, you say which are on, under `activated.embodiment`. They take no settings of their own: what they need is in the body's `config`.
-- **The other capabilities are defined under `capabilities`**: `speech` (a voice), `hearing` (speech in) and `hand_signs`, or one another package installs. You may keep several definitions of one type (a local and a hosted recognizer) and activate one of them.
+- **The other capabilities are defined under `capabilities`**: `speech` (a voice), `hearing` (speech in) and `hand_signs`, or one another package installs. You may keep several definitions of one type (a local and a hosted recognizer) and activate one of them, or one per body.
 - **`wica` alone is a valid file**: the computer with nothing activated (no device, no capability), no persona, an agent you type to that answers in text.
 - **Any other top-level key is refused**, and so is a key written twice in one object, so a misspelt or duplicated key never loads as "off". A file in the flat shape this one replaced (`asr`, `tts`, `vision`, `reachy` at the top) is refused with a message saying where each part now goes.
 
@@ -567,6 +567,29 @@ At most one capability of a kind is on at a time: activated at start, and turned
 
 With several bodies under `embodiments`, `embodiment` is the name of the body the agent starts with, and `embodiments` holds each body's `devices` and the `capabilities` of its catalogue that are on the first time it is the agent's body. The object form above stays valid for the starting body; a body given both ways is refused. The top-level `capabilities` is one list for every body: a definition that cannot run with the body in use (it needs a device the body has not activated, or the body's own capability of its kind is on) is **suspended** there, and comes back on with a body where it can run. One that can run with no defined body refuses the file. [examples/configs/computer-and-reachy.json](../../examples/configs/computer-and-reachy.json) is the template; [guides/switching-bodies.md](../guides/switching-bodies.md) says what a switch does.
 
+A definition may say which bodies it is for, with `embodiments` next to its `type` and `config`. With any other body it is suspended (`is for computer`), or unavailable when it is not activated. So each body can hear with its own recognizer, or speak with its own voice:
+
+```json
+"capabilities": {
+  "hearing": {
+    "type": "hearing",
+    "embodiments": [
+      "computer"
+    ],
+    "config": { "…": "a local recognizer" }
+  },
+  "robot_hearing": {
+    "type": "hearing",
+    "embodiments": [
+      "reachy"
+    ],
+    "config": { "…": "a hosted one" }
+  }
+}
+```
+
+Both go in `activated.capabilities`: the computer hears with `hearing`, the robot with `robot_hearing`, and each is suspended while the other body is the agent's. Without `embodiments`, or with `null`, a definition is for every body, as far as the devices it needs allow. Two definitions of one type are activated together only when no body is in both lists: for a default and an override, name the bodies of each. A definition of a type the external agent does the job of is refused whatever bodies it is for.
+
 ### An activation file
 
 ```
@@ -597,7 +620,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the six (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
 - a definition whose `config` is wrong, whether it is activated or not: every definition is checked;
 - an activated definition whose type requires a capability that is not activated, the message naming it;
-- a shape that does not hold: no body under `embodiments`, a definition without a `type` or with a key beside `type` and `config` (and, for a body, `persona_file`), an `activated` missing or naming a body that is not defined, a body given in both `activated.embodiment` and `activated.embodiments`, a definition activated that can run with no defined body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated, `page` defined (the app builds it);
+- a shape that does not hold: no body under `embodiments`, a definition without a `type` or with a key beside `type` and `config` (and, for a body, `persona_file`; for a capability, `embodiments`, a non-empty list of defined bodies), an `activated` missing or naming a body that is not defined, a body given in both `activated.embodiment` and `activated.embodiments`, a definition activated that can run with no defined body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated that can be on with the same body, `page` defined (the app builds it);
 - capabilities that do not go together: `tracking` without `people`;
 - a device the body does not have (`speaker` on a Nao), or an activated capability whose device is not activated: `hand_signs` without `camera`, a defined `speech` in the robot without the robot's own (not activated, it is unavailable instead);
 - a key of the computer's former shape (`mic`, `tts`), the message saying where it went;

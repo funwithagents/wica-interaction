@@ -89,6 +89,12 @@ class BodyRecord:
     own_on: tuple[str, ...] = ()
 
 
+def not_for(bodies: Sequence[str]) -> str:
+    """Why a capability is suspended, or unavailable, with a body its definition is not for
+    (specs/embodiment-switch.md, "A definition for some bodies only")."""
+    return f"is for {', '.join(bodies)}"
+
+
 def misfit(capability: Capability, body: Embodiment, name: str) -> str | None:
     """Why *capability* cannot run with *body* (named *name* in the session): a slot it needs that
     the body does not fill with a device of the kind it needs, or a body type it is not written
