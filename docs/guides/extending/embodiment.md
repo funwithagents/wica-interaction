@@ -30,7 +30,7 @@ class BellDevice(Device):
         self._pressed.clear()
 ```
 
-**The embodiment** fills its slots in the constructor, with no I/O there. `connect` and `disconnect` start and stop your hardware; a raise from `connect` means "no body", as one line in `session.missing`.
+**The embodiment** fills its slots in the constructor, with no I/O there. `connect` and `disconnect` open and close your hardware; a raise from `connect` means "no body", as one line in `session.missing`. What should run only while the body is the agent's (a stream, a behaviour) goes in `start` and `stop`, which do nothing by default; a raise from `start` is "no body" too.
 
 <!-- from examples/front_door/embodiment.py -->
 ```python

@@ -2,26 +2,29 @@
 
 The persona is what makes the agent a voice assistant or a small robot: a Markdown file the model reads as its system prompt, with the rules the body needs. This page is about editing those files. What the model then sees and can do is [../reference/agent.md](../reference/agent.md).
 
-## One file per body
+## A character and a part per body
 
-| Body | File | Selected by |
+| File | What it holds | Selected by |
 |---|---|---|
-| the computer | [prompts/computer.md](../../prompts/computer.md) | `persona_file` in the computer config |
-| the Reachy Mini | [prompts/reachy.md](../../prompts/reachy.md) | `persona_file` in the reachy config |
-| a Nao or a Pepper | [prompts/naoqi.md](../../prompts/naoqi.md) | `persona_file` in the naoqi config |
+| [prompts/character.md](../../prompts/character.md) | who the agent is, whatever its body | the top-level `persona_file` |
+| [prompts/computer.md](../../prompts/computer.md) | the computer's part | `persona_file` in the computer's definition |
+| [prompts/reachy.md](../../prompts/reachy.md) | the Reachy Mini's part | `persona_file` in the reachy definition |
+| [prompts/naoqi.md](../../prompts/naoqi.md) | a Nao's or a Pepper's part | `persona_file` in the naoqi definition |
 
-The path resolves relative to the config file ([../reference/configuration.md](../reference/configuration.md#persona_file-who-the-agent-is)). The same file serves WICA's own agent and the realtime agent ([realtime-agent.md](realtime-agent.md)). A persona that cannot be read is an `Agent:` banner line: the page opens, the agent does not.
+The agent's persona is the character, then the part of the body it has; when its body is switched, the part is replaced ([switching-bodies.md](switching-bodies.md)). Either may be left out: a file with only the top-level `persona_file` gives the agent that file whole, whatever its body. The same files serve WICA's own agent and the realtime agent ([realtime-agent.md](realtime-agent.md)). The paths resolve relative to the config file ([../reference/configuration.md](../reference/configuration.md#persona_file-who-the-agent-is)). **A config written before the split** names one of the body files, such as `prompts/computer.md`, as its top-level `persona_file`. That file is now only the body's part: such a config gives the agent no character. Point the top-level `persona_file` at `prompts/character.md` and the body's own at its file, as the templates in `examples/configs/` do.
+
+A character that cannot be read is an `Agent:` banner line: the page opens, the agent does not; a body's part that cannot be read is a line of its own, and the body has no part.
 
 ## What the files say
 
 A persona file holds who the agent is and the rules that hold whatever is activated. What states an ability (how it speaks, how it moves, the people it sees) is not in the file: it is the section of the capability that gives the ability, appended only when that capability is activated ("What is appended at startup", below). So an agent with no voice is never told how it speaks, and a robot with `robot_control` off is never told it can move.
 
-The three files share two sections:
+The character holds what is true of every body, under two sections:
 
 - **What you can do, and what you know.** The agent can act only through its commands: a request none of them does (look left, open an app) is declined out loud and offered an alternative, never pretended. It knows what it is doing only from the commands it called, their results and the World: it does not claim to follow someone, play an emotion or take dictation unless one of those says so, and a command has not happened until its result says it did.
 - **Turns.** One turn at a time: each thing the person says arrives as one complete utterance; reply, then wait. No greeting or sign-off every turn.
 
-The computer's file opens as *a friendly, helpful voice assistant*; the Reachy Mini's as *the voice and mind of a Reachy Mini*, in a spoken, physical interaction; the Nao and Pepper's as *the voice and mind of a humanoid robot*, which one being said by its `robot_control` section. Each robot's file adds two sections of its own, rules of behaviour that need no capability to be true:
+Each body's part opens with "What you are": the computer's as *a voice assistant on the computer you run on*, with no hands on it; the Reachy Mini's as *the voice and mind of a Reachy Mini*, in a spoken, physical interaction; the Nao and Pepper's as *the voice and mind of a humanoid robot*, which one being said by its `robot_control` section. Each robot's part adds two sections of its own, rules of behaviour that need no capability to be true:
 
 - **One body: never collide, act in order.** The action rules below.
 - **Always answer out loud.** Acting is not answering: do what was asked, then say what was done.

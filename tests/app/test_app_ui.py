@@ -576,3 +576,89 @@ def test_a_tick_turns_one_on_and_a_refusal_is_shown_with_the_box_restored() -> N
         assert refused == "⚠️ follower needs leader; turn leader on first"
     finally:
         session.close()
+
+
+# --- The agent's body (specs/embodiment-switch.md, "The page") ----------------------------------
+
+
+def _two_bodies() -> tuple[AppSystem, FakeEmbodiment, FakeEmbodiment]:
+    from wica_interaction.capability import Capability
+    from wica_interaction.session import Session
+
+    laptop = FakeEmbodiment(
+        display_name="laptop",
+        voice=False,
+        commands=(),
+        view=EmbodimentView(status="laptop view"),
+    )
+    robot = FakeEmbodiment(
+        display_name="robot", view=EmbodimentView(status="robot view")
+    )
+    robot.description = "A small robot."  # type: ignore[misc]
+    session = Session()
+    session.add_embodiment("laptop", laptop)
+    session.add_embodiment("robot", robot)
+    assert session.enter(laptop)
+    assert session.add(Capability("speech", "Speak aloud", output=laptop.say))
+    system = AppSystem(
+        loop=session.loop,
+        display_name="laptop",
+        embodiment=laptop,
+        wica=None,
+        missing=[],
+        session=session,
+    )
+    return system, laptop, robot
+
+
+def test_the_bodies_are_listed_in_plain_words_and_one_can_be_used() -> None:
+    from wica_interaction.app.ui import (
+        body_rows,
+        heading,
+        several_bodies,
+        switchable,
+        use_body,
+    )
+
+    system, _laptop, _robot = _two_bodies()
+    assert system.session is not None
+    try:
+        assert several_bodies(system)
+        rows = body_rows(system)
+        assert "| laptop | laptop | in use |" in rows
+        assert "| robot | A small robot. | not ready |" in rows
+        assert switchable(system) == ["robot"]
+        assert heading(system) == "# Talk to a WICA agent embodied in a laptop"
+        assert tick_view(system)[1] == "_No camera frame yet._\n\nlaptop view"
+
+        assert use_body(system, "robot") == ""
+        assert "| robot | A small robot. | in use |" in body_rows(system)
+        assert heading(system) == "# Talk to a WICA agent embodied in a robot"
+        assert tick_view(system)[1] == "_No camera frame yet._\n\nrobot view"
+        assert "| speech | Speak aloud | paused: robot's own speech is on |" in (
+            capability_rows(system)
+        )
+        assert "speech" in turned_on(system)
+
+        robot_rows = capability_rows(system)
+        assert "| robot.actions | Act | on |" in robot_rows
+        assert use_body(system, "laptop") == ""
+        assert "| robot.actions | Act | comes with robot |" in capability_rows(system)
+        assert ("robot.actions", "robot.actions") not in changeable(system)
+    finally:
+        system.session.close()
+
+
+def test_a_refused_switch_is_shown() -> None:
+    from wica_interaction.app.ui import body_rows, use_body
+
+    system, _, robot = _two_bodies()
+    assert system.session is not None
+    try:
+        robot._raise_on_enter = "the robot is off"
+        assert use_body(system, "robot") == "⚠️ could not start robot: the robot is off"
+        assert "| robot | A small robot. | could not start: the robot is off |" in (
+            body_rows(system)
+        )
+    finally:
+        system.session.close()

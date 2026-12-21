@@ -210,8 +210,8 @@ A file breaking one is refused by the loader, with a message naming what is wron
 |---|---|
 | a definition is an object with a `type` (a string) and an optional `config` (an object), nothing else | The app reads `type`; the rest is the type's |
 | no key appears twice in one object | `json` would keep the last silently |
-| `embodiments` holds exactly one definition | One body; switching body is not built yet |
-| `activated` is present with `embodiments`; its `embodiment` is an object naming that body | What runs is said in one place |
+| `embodiments` holds at least one definition; a body's definition may add its `persona_file` | Several bodies, one activated at a time ([embodiment-switch.md](embodiment-switch.md)) |
+| `activated` is present with `embodiments`; its `embodiment` names the starting body, as a string or as an object holding that body's lists | What runs is said in one place |
 | every name in `activated.embodiment.devices` is a device the body type has, once | The body fills only the slots its type declares |
 | every name in `activated.embodiment.capabilities` is in the body's catalogue, once | The body provides only what its type declares |
 | every name in `activated.capabilities` is defined, once | Nothing is activated that the file does not describe |
@@ -230,6 +230,10 @@ A file breaking one is refused by the loader, with a message naming what is wron
 `config_problems(data, registry=None) -> list[str]` returns every broken rule of the file's shape in plain words (empty when none), for a caller that wants to show them all; the loader raises on the first. `config_report` goes further, every definition and the body parsed, every problem tied to its place, every capability with its state ([activation.md](activation.md), "The check that reports"); the loader and it share one reading of the file, so they cannot disagree. The body's catalogue is its class's, found in the registry (the installed one by default). The rules that read a body's own config are its class's, raised when it parses it.
 
 `WicaInteractionConfig.embodiment()` constructs the body the config describes, through `body_type.from_config(body)`, with no I/O: whoever runs it enters it.
+
+### Several bodies
+
+A file may define several bodies; one is activated at a time, and the agent's body can be switched while the session runs. `activated.embodiment` is then the starting body's name, and `activated.embodiments` holds each body's activated `devices` and `capabilities`; the object form of `activated.embodiment` stays valid, for that body. Each body is checked as one body is; an activated definition that cannot run with the starting body is suspended there when another body can run it, and refuses the file when none can. The top-level `persona_file` is the character every body shares, a body's `persona_file` its own part. The loader gives `bodies` (one `BodyDefinition` each), `start` and `unavailable_bodies`, and keeps every other field for the starting body. The detail, the rules and the report are [embodiment-switch.md](embodiment-switch.md), "The config".
 
 ## Loading
 

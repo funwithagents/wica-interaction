@@ -70,6 +70,17 @@ class AsrBridge:
         self._display_text = ""
         engine.on_speech_segment = self._on_segment
 
+    @property
+    def engine(self) -> ASREngine:
+        """The engine it reads, kept private otherwise."""
+        return self._engine
+
+    def replace_engine(self, engine: ASREngine) -> None:
+        """Read *engine* in place of the one it had, stopped (a capability changing body over a
+        source of another format); the dictation Commands stay the same."""
+        self._engine = engine
+        engine.on_speech_segment = self._on_segment
+
     async def start(self) -> None:
         """Start the engine in its default ``utterance`` mode (one segment per utterance).
 

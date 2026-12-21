@@ -51,12 +51,13 @@ class FakeCameraFeed:
 
 
 class FakeReachyMiniBridge:
-    """A start/stop robot session recording what the embodiment asked of it.
+    """A connect/start/stop/disconnect robot recording what the embodiment asked of it.
 
-    `ReachyEmbodiment.enter` starts it (`start()`) and fetches `list_emotions`; `say` speaks;
+    `ReachyEmbodiment.enter` connects it (`connect()`) and fetches `list_emotions`; `start()` and
+    `stop()` are the body's own; `disconnect()` is its exit; `say` speaks;
     `RobotMicSource` drains `audio_input()`; `RobotCameraFeed` samples `camera` (a `FakeCameraFeed`); the
     action Commands call the motor/emotion verbs. Set `raise_on_start` to simulate a robot that
-    fails to connect (the "no embodiment" degrade) and `raise_on_list_emotions` for one whose
+    fails to connect (`connect()` raises it) (the "no embodiment" degrade) and `raise_on_list_emotions` for one whose
     emotions library fails to load. Pass `log` to record teardown steps in order.
     """
 
@@ -74,6 +75,7 @@ class FakeReachyMiniBridge:
         # The pieces of the utterance being streamed, as they arrive.
         self.streaming: list[str] = []
         self.played: list[str] = []
+        self.connected = False
         self.started = False
         self.stopped = False
         self._running = False
@@ -90,17 +92,24 @@ class FakeReachyMiniBridge:
         self._raise_on_list_emotions = raise_on_list_emotions
         self._log = log
 
-    async def start(self) -> None:
+    async def connect(self) -> None:
         if self._raise_on_start is not None:
             raise RuntimeError(self._raise_on_start)
+        self.connected = True
+
+    async def start(self) -> None:
         self.started = True
         self._running = True
 
     async def stop(self) -> None:
-        if self._log is not None:
-            self._log.append("embodiment.exit")
         self.stopped = True
         self._running = False
+
+    async def disconnect(self) -> None:
+        if self._log is not None:
+            self._log.append("embodiment.exit")
+        self._running = False
+        self.connected = False
 
     @property
     def running(self) -> bool:

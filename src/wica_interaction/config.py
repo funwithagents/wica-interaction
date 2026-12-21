@@ -52,11 +52,14 @@ _OLD_SECTIONS = {
     "reachy": "a 'reachy' definition under 'embodiments', the bridge's config as its 'config'",
 }
 
-# The keys of a definition, an embodiment's or a capability's.
+# The keys of a definition, a capability's; an embodiment's adds its part of the persona.
 DEFINITION_KEYS = frozenset({"type", "config"})
-# The keys of `activated`, and of its `embodiment`.
-_ACTIVATED_KEYS = frozenset({"embodiment", "capabilities"})
+EMBODIMENT_KEYS = frozenset({"type", "config", "persona_file"})
+# The keys of `activated`, of its `embodiment` as an object, and of a body's entry in its
+# `embodiments`.
+_ACTIVATED_KEYS = frozenset({"embodiment", "embodiments", "capabilities"})
 _ACTIVATED_BODY_KEYS = frozenset({"name", "devices", "capabilities"})
+_ACTIVATED_LISTS_KEYS = frozenset({"devices", "capabilities"})
 
 # The capability the app builds always, which a file cannot define.
 PAGE = "page"
@@ -84,6 +87,24 @@ class AgentDefinition:
     name: str
     type: type[ExternalAgent]
     settings: Any
+
+
+@dataclass(frozen=True)
+class BodyDefinition:
+    """One body of the file (specs/embodiment-switch.md, "What the loader returns"): its name, its
+    class, its config parsed with its own activated devices and capabilities, its part of the
+    persona (absolute; ``None`` without one), and the definitions with it: activated and able to
+    run (in order), not activated and able to run, activated and suspended (with why), not
+    activated and unable to run (with why)."""
+
+    name: str
+    type: type[Embodiment] | None
+    config: BodyConfig
+    persona_file: str | None = None
+    capabilities: Sequence[CapabilityDefinition] = ()
+    ready: Sequence[CapabilityDefinition] = ()
+    suspended: Mapping[str, str] = field(default_factory=dict)
+    unavailable: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -114,10 +135,24 @@ class WicaInteractionConfig:
     ready: Sequence[CapabilityDefinition] = ()
     # The definitions that cannot run in this file, by name, with why.
     unavailable: Mapping[str, str] = field(default_factory=dict)
+    # Every body the file defines that can be loaded, in the file's order; the starting one's
+    # name; the others that cannot, with why (specs/embodiment-switch.md, "What the loader
+    # returns"). Empty for a config built in code: its one body is `body`.
+    bodies: Mapping[str, BodyDefinition] = field(default_factory=dict)
+    start: str | None = None
+    unavailable_bodies: Mapping[str, str] = field(default_factory=dict)
+    # Every definition that was parsed, by name, and the names `activated.capabilities` lists.
+    definitions: Mapping[str, CapabilityDefinition] = field(default_factory=dict)
+    activated_names: tuple[str, ...] = ()
 
-    def embodiment(self) -> Embodiment:
-        """The body this config describes, constructed through its class (no I/O: whoever runs
-        it enters it)."""
+    def embodiment(self, name: str | None = None) -> Embodiment:
+        """The body *name* (the starting one when ``None``) this config describes, constructed
+        through its class (no I/O: whoever runs it enters it)."""
+        if name is not None and name in self.bodies and name != self.start:
+            definition = self.bodies[name]
+            if definition.type is None:
+                raise ValueError(f"no body type to construct {name!r} from")
+            return definition.type.from_config(definition.config)
         if self.body_type is None:
             raise ValueError(
                 "this config names no body type to construct its body from"
@@ -225,17 +260,24 @@ def _parse_json(text: str, path: str) -> dict[str, Any]:
     return data
 
 
-def _definition_problems(kind: str, name: str, definition: Any) -> list[str]:
+def _definition_problems(
+    kind: str, name: str, definition: Any, *, keys: frozenset[str] = DEFINITION_KEYS
+) -> list[str]:
     """What is wrong with one definition: an object with a ``type`` (a string) and an optional
-    ``config`` (an object), nothing else."""
+    ``config`` (an object), and nothing else but the other *keys*."""
     if not isinstance(definition, Mapping):
         return [f"{kind} {name!r} must be an object, with a 'type' and a 'config'"]
     problems: list[str] = []
-    unknown = sorted(set(definition) - DEFINITION_KEYS)
+    unknown = sorted(set(definition) - keys)
     if unknown:
+        holds = (
+            "its 'type', its 'config' and its 'persona_file'"
+            if "persona_file" in keys
+            else "its 'type' and its 'config'"
+        )
         problems.append(
             f"{kind} {name!r} has unknown key(s): {', '.join(repr(k) for k in unknown)} "
-            "(a definition holds its 'type' and its 'config')"
+            f"(a definition holds {holds})"
         )
     if not isinstance(definition.get("type"), str):
         problems.append(f"{kind} {name!r} needs a 'type', a string")
@@ -379,14 +421,26 @@ def _shape(data: Mapping[str, Any], *, registry: Registry | None = None) -> _Tag
         if capabilities is not None or activated is not None:
             problems.append("'capabilities' and 'activated' need 'embodiments'")
         return problems
-    if not isinstance(embodiments, Mapping) or len(embodiments) != 1:
-        problems.append(
-            "'embodiments' must hold exactly one definition: switching body is not built yet"
-        )
+    if not isinstance(embodiments, Mapping) or not embodiments:
+        problems.append("'embodiments' must hold at least one definition")
         return problems
-    ((body_name, definition),) = embodiments.items()
-    problems.where = f"embodiments.{body_name}"
-    problems.extend(_definition_problems("embodiment", body_name, definition))
+    for body_name, definition in embodiments.items():
+        problems.where = f"embodiments.{body_name}"
+        problems.extend(
+            _definition_problems(
+                "embodiment", body_name, definition, keys=EMBODIMENT_KEYS
+            )
+        )
+        if isinstance(definition, Mapping):
+            persona = definition.get("persona_file")
+            if persona is not None and (
+                not isinstance(persona, str) or not persona.strip()
+            ):
+                problems.append(
+                    f"'persona_file' of embodiment {body_name!r} must be a non-empty string: "
+                    "the path of the body's part of the persona"
+                )
+    problems.where = "embodiments"
     defined = capabilities or {}
     if not isinstance(defined, Mapping):
         problems.append("'capabilities' must be an object, one definition per name")
@@ -399,20 +453,6 @@ def _shape(data: Mapping[str, Any], *, registry: Registry | None = None) -> _Tag
         problems.append("'page' cannot be defined: the app builds it always")
     if problems:
         return problems
-    problems.where = f"embodiments.{body_name}"
-    if definition["type"] not in registry.embodiment_names:
-        known = ", ".join(repr(n) for n in registry.embodiment_names) or "none"
-        problems.append(
-            f"embodiment {body_name!r} has an unknown type {definition['type']!r} "
-            f"(installed: {known})"
-        )
-        return problems
-    try:
-        body = registry.embodiment(definition["type"])
-    except ValueError as exc:
-        # Its class cannot be loaded (its extra is not installed), or two packages declare it.
-        problems.append(str(exc))
-        return problems
 
     problems.where = "activated"
     if not isinstance(activated, Mapping):
@@ -423,44 +463,57 @@ def _shape(data: Mapping[str, Any], *, registry: Registry | None = None) -> _Tag
         problems.append(
             f"'activated' has unknown key(s): {', '.join(repr(k) for k in unknown_activated)}"
         )
-    chosen = activated.get("embodiment")
-    if not isinstance(chosen, Mapping):
-        problems.append(
-            "'activated.embodiment' must be an object: the embodiment's 'name' and the "
-            "'capabilities' of it that are activated"
-        )
+    several = len(embodiments) > 1
+    lists = _activated_lists(activated, embodiments, problems)
+    if lists is None:
         return problems
-    unknown_chosen = sorted(set(chosen) - _ACTIVATED_BODY_KEYS)
-    if unknown_chosen:
-        problems.append(
-            "'activated.embodiment' has unknown key(s): "
-            f"{', '.join(repr(k) for k in unknown_chosen)}"
-        )
-    if chosen.get("name") != body_name:
-        problems.append(
-            f"'activated.embodiment.name' must name the embodiment, {body_name!r}"
-        )
-    for name in _names(chosen.get("devices"), "activated.embodiment.devices", problems):
-        if name not in body.fills:
+    start, per_body = lists
+
+    for body_name, definition in embodiments.items():
+        problems.where = f"embodiments.{body_name}"
+        if definition["type"] not in registry.embodiment_names:
+            known = ", ".join(repr(n) for n in registry.embodiment_names) or "none"
             problems.append(
-                f"embodiment {body_name!r} has no {name!r} device "
-                f"(a {body.type_name} has "
-                f"{', '.join(repr(d) for d in body.fills) or 'none'})"
+                f"embodiment {body_name!r} has an unknown type {definition['type']!r} "
+                f"(installed: {known})"
             )
-    of_body = _names(
-        chosen.get("capabilities"), "activated.embodiment.capabilities", problems
-    )
-    for name in of_body:
-        if name not in body.catalogue:
-            problems.append(
-                f"embodiment {body_name!r} provides no {name!r} capability "
-                f"(a {body.type_name} provides "
-                f"{', '.join(repr(p) for p in body.catalogue) or 'none'})"
-            )
-    for name, capability_type in body.catalogue.items():
-        for needed in capability_type.requires:
-            if name in of_body and needed not in of_body:
-                problems.append(f"{name!r} needs {needed!r} activated")
+            continue
+        try:
+            body = registry.embodiment(definition["type"])
+        except ValueError as exc:
+            # Its class cannot be loaded (its extra is not installed), or two packages declare it:
+            # the starting body refuses the file, another is unavailable for this run.
+            if body_name == start:
+                problems.append(str(exc))
+            continue
+        where = (
+            "activated.embodiment"
+            if body_name == start and not isinstance(activated.get("embodiment"), str)
+            else f"activated.embodiments.{body_name}"
+        )
+        problems.where = "activated"
+        on_devices, of_body = per_body.get(body_name, ([], []))
+        for name in on_devices:
+            if name not in body.fills:
+                problems.append(
+                    f"embodiment {body_name!r} has no {name!r} device "
+                    f"(a {body.type_name} has "
+                    f"{', '.join(repr(d) for d in body.fills) or 'none'})"
+                )
+        for name in of_body:
+            if name not in body.catalogue:
+                problems.append(
+                    f"embodiment {body_name!r} provides no {name!r} capability "
+                    f"(a {body.type_name} provides "
+                    f"{', '.join(repr(p) for p in body.catalogue) or 'none'})"
+                )
+        for name, capability_type in body.catalogue.items():
+            for needed in capability_type.requires:
+                if name in of_body and needed not in of_body:
+                    problems.append(
+                        f"{name!r} needs {needed!r} activated"
+                        + (f" in {where!r}" if several else "")
+                    )
 
     problems.where = "activated.capabilities"
     names = _names(activated.get("capabilities"), "activated.capabilities", problems)
@@ -480,6 +533,92 @@ def _shape(data: Mapping[str, Any], *, registry: Registry | None = None) -> _Tag
                 "definition of a type is activated at a time"
             )
     return problems
+
+
+def _activated_lists(
+    activated: Mapping[str, Any],
+    embodiments: Mapping[str, Any],
+    problems: list[str],
+) -> tuple[str, dict[str, tuple[list[str], list[str]]]] | None:
+    """The starting body's name and each body's activated devices and capabilities, from
+    ``activated.embodiment`` (a name, or an object holding that body's lists) and
+    ``activated.embodiments``; ``None`` when the starting body cannot be read."""
+    several = len(embodiments) > 1
+    chosen = activated.get("embodiment")
+    per_body: dict[str, tuple[list[str], list[str]]] = {}
+    if isinstance(chosen, str):
+        if chosen not in embodiments:
+            problems.append(
+                f"'activated.embodiment' names {chosen!r}, which 'embodiments' does not define"
+            )
+            return None
+        start = chosen
+    elif isinstance(chosen, Mapping):
+        unknown_chosen = sorted(set(chosen) - _ACTIVATED_BODY_KEYS)
+        if unknown_chosen:
+            problems.append(
+                "'activated.embodiment' has unknown key(s): "
+                f"{', '.join(repr(k) for k in unknown_chosen)}"
+            )
+        start = chosen.get("name")
+        if not isinstance(start, str) or start not in embodiments:
+            if several:
+                problems.append(
+                    "'activated.embodiment.name' must name one of the embodiments "
+                    f"({', '.join(repr(n) for n in embodiments)})"
+                )
+            else:
+                problems.append(
+                    "'activated.embodiment.name' must name the embodiment, "
+                    f"{next(iter(embodiments))!r}"
+                )
+            return None
+        per_body[start] = (
+            _names(chosen.get("devices"), "activated.embodiment.devices", problems),
+            _names(
+                chosen.get("capabilities"),
+                "activated.embodiment.capabilities",
+                problems,
+            ),
+        )
+    else:
+        problems.append(
+            "'activated.embodiment' must name the embodiment activated at start, or be an "
+            "object: the embodiment's 'name' and the 'capabilities' of it that are activated"
+        )
+        return None
+    others = activated.get("embodiments")
+    if others is None:
+        return start, per_body
+    if not isinstance(others, Mapping):
+        problems.append("'activated.embodiments' must be an object, one entry per body")
+        return start, per_body
+    for name, entry in others.items():
+        where = f"activated.embodiments.{name}"
+        if name not in embodiments:
+            problems.append(f"{where!r} names a body 'embodiments' does not define")
+            continue
+        if name in per_body:
+            problems.append(
+                f"{name!r} is given twice: in 'activated.embodiment' and in "
+                "'activated.embodiments'; keep one"
+            )
+            continue
+        if not isinstance(entry, Mapping):
+            problems.append(
+                f"{where!r} must be an object, with the body's 'devices' and 'capabilities'"
+            )
+            continue
+        unknown = sorted(set(entry) - _ACTIVATED_LISTS_KEYS)
+        if unknown:
+            problems.append(
+                f"{where!r} has unknown key(s): {', '.join(repr(k) for k in unknown)}"
+            )
+        per_body[name] = (
+            _names(entry.get("devices"), f"{where}.devices", problems),
+            _names(entry.get("capabilities"), f"{where}.capabilities", problems),
+        )
+    return start, per_body
 
 
 @dataclass(frozen=True)
@@ -508,15 +647,31 @@ class Listed:
 
 
 @dataclass(frozen=True)
+class BodyReport:
+    """One body as the check lists it: its name, its type, its state at start (``"activated"``,
+    ``"defined"`` or ``"unavailable"`` with the *reason*), each device its type has and whether
+    it is on, its catalogue then the definitions, each with its state with this body."""
+
+    name: str
+    type: str
+    state: str
+    reason: str
+    devices: Mapping[str, bool]
+    capabilities: tuple[Listed, ...]
+
+
+@dataclass(frozen=True)
 class ConfigReport:
     """What a file describes and everything wrong with it, read without building anything: the
-    body (its name and type, ``None`` when it could not be read), each device its type has and
-    whether it is on, the body's catalogue then the definitions, and the problems."""
+    starting body (its name and type, ``None`` when it could not be read), each device its type
+    has and whether it is on, its catalogue then the definitions, the problems, and every body
+    the file defines."""
 
     body: str | None
     devices: Mapping[str, bool]
     capabilities: tuple[Listed, ...]
     problems: tuple[Problem, ...]
+    bodies: tuple[BodyReport, ...] = ()
 
 
 class _Stop(Exception):
@@ -561,16 +716,20 @@ def _examine(
     exam: _Examination,
 ) -> tuple[WicaInteractionConfig | None, ConfigReport]:
     """Read *data* as the loader does, recording each problem in *exam*: the shape and the rules,
-    WICA's config, the body through its class, the external agent, then every definition, each
-    activated, ready or unavailable (specs/activation.md, "The config"). Returns the config (``None``
-    with a problem) and the report."""
+    WICA's config, every body through its class, the external agent, then every definition, its
+    state with each body: activated, suspended, ready or unavailable (specs/activation.md, "The
+    config"; specs/embodiment-switch.md, "The config"). Returns the config (``None`` with a
+    problem) and the report."""
     registry = registry if registry is not None else Registry.installed()
     listed: list[Listed] = []
     devices: dict[str, bool] = {}
     body_label: str | None = None
+    reports: list[BodyReport] = []
 
     def report() -> ConfigReport:
-        return ConfigReport(body_label, devices, tuple(listed), tuple(exam.problems))
+        return ConfigReport(
+            body_label, devices, tuple(listed), tuple(exam.problems), tuple(reports)
+        )
 
     try:
         shape = _shape_problems(data, registry=registry)
@@ -594,70 +753,102 @@ def _examine(
         embodiments: Mapping[str, Mapping[str, Any]] = data.get("embodiments") or {
             _DEFAULT_BODY: {"type": "computer"}
         }
-        ((body_name, definition),) = embodiments.items()
-        where_body = f"embodiments.{body_name}"
-        try:
-            body_type = registry.embodiment(definition["type"])
-        except ValueError as exc:
-            exam.fatal(where_body, str(exc))
-            raise  # unreachable: fatal raises
-        body_label = f"{body_name} ({body_type.type_name})"
         activated = data.get("activated") or {}
-        chosen = activated.get("embodiment") or {}
-        on_devices = tuple(chosen.get("devices") or ())
-        on_body = tuple(chosen.get("capabilities") or ())
-        devices.update({slot: slot in on_devices for slot in body_type.fills})
-        try:
-            body_config: BodyConfig = body_type.parse(
-                body_name,
-                definition.get("config") or {},
-                devices=on_devices,
-                capabilities=on_body,
-                path=path,
+        lists = _activated_lists(activated, embodiments, []) if activated else None
+        start, per_body = lists if lists is not None else (next(iter(embodiments)), {})
+        several = len(embodiments) > 1
+
+        # Every body, through its class: the starting one refuses the file when it cannot be
+        # loaded, another is unavailable for the run.
+        bodies: dict[str, _ReadBody] = {}
+        unavailable_bodies: dict[str, str] = {}
+        for name, definition in embodiments.items():
+            where_body = f"embodiments.{name}"
+            try:
+                body_type = registry.embodiment(definition["type"])
+            except ValueError as exc:
+                if name == start:
+                    exam.fatal(where_body, str(exc))
+                unavailable_bodies[name] = str(exc)
+                reports.append(
+                    BodyReport(
+                        name, definition["type"], "unavailable", str(exc), {}, ()
+                    )
+                )
+                continue
+            on_devices, on_body = per_body.get(name, ([], []))
+            try:
+                body_config: BodyConfig = body_type.parse(
+                    name,
+                    definition.get("config") or {},
+                    devices=tuple(on_devices),
+                    capabilities=tuple(on_body),
+                    path=path,
+                )
+            except ValueError as exc:
+                exam.fatal(where_body, _bare(str(exc), path), exc)
+                raise  # unreachable: fatal raises
+            part = definition.get("persona_file")
+            bodies[name] = _ReadBody(
+                name,
+                body_type,
+                body_config,
+                tuple(on_devices),
+                tuple(on_body),
+                os.path.abspath(os.path.join(base_dir, part)) if part else None,
             )
-        except ValueError as exc:
-            exam.fatal(where_body, _bare(str(exc), path), exc)
-            raise  # unreachable: fatal raises
+        first = bodies[start]
+        body_label = f"{start} ({first.type.type_name})"
+        devices.update({slot: slot in first.devices for slot in first.type.fills})
 
         defined: Mapping[str, Mapping[str, Any]] = data.get("capabilities") or {}
         names: list[str] = list(activated.get("capabilities") or [])
-        context = ParseContext(path=path, body=body_config)
+        context = ParseContext(path=path, body=first.config)
         agent: AgentDefinition | None = None
         try:
             agent = _parse_agent(
                 data.get("agent"),
                 registry=registry,
                 context=context,
-                activated={name: defined[name]["type"] for name in names},
+                activated={
+                    name: defined[name]["type"]
+                    for name in names
+                    if _runs_with(registry, defined[name]["type"], first)
+                },
                 path=path,
             )
         except ValueError as exc:
             exam.problem("agent", _bare(str(exc), path), exc)
         stands_for = agent.type.stands_for(agent.settings) if agent is not None else ()
 
-        for name, own_type in body_type.catalogue.items():
-            reason = body_config.unavailable.get(name, "")
-            if not reason and name in stands_for:
-                reason = "the agent does that job itself"
-            state = (
-                "activated"
-                if name in on_body
-                else ("unavailable" if reason else "ready")
-            )
-            listed.append(
-                Listed(
-                    f"{body_name}.{name}",
-                    name,
-                    own_type.description,
-                    (),
-                    tuple(own_type.requires),
-                    state,
-                    reason if state == "unavailable" else "",
+        per_listed: dict[str, list[Listed]] = {name: [] for name in bodies}
+        for body in bodies.values():
+            for name, own_type in body.type.catalogue.items():
+                reason = body.config.unavailable.get(name, "")
+                if not reason and name in stands_for and body is first:
+                    reason = "the agent does that job itself"
+                state = (
+                    "activated"
+                    if name in body.capabilities
+                    else ("unavailable" if reason else "ready")
                 )
-            )
+                per_listed[body.name].append(
+                    Listed(
+                        f"{body.name}.{name}",
+                        name,
+                        own_type.description,
+                        (),
+                        tuple(own_type.requires),
+                        state,
+                        reason if state == "unavailable" else "",
+                    )
+                )
 
         parsed: dict[str, CapabilityDefinition] = {}
         unavailable: dict[str, str] = {}
+        # Per definition, per body: why it cannot run with that body (None: it can).
+        misfits: dict[str, dict[str, str | None]] = {}
+        no_host: dict[str, Listed] = {}
         for name, entry in defined.items():
             where = f"capabilities.{name}"
             on = name in names
@@ -681,7 +872,7 @@ def _examine(
             needs = tuple(capability_type.needs)
             requires = tuple(capability_type.requires)
 
-            def mark(
+            def item(
                 state: str,
                 reason: str = "",
                 *,
@@ -690,28 +881,33 @@ def _examine(
                 description: str = description,
                 needs: tuple[str, ...] = needs,
                 requires: tuple[str, ...] = requires,
-            ) -> None:
-                listed.append(
-                    Listed(name, kind, description, needs, requires, state, reason)
-                )
+            ) -> Listed:
+                return Listed(name, kind, description, needs, requires, state, reason)
 
             # A class written for a body type runs only in a body of that type; checked before
             # its `parse`, which may read the body's config as that type's (specs/device.md, "What
-            # is active").
-            if not written_for(capability_type, body_type):
+            # is active"). It is parsed with the first body it can run with, the starting one
+            # first.
+            hosts = [b for b in bodies.values() if written_for(capability_type, b.type)]
+            if not hosts or (not several and first not in hosts):
                 why = (
                     f"is for a {capability_type.embodiment} embodiment; embodiment "
-                    f"{body_name!r} is a {body_type.type_name}"
+                    f"{start!r} is a {first.type.type_name}"
+                    if not several
+                    else f"is for a {capability_type.embodiment} embodiment; no defined "
+                    "embodiment is one"
                 )
                 if on:
                     exam.problem(where, f"capability {name!r} {why}")
                 else:
                     unavailable[name] = why
-                    mark("unavailable", why)
+                    no_host[name] = item("unavailable", why)
                 continue
+            host = first if first in hosts else hosts[0]
             try:
                 settings = capability_type.parse(
-                    dict(entry.get("config") or {}), context
+                    dict(entry.get("config") or {}),
+                    ParseContext(path=path, body=host.config),
                 )
             except ValueError as exc:
                 exam.problem(where, _bare(str(exc), path), exc)
@@ -722,37 +918,52 @@ def _examine(
                     where, message, ValueError(f"config file {path!r}: {message}")
                 )
                 continue
-            if not on:
-                why = (
-                    f"agent {agent.name!r} does the job of {kind!r} itself"
-                    if agent is not None and kind in stands_for
-                    else _needs_problem(capability_type, body_config)
-                )
-                if why is not None:
-                    unavailable[name] = why
-                    mark("unavailable", why)
-                    continue
             parsed[name] = CapabilityDefinition(name, capability_type, settings)
-            mark("activated" if on and kind not in on_body else "ready")
+            misfits[name] = {}
+            for body in bodies.values():
+                why = None
+                if not written_for(capability_type, body.type):
+                    why = f"is for a {capability_type.embodiment} embodiment"
+                elif body is first and kind in stands_for and agent is not None:
+                    why = f"agent {agent.name!r} does the job of {kind!r} itself"
+                else:
+                    why = _needs_problem(capability_type, body.config)
+                misfits[name][body.name] = why
 
+        # The starting body, as one body is checked: the rules of a file with one body.
         definitions: list[CapabilityDefinition] = []
         set_aside: list[str] = []
+        suspended_at_start: dict[str, str] = {}
         for name in names:
             found = parsed.get(name)
             if found is None:
                 continue  # its problem is recorded
             # One capability of a kind is on at start: the body's own, when its list activates
-            # one of this type's name, and the definition waits ready (specs/device.md, "What is
+            # one of this type's name, and the definition waits (specs/device.md, "What is
             # active").
-            if defined[name]["type"] in on_body:
+            if defined[name]["type"] in first.capabilities:
                 set_aside.append(name)
+                if several:
+                    suspended_at_start[name] = (
+                        f"{start}'s own {defined[name]['type']} is on"
+                    )
                 continue
-            why = _needs_problem(found.type, body_config)
-            if why is not None:
+            why = misfits[name].get(start)
+            if why is not None and not several:
                 exam.problem(f"capabilities.{name}", f"capability {name!r} {why}")
                 continue
+            if why is not None:
+                if all(misfits[name].get(b) is not None for b in bodies):
+                    exam.problem(
+                        f"capabilities.{name}",
+                        f"capability {name!r} can run with no defined embodiment "
+                        f"({start!r}: {why})",
+                    )
+                    continue
+                suspended_at_start[name] = why
+                continue
             definitions.append(found)
-        on_at_start = {*on_body, *(d.name for d in definitions), *stands_for}
+        on_at_start = {*first.capabilities, *(d.name for d in definitions), *stands_for}
         for found in definitions:
             for required in found.type.requires:
                 if required not in on_at_start:
@@ -760,24 +971,145 @@ def _examine(
                         f"capabilities.{found.name}",
                         f"capability {found.name!r} needs {required!r} activated",
                     )
+        activated_names = {d.name for d in definitions}
+
+        # What each body holds of the definitions, and the listing.
+        body_definitions: dict[str, BodyDefinition] = {}
+        for body in bodies.values():
+            on_with: list[CapabilityDefinition] = []
+            ready_with: list[CapabilityDefinition] = []
+            suspended_with: dict[str, str] = {}
+            unavailable_with: dict[str, str] = {}
+            for name in [*names, *(n for n in parsed if n not in names)]:
+                found = parsed.get(name)
+                if found is None:
+                    continue
+                why = misfits[name].get(body.name)
+                wanted = name in names
+                if body is first:
+                    if name in activated_names:
+                        on_with.append(found)
+                    elif name in suspended_at_start:
+                        suspended_with[name] = suspended_at_start[name]
+                    elif why is None or name in set_aside:
+                        ready_with.append(found)
+                    else:
+                        unavailable_with[name] = why
+                elif (
+                    wanted
+                    and why is None
+                    and defined[name]["type"] in body.capabilities
+                ):
+                    suspended_with[name] = (
+                        f"{body.name}'s own {defined[name]['type']} is on"
+                    )
+                elif wanted and why is None:
+                    on_with.append(found)
+                elif wanted:
+                    suspended_with[name] = why or ""
+                elif why is None:
+                    ready_with.append(found)
+                else:
+                    unavailable_with[name] = why
+            body_definitions[body.name] = BodyDefinition(
+                name=body.name,
+                type=body.type,
+                config=body.config,
+                persona_file=body.persona_file,
+                capabilities=tuple(on_with),
+                ready=tuple(ready_with),
+                suspended=suspended_with,
+                unavailable=unavailable_with,
+            )
+            rows = per_listed[body.name]
+            for name, entry in defined.items():
+                found = parsed.get(name)
+                if found is None:
+                    if name in no_host:
+                        rows.append(no_host[name])
+                    continue
+                kind = found.type.type_name or name
+                description = found.type.description
+                needs = tuple(found.type.needs)
+                requires = tuple(found.type.requires)
+                if name in (d.name for d in on_with):
+                    state, reason = "activated", ""
+                elif name in suspended_with:
+                    state, reason = "suspended", suspended_with[name]
+                elif name in (d.name for d in ready_with):
+                    state, reason = "ready", ""
+                else:
+                    state, reason = "unavailable", unavailable_with.get(name, "")
+                rows.append(
+                    Listed(name, kind, description, needs, requires, state, reason)
+                )
+            reports.append(
+                BodyReport(
+                    body.name,
+                    body.type.type_name or body.type.__name__,
+                    "activated" if body is first else "defined",
+                    "",
+                    {slot: slot in body.devices for slot in body.type.fills},
+                    tuple(rows),
+                )
+            )
+        # The starting body's listing, as one body was listed: its catalogue then the
+        # definitions, in the file's order.
+        listed[:] = per_listed[start]
+        reports.sort(key=lambda r: list(embodiments).index(r.name))
         if exam.problems or wica is None:
             return None, report()
-        activated_names = {d.name for d in definitions}
         config = WicaInteractionConfig(
             wica=wica,
-            body=body_config,
+            body=first.config,
             capabilities=tuple(definitions),
             base_dir=base_dir,
             persona_file=persona_file,
-            body_type=body_type,
+            body_type=first.type,
             set_aside=tuple(set_aside),
             agent=agent,
-            ready=tuple(d for n, d in parsed.items() if n not in activated_names),
-            unavailable=unavailable,
+            ready=tuple(
+                d
+                for n, d in parsed.items()
+                if n not in activated_names
+                and n not in suspended_at_start
+                and (misfits[n].get(start) is None or n in set_aside)
+            ),
+            unavailable={
+                **unavailable,
+                **body_definitions[start].unavailable,
+            },
+            bodies=body_definitions,
+            start=start,
+            unavailable_bodies=unavailable_bodies,
+            definitions=dict(parsed),
+            activated_names=tuple(n for n in names if n in parsed),
         )
         return config, report()
     except _Stop:
         return None, report()
+
+
+@dataclass(frozen=True)
+class _ReadBody:
+    """One body as the loader read it: its name, its class, its parsed config, its activated
+    devices and capabilities, and its part of the persona (absolute)."""
+
+    name: str
+    type: type[Embodiment]
+    config: BodyConfig
+    devices: tuple[str, ...]
+    capabilities: tuple[str, ...]
+    persona_file: str | None
+
+
+def _runs_with(registry: Registry, kind: str, body: _ReadBody) -> bool:
+    """Whether a definition of type *kind* is written for *body*'s type (an unknown type: yes,
+    its problem is recorded elsewhere)."""
+    try:
+        return written_for(registry.capability(kind), body.type)
+    except (ValueError, KeyError):
+        return True
 
 
 def _bare(message: str, path: str) -> str:

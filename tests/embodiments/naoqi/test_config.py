@@ -170,5 +170,8 @@ def test_the_committed_template_loads() -> None:
         "hand_signs",
     ]
     assert cfg.persona_file is not None
-    # As POSIX: the loader resolves the path with the platform's separators.
-    assert Path(cfg.persona_file).as_posix().endswith("prompts/naoqi.md")
+    # As POSIX: the loader resolves the path with the platform's separators. The character is
+    # shared; the body's part is the robot's own.
+    assert Path(cfg.persona_file).as_posix().endswith("prompts/character.md")
+    part = next(iter(cfg.bodies.values())).persona_file
+    assert part is not None and Path(part).as_posix().endswith("prompts/naoqi.md")

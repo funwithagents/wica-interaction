@@ -117,7 +117,7 @@ A dance that does not play alone keeps the robot's voice: the agent is asked to 
 What changes when the robot is a Pepper, all of it read from the robot:
 
 - **No `sit_down`.** A Pepper has no sitting posture, so the agent is given no command for it and is told it cannot sit.
-- **It sees nobody until it is awake.** At rest a Pepper leans forward with its head down: its camera sees the floor. No person is announced and no hand sign is seen until the agent calls `wake_up`, which it does when asked; the app never wakes a robot by itself. So speak to a resting Pepper first ("wake up").
+- **It sees nobody until it is awake.** At rest a Pepper leans forward with its head down: its camera sees the floor. No person is announced and no hand sign is seen until the agent calls `wake_up`, which it does when asked; the app never wakes a robot by itself. So speak to a resting Pepper first ("wake up"), or have the bridge wake it when it starts: `"state": {"awake": true}` in the `bridge` block ([configuration](../../reference/configuration.md#naoqi-the-nao-and-the-pepper)).
 - **Waking takes longer.** `wake_up` straightens the robot to its full height: about 16 seconds on the simulator.
 - **It stays where it is.** The wheels and the tablet have no command; the agent is told so, and says so when asked to come closer.
 - **The page** names the robot: the panel is titled "Pepper", and its status line reads `Robot: Pepper (body 1.1.0)`.

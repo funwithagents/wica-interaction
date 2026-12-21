@@ -1,5 +1,5 @@
 {
-  "persona_file": "../../prompts/computer.md",
+  "persona_file": "../../prompts/character.md",
   "agent": {
     "type": "realtime",
     "config": {
@@ -33,6 +33,7 @@
   "embodiments": {
     "computer": {
       "type": "computer",
+      "persona_file": "../../prompts/computer.md",
       "config": {
         "microphone": {
           "type": "input-device",

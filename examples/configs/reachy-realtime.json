@@ -1,5 +1,5 @@
 {
-  "persona_file": "../../prompts/reachy.md",
+  "persona_file": "../../prompts/character.md",
   "agent": {
     "type": "realtime",
     "config": {
@@ -15,6 +15,7 @@
   "embodiments": {
     "reachy": {
       "type": "reachy",
+      "persona_file": "../../prompts/reachy.md",
       "config": {
         "backend": "sim",
         "daemon": {

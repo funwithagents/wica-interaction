@@ -391,6 +391,49 @@ class RealtimeEngine:
         voice.on_said = self._on_said
         self._output = voice
 
+    async def set_reply_mode(
+        self,
+        output: ClockPlayer | ClockVoice,
+        *,
+        audio_replies: bool,
+        output_name: str,
+    ) -> None:
+        """Change how the replies come while the session runs (specs/embodiment-switch.md, "With an
+        external agent"): *output* says them from now on, the server's audio when
+        *audio_replies*, else the text handed to a voice. The server is told once who answers the
+        person's speech: itself with audio, the agent's own request with text. The old output is
+        closed; a switch waited for what it was saying."""
+        old = self._output
+        self._text_replies = not audio_replies
+        if isinstance(output, CommandVoice):
+            output.span_for = self._span_of_item
+            output.on_said = self._on_said
+        self._output = output
+        self._output_name = output_name
+        if self._started and not self._stopping:
+            self._send(
+                {
+                    "type": "session.update",
+                    "session": {
+                        "type": "realtime",
+                        "audio": {
+                            "input": {
+                                "turn_detection": {
+                                    "type": "server_vad",
+                                    "create_response": audio_replies,
+                                    "interrupt_response": self._settings.barge_in,
+                                }
+                            }
+                        },
+                    },
+                }
+            )
+        if old is not output:
+            try:
+                await old.close()
+            except Exception:
+                _logger.exception("closing the old output failed")
+
     def _refresh_tools(self) -> None:
         if not self._started or self._stopping:
             return

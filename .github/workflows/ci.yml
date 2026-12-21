@@ -206,7 +206,8 @@ jobs:
     name: e2e (reachy)
     # The end-to-end tier on the Reachy Mini embodiment (specs/e2e.md): the real app in the
     # headless MuJoCo sim the bridge's harness spawns, its camera rendered through EGL, hand
-    # photos as props, the cable as the robot's mic. The bridge's own live job is the model
+    # photos as props, the cable as the robot's mic; and the body switch, the computer and the sim
+    # in one app (tests-e2e/test_switch.py). The bridge's own live job is the model
     # (reachy-mini-bridge/.github/workflows/ci.yml, `e2e-sim`). Not a required check yet; on main
     # and by hand only, as the computer's.
     if: github.event_name != 'pull_request'
@@ -277,7 +278,7 @@ jobs:
       - name: Rust webrtc plugin (upstream's action, pinned)
         uses: pollen-robotics/reachy_mini/.github/actions/webrtc-plugin@c14dc5fd43100582d349466aec4bdc4960490522
       - name: End-to-end, reachy
-        run: uv run pytest tests-e2e/test_reachy.py -v -rs -o log_cli=true --log-cli-level=WARNING --basetemp=${{ runner.temp }}/e2e
+        run: uv run pytest tests-e2e/test_reachy.py tests-e2e/test_switch.py -v -rs -o log_cli=true --log-cli-level=WARNING --basetemp=${{ runner.temp }}/e2e
       - name: Evidence
         if: failure()
         uses: actions/upload-artifact@v7
