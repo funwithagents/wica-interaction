@@ -23,8 +23,10 @@ Implements `specs/embodiment-switch.md` ("A body kept ready", "The page", "What 
 
 Rebased on main on 2026-12-21, after the switch (#62, with its review fixes) and definitions for some bodies (#63) were merged. Main's `close()` already lets a preparation or a switch in progress end first (its settle step) and exits a body whose entry is cancelled; this branch's own cancel step went into it: the preparations of bodies kept ready are cancelled at once by the settle step, which still waits for the others. The page's word for a defined body is main's "not ready".
 
+After review, on 2026-12-21: `start()` makes the bodies kept ready ready with no agent, or one that failed to start; a preparation that waited for another of the same body takes its outcome rather than connecting again, and never enters once the session is closing; the page's buttons are "Get ready" and "Release", as decided on 2026-12-18; the spec says several bodies may be ready, that a refused switch keeps a body kept ready, that the robots' drivers unwind a cancelled `connect()`, that a body kept ready does nothing, and reopens open question 2 for devices held together for the run. Already on main from the switch's own fixes: close's settle step (no five-second cut of a cancelled body's exit, every preparation and switch waited for or cancelled), and a release refused during a switch or while the body gets ready.
+
 ## Verification
 
-Done 2026-12-18: ruff check and format clean, pyright 0 errors, `uv run pytest` 1044 passed (1059 after the rebase of 2026-12-21); live on macOS with BlackHole and the Reachy Mini simulator, `tests-e2e/test_switch.py` 2 passed (the switch, and the switch with the robot kept ready).
+Done 2026-12-18: ruff check and format clean, pyright 0 errors, `uv run pytest` 1044 passed (1059 after the rebase of 2026-12-21, 1064 after the review's fixes); live on macOS with BlackHole and the Reachy Mini simulator, `tests-e2e/test_switch.py` 2 passed (the switch, and the switch with the robot kept ready).
 
 `uv run ruff check .`, `uv run ruff format .`, `uv run pyright`, `uv run pytest`, and `uv run pytest tests-e2e/test_switch.py -rs` against the Reachy Mini simulator. Mark this plan `Done` (here and in [_index.md](_index.md)) and both specs `Implemented` once all pass.

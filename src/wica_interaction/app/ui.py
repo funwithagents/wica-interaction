@@ -602,8 +602,8 @@ def ready_body(system: AppSystem, name: str | None) -> str:
     return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
 
 
-def shut_down_body(system: AppSystem, name: str | None) -> str:
-    """Shut down *name*, ready and not in use, as the person: disconnected, a simulator stopped.
+def release_body(system: AppSystem, name: str | None) -> str:
+    """Release *name*, ready and not in use, as the person: disconnected, a simulator stopped.
     The refusal, or nothing."""
     session = system.session
     if session is None or not name:
@@ -793,10 +793,10 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                             scale=3,
                         )
                         use_this_body = gr.Button("Use this body", scale=1)
-                        # Getting a body ready ahead makes the switch to it quick; shutting it
-                        # down frees the robot or the simulator.
-                        get_body_ready = gr.Button("Get it ready", scale=1)
-                        shut_body_down = gr.Button("Shut it down", scale=1)
+                        # Getting a body ready ahead makes the switch to it quick; releasing it
+                        # frees the robot or the simulator.
+                        get_body_ready = gr.Button("Get ready", scale=1)
+                        release_body_button = gr.Button("Release", scale=1)
                     body_refused = gr.Markdown("")
 
                 # What the agent can do: each capability's state, and a box to turn it on or off
@@ -877,8 +877,8 @@ def build_ui(system: AppSystem) -> gr.Blocks:
             inputs=body_choice,
             outputs=body_refused,
         )
-        shut_body_down.click(  # pyright: ignore[reportAttributeAccessIssue]
-            lambda name: shut_down_body(system, name),
+        release_body_button.click(  # pyright: ignore[reportAttributeAccessIssue]
+            lambda name: release_body(system, name),
             inputs=body_choice,
             outputs=body_refused,
         )

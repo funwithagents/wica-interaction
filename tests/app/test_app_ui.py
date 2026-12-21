@@ -651,8 +651,8 @@ def test_the_bodies_are_listed_in_plain_words_and_one_can_be_used() -> None:
         system.session.close()
 
 
-def test_a_body_can_be_got_ready_and_shut_down_from_the_page() -> None:
-    from wica_interaction.app.ui import body_rows, ready_body, shut_down_body
+def test_a_body_can_be_got_ready_and_released_from_the_page() -> None:
+    from wica_interaction.app.ui import body_rows, ready_body, release_body
 
     system, _laptop, robot = _two_bodies()
     assert system.session is not None
@@ -660,11 +660,11 @@ def test_a_body_can_be_got_ready_and_shut_down_from_the_page() -> None:
         assert ready_body(system, "robot") == ""
         assert "| robot | A small robot. | ready |" in body_rows(system)
         assert robot.connects == 1 and not robot.running
-        assert shut_down_body(system, "robot") == ""
+        assert release_body(system, "robot") == ""
         assert "| robot | A small robot. | not ready |" in body_rows(system)
         assert robot.exited
-        # The body in use cannot be shut down; one that cannot connect says why.
-        assert shut_down_body(system, "laptop") == "⚠️ laptop is the activated body"
+        # The body in use cannot be released; one that cannot connect says why.
+        assert release_body(system, "laptop") == "⚠️ laptop is the activated body"
         robot._raise_on_enter = "the robot is off"
         assert (
             ready_body(system, "robot") == "⚠️ could not start robot: the robot is off"

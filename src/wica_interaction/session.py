@@ -1450,9 +1450,16 @@ class Session:
             return Outcome(True, f"{name} is ready")
         if body.lock is None:
             body.lock = asyncio.Lock()
+        # Another preparation of this body is running (a body kept ready, getting ready in the
+        # background): this one waits for it and takes its outcome, rather than trying again.
+        waited = body.lock.locked()
         async with body.lock:
             if body.state in ("ready", "activated"):
                 return Outcome(True, f"{name} is ready")
+            if self._closed:
+                return Outcome(False, "the session is closed")
+            if waited and body.error:
+                return Outcome(False, f"could not start {name}: {body.error}")
             body.state, body.error = "preparing", ""
             failed = await self._abefore_enter(body)
             try:
@@ -2118,8 +2125,21 @@ class Session:
         """Start the agent, then each activated capability's producer with its ``deliver``, in the
         order added, on the loop. Without an agent nothing starts, there being nothing to consume
         what the producers deliver. A producer that raises is logged and stays silent; the next
-        still starts."""
-        if self.wica is None or self._closed:
+        still starts. The bodies kept ready are made ready in the background all the same, with an
+        agent or without one, or one that failed to start: the session runs, and can switch."""
+        if self._closed:
+            return
+        try:
+            self._start_agent()
+        finally:
+            # The bodies kept ready, made ready in the background: the session runs meanwhile
+            # (specs/embodiment-switch.md, "A body kept ready").
+            asyncio.run_coroutine_threadsafe(self._prepare_kept(), self.loop).result()
+
+    def _start_agent(self) -> None:
+        """``start`` but the bodies kept ready: the agent, the producers, the starting body's
+        ``on_activation``."""
+        if self.wica is None:
             return
         self.wica.start()
         agent = self.external_agent
@@ -2139,9 +2159,6 @@ class Session:
             asyncio.run_coroutine_threadsafe(
                 _bounded(self.embodiment.on_activation(), "on_activation"), self.loop
             ).result()
-        # The bodies kept ready, made ready in the background: the session runs meanwhile
-        # (specs/embodiment-switch.md, "A body kept ready").
-        asyncio.run_coroutine_threadsafe(self._prepare_kept(), self.loop).result()
 
     async def _prepare_kept(self) -> None:
         """Start making each defined body kept ready ready, without waiting for it."""

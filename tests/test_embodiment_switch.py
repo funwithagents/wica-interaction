@@ -344,6 +344,94 @@ def test_closing_cancels_a_body_kept_ready_still_getting_ready_at_once() -> None
     assert "exit" in robot.hooks
 
 
+@pytest.mark.parametrize(
+    "failing_agent", [False, True], ids=["no-agent", "agent-fails"]
+)
+def test_a_body_kept_ready_is_made_ready_without_an_agent_or_when_it_fails_to_start(
+    failing_agent: bool,
+) -> None:
+    """The session still runs, and can switch: its bodies kept ready come up all the same."""
+    session = Session()
+    try:
+        laptop, robot = _laptop(), _robot()
+        session.add_embodiment("laptop", laptop)
+        session.add_embodiment("robot", robot, keep_ready=True)
+        assert session.enter(laptop)
+        if failing_agent:
+            assert session.init_external_agent(
+                fake_agent(needs=["microphone"], fail_start=True)
+            )
+        session.start()
+        assert _wait_until(lambda: _body(session, "robot").state == "ready")
+        assert robot.connects == 1
+    finally:
+        session.close()
+
+
+def _gated_robot(gate: threading.Event, *, fault: str | None = None) -> FakeEmbodiment:
+    """A robot whose connection waits for *gate*, then fails with *fault* when given one; how
+    many connections were tried is in ``tries``."""
+    robot = _robot()
+    original = robot.connect
+    tries: list[int] = []
+
+    async def gated_connect() -> None:
+        tries.append(1)
+        await asyncio.to_thread(gate.wait, 5)
+        if fault is not None:
+            raise RuntimeError(fault)
+        await original()
+
+    robot.connect = gated_connect  # type: ignore[method-assign]
+    robot.tries = tries  # type: ignore[attr-defined]
+    return robot
+
+
+@pytest.mark.parametrize("fault", [None, "the robot is off"], ids=["ready", "fails"])
+def test_a_switch_asked_while_a_body_kept_ready_gets_ready_takes_its_outcome(
+    session: Session, fault: str | None
+) -> None:
+    """Waited for, not connected twice: ready, the switch goes on; failed, it says why at once."""
+    gate = threading.Event()
+    robot = _gated_robot(gate, fault=fault)
+    Setup(session, robot=robot, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "preparing")
+    switching, outcome = _in_thread(lambda: session.switch_embodiment("robot"))
+    time.sleep(0.1)
+    gate.set()
+    switching.join(5)
+    assert robot.tries == [1]  # type: ignore[attr-defined]
+    if fault is None:
+        assert outcome[0].done, outcome[0].message
+        assert session.embodiment is robot
+    else:
+        assert outcome[0].message == f"could not start robot: {fault}"
+        assert _body(session, "robot").state == "defined"
+
+
+def test_closing_gives_a_cancelled_body_kept_ready_its_whole_exit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its exit is bounded as in a switch, not by the few seconds of a teardown step."""
+    monkeypatch.setattr("wica_interaction.session._SHUTDOWN_TIMEOUT_S", 0.1)
+    session = Session()
+    robot = _robot()
+    robot.connect_hang = True
+    original = robot.disconnect
+
+    async def slow_disconnect() -> None:
+        await asyncio.sleep(0.5)  # a simulator taking its time to come down
+        await original()
+
+    robot.disconnect = slow_disconnect  # type: ignore[method-assign]
+    Setup(session, robot=robot, keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "preparing")
+    session.close()
+    assert "exit" in robot.hooks
+
+
 def test_a_body_kept_ready_is_only_stopped_when_switched_away_from(
     session: Session,
 ) -> None:
@@ -406,7 +494,7 @@ def test_close_cancels_a_body_still_getting_ready_and_takes_it_down(
     assert _body(session, "robot").state == "defined"
 
 
-def test_a_body_kept_ready_can_be_shut_down_and_made_ready_again(
+def test_a_body_kept_ready_can_be_released_and_made_ready_again(
     session: Session,
 ) -> None:
     setup = Setup(session, keep_ready=True)

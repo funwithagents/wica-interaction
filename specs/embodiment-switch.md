@@ -52,7 +52,7 @@ This spec lets the agent's body be changed while the session runs:
 - a capability definition may say **which bodies it is for** (`embodiments`): with another body it is suspended, so each body can have its own of a kind (a voice, a recognizer);
 - the persona is **a character and the body's own part**, the second replaced at a switch;
 - the switch is asked from code, from the page, or by the agent (`switch_embodiment`, in `self_setup`);
-- a body slow to come up (a robot, a simulator) may be **kept ready**: connected at start and still connected once switched away from, so a switch to it only starts it; the page can also get a body ready ahead, or shut it down;
+- a body slow to come up (a robot, a simulator) may be **kept ready**: connected at start and still connected once switched away from, so a switch to it only starts it; the page can also get a body ready ahead, or release it;
 - an external agent changes body with the session, or refuses the switch.
 
 The agent's history is untouched: it is the same conversation with another body.
@@ -61,7 +61,7 @@ It is built on activation at runtime ([activation.md](activation.md)).
 
 ## Decided
 
-- **One activated body** stays the rule. Several may be defined; one more may be ready, for the time between its preparation and the switch.
+- **One activated body** stays the rule. Several may be defined, and ready: a body is ready between its preparation and the switch, and a body kept ready stays ready for the run ("A body kept ready"), as does one made ready from the page.
 - **A body is entered on demand.** Only the starting body is entered at start. Another is entered when it is made ready, and exited once it has been deactivated, unless it is kept ready.
 - **A body kept ready is entered at start and stays entered.** `keep_ready` on a body's definition: it is made ready in the background when the session starts, and once deactivated it is stopped and stays ready. Connecting a robot or starting a simulator can take most of a minute; kept ready, it is paid once, at start, as a real robot is switched on once. No new state: ready is already connected and not started.
 - **Ready comes before activated, for a body as for a capability.** A ready body is entered: connected, its devices open, its own capabilities built. Nothing of it is on the agent.
@@ -413,17 +413,19 @@ class EmbodimentSwitch:
 - **It does not take the session's lock while it enters**: entering a robot can take most of a minute, and the agent goes on with its body meanwhile. A second prepare of the same body waits for the first.
 - **A body already ready answers at once.** What was built is kept across the body's exits ([capability.md](capability.md), "Capabilities bound to a body").
 - **`release_embodiment(name)`** exits a ready body that was not switched to. The activated body cannot be released. Nor can a body while it is getting ready (`cannot release reachy: it is getting ready`), nor any body while a switch is in progress (`cannot release reachy: a switch is in progress`): the switch may be starting it.
-- **A switch that refuses releases the body it prepared.** When `switch_embodiment` made the target ready itself and then refuses (a problem in the plan, Commands still running past `wait_s`, the external agent), it stops the target when it started it, then exits it, before it answers: a robot is not left connected while it is not the agent's body. A body that was ready before the switch was asked for stays ready. A refusal that would pass a moment later costs a new preparation. A body stopped by a refusal is in the state its driver leaves it in at a stop: a NAOqi robot's state is put back only when its bridge's `restore_at_stop` says so, and the templates leave it as it is ([naoqi-embodiment.md](naoqi-embodiment.md), "The robot's state").
+- **A switch that refuses releases the body it prepared**, unless it is kept ready ("A body kept ready"). When `switch_embodiment` made the target ready itself and then refuses (a problem in the plan, Commands still running past `wait_s`, the external agent), it stops the target when it started it, then exits it, before it answers: a robot is not left connected while it is not the agent's body. A body that was ready before the switch was asked for stays ready. A refusal that would pass a moment later costs a new preparation. A body stopped by a refusal is in the state its driver leaves it in at a stop: a NAOqi robot's state is put back only when its bridge's `restore_at_stop` says so, and the templates leave it as it is ([naoqi-embodiment.md](naoqi-embodiment.md), "The robot's state").
 - **`prepare`**, the class's own ([capability.md](capability.md)), still runs once at start for every definition, before any body is entered: what it does must come before any robot's SDK is loaded.
 
 ### A body kept ready
 
 A body whose definition says `"keep_ready": true` (or added with `keep_ready=True`):
 
-- **is made ready when the session starts** (`start()`), after the starting body is activated: `prepare_embodiment` runs in the background, not awaited. The session runs meanwhile, as during any preparation; the page's row says "getting ready…".
+- **is made ready when the session starts** (`start()`), after the starting body is activated: `prepare_embodiment` runs in the background, not awaited. The session runs meanwhile, as during any preparation; the page's row says "getting ready…". It is made ready all the same when the session has no agent, or when the agent fails to start: the session still runs, and can switch.
+- **asked for while it is still getting ready**, by a switch or from the page, it is waited for, not connected twice: the request takes the background preparation's outcome, ready or its failure, rather than trying again at once. While it hangs, the request waits as long (open question 6).
 - **that cannot be entered stays defined**, with `error` set and a warning logged, as a preparation that fails: the app goes on with its body, and a switch to it tries again.
 - **once switched away from, is stopped and stays ready**: `on_deactivation`, then `stop()`, and no exit. A switch back starts it, with no new connection. Its own capabilities stay held, off the agent, as with any ready body.
 - **stays ready when a switch to it refuses**, even one that made it ready itself.
+- **does nothing while it is ready**: ready is connected and not started, so a robot kept ready runs none of its behaviours; a Reachy Mini sleeps, as when its bridge stops.
 - **can still be shut down** with `release_embodiment`: it is exited and defined; a switch or a `prepare_embodiment` makes it ready again.
 - **still getting ready when the session closes**: its preparation is cancelled at once, without the wait a switch in progress gets, and the body is exited, bounded to 30 s, so what came up (a simulator, a daemon) is taken down ("Closing during a switch").
 
@@ -511,7 +513,7 @@ class EmbodimentSwitchPlan:
 ### Closing during a switch
 
 - **A preparation or a switch in progress ends before `close()` tears anything down**, so that no body is entered behind the teardown and none is exited in the middle of a switch.
-- **`close()` waits for it up to 30 s**, then cancels it; a body kept ready that is still getting ready in the background is cancelled at once, nobody waiting for it ("A body kept ready"). A preparation cancelled while its body enters exits the body, bounded to 30 s: what a cut connection opened is closed. Whether a driver cancelled inside its own `connect()` leaves nothing behind is that driver's ([embodiment.md](embodiment.md), "A body that can be switched to").
+- **`close()` waits for it up to 30 s**, then cancels it; a body kept ready that is still getting ready in the background is cancelled at once, nobody waiting for it ("A body kept ready"). A preparation cancelled while its body enters exits the body, bounded to 30 s: what a cut connection opened is closed. Whether a driver cancelled inside its own `connect()` leaves nothing behind is that driver's ([embodiment.md](embodiment.md), "A body that can be switched to"): the Reachy Mini's and the NAOqi robots' drivers each unwind what their `connect()` brought up when it is cancelled, then let the cancel through.
 - **A body whose entry ends once `close()` has begun is exited again**, and the preparation answers `the session is closed`.
 - **Once closed**, a preparation, a switch and a release are refused with `the session is closed`; a call that `close()` cancelled answers the same.
 
@@ -596,7 +598,7 @@ A section **"The agent's body"** on the Interaction tab, above "What the agent c
 
 - **One row per body**: its name, what it is (its description), and its state in plain words: "in use", "ready", "not ready", "getting ready…", "could not start: <reason>", "not available: <reason>".
 - **A choice of the bodies that can be switched to and one button**, "Use this body" (`switch_embodiment`, `by="person"`). The switch runs in the button's own worker: while the body gets ready the row says so and the page stays usable.
-- **Two more buttons on the body chosen**: "Get it ready" (`prepare_embodiment`), so that the switch to it is quick, and "Shut it down" (`release_embodiment`), which disconnects it, a simulator stopped. The body in use cannot be shut down. A body kept ready reads "ready, kept ready".
+- **Two more buttons on the body chosen**: "Get ready" (`prepare_embodiment`), so that the switch to it is quick, and "Release" (`release_embodiment`), which disconnects it, a simulator stopped. The body in use cannot be released, nor a body while a switch is in progress or while it is getting ready: each with its sentence. A body kept ready reads "ready, kept ready".
 - **A refusal is shown under the list**, as the session's sentence.
 - **The page shows the activated body**: its heading names it, the camera view and its status are `session.embodiment.view()`, read at each tick; the browser tab's title stays the launched body's. The speech and vision panels read the same capabilities as before the switch: they are the same objects.
 - **"What the agent can do"** has one row per capability the session holds, read at each tick: a body's own appear once that body was made ready. A suspended one reads "paused: <reason>" and is ticked (turned on), and one of a body that is not the activated one reads "comes with <body>" and cannot be ticked.
@@ -694,7 +696,7 @@ End-to-end tier ([e2e.md](e2e.md)), in the robot's tier, from `computer-and-reac
 ## Open questions
 
 1. ~~**What a rebind takes in each capability.**~~ Settled while building: the recognizer is kept behind its bridge unless the format changes; the gesture input reads through a feed whose source changes, its models loaded; a voice's engine cannot change where it plays, so `speech` builds it again behind the same `say`.
-2. ~~**Two bodies entered together**~~. Seen to work on the end-to-end scenario on macOS: the computer's microphone and the simulated Reachy Mini's, both on the cable, open together between the moment the robot is ready and the end of the switch. The template leaves the computer's camera off, the simulated robot's camera being the same webcam. Not seen on Linux, nor with the webcam shared.
+2. **Two bodies entered together.** Seen to work on the end-to-end scenario on macOS: the computer's microphone and the simulated Reachy Mini's, both on the cable, open together between the moment the robot is ready and the end of the switch. On macOS a webcam shared by two simulated bodies (a Reachy Mini and a Nao) works during a switch between them, as long as both read it at the same size: a webcam has one mode for all its readers, and a reader opening it at another size changed the other's picture (the NAOqi simulator, before it asked for a size). With a body kept ready the devices are held together for the whole run, not only for a switch. Not seen on Linux, where a webcam often takes one reader only.
 3. **What the agent does with a switch.** Whether a model says it is switching before it calls the Command, waits for the end, and speaks as its new body afterwards, is to be seen on real models. The wording of the section and of each body's part will follow.
 4. **What each body does when it is activated and deactivated.** The emotion a Reachy Mini plays and a NAOqi robot's wake and rest are first choices, to be judged on the robots.
 5. **A history that mixes two bodies.** The agent reads calls to Commands it no longer has, and with the realtime agent a history of audio and text replies. Every provider accepts the first; how a model behaves on either is to be watched.
