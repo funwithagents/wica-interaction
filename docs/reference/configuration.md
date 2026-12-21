@@ -674,6 +674,19 @@ uv run wica-interaction check --config my.local.json [--activated on.local.json]
 
 Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready, suspended or unavailable and why, its kind, what it gives, the device it needs, what it requires), a block like it for each other body the file defines, then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A body or capability whose extra is not installed is a problem naming the extra. A block that extends shows its chain under it (`Extends: presets/my-mac.json, then naoqi:sim-desktop`). `--resolved` prints the file with every `extends` merged, as JSON, instead of the report.
 
+## What the terminal shows: `--log-level`
+
+```
+uv run wica-interaction --config my.local.json --log-level naoqi_sim=DEBUG,WARNING
+```
+
+`--log-level` sets what the terminal shows; the `WICA_INTERACTION_LOG` variable, holding the same value, is read when the option is not given. Without either, the app's own steps, WICA's and those of the libraries it drives (the robots and simulators, the recognizer, the voice, the hand models) are at `INFO`, and the rest at `WARNING`. The value is a comma-separated list of items, applied in order, a later one winning:
+
+- **a level**, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (case ignored, `WARN` for `WARNING`), sets everything shown at `INFO` by default;
+- **`<logger>=<level>`** sets one logger and its children, by the name each line shows (`naoqi_sim`, `asr_engine.engine`).
+
+A value that does not parse stops the command at once, naming the item and whether it came from the option or the variable. `wica-interaction check` logs nothing and takes no `--log-level`. What the lines say, and when to raise or lower them: [guides/troubleshooting.md](../guides/troubleshooting.md#what-the-terminal-says).
+
 ## Keys stay in the environment
 
 Every block references its key by **environment variable name** (`api_key_env`), never by value, so the templates are safe to commit. The templates need one, `WICA_HF_TOKEN`, a Hugging Face token for the agent; their speech recognizer and voice run locally and need none. A hosted recognizer or voice adds its own variable, named in its `api_key_env` (the e2e tier's configs, for instance, use `WICA_ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY`).

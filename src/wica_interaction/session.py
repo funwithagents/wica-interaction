@@ -35,7 +35,8 @@ import concurrent.futures
 import contextlib
 import logging
 import threading
-from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
+import time
+from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
@@ -69,6 +70,38 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 C = TypeVar("C", bound="Capability")
+
+
+class MissingLines(list[str]):
+    """The session's ``missing``: a list of banner lines that logs each line, at WARNING, as it is
+    added, so a degraded part is in the terminal when it degrades (specs/session.md, "What the
+    session logs")."""
+
+    def append(self, line: str) -> None:
+        logger.warning("%s", line)
+        super().append(line)
+
+    def extend(self, lines: Iterable[str]) -> None:
+        for line in lines:
+            self.append(line)
+
+
+def _label(name: str, embodiment: Embodiment) -> str:
+    """A body as the logs name it: its name, then its type when it has one."""
+    kind = type(embodiment).type_name
+    return f"{name} ({kind})" if kind and kind != name else name
+
+
+def _took(began: float) -> str:
+    return f"{time.monotonic() - began:.1f} s"
+
+
+def _overrides(cls: type, name: str) -> bool:
+    """Whether *cls* has its own *name*, not ``Capability``'s: looked up along the MRO, so a
+    staticmethod or a plain function counts as well as a classmethod."""
+    owner = next((k for k in cls.__mro__ if name in vars(k)), None)
+    return owner is not None and owner is not Capability
+
 
 # Per-step bound on each teardown coroutine, so a hung provider connection or media session cannot
 # wedge the close.
@@ -289,7 +322,7 @@ class Session:
         # The capability types the external agent does the job of: held, for `requires`.
         self._stands_for: tuple[str, ...] = ()
         self.latency = latency
-        self.missing: list[str] = []
+        self.missing: list[str] = MissingLines()
         # What could not be built, by name, with why: it cannot be activated in this run.
         self.unavailable: dict[str, str] = {}
         self._slots: list[_Slot] = []
@@ -368,7 +401,12 @@ class Session:
         # models' imports for `hand_signs` (specs/capability.md, "Capabilities a config can
         # define").
         for definition in definitions.values():
+            if not _overrides(definition.type, "prepare"):
+                continue
+            logger.info("Preparing %s", definition.name)
+            began = time.monotonic()
             definition.type.prepare(definition.settings)
+            logger.info("Prepared %s (%s)", definition.name, _took(began))
 
         given = dict(embodiments or {})
         if embodiment is not None:
@@ -539,9 +577,12 @@ class Session:
                 # With the starting body, one whose slot is empty is tried all the same: its
                 # build fails with its own line, next to the device's.
             try:
+                logger.info("Building %s (%s)", name, definition.type.type_name)
+                began = time.monotonic()
                 capability = definition.type.from_definition(
                     name, definition.settings, context
                 )
+                logger.info("Built %s (%s)", name, _took(began))
                 # One written for the body is the body's: it holds it with its own, and its
                 # section is named after it (specs/capability.md, "Capabilities bound to a body").
                 if own:
@@ -600,12 +641,21 @@ class Session:
             while name in self._bodies:
                 name += "'"
             body = self._bodies[name] = _Body(name, embodiment)
+        label = _label(body.name, embodiment)
+        logger.info("Entering %s", label)
+        began = time.monotonic()
+        before = len(embodiment.missing)
         try:
             asyncio.run_coroutine_threadsafe(embodiment.enter(), self.loop).result()
         except Exception as exc:  # noqa: BLE001 - any enter failure degrades, it never crashes
             self.missing.append(f"{embodiment.display_name}: {exc}")
             body.error = str(exc)
             return False
+        logger.info("%s connected (%s)", body.name, _took(began))
+        # What the body could not give is known once it is entered: said now, not after the start
+        # (a minute later on a simulator).
+        self.missing.extend(embodiment.missing[before:])
+        began = time.monotonic()
         body.entry += 1
         body.entered = True
         try:
@@ -617,11 +667,11 @@ class Session:
             body.error = str(exc)
             asyncio.run_coroutine_threadsafe(self._exit_body(body), self.loop).result()
             return False
+        logger.info("%s started (%s)", body.name, _took(began))
         body.started = True
         body.state = "activated"
         self.embodiment = embodiment
         self.embodiment_name = body.name
-        self.missing.extend(embodiment.missing)
         return True
 
     def init_agent(self, config: WicaConfig, *, persona: str = "") -> bool:
@@ -632,6 +682,11 @@ class Session:
             # Built in code: the persona given is the character; the body's part joins it.
             self._character = persona
             persona = self._persona_for(self.embodiment_name)
+        agent = config.agent
+        logger.info(
+            "Building the agent (%s)",
+            f"{agent.provider}, {agent.model}" if agent is not None else "none",
+        )
         try:
             wica = Wica.init(config, loop=self.loop)
             wica.set_persona_prompt(persona)
@@ -660,6 +715,7 @@ class Session:
         if self._character is None:
             self._character = persona
             persona = self._persona_for(self.embodiment_name)
+        logger.info("Building the agent (%s)", definition.type.type_name)
         try:
             wica = Wica.init(WicaConfig(), loop=self.loop)
         except (ConfigError, ImportError) as exc:
@@ -934,6 +990,15 @@ class Session:
                     self.missing.append(refused.line)
                     return False
             self._slots.append(slot)
+            if slot.activated:
+                state = "activated"
+            elif activate and elsewhere:
+                state = f"activated with {item.body}"
+            elif item.suspended is not None:
+                state = f"suspended: {item.suspended}"
+            else:
+                state = "ready"
+            logger.info("Added %s, %s", name, state)
             for entry in capability.entries:
                 if entry.display_fn is not None:
                     self._labels[entry.key] = entry.display_fn
@@ -981,8 +1046,10 @@ class Session:
             try:
                 await self._activate(slot)
             except _Refused as refused:
+                logger.info("%s not turned on: %s", name, refused.sentence)
                 return Outcome(False, refused.sentence)
             slot.suspended = None
+        logger.info("%s turned on (by the %s)", name, by)
         self._changed(Change(name, True, by))
         return Outcome(True, f"{name} is on")
 
@@ -1018,6 +1085,7 @@ class Session:
                     if refusal:
                         return Outcome(False, refusal)
                 await self._deactivate(slot)
+        logger.info("%s turned off (by the %s)", name, by)
         self._changed(Change(name, False, by))
         return Outcome(True, f"{name} is off")
 
@@ -1031,6 +1099,7 @@ class Session:
             if was_on:
                 await self._deactivate(slot)
             self._slots.remove(slot)
+        logger.info("%s removed", name)
         if was_on:
             self._changed(Change(name, False, "app"))
         return True
@@ -1461,7 +1530,15 @@ class Session:
             if waited and body.error:
                 return Outcome(False, f"could not start {name}: {body.error}")
             body.state, body.error = "preparing", ""
+            label = _label(name, body.embodiment)
+            logger.info(
+                "Getting %s ready%s",
+                label,
+                " in the background" if body.keep_ready and not self._switching else "",
+            )
+            began = time.monotonic()
             failed = await self._abefore_enter(body)
+            before = len(body.embodiment.missing)
             try:
                 await body.embodiment.enter()
             except asyncio.CancelledError:
@@ -1470,9 +1547,15 @@ class Session:
                 raise
             except Exception as exc:  # noqa: BLE001 - a body that cannot be entered costs nothing
                 body.state, body.error = "defined", str(exc)
+                logger.info("%s not ready: %s", name, exc)
                 return Outcome(False, f"could not start {name}: {exc}")
             body.entry += 1
             body.entered = True
+            # Its own lines, named after it: another body is the agent's (specs/session.md, "What
+            # the session logs").
+            self.missing.extend(
+                f"{name}: {line}" for line in body.embodiment.missing[before:]
+            )
             if self._closed:
                 body.state, body.entered = "defined", False
                 await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
@@ -1493,6 +1576,7 @@ class Session:
                     await self._ahold(item, activate=item.wanted)
                 body.built = True
             body.state = "ready"
+            logger.info("%s ready (%s)", name, _took(began))
         return Outcome(True, f"{name} is ready")
 
     async def arelease_embodiment(self, name: str) -> Outcome:
@@ -1512,6 +1596,7 @@ class Session:
         if body.state != "ready":
             return Outcome(True, f"{name} is not ready")
         await self._exit_body(body)
+        logger.info("%s shut down", name)
         return Outcome(True, f"{name} is stopped")
 
     async def aplan_embodiment_switch(
@@ -1655,6 +1740,7 @@ class Session:
         """The switch itself: prepared, planned, started, waited for, applied
         (specs/embodiment-switch.md, "Applying it")."""
         self._switching = True
+        logger.info("Switching to %s (asked by the %s)", name, by)
         target = self._bodies[name]
         # A body this switch makes ready is released again when it refuses
         # (specs/embodiment-switch.md, "Making a body ready").
@@ -1671,12 +1757,21 @@ class Session:
                 if self._closed:
                     refusal = Outcome(False, "the session is closed")
                 elif plan.ok:
+                    logger.info("Switch plan: %s", _describe(plan))
                     # Started before the wait, so that what begins during a slow start is still
                     # waited for (specs/embodiment-switch.md, "Applying it", step 1).
+                    began = time.monotonic()
                     why = await self._start_body(target)
+                    if why is None:
+                        logger.info("%s started (%s)", name, _took(began))
                     if why is not None:
                         refusal = Outcome(False, f"could not start {name}: {why}")
                     else:
+                        if plan.commands:
+                            logger.info(
+                                "Waiting for %s before switching",
+                                ", ".join(plan.commands),
+                            )
                         running = await self._wait_for(
                             plan.commands, wait_s, force=force
                         )
@@ -1697,6 +1792,7 @@ class Session:
                     source = self._bodies.get(plan.source or "")
                     lines = await self._apply(plan)
             if refusal is not None:
+                logger.info("Switch to %s refused: %s", name, refusal.message)
                 if (
                     not ready_before
                     and target.state == "ready"
@@ -1710,6 +1806,7 @@ class Session:
         finally:
             self._switching = False
         message = self._switched(plan, lines)
+        logger.info("%s", message)
         event = EmbodimentSwitch(plan.source, name, by, plan, message)
         for callback in list(self._switch_listeners):
             try:
@@ -1780,6 +1877,7 @@ class Session:
         lines: list[str] = []
 
         # The old body deactivated: producers stopped, then what goes taken off.
+        logger.info("Deactivating %s", plan.source or "no body")
         for name in leaving:
             await self._stop_producer(slots[name])
         if source is not None:
@@ -1793,6 +1891,7 @@ class Session:
                 slot.suspended = plan.still_suspended[slot.name]
 
         # The new body activated.
+        logger.info("Activating %s", plan.target)
         if source is not None:
             source.state = "ready"
         target.state = "activated"
@@ -2141,6 +2240,7 @@ class Session:
         ``on_activation``."""
         if self.wica is None:
             return
+        logger.info("Starting the agent and the capabilities")
         self.wica.start()
         agent = self.external_agent
         if agent is not None:
@@ -2206,6 +2306,8 @@ class Session:
         if self._closed:
             return
         self._closed = True
+        logger.info("Closing")
+        began = time.monotonic()
         self._run_bounded(
             self._settle_bodies(),
             step="bodies.settle",
@@ -2214,10 +2316,13 @@ class Session:
         if self.external_agent is not None and self._started:
             self._run_bounded(self.external_agent.stop(), step="agent.stop")
         if self.wica is not None:
+            step_began = time.monotonic()
             try:
                 self.wica.close()
             except Exception:  # one teardown step must not abort the rest
                 logger.exception("teardown step 'wica.close' failed")
+            else:
+                logger.info("Closing: wica.close (%s)", _took(step_began))
         for slot in reversed(self._slots):
             producer = slot.capability.producer
             if producer is not None and slot.producing:
@@ -2245,7 +2350,7 @@ class Session:
             if self._started:
                 self._run_bounded(
                     self.embodiment.on_deactivation(),
-                    step="embodiment.on_deactivation",
+                    step=f"{self.embodiment_name}.on_deactivation",
                     timeout=_HOOK_TIMEOUT_S,
                 )
             if activated is None or activated.started:
@@ -2253,14 +2358,17 @@ class Session:
                     activated.started = False
                 self._run_bounded(
                     self.embodiment.stop(),
-                    step="embodiment.stop",
+                    step=f"{self.embodiment_name}.stop",
                     timeout=_EXIT_TIMEOUT_S,
                 )
             if activated is not None:
                 activated.entered = False
             self._run_bounded(
-                self.embodiment.exit(), step="embodiment.exit", timeout=_EXIT_TIMEOUT_S
+                self.embodiment.exit(),
+                step=f"{self.embodiment_name}.exit",
+                timeout=_EXIT_TIMEOUT_S,
             )
+        logger.info("Closed (%s)", _took(began))
         self.loop.call_soon_threadsafe(self.loop.stop)
 
     async def _settle_bodies(self) -> None:
@@ -2297,7 +2405,9 @@ class Session:
     ) -> None:
         """Run one teardown coroutine on the loop, bounded by *timeout* (``_SHUTDOWN_TIMEOUT_S``
         by default; a body's stop and exit have the bound a switch gives them); log and swallow
-        any failure (a timeout cancels it) so the next step still runs."""
+        any failure (a timeout cancels it) so the next step still runs. A step that ends is one
+        INFO line with its time (specs/session.md, "What the session logs")."""
+        began = time.monotonic()
         future = asyncio.run_coroutine_threadsafe(coro, self.loop)
         try:
             future.result(timeout)
@@ -2306,6 +2416,8 @@ class Session:
         ):  # one teardown step must not abort the rest (a timeout lands here too)
             future.cancel()
             logger.exception("teardown step %r failed", step)
+            return
+        logger.info("Closing: %s (%s)", step, _took(began))
 
 
 def _command_name(command: Any) -> str:
@@ -2414,3 +2526,18 @@ def _join(character: str, part: str) -> str:
     if not character.strip():
         return part
     return f"{character.rstrip()}\n\n{part.lstrip()}"
+
+
+def _describe(plan: EmbodimentSwitchPlan) -> str:
+    """A switch's plan in one line, for the logs: what each part of it changes."""
+    parts = [f"{plan.source or 'no body'} to {plan.target}"]
+    for label, names in (
+        ("off", plan.deactivated),
+        ("on", plan.activated),
+        ("suspended", tuple(plan.suspended)),
+        ("resumed", plan.resumed),
+        ("rebound", plan.rebound),
+    ):
+        if names:
+            parts.append(f"{label}: {', '.join(names)}")
+    return "; ".join(parts)
