@@ -25,21 +25,11 @@ from wica_interaction.log_context import component_of
 if TYPE_CHECKING:
     from wica_interaction.config import LoggingSettings
 
-# What the app drives logs at INFO; what is noisy stays at WARNING, the root's level.
+# The app's own steps and the agent's at INFO; the rest at WARNING, the root's level, until the
+# file's types say what they drive (`LoggingSettings.type_levels`, specs/logging.md, "The levels").
 DEFAULT_LEVELS: Mapping[str, int] = {
     "wica_interaction": logging.INFO,
     "wica": logging.INFO,
-    # A robot or a simulator coming up: the step it is at during the minute it takes.
-    "naoqi_bridge": logging.INFO,
-    "naoqi_sim": logging.INFO,
-    "naoqi_viewer": logging.INFO,
-    "reachy_mini_bridge": logging.INFO,
-    # A model downloaded or loaded.
-    "asr_engine": logging.INFO,
-    "tts_engine": logging.INFO,
-    "vision_modules": logging.INFO,
-    # Every interim and final transcript is an INFO line there; the page shows them.
-    "asr_engine.engine": logging.WARNING,
 }
 
 FORMAT = (
@@ -67,6 +57,27 @@ _ALIASES = {"WARN": logging.WARNING}
 # The main log's level of each logger configured, the root's for the rest: what the main log
 # shows of a component with no level of its own.
 _main_levels: dict[str, int] = {}
+# The command line's `<logger>=<level>` items: they win over a component's own level.
+_cli_levels: dict[str, int] = {}
+
+# Every logger a call set a level on, with the level it had before: the next call puts them back
+# first, so a reconfigure starts from the same place as the first configure.
+_set_levels: dict[str, int] = {}
+
+
+def forget_levels() -> None:
+    """Forget which levels a call set, without putting them back: for the tests, which restore
+    every logger's level themselves."""
+    _set_levels.clear()
+
+
+def _set_level(name: str, level: int) -> None:
+    logger = logging.getLogger(name)
+    _set_levels.setdefault(name, logger.level)
+    logger.setLevel(level)
+
+
+_logger = logging.getLogger(__name__)
 
 
 def parse_log_level(value: str) -> list[tuple[str | None, int]]:
@@ -90,15 +101,21 @@ def parse_log_level(value: str) -> list[tuple[str | None, int]]:
     return items
 
 
-def main_level(name: str) -> int:
-    """The main log's level for logger *name*: the longest configured prefix's, else the root's."""
+def _longest(levels: Mapping[str, int], name: str) -> int | None:
+    """The level of the longest prefix of logger *name* in *levels*, or ``None``."""
     while True:
-        level = _main_levels.get(name)
+        level = levels.get(name)
         if level is not None:
             return level
         if "." not in name:
-            return logging.getLogger().level
+            return None
         name = name.rsplit(".", 1)[0]
+
+
+def main_level(name: str) -> int:
+    """The main log's level for logger *name*: the longest configured prefix's, else the root's."""
+    level = _longest(_main_levels, name)
+    return level if level is not None else logging.getLogger().level
 
 
 class _ComponentFormatter(logging.Formatter):
@@ -142,6 +159,11 @@ def accepts(
 
 
 def _threshold(record: logging.LogRecord, settings: LoggingSettings | None) -> int:
+    """The level *record* must reach: the command line's item for its logger, else its
+    component's own level, else its logger's main level."""
+    cli = _longest(_cli_levels, record.name)
+    if cli is not None:
+        return cli
     component: str = record.component  # type: ignore[attr-defined]
     own = settings.level(component) if settings is not None else None
     if own is not None:
@@ -187,42 +209,65 @@ def configure_logging(
     started: datetime | None = None,
 ) -> Path | None:
     """The main log on stderr with the app's format and levels, then *value*'s items applied in
-    order: a bare level sets every logger whose default is INFO, ``<logger>=<level>`` that one.
-    With *settings*, each component's lines go where its ``to`` says, at its ``level``, and with
-    any file a run folder is made, named by *started*. Returns the run folder, or ``None``.
-    Raises ``ValueError`` for a value that does not parse, before changing anything."""
+    order: a bare level sets every logger whose default is INFO, ``<logger>=<level>`` that one,
+    over any component's own level too. The defaults are the app's, plus, with *settings*, those
+    of the loggers its types declare. With *settings*, each component's lines go where its ``to``
+    says, at its ``level``, and with any file a run folder is made, named by *started*. Returns
+    the run folder, or ``None``: also when the folder cannot be made, which is logged and costs
+    the files only. Raises ``ValueError`` for a value that does not parse, before changing
+    anything."""
     items = parse_log_level(value) if value else []
+    defaults = dict(DEFAULT_LEVELS)
+    if settings is not None:
+        defaults.update(settings.type_levels)
     _main_levels.clear()
-    _main_levels.update(DEFAULT_LEVELS)
+    _main_levels.update(defaults)
+    _cli_levels.clear()
     for name, level in items:
         if name is None:
-            for default_name, default in DEFAULT_LEVELS.items():
+            for default_name, default in defaults.items():
                 if default == logging.INFO:
                     _main_levels[default_name] = level
+                    # A later bare level wins over an earlier item for the same logger.
+                    _cli_levels.pop(default_name, None)
         else:
             _main_levels[name] = level
+            _cli_levels[name] = level
 
+    for name, before in _set_levels.items():
+        logging.getLogger(name).setLevel(before)
+    _set_levels.clear()
     root = logging.getLogger()
     for handler in list(root.handlers):
         root.removeHandler(handler)
         handler.close()
     root.setLevel(logging.WARNING)
     for name, level in _main_levels.items():
-        logging.getLogger(name).setLevel(level)
+        _set_level(name, level)
 
     # The bracket padded to the widest name, so the logger names line up.
     width = len("[agent]")
     if settings is not None:
         names = [*settings.names, *settings.components, "app", "agent", "page"]
         width = max(width, *(len(n) + 2 for n in names))
-        # A component asking for more than its loggers' main level: the records must be made.
+        # A component asking for more than its loggers' main level: the records must be made,
+        # by its loggers and by their children that have a level of their own. The command line
+        # decides for the loggers it names.
+        known = {*_main_levels, *logging.root.manager.loggerDict}
         for component in settings.components.values():
             if component.level is None:
                 continue
-            for name in component.loggers:
-                logger = logging.getLogger(name)
-                if component.level < logger.getEffectiveLevel():
-                    logger.setLevel(component.level)
+            for prefix in component.loggers:
+                for name in known:
+                    if name != prefix and not name.startswith(prefix + "."):
+                        continue
+                    if _longest(_cli_levels, name) is not None:
+                        continue
+                    logger = logging.getLogger(name)
+                    if logger.level == logging.NOTSET and name != prefix:
+                        continue  # it follows its parent, lowered here
+                    if component.level < logger.getEffectiveLevel():
+                        _set_level(name, component.level)
         if settings.native:
             logging.getLogger(NATIVE).setLevel(
                 min(logging.INFO, settings.level(NATIVE) or logging.INFO)
@@ -237,11 +282,16 @@ def configure_logging(
 
     if settings is None or not settings.writes_files:
         return None
-    folder = _run_folder(
-        Path(settings.directory), started or datetime.now().astimezone()
-    )
-    _prune(folder.parent, settings.keep_runs)
-    main_file = logging.FileHandler(folder / MAIN_FILE, encoding="utf-8")
+    try:
+        folder = _run_folder(
+            Path(settings.directory), started or datetime.now().astimezone()
+        )
+        _prune(folder.parent, settings.keep_runs)
+        main_file = logging.FileHandler(folder / MAIN_FILE, encoding="utf-8")
+    except OSError as exc:
+        # A folder that cannot be written costs the files, never the run.
+        _logger.error("no log files for this run: %s", exc)
+        return None
     main_file.setFormatter(formatter)
     main_file.addFilter(_ComponentFilter("main", settings))
     root.addHandler(main_file)
@@ -255,12 +305,17 @@ def configure_logging(
 def _run_folder(directory: Path, started: datetime) -> Path:
     """The run's folder under *directory*, named by *started*, created."""
     base = started.strftime(RUN_FOLDER)
+    directory.mkdir(parents=True, exist_ok=True)
     folder, n = directory / base, 1
-    while folder.exists():
-        n += 1
-        folder = directory / f"{base}-{n}"
-    folder.mkdir(parents=True)
-    return folder
+    while True:
+        try:
+            # Made in one step: two runs started in the same second never share one.
+            folder.mkdir()
+        except FileExistsError:
+            n += 1
+            folder = directory / f"{base}-{n}"
+        else:
+            return folder
 
 
 def _prune(directory: Path, keep: int) -> None:

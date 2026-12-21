@@ -83,6 +83,9 @@ class ExternalAgent:
     # The loggers this external agent type drives, its own package included: their records are the
     # component's when no step names one (specs/logging.md, "The component of a line").
     loggers: ClassVar[tuple[str, ...]] = ()
+    # Among them, or below them, the chatty ones: at WARNING by default, the others at INFO
+    # (specs/logging.md, "The levels").
+    quiet_loggers: ClassVar[tuple[str, ...]] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)

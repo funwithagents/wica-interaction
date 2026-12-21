@@ -37,7 +37,20 @@ Built on `config-presets` (#72).
 7. **Tests**: every bullet of `specs/logging.md`, "Testing"; the reset of the claims in `tests/conftest.py`'s logging fixture.
 8. **Docs and the map.** The AGENTS.md row. The reference: `logs` on a definition and the `logging` block, with the example. The troubleshooting page: the prefix, how to send a noisy part to its own file. `.gitignore`: `logs/`.
 
+### After review, and the levels' rule (21 December)
+
+The maintainer confirmed attribution per definition and a folder of files per run, added `main_file`, and decided that the default levels come from the types, not from a list in the app (the configs analysis, 4.5). The stacked-PRs review's findings on this plan (section 6):
+
+9. **The `[hearing]` leak.** `log_context.outside_component()`; the session's `deliver` updates the World under it, so WICA's trigger, listeners and the agent's reaction never carry the producer's component.
+10. **The levels.** `DEFAULT_LEVELS` keeps `wica_interaction` and `wica` only. `quiet_loggers` on the three base classes; `hearing`'s is `asr_engine.engine`. `LoggingSettings.type_levels`, from the file's types: their loggers at INFO, their quiet ones at WARNING. In `configure_logging`, the command line's `<logger>=<level>` items kept apart and winning over a component's level in the filter; a bare level moving the INFO defaults only. A component's level reaches its loggers' children with a level of their own; a logger the command line names is not lowered.
+11. **A logger several components claim** gives all their names, joined (`dictation+hearing`), not the type's. Claims replaced, not changed in place (a thread reads them).
+12. **The computer's audio threads**: its `loggers` gain `asr_engine.audio` and `tts_engine.audio`.
+13. **The run folder**: made with one `mkdir`, a clash taking the next suffix; a folder that cannot be made is one ERROR line and no files. `main_file` in the `logging` block. Pruning with overlapping runs, native output at exit and claims never released written down as limits.
+14. **Stale lines**: `specs/app.md`'s format and levels; the reference's top-level keys (seven); the extending guides name `loggers`.
+
 ## Verification
+
+- After review: a producer's task delivering a triggering entry, the World's listener seeing no component (it saw `ears` before step 9); the levels before and after the file, a quiet logger, a bare level, a command-line item over a definition's level, a child logger lowered; `main_file` alone; two runs in one second; a folder that cannot be made; the joined names; `main_file` and `type_levels` read by the loader.
 
 - `uv run ruff check .`, `uv run ruff format .`, `uv run pyright`, `uv run pytest`: clean.
 - By hand on macOS: the NAOqi sim-desktop config with `"logs": {"to": ["file"]}` on the body: the terminal without `naoqi_sim` lines, `logs/<run>/naoqi.log` with them and `main.log` with the rest; each line's prefix names its component.

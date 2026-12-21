@@ -54,7 +54,7 @@ from wica_interaction.embodiment_switch import (
     plan_switch,
 )
 from wica_interaction.external_agent import ExternalAgent, ExternalAgentContext
-from wica_interaction.log_context import APP, claim, in_component
+from wica_interaction.log_context import APP, claim, in_component, outside_component
 from wica_interaction.log_context import reset as reset_claims
 
 if TYPE_CHECKING:
@@ -1478,7 +1478,10 @@ class Session:
                 )
                 return
             if wica.is_running:
-                wica.world.update(key, value)
+                # WICA carries the caller's context into the trigger and the listeners: none of
+                # the producer's, so the agent's reaction is not logged as it (specs/logging.md).
+                with outside_component():
+                    wica.world.update(key, value)
 
         return deliver
 

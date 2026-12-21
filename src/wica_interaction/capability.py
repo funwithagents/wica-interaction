@@ -101,6 +101,9 @@ class Capability:
     # The loggers this capability type drives, its own package included: their records are the
     # component's when no step names one (specs/logging.md, "The component of a line").
     loggers: ClassVar[tuple[str, ...]] = ()
+    # Among them, or below them, the chatty ones: at WARNING by default, the others at INFO
+    # (specs/logging.md, "The levels").
+    quiet_loggers: ClassVar[tuple[str, ...]] = ()
     # The slots it needs, and the kind of device it needs in each: checked against the body's
     # when a file loads, and given at build (specs/device.md, "Needs").
     needs: ClassVar[Mapping[str, type[Device]]] = {}

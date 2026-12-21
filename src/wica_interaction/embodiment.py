@@ -93,6 +93,9 @@ class Embodiment:
     # The loggers this body type drives, its own package included: their records are the
     # component's when no step names one (specs/logging.md, "The component of a line").
     loggers: ClassVar[tuple[str, ...]] = ()
+    # Among them, or below them, the chatty ones: at WARNING by default, the others at INFO
+    # (specs/logging.md, "The levels").
+    quiet_loggers: ClassVar[tuple[str, ...]] = ()
     # The devices it has, by slot, with their kinds: a config activates the ones to fill.
     fills: ClassVar[Mapping[str, type[Device]]] = {}
     # Its catalogue: the capabilities it can provide, by name, with their classes. What each gives

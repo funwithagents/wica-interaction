@@ -9,6 +9,7 @@ parts). A body's own definition is tested with that body (``tests/computer/test_
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -1224,12 +1225,21 @@ def test_logs_and_logging_are_read_by_component(tmp_path: Path) -> None:
     config = _computer_file()
     config["embodiments"]["laptop"]["logs"] = {"to": ["file"], "level": "debug"}
     config["capabilities"]["hearing"]["logs"] = {"to": ["main", "file"]}
-    config["logging"] = {"directory": "runs", "keep_runs": 3, "native": True}
+    config["logging"] = {
+        "directory": "runs",
+        "keep_runs": 3,
+        "native": True,
+        "main_file": True,
+    }
 
     logging_settings = _load(tmp_path, config).logging
 
     assert logging_settings.directory == str(tmp_path / "runs")
     assert (logging_settings.keep_runs, logging_settings.native) == (3, True)
+    assert logging_settings.main_file
+    # The default level of each logger the file's types declare: `hearing`'s transcripts quiet.
+    assert logging_settings.type_levels["asr_engine"] == logging.INFO
+    assert logging_settings.type_levels["asr_engine.engine"] == logging.WARNING
     assert logging_settings.destinations("laptop") == ("file",)
     assert logging_settings.level("laptop") == 10
     # Its type's loggers come with it, for the level to reach them.
@@ -1289,6 +1299,10 @@ def test_a_file_without_logging_writes_no_file(tmp_path: Path) -> None:
         (
             lambda c: c.update(logging={"native": "yes"}),
             "'native' must be true or false",
+        ),
+        (
+            lambda c: c.update(logging={"main_file": "yes"}),
+            "'main_file' must be true or false",
         ),
         (
             lambda c: c.update(logging={"directory": ""}),

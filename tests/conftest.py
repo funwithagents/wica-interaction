@@ -11,20 +11,24 @@ from collections.abc import Iterator
 
 import pytest
 
-from wica_interaction.app.logs import DEFAULT_LEVELS, NATIVE, restore_native
+from wica_interaction.app.logs import forget_levels, restore_native
 from wica_interaction.log_context import reset as reset_claims
 
 
 @pytest.fixture(autouse=True)
 def _logging_restored() -> Iterator[None]:
     """`run_app` configures logging for the process (specs/app.md, "Startup logs";
-    specs/logging.md): the root's handlers and level, the levels of the app's loggers, the
-    components' claims, native stderr. Put back after each test, so a test that runs the app
-    neither drops pytest's capture handler nor changes what the next one logs."""
+    specs/logging.md): the root's handlers and level, every logger's level (the app's, the
+    types' and those a component lowers), the components' claims, native stderr. Put back after
+    each test, so a test that runs the app neither drops pytest's capture handler nor changes
+    what the next one logs."""
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
-    names = [*DEFAULT_LEVELS, NATIVE]
-    levels = {name: logging.getLogger(name).level for name in names}
+    levels = {
+        name: logger.level
+        for name, logger in logging.root.manager.loggerDict.items()
+        if isinstance(logger, logging.Logger)
+    }
     yield
     restore_native()
     for handler in root.handlers:
@@ -32,6 +36,8 @@ def _logging_restored() -> Iterator[None]:
             handler.close()
     root.handlers[:] = handlers
     root.setLevel(level)
-    for name, saved in levels.items():
-        logging.getLogger(name).setLevel(saved)
+    for name, logger in list(logging.root.manager.loggerDict.items()):
+        if isinstance(logger, logging.Logger):
+            logger.setLevel(levels.get(name, logging.NOTSET))
+    forget_levels()
     reset_claims()

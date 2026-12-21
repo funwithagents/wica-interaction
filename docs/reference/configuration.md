@@ -688,7 +688,7 @@ Each log line names the body, capability or agent it belongs to, in brackets, an
 | `logs` key | Values | What it does |
 |---|---|---|
 | `to` | `["main"]`, `["file"]`, `["main", "file"]` | the terminal, a file of its own, or both; left out, what `logging.to` says |
-| `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | the level of its lines, wherever they go; left out, the terminal's level for each logger |
+| `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | the level of its lines, wherever they go; left out, its type's defaults (INFO, the chatty loggers at WARNING) |
 
 A `logs` key goes next to `type` and `config` in a body, a capability or the `agent`. The top-level `logging` block holds the rest, every key optional:
 
@@ -698,8 +698,11 @@ A `logs` key goes next to `type` and `config` in a body, a capability or the `ag
 | `to` | `["main"]` | where a component without a `to` of its own goes, the app's own lines included |
 | `keep_runs` | `10` | how many run folders are kept; older ones are deleted at start |
 | `native` | `false` | brings in what native libraries write straight to stderr, as the component `native` |
+| `main_file` | `false` | keeps what the terminal shows in `main.log`, even with no component going to a file |
 
-With any component going to `file`, each run has a folder, `logs/2026-12-20_13-14-17/`, holding `main.log` (what the terminal showed) and `<component>.log` for each component that goes to a file. Which component a line belongs to, and how far that reaches, is in [specs/logging.md](../../specs/logging.md).
+With `main_file`, or any component going to `file`, each run has a folder, `logs/2026-12-20_13-14-17/`, holding `main.log` (what the terminal showed, so every component going to `main`) and `<component>.log` for each component that goes to a file.
+
+A `<logger>=<level>` item of `--log-level` wins over a definition's `level`; a bare level (`--log-level WARNING`) does not, it only moves the defaults. Which component a line belongs to, and how far that reaches, is in [specs/logging.md](../../specs/logging.md).
 
 ## Checking a file
 
@@ -715,10 +718,10 @@ Reads the file as the app does, starts nothing, and prints the body with its dev
 uv run wica-interaction --config my.local.json --log-level naoqi_sim=DEBUG,WARNING
 ```
 
-`--log-level` sets what the terminal shows; the `WICA_INTERACTION_LOG` variable, holding the same value, is read when the option is not given. Without either, the app's own steps, WICA's and those of the libraries it drives (the robots and simulators, the recognizer, the voice, the hand models) are at `INFO`, and the rest at `WARNING`. The value is a comma-separated list of items, applied in order, a later one winning:
+`--log-level` sets what the terminal shows; the `WICA_INTERACTION_LOG` variable, holding the same value, is read when the option is not given. Without either, the app's own steps, WICA's and those of the libraries the file's bodies and capabilities drive (each type names them: the robots and simulators, the recognizer, the voice, the hand models) are at `INFO`, a type's chatty ones (the recognizer's transcripts) and everything else at `WARNING`. The value is a comma-separated list of items, applied in order, a later one winning:
 
 - **a level**, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (case ignored, `WARN` for `WARNING`), sets everything shown at `INFO` by default;
-- **`<logger>=<level>`** sets one logger and its children, by the name each line shows (`naoqi_sim`, `asr_engine.engine`).
+- **`<logger>=<level>`** sets one logger and its children, by the name each line shows (`naoqi_sim`, `asr_engine.engine`), over a definition's own `logs.level` too ([`logs` and `logging`](#logs-and-logging-where-the-lines-go)).
 
 A value that does not parse stops the command at once, naming the item and whether it came from the option or the variable. `wica-interaction check` logs nothing and takes no `--log-level`. What the lines say, and when to raise or lower them: [guides/troubleshooting.md](../guides/troubleshooting.md#what-the-terminal-says).
 
@@ -734,7 +737,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 
 - a file that is missing, unreadable, not JSON, or not a JSON object;
 - an `extends` that names neither a preset of the definition's type nor a `.json` file holding an object, a preset that extends a file, a chain that loops ([above](#extends-presets-and-shared-files));
-- a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the six (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
+- a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the seven (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
 - a definition whose `config` is wrong, whether it is activated or not: every definition is checked;
 - an activated definition whose type requires a capability that is not activated, the message naming it;
 - a shape that does not hold: no body under `embodiments`, a definition without a `type` or with a key beside `type`, `config` and `logs` (and, for a body, `persona_file` and `keep_ready`, true or false; for a capability, `embodiments`, a non-empty list of defined bodies), a `logs` or a `logging` holding another key or a value of another shape, an `activated` missing or naming a body that is not defined, a body given in both `activated.embodiment` and `activated.embodiments`, a definition activated that can run with no defined body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated that can be on with the same body, `page` defined (the app builds it);

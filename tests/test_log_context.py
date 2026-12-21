@@ -68,13 +68,15 @@ def test_the_longest_claimed_prefix_wins_and_nothing_claimed_is_the_app() -> Non
     assert component_of(_record("httpx")) == "app"
 
 
-def test_a_logger_two_components_claim_gives_their_type() -> None:
-    claim("hearing_cloud", ["asr_engine"], kind="hearing")
-    claim("hearing_local", ["asr_engine"], kind="hearing")
-    assert component_of(_record("asr_engine.modules.batch")) == "hearing"
+def test_a_logger_several_components_claim_gives_all_their_names() -> None:
+    """Not the type's name, which a definition is often named after: `hearing` and `dictation`
+    both of type hearing would otherwise give `hearing`, as if the line were that one's."""
+    claim("hearing", ["asr_engine"], kind="hearing")
+    claim("dictation", ["asr_engine"], kind="hearing")
+    assert component_of(_record("asr_engine.modules.batch")) == "dictation+hearing"
 
     claim("other", ["asr_engine"], kind="something_else")
-    assert component_of(_record("asr_engine")) == "app"
+    assert component_of(_record("asr_engine")) == "dictation+hearing+other"
 
 
 def test_the_step_being_worked_for_wins_over_a_claim_and_reset_forgets() -> None:
@@ -115,6 +117,20 @@ class _Producer:
         async def run() -> None:
             await asyncio.sleep(0)
             logging.getLogger("tests.producer").info("running")
+
+        self.task = asyncio.create_task(run())
+
+    async def stop(self) -> None:
+        self.task.cancel()
+
+
+class _Waker:
+    """A producer whose own task delivers an entry that wakes the agent."""
+
+    async def start(self, deliver: Any) -> None:
+        async def run() -> None:
+            await asyncio.sleep(0)
+            deliver("heard", "hello")
 
         self.task = asyncio.create_task(run())
 
@@ -177,6 +193,44 @@ def test_the_session_names_each_step_and_its_tasks_by_component(
         assert component_of(_record("acme_probe.worker")) == "probe"
         assert component_of(_record("acme_body.thread")) == name
         assert component_of(_record("wica.agent")) == "agent"
+    finally:
+        session.close()
+
+
+def test_what_a_producer_delivers_reaches_the_agent_outside_its_component() -> None:
+    """WICA carries the writer's context into the trigger and the listeners; the producer's must
+    not come with it, or the agent's reaction, its Commands and its voice would log as the
+    producer (`[hearing]` for every reaction to speech)."""
+    from wica import TextPart
+
+    from wica_interaction.capability import InputEntry
+
+    session = Session()
+    try:
+        assert session.enter(FakeEmbodiment())
+        assert session.init_agent(scripted_wica_config([]))
+        wica = session.wica
+        assert wica is not None
+        waker = Capability(
+            "ears",
+            "Wakes the agent",
+            entries=(
+                InputEntry(
+                    "heard",
+                    str,
+                    serialize_fn=lambda v, p: [TextPart(str(v))],
+                    triggers_llm_call=True,
+                ),
+            ),
+            producer=_Waker(),
+        )
+        assert session.add(waker)
+        seen: list[str | None] = []
+        wica.world.add_listener("heard", lambda entry: seen.append(current_component()))
+        session.start()
+        asyncio.run_coroutine_threadsafe(asyncio.sleep(0.1), session.loop).result(2)
+
+        assert seen == [None]
     finally:
         session.close()
 

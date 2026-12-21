@@ -12,8 +12,8 @@ import pytest
 
 from wica_interaction.app import system as system_module
 from wica_interaction.app.logs import (
-    DEFAULT_LEVELS,
     ENV_VAR,
+    accepts,
     configure_logging,
     parse_log_level,
 )
@@ -37,41 +37,76 @@ def _level(name: str) -> int:
 # --- configure_logging ----------------------------------------------------------------------------
 
 
-def test_the_defaults_show_our_steps_and_the_robots_and_keep_the_noise_out() -> None:
+def _typed() -> Any:
+    """The settings of a file with a NAOqi robot and `hearing`: the loggers their types declare,
+    `hearing`'s transcripts quiet."""
+    from wica_interaction.capabilities.hearing.capability import HearingCapability
+    from wica_interaction.config import logging_settings
+
+    return logging_settings(
+        {},
+        base_dir=".",
+        loggers={
+            "naoqi": ("naoqi_bridge", "naoqi_sim"),
+            "hearing": HearingCapability.loggers,
+        },
+        quiet={"hearing": HearingCapability.quiet_loggers},
+    )
+
+
+def test_before_the_file_only_our_steps_and_the_agents_are_at_info() -> None:
+    """No list of libraries in the app: what a type drives comes with the file."""
     configure_logging(None)
 
     assert _level("wica_interaction") == logging.INFO
     assert _level("wica") == logging.INFO
+    assert logging.getLogger("naoqi_sim").getEffectiveLevel() == logging.WARNING
+    assert logging.getLogger().level == logging.WARNING
+
+
+def test_the_files_types_bring_their_loggers_at_info_and_their_quiet_ones_at_warning() -> (
+    None
+):
+    configure_logging(None, _typed())
+
     assert _level("naoqi_sim") == logging.INFO
-    assert _level("reachy_mini_bridge") == logging.INFO
     assert _level("asr_engine") == logging.INFO
-    # Every interim transcript is an INFO line there.
+    # Every interim transcript is an INFO line there: `hearing` says so.
     assert _level("asr_engine.engine") == logging.WARNING
     # Everything else falls to the root.
-    assert logging.getLogger().level == logging.WARNING
     assert logging.getLogger("httpx").getEffectiveLevel() == logging.WARNING
 
 
+def test_a_reconfigure_starts_from_the_levels_before_the_first() -> None:
+    """A second file's types do not inherit the first's: what a call set is put back first."""
+    logging.getLogger("naoqi_bridge").setLevel(logging.ERROR)  # a library's own choice
+    configure_logging(None, _typed())
+    assert _level("naoqi_bridge") == logging.INFO
+
+    configure_logging(None)
+    assert _level("naoqi_bridge") == logging.ERROR
+    assert logging.getLogger("naoqi_sim").getEffectiveLevel() == logging.WARNING
+
+
 def test_a_bare_level_moves_what_is_at_info_and_leaves_the_quiet_ones() -> None:
-    configure_logging("DEBUG")
+    configure_logging("DEBUG", _typed())
 
     assert all(
         _level(name) == logging.DEBUG
-        for name, default in DEFAULT_LEVELS.items()
-        if default == logging.INFO
+        for name in ("wica_interaction", "wica", "naoqi_sim", "asr_engine")
     )
     assert _level("asr_engine.engine") == logging.WARNING
     assert logging.getLogger().level == logging.WARNING
 
 
 def test_items_apply_in_order_and_a_later_one_wins() -> None:
-    configure_logging("warning, naoqi_sim=DEBUG, asr_engine.engine=info")
+    configure_logging("warning, naoqi_sim=DEBUG, asr_engine.engine=info", _typed())
 
     assert _level("wica_interaction") == logging.WARNING
     assert _level("naoqi_sim") == logging.DEBUG
     assert _level("asr_engine.engine") == logging.INFO
 
-    configure_logging("naoqi_sim=DEBUG,WARNING")
+    configure_logging("naoqi_sim=DEBUG,WARNING", _typed())
     assert _level("naoqi_sim") == logging.WARNING
 
 
@@ -289,6 +324,8 @@ def _settings(tmp_path: Any, **components: Any) -> Any:
         components={
             name: ComponentLogs(**fields) for name, fields in components.items()
         },
+        # As a file with a NAOqi robot and `hearing` has them, from their types.
+        type_levels={"naoqi_sim": logging.INFO, "asr_engine": logging.INFO},
     )
 
 
@@ -374,6 +411,95 @@ def test_the_run_folder_is_named_by_the_start_and_old_runs_are_pruned(
         "2026-12-20_13-14-17",
         "keep-me",
     ]
+
+
+def _goes(component: str, logger: str, level: int, settings: Any) -> bool:
+    record = logging.LogRecord(logger, level, __file__, 1, "a line", (), None)
+    record.component = component  # type: ignore[attr-defined]
+    return accepts(record, "main", settings)
+
+
+def test_the_command_lines_logger_wins_over_a_definitions_level_and_a_bare_level_does_not(
+    tmp_path: Any,
+) -> None:
+    settings = _settings(
+        tmp_path, hearing={"level": logging.DEBUG, "loggers": ("asr_engine",)}
+    )
+
+    configure_logging("asr_engine=WARNING", settings)
+    assert not _goes("hearing", "asr_engine.modules", logging.INFO, settings)
+    assert _goes("hearing", "asr_engine.modules", logging.WARNING, settings)
+    # Not lowered for the definition: the command line decides for what it names.
+    assert _level("asr_engine") == logging.WARNING
+
+    # A bare level moves the defaults only: the definition asked for its detail.
+    configure_logging("WARNING", settings)
+    assert _goes("hearing", "asr_engine.modules", logging.DEBUG, settings)
+    assert not _goes("app", "wica_interaction.app", logging.INFO, settings)
+
+
+def test_a_components_level_reaches_a_child_logger_with_a_level_of_its_own(
+    tmp_path: Any,
+) -> None:
+    from dataclasses import replace
+
+    settings = replace(
+        _settings(
+            tmp_path, hearing={"level": logging.DEBUG, "loggers": ("asr_engine",)}
+        ),
+        type_levels={"asr_engine": logging.INFO, "asr_engine.engine": logging.WARNING},
+    )
+    configure_logging(None, settings)
+
+    assert _level("asr_engine") == logging.DEBUG
+    assert _level("asr_engine.engine") == logging.DEBUG
+    assert _goes("hearing", "asr_engine.engine", logging.DEBUG, settings)
+
+
+def test_main_file_writes_the_terminal_to_a_file_with_no_component_in_one(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from dataclasses import replace
+
+    settings = replace(_settings(tmp_path), main_file=True)
+    folder = configure_logging(None, settings)
+    assert folder is not None
+
+    _say("agent", "wica.agent", "agent starting")
+
+    assert "agent starting" in capsys.readouterr().err
+    assert "agent starting" in (folder / "main.log").read_text()
+    assert [p.name for p in folder.iterdir()] == ["main.log"]
+
+
+def test_a_folder_that_cannot_be_made_costs_the_files_not_the_run(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from dataclasses import replace
+
+    blocked = tmp_path / "logs"
+    blocked.write_text("a file where the folder should be")
+    settings = replace(_settings(tmp_path), main_file=True)
+
+    assert configure_logging(None, settings) is None
+    _say("agent", "wica.agent", "still logging")
+
+    terminal = capsys.readouterr().err
+    assert "no log files for this run" in terminal
+    assert "still logging" in terminal
+
+
+def test_two_runs_started_in_the_same_second_get_two_folders(tmp_path: Any) -> None:
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    settings = replace(_settings(tmp_path), main_file=True)
+    started = datetime(2026, 12, 20, 13, 14, 17, tzinfo=UTC)
+    first = configure_logging(None, settings, started=started)
+    second = configure_logging(None, settings, started=started)
+
+    assert first is not None and second is not None
+    assert (first.name, second.name) == ("2026-12-20_13-14-17", "2026-12-20_13-14-17-2")
 
 
 def test_nothing_is_written_when_nothing_goes_to_a_file(tmp_path: Any) -> None:

@@ -114,6 +114,8 @@ class HearingCapability(Capability):
     ``mic`` the mic the engine reads, the person's mute."""
 
     type_name = "hearing"
+    # Every interim and final transcript is an INFO line there; the page shows them.
+    quiet_loggers = ("asr_engine.engine",)
     loggers = (
         "wica_interaction.capabilities.hearing",
         "asr_engine",

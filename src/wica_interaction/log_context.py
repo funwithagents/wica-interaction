@@ -6,7 +6,8 @@ found in three ways, in order:
 1. the component the session is working for when the line is written: a context variable it sets
    around each step, which asyncio copies into every task created under it;
 2. the logger the record comes from, as a held component's type declares it (``loggers``): the
-   longest claimed prefix wins, and a logger two components claim gives their type;
+   longest claimed prefix wins, and a logger several components claim gives all their names,
+   joined (``dictation+hearing``);
 3. otherwise ``app``.
 
 The library only sets and reads this; the app's handlers put it in each line (``app/logs.py``).
@@ -28,7 +29,8 @@ APP = "app"
 _current: ContextVar[str | None] = ContextVar(
     "wica_interaction_component", default=None
 )
-# Logger prefix -> the components claiming it, each with its kind (its type's name).
+# Logger prefix -> the components claiming it, each with its kind (its type's name). Replaced, never
+# changed in place: another thread's `component_of` reads it while the loop claims.
 _claims: dict[str, dict[str, str]] = {}
 
 
@@ -47,6 +49,18 @@ def in_component(name: str) -> Iterator[None]:
         _current.reset(token)
 
 
+@contextmanager
+def outside_component() -> Iterator[None]:
+    """Work for no component: what runs under it, and what it schedules, is found by its logger.
+    The session hands a producer's World update to the agent this way, so that the agent's
+    reaction, its Commands and its voice never log as the producer that woke it."""
+    token = _current.set(None)
+    try:
+        yield
+    finally:
+        _current.reset(token)
+
+
 async def as_component[T](name: str, awaitable: Awaitable[T]) -> T:
     """Await *awaitable* working for *name*."""
     with in_component(name):
@@ -55,8 +69,11 @@ async def as_component[T](name: str, awaitable: Awaitable[T]) -> T:
 
 def claim(component: str, loggers: Iterable[str], *, kind: str) -> None:
     """*component*, of type *kind*, owns the records of *loggers* and their children."""
+    global _claims
+    claims = {prefix: dict(owners) for prefix, owners in _claims.items()}
     for logger in loggers:
-        _claims.setdefault(logger, {})[component] = kind
+        claims.setdefault(logger, {})[component] = kind
+    _claims = claims
 
 
 def component_of(record: logging.LogRecord) -> str:
@@ -68,10 +85,8 @@ def component_of(record: logging.LogRecord) -> str:
     while True:
         owners = _claims.get(name)
         if owners:
-            if len(owners) == 1:
-                return next(iter(owners))
-            kinds = set(owners.values())
-            return kinds.pop() if len(kinds) == 1 else APP
+            # Several: the line is one of theirs, which one it cannot say.
+            return "+".join(sorted(owners))
         if "." not in name:
             return APP
         name = name.rsplit(".", 1)[0]
@@ -79,4 +94,5 @@ def component_of(record: logging.LogRecord) -> str:
 
 def reset() -> None:
     """Forget every claim: a new session in the same process, a test."""
-    _claims.clear()
+    global _claims
+    _claims = {}

@@ -8,6 +8,8 @@ code:
   - src/wica_interaction/capability.py
   - src/wica_interaction/embodiment.py
   - src/wica_interaction/external_agent.py
+  - src/wica_interaction/capabilities/hearing/capability.py
+  - src/wica_interaction/embodiments/computer/embodiment.py
 tests:
   - tests/test_log_context.py
   - tests/app/test_logs.py
@@ -29,7 +31,9 @@ This spec gives each log line the **component** it belongs to (a body, a capabil
 - **A component is a definition**: a body under its name, a capability definition under its name (a capability added from code too, under its name: the app's `page`), `agent` for the agent (WICA's own or the external one), `app` for what belongs to none. A body's own capabilities (`reachy.speech`) are the body's: they share its bridge.
 - **The component is found in three ways, in order**: what the session is doing when the line is written; else the logger the line comes from, as the component's type declares it; else `app`.
 - **Configured per definition**, with a `logs` key next to `type` and `config`, and defaults in a top-level `logging` block.
+- **The default levels come from the types**, not from a list in the app: the loggers a type declares are at INFO, its quiet ones at WARNING ("The levels").
 - **Files go in one folder per run**, the last runs kept.
+- Attribution per definition and a folder of files per run were confirmed by the maintainer on 21 December, with `main_file`.
 - **Native output** (what a C library writes straight to stderr) is captured only when asked, under the component `native`.
 
 ## The component of a line
@@ -44,6 +48,8 @@ def in_component(
     name: str,
 ) -> Iterator[None]: ...  # sync code, and the tasks it creates
 async def as_component(name: str, awaitable: Awaitable[T]) -> T: ...  # one coroutine
+@contextmanager
+def outside_component() -> Iterator[None]: ...  # no component: found by the logger
 
 
 def claim(component: str, loggers: Iterable[str], *, kind: str) -> None: ...
@@ -60,7 +66,9 @@ def reset() -> None: ...  # forget every claim: a test, a new session
 | a capability's producer started and stopped | the capability, or its body for a body's own |
 | the agent built and started, an external agent started and stopped | `agent` |
 
-asyncio copies the context into every task created under it, so what a body or a capability starts on the app's loop (a microphone pump, a gesture loop) logs under its name for as long as it runs. A Command runs in WICA's task, created outside any step, so its lines are found the second way.
+asyncio copies the context into every task created under it, so what a body or a capability starts on the app's loop (a microphone pump, a gesture loop) logs under its name for as long as it runs.
+
+**What a producer delivers reaches the agent outside its component.** WICA carries the writer's context into what a World update schedules: the agent's reaction, the Commands and output it starts, the World's listeners (it does so on purpose, for the trace spans). A producer writes from inside its component, so without care the agent's whole reaction to speech would log as `[hearing]`, and follow `hearing`'s `logs`. The session's `deliver` therefore updates the World under `outside_component()`: the agent's lines are found the second way (`wica`, claimed by `agent`), a Command's by its library (`tts_engine`, claimed by `speech`), and the trace spans, which WICA keeps in its own context variables, are untouched.
 
 **2. The logger, as the type declares it.** Each body, capability and external agent type lists the loggers it drives, its own package included:
 
@@ -76,18 +84,22 @@ class NaoqiEmbodiment(Embodiment):
 
 `loggers` is a class attribute of `Embodiment`, `Capability` and `ExternalAgent`, empty by default. When the session holds a component, it **claims** its type's loggers for it: a record from `naoqi_sim.sim` belongs to the body that claimed `naoqi_sim`, the longest claimed prefix winning. This catches what the context variable cannot reach: a thread a library starts by itself (the recognizer's audio thread, NAOqi's callbacks, the Reachy daemon's relayed lines), a Command's work. WICA's agent claims `wica`.
 
-A logger two held components claim (two `hearing` definitions both drive `asr_engine`) cannot say which one wrote a line: the record gets the components' **type**, `hearing`, which no definition need be named. The context variable, when set, still names the definition.
+A logger several held components claim (`hearing` and `dictation`, both of type hearing, drive `asr_engine`) cannot say which one wrote a line: the record gets **all their names, joined**, `dictation+hearing`. Not the type's name, which a definition is often named after: `hearing` would read as that one's. Such a line has no `logs` of its own: it goes where `logging.to` says, at its loggers' main level. The context variable, when set, still names the definition.
+
+Claims are replaced, never changed in place, so a thread reading them while the loop claims sees one whole set. They are never released: a capability turned off or a body switched away keeps its claims for the run, which only matters if another component takes up the same logger.
 
 | Type | `loggers` |
 |---|---|
-| `computer` | `wica_interaction.embodiments.computer` |
+| `computer` | `wica_interaction.embodiments.computer`, `asr_engine.audio`, `tts_engine.audio` (its microphone's capture and its speaker's player, which the capabilities read through) |
 | `reachy` | `wica_interaction.embodiments.reachy`, `reachy_mini_bridge`, `reachy_mini` |
 | `naoqi` | `wica_interaction.embodiments.naoqi`, `naoqi_bridge`, `naoqi_sim`, `naoqi_viewer` |
-| `hearing` | `wica_interaction.capabilities.hearing`, `asr_engine` |
+| `hearing` | `wica_interaction.capabilities.hearing`, `asr_engine`; quiet: `asr_engine.engine` |
 | `speech` | `wica_interaction.capabilities.speech`, `tts_engine` |
 | `hand_signs` | `wica_interaction.capabilities.hand_signs`, `vision_modules` |
 | `self_setup` | `wica_interaction.capabilities.self_setup` |
 | `realtime` | `wica_interaction.agents.realtime` |
+
+`quiet_loggers`, a class attribute beside `loggers`, empty by default, names the chatty ones among them or below them ("The levels").
 
 **3. Otherwise `app`**: the app's own lines (`wica_interaction.app`, the session's between steps), and any library nobody claimed (`httpx`, `gradio`).
 
@@ -123,7 +135,7 @@ Per definition, a `logs` key next to `type` and `config`, for a body, a capabili
 ```
 
 - **`to`**: `["main"]`, `["file"]` or `["main", "file"]`. `main` is the terminal; `file` the component's own file.
-- **`level`**: `DEBUG`, `INFO`, `WARNING` or `ERROR`, the component's lines in every place they go. Left out, the main log's level for each logger ([app.md](app.md), "Startup logs").
+- **`level`**: `DEBUG`, `INFO`, `WARNING` or `ERROR`, the component's lines in every place they go. Left out, the main log's level for each logger ("The levels").
 - Both keys optional; an empty `logs` changes nothing.
 
 At the top level, a `logging` block, every key optional:
@@ -135,7 +147,8 @@ At the top level, a `logging` block, every key optional:
     "main"
   ],
   "keep_runs": 10,
-  "native": false
+  "native": false,
+  "main_file": false
 }
 ```
 
@@ -145,12 +158,27 @@ At the top level, a `logging` block, every key optional:
 | `to` | `["main"]` | where a component with no `to` of its own goes, `app` included |
 | `keep_runs` | `10` | how many run folders are kept; older ones are deleted at start |
 | `native` | `false` | capture native stderr under `native` ("Native output") |
+| `main_file` | `false` | write the main log to `main.log` in a run folder, even with no component in a file |
 
-`app`, `native` and `agent` are configured through `logging` (`to`) and, for `agent`, its definition's `logs` when an external agent is defined. A key outside these, a `to` that is not a non-empty list of `main` and `file`, each once, a level that is not one of the four, a `keep_runs` that is not an integer ≥ 1: each refused by the loader.
+`app`, `native` and `agent` are configured through `logging` (`to`) and, for `agent`, its definition's `logs` when an external agent is defined. A key outside these, a `to` that is not a non-empty list of `main` and `file`, each once, a level that is not one of the four, a `keep_runs` that is not an integer ≥ 1, a `native` or `main_file` that is not a boolean: each refused by the loader.
+
+### The levels
+
+From the lowest priority to the highest:
+
+1. **The app's own**: `wica_interaction` and `wica` at INFO; the root, and so every logger nobody names (`httpx`, `gradio`), at WARNING.
+2. **The types'**: each logger a type of the file declares in `loggers` at INFO, each in `quiet_loggers` at WARNING. A type from another package gets the same treatment as ours, with no list in the app to update.
+3. **A bare level on the command line** (`--log-level DEBUG`) moves every logger of 1 and 2 at INFO; the quiet ones stay.
+4. **A definition's `logs.level`**: that component's lines, wherever they go. Its loggers are lowered to it so the records are made at all, and so are their children with a level of their own (`hearing` at DEBUG reaches `asr_engine.engine`).
+5. **A `<logger>=<level>` item on the command line**: that logger and its children, over any definition's level, for the run. A definition's level does not lower a logger the command line names.
+
+A bare level sits below a definition's level because it changes the default detail (`--log-level WARNING` for a quiet terminal), while a definition asked for its component's detail on purpose. A named item is the person asking for one logger now, so it wins.
+
+The types' levels are known once the file is loaded: `run_app` configures the main log with the app's own before reading the file, then again with the file's types, before anything is built, so a robot coming up logs at INFO from its first line.
 
 ### The files
 
-Files are written only when some component goes to `file`. Then, at start:
+A run has a folder when some component goes to `file`, or when `main_file` is on. Then, at start:
 
 ```
 logs/2026-12-20_13-14-17/
@@ -161,7 +189,18 @@ logs/2026-12-20_13-14-17/
 
 - **One folder per run**, named by the time the app started; the folders beyond `keep_runs` are deleted, oldest first. Only folders named that way are touched.
 - **`<component>.log`** for each component that goes to `file`, with that component's lines, created when its first line comes.
-- **`main.log`** is the main log written to a file too, whenever the run has a folder: what the terminal showed, whole, kept after the window is closed.
+- **`main.log`** is the main log written to a file too, whenever the run has a folder: what the terminal showed, whole, kept after the window is closed. A component that goes to `main` is in it; one that goes to `file` only is not.
+
+| The file says | Terminal | `main.log` | `<component>.log` |
+|---|---|---|---|
+| nothing (every component `main`) | everything | none: no folder | none |
+| `main_file: true` | everything | everything | none |
+| `naoqi` to `file` | all but naoqi's | all but naoqi's | `naoqi.log` |
+| `naoqi` to `main` and `file` | everything | everything | `naoqi.log` |
+| `logging.to: ["main", "file"]` | everything | everything | one per component |
+
+- **The folder is made in one step**: two runs started in the same second get two folders (`…_13-14-17`, `…_13-14-17-2`). A folder that cannot be made (an unwritable `directory`) is one ERROR line, `no log files for this run: …`, and the run goes on with the terminal only.
+- **Pruning counts every run folder**, a run still going included: with `keep_runs` at 1 and two runs at once, the second deletes the first's folder. Keep it above the number of runs that may overlap.
 - **The same line format** everywhere, prefix included, so a line found in a file greps the same in another.
 - `run_app` logs the folder once, at start: `Logging to logs/2026-12-20_13-14-17/`.
 
@@ -173,27 +212,31 @@ A C library (MediaPipe, GStreamer, NAOqi's `qi`) and a progress bar write to the
 
 `configure_logging(value, settings=None)` ([app.md](app.md), "Startup logs") installs:
 
-- **the main handler**, on stderr: every record whose component goes to `main` and whose level reaches that component's level, or, without one, the main level of its logger;
+- **the main handler**, on stderr: every record whose component goes to `main` and whose level reaches the command line's item for its logger, else that component's level, else the main level of its logger ("The levels");
 - with a run folder, **`main.log`**, the same records;
 - **the file router**: each record whose component goes to `file` and reaches its level, into `<component>.log`.
 
-A filter on each sets `record.component` once (`component_of`). Where a component asks for a level lower than its loggers' main level, those loggers are lowered to it, so the records are made at all; the main handler still holds the other components to their own level.
+A filter on each sets `record.component` once (`component_of`). Where a component asks for a level lower than its loggers' main level, those loggers and their children with a level of their own are lowered to it, so the records are made at all; the main handler still holds the other components to their own level.
 
-`run_app` configures the main log before reading the file, as now, then again with the file's `logging` and `logs` once it is loaded: a file that fails to load still logs, to the terminal.
+`run_app` configures the main log before reading the file, then again with the file's `logging`, `logs` and types once it is loaded: a file that fails to load still logs, to the terminal.
+
+**Native output at exit**: with `native` on, a crash's traceback written to fd 2 goes through the pipe, and a line the reader has not reached when the process dies is lost. `handleError` writes to `sys.stderr`, which is then the pipe too. Both are why `native` is off by default.
 
 ## Testing
 
 - `tests/test_log_context.py`:
   - `in_component` and `as_component` set the component, and a task created under them keeps it; a thread does not;
-  - `claim` and `component_of`: the longest prefix wins; a logger two components claim gives their type; no claim and no context is `app`; the context wins over a claim; `reset` forgets;
-  - the session sets the component: a capability's producer that logs from a task it starts, a body's `enter` that logs, `from_definition` that logs, each under its name; a body's own capability under the body.
+  - `claim` and `component_of`: the longest prefix wins; a logger several components claim gives all their names, joined; no claim and no context is `app`; the context wins over a claim; `reset` forgets;
+  - the session sets the component: a capability's producer that logs from a task it starts, a body's `enter` that logs, `from_definition` that logs, each under its name; a body's own capability under the body;
+  - what a producer's task delivers reaches the World's listeners with no component (it gave the producer's before `outside_component`).
 - `tests/app/test_logs.py`:
   - the prefix in the line format;
   - `to`: a component to `main` only, to `file` only, to both, each record where it should be and nowhere else; `main.log` holding what the terminal held;
-  - `level`: a component at `DEBUG` in its file while the terminal stays at INFO for the others; its loggers lowered;
-  - the run folder named by the start time, the oldest beyond `keep_runs` deleted, a folder not named that way left alone; nothing written when nothing goes to `file`;
+  - the levels: before the file, only `wica_interaction` and `wica` at INFO; the file's types' loggers at INFO and their quiet ones at WARNING; a bare level moving the INFO ones only; items in order;
+  - `level`: a component at `DEBUG` in its file while the terminal stays at INFO for the others; its loggers lowered, and a child with a level of its own; a command-line item winning over a definition's level, a bare level not;
+  - the run folder named by the start time, the oldest beyond `keep_runs` deleted, a folder not named that way left alone; two runs in one second, two folders; a folder that cannot be made, one ERROR and the terminal still logging; nothing written when nothing goes to `file`; `main_file` writing `main.log` alone;
   - `native`: a write to fd 2 comes back as a record of component `native`.
-- `tests/test_config.py`: `logs` on a body, a capability and the agent, `logging` at the top level, read into `WicaInteractionConfig.logging`; each wrong shape refused.
+- `tests/test_config.py`: `logs` on a body, a capability and the agent, `logging` at the top level (`main_file` included), read into `WicaInteractionConfig.logging` with the types' default levels; each wrong shape refused.
 
 ## Later
 

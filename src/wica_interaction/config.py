@@ -16,6 +16,7 @@ that body's extra — and each activated capability's ``config`` to its class.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -73,7 +74,7 @@ CAPABILITY_KEYS = frozenset({"type", "config", "embodiments", "logs"})
 LOG_DESTINATIONS = ("main", "file")
 LOG_LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40}
 _LOGS_KEYS = frozenset({"to", "level"})
-_LOGGING_KEYS = frozenset({"directory", "to", "keep_runs", "native"})
+_LOGGING_KEYS = frozenset({"directory", "to", "keep_runs", "native", "main_file"})
 
 
 @dataclass(frozen=True)
@@ -95,7 +96,12 @@ class LoggingSettings:
     to: tuple[str, ...] = ("main",)
     keep_runs: int = 10
     native: bool = False
+    # The main log written to `main.log` in the run's folder, even with no component in a file.
+    main_file: bool = False
     components: Mapping[str, ComponentLogs] = field(default_factory=dict)
+    # The default level of each logger the file's types declare: INFO, WARNING for a quiet one
+    # (specs/logging.md, "The levels").
+    type_levels: Mapping[str, int] = field(default_factory=dict)
     # Every component the file defines (its bodies, its capability definitions, the agent): the
     # width the prefix is padded to.
     names: tuple[str, ...] = ()
@@ -112,9 +118,13 @@ class LoggingSettings:
 
     @property
     def writes_files(self) -> bool:
-        """Whether any component goes to a file: the run then has a folder."""
-        return "file" in self.to or any(
-            c.to is not None and "file" in c.to for c in self.components.values()
+        """Whether the run has a folder: the main log or any component goes to a file."""
+        return (
+            self.main_file
+            or "file" in self.to
+            or any(
+                c.to is not None and "file" in c.to for c in self.components.values()
+            )
         )
 
 
@@ -410,7 +420,7 @@ def _logging_problems(block: Any) -> list[str]:
     if unknown:
         problems.append(
             f"{where} has unknown key(s): {', '.join(repr(k) for k in unknown)} "
-            "(it holds 'directory', 'to', 'keep_runs' and 'native')"
+            "(it holds 'directory', 'to', 'keep_runs', 'native' and 'main_file')"
         )
     directory = block.get("directory")
     if "directory" in block and (not isinstance(directory, str) or not directory):
@@ -422,8 +432,9 @@ def _logging_problems(block: Any) -> list[str]:
         isinstance(runs, bool) or not isinstance(runs, int) or runs < 1
     ):
         problems.append(f"{where}: 'keep_runs' must be an integer of at least 1")
-    if "native" in block and not isinstance(block["native"], bool):
-        problems.append(f"{where}: 'native' must be true or false")
+    for key in ("native", "main_file"):
+        if key in block and not isinstance(block[key], bool):
+            problems.append(f"{where}: {key!r} must be true or false")
     return problems
 
 
@@ -441,11 +452,19 @@ def logging_settings(
     *,
     base_dir: str,
     loggers: Mapping[str, tuple[str, ...]] | None = None,
+    quiet: Mapping[str, tuple[str, ...]] | None = None,
 ) -> LoggingSettings:
     """The file's logging settings: its ``logging`` block, ``directory`` made absolute against
     *base_dir*, and each definition's ``logs`` by component, with the loggers its type drives
-    (*loggers*, by component). Reads a document whose shape has been checked."""
+    (*loggers*, by component) and, of those, the quiet ones (*quiet*): every one of them at INFO
+    by default, a quiet one at WARNING. Reads a document whose shape has been checked."""
     loggers = loggers or {}
+    quiet = quiet or {}
+    type_levels: dict[str, int] = {}
+    for names in loggers.values():
+        type_levels.update(dict.fromkeys(names, logging.INFO))
+    for names in quiet.values():
+        type_levels.update(dict.fromkeys(names, logging.WARNING))
     block = data.get("logging") or {}
     components: dict[str, ComponentLogs] = {}
     for key in ("embodiments", "capabilities"):
@@ -464,7 +483,9 @@ def logging_settings(
         to=tuple(block.get("to", ("main",))),
         keep_runs=block.get("keep_runs", 10),
         native=block.get("native", False),
+        main_file=block.get("main_file", False),
         components=components,
+        type_levels=type_levels,
         names=(
             *(data.get("embodiments") or {}),
             *(data.get("capabilities") or {}),
@@ -1381,6 +1402,13 @@ def _examine(
                         {"agent": ("wica", *agent.type.loggers)}
                         if agent is not None
                         else {}
+                    ),
+                },
+                quiet={
+                    **{n: b.type.quiet_loggers for n, b in bodies.items()},
+                    **{n: d.type.quiet_loggers for n, d in parsed.items()},
+                    **(
+                        {"agent": agent.type.quiet_loggers} if agent is not None else {}
                     ),
                 },
             ),
