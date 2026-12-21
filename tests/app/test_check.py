@@ -8,9 +8,19 @@ from pathlib import Path
 
 import pytest
 
+from wica_interaction.app import check as check_module
 from wica_interaction.app.check import check, main
+from wica_interaction.setup import MachineCheck
+from wica_interaction.setup import check_machine as real_check_machine
 
 REPO = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def _no_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about the file: the machine they run on has nothing to say (what it has
+    and lacks differs between a Mac and CI). The machine's own tests put the real check back."""
+    monkeypatch.setattr(check_module, "check_machine", lambda *_, **__: MachineCheck())
 
 
 def test_a_good_file_lists_what_it_describes_and_exits_with_zero() -> None:
@@ -159,3 +169,89 @@ def test_resolved_prints_the_merged_file_and_the_problem_when_it_cannot(
     text, code = check(str(path), resolved=True)
     assert code == 1
     assert "embodiments.computer.config.extends: gone.json" in text
+
+
+# --- The machine (specs/setup.md, "The command") ---------------------------------------------------
+
+
+def test_the_machine_block_lists_each_part_and_a_blocker_fails_the_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(check_module, "check_machine", real_check_machine)
+    monkeypatch.delenv("WICA_HF_TOKEN", raising=False)
+
+    text, code = check(str(REPO / "examples/configs/computer.json"))
+
+    assert code == 1
+    lines = text.splitlines()
+    assert "Machine:" in lines
+    assert "  agent (wica)" in lines
+    assert any(line.startswith("    missing    WICA_HF_TOKEN") for line in lines)
+    assert any(line.startswith("  machine.agent: WICA_HF_TOKEN") for line in lines)
+
+
+def test_prepare_prepares_each_item_that_can_be(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from wica_interaction.capabilities.hand_signs import setup as hand_setup
+
+    fetched: list[str] = []
+    cached: dict[str, bool] = {}
+
+    def _fetch(model: str) -> None:
+        fetched.append(model)
+        cached[model] = True
+
+    monkeypatch.setattr(
+        hand_setup,
+        "MODELS",
+        tuple(
+            hand_setup.Model(
+                m.id,
+                m.title,
+                m.what,
+                lambda i=m.id: cached.get(i, False),
+                lambda i=m.id: _fetch(i),
+            )
+            for m in hand_setup.MODELS
+        ),
+    )
+    monkeypatch.setattr(check_module, "check_machine", real_check_machine)
+
+    text, _ = check(str(REPO / "examples/configs/computer.json"), prepare=True)
+
+    assert sorted(fetched) == ["model:gesture-classifier", "model:hand-detector"]
+    assert text.startswith("Preparing:")
+    assert "  hand_signs: Downloading the gesture classifier model" in text
+    # Prepared, they are ready in the report that follows.
+    assert "    ready      Gesture classifier model (optional)" in text
+
+
+def test_a_missing_extra_is_reported_by_its_setup_not_as_a_broken_file() -> None:
+    """Without tts-engine, `speech`'s class cannot even be imported: the machine is checked first,
+    so the report says what to install and the rest of the file is read (specs/setup.md, "The
+    command"). Run in a subprocess, the package made unimportable there only."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, importlib.abc\n"
+        "class Block(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name.split('.')[0] == 'tts_engine':\n"
+        "            raise ModuleNotFoundError(name)\n"
+        "sys.meta_path.insert(0, Block())\n"
+        "from wica_interaction.app.check import check\n"
+        f"text, code = check({str(REPO / 'examples/configs/computer.json')!r})\n"
+        "print(code); print(text)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    exit_code, _, text = result.stdout.partition("\n")
+    assert exit_code == "1"
+    assert "Machine:" in text
+    assert "  machine.speech: tts-engine: Not usable" in text
+    # Not the loader's refusal of the whole file: the computer and the rest are read.
+    assert "failed to load" not in text
+    assert "Body: computer (computer)" in text

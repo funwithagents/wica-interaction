@@ -707,10 +707,14 @@ A `<logger>=<level>` item of `--log-level` wins over a definition's `level`; a b
 ## Checking a file
 
 ```
-uv run wica-interaction check --config my.local.json [--activated on.local.json] [--resolved]
+uv run wica-interaction check --config my.local.json [--activated on.local.json] [--prepare] [--resolved]
 ```
 
-Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready, suspended or unavailable and why, its kind, what it gives, the device it needs, what it requires), a block like it for each other body the file defines, then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A body or capability whose extra is not installed is a problem naming the extra. A block that extends shows its chain under it (`Extends: presets/my-mac.json, then naoqi:sim-desktop`). `--resolved` prints the file with every `extends` merged, as JSON, instead of the report.
+Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready, suspended or unavailable and why, its kind, what it gives, the device it needs, what it requires), a block like it for each other body the file defines, then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A body or capability whose extra is not installed is a problem naming the extra, and only that part is blocked: the rest of the file is read. A block that extends shows its chain under it (`Extends: presets/my-mac.json, then naoqi:sim-desktop`). `--resolved` prints the file with every `extends` merged, as JSON, instead of the report.
+
+A **Machine** block follows, checked first on the file itself, so it is there even when the file has a problem: each part (each body, capability and the agent) with what this machine has and lacks to run it, one line each, `ready`, `missing` or `unknown`, and `(optional)` for what the part runs without. The extras, the key variables, Docker and a simulator's images, the models. A required one that is not ready is one more problem, and the exit code is `1`. `--prepare` first prepares what can be: it downloads the hand-sign models, builds a simulator's images, and then prints the report.
+
+**The same check runs when the app starts**, before anything slow: a part this machine cannot run is not started (the body not entered, the capability not built, no agent), its reason in the terminal at once and on the banner, and the rest comes up ([specs/setup.md](../../specs/setup.md)).
 
 ## What the terminal shows: `--log-level`
 
@@ -747,8 +751,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - an activated capability written for another type of body than the activated one, the message naming both types;
 - an activated body capability its config cannot serve: the Reachy Mini's `speech` with no `tts`, its `people` with no detector or with detection off; a NAOqi robot's `microphone`, `camera` or `people` with the bridge's stream or perception off;
 - a `type` no installed body or capability type provides, the message naming the installed ones;
-- a body whose extra is not installed: a `reachy` body without the `reachy` extra, a `naoqi` body without the `naoqi` extra, the message naming it;
 - a block its owner rejects, with the owner's own message: an unknown `agent` key, a `daemon.spawn` on the `fake` backend, a `face_detection` enabled with no detector; `hearing` holding an `audio_source`, `speech` holding a `player`;
 - in the parts the app owns, an unknown key, a wrong type, or an out-of-range value, naming the file and the field: a `hand_signs` `threshold` outside `[0, 1]`, `max_hands` below 1 or not an integer, a negative `hold_s` or `release_hold_s`, a `camera.device` that is neither an int nor a string, a `noise_suppression.level` outside `0` to `3`.
 
-A key that is unset, or a provider extra that is not installed, is **not** a load error: the file loads, and the failure lands on that capability's banner line at build time.
+A body, a capability or an agent whose extra is not installed is **not** a load error either: the check at launch blocks that part, with the extra to install, and the rest starts. A key that is unset, or a provider extra that is not installed, is **not** a load error: the file loads, and the failure lands on that capability's banner line at build time.

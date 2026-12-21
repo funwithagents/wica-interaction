@@ -338,6 +338,8 @@ class Session:
         # One session per process: the loggers its components claim start afresh
         # (specs/logging.md, "The component of a line").
         reset_claims()
+        # The parts the check at launch found cannot run: never built (specs/setup.md).
+        self._blocked: set[str] = set()
         self.loop = asyncio.new_event_loop()
         self._thread = threading.Thread(
             target=self.loop.run_forever, name="wica-interaction-loop", daemon=True
@@ -399,6 +401,7 @@ class Session:
         embodiment: Embodiment | None = None,
         embodiments: Mapping[str, Embodiment] | None = None,
         latency: LatencyCollector | None = None,
+        blocked: Mapping[str, str] | None = None,
     ) -> Session:
         """What *config* describes, built (specs/session.md, "A session from a config";
         specs/activation.md, "A session from a config"; specs/embodiment-switch.md, "A session from
@@ -411,9 +414,14 @@ class Session:
 
         *embodiment* is the starting body, for a caller that changed it first (its devices added
         or removed); *embodiments* does the same for any body, by name. By default each is the
-        one the config describes, constructed through its class. Each failure is one line in
-        ``missing``, the rest up."""
+        one the config describes, constructed through its class. *blocked* names the parts the
+        check at launch found cannot run, with why (specs/setup.md, "The check at launch"): none
+        of them is started. Each failure is one line in ``missing``, the rest up."""
         session = cls(latency=latency)
+        # What the loader took out (config.blocked, with what follows from it) and what the
+        # caller adds: none of it is started (specs/setup.md, "The check at launch").
+        blocked = {**config.blocked, **(blocked or {})}
+        session._blocked = set(blocked)
         session._base_dir = config.base_dir
         session.unavailable.update(config.unavailable)
         bodies = config.bodies or {config.body.name: _single_body(config)}
@@ -421,6 +429,17 @@ class Session:
         session.unavailable_bodies.update(config.unavailable_bodies)
         definitions = _all_definitions(config)
         session._definitions = definitions
+        # A line for each blocked part; the starting body's and the agent's come where they
+        # would have started.
+        for name, why in blocked.items():
+            if name in (start, _AGENT):
+                continue
+            with in_component(name):
+                session.missing.append(f"{name}: {why}")
+            if name in bodies or name in config.unavailable_bodies:
+                session.unavailable_bodies[name] = why
+            else:
+                session.unavailable[name] = why
         session._wanted = (
             set(config.activated_names)
             if config.activated_names
@@ -442,6 +461,9 @@ class Session:
         if embodiment is not None:
             given[start] = embodiment
         for name, body_definition in bodies.items():
+            if name in blocked and name != start:
+                session.unavailable_bodies[name] = blocked[name]
+                continue
             try:
                 body = given[name] if name in given else config.embodiment(name)
             except Exception as exc:
@@ -466,8 +488,16 @@ class Session:
         # What a definition gives the body before it connects (a face detector handed to the
         # robot's bridge); one that raises is not built (specs/capability.md, "Capabilities a
         # config can define").
-        failed = session._before_enter(first)
-        entered = session.enter(first.embodiment)
+        if start in blocked:
+            # Not started: the session runs with no body, as when entering fails.
+            with in_component(start):
+                session.missing.append(f"{start}: {blocked[start]}")
+            first.error = blocked[start]
+            failed: set[str] = set()
+            entered = False
+        else:
+            failed = session._before_enter(first)
+            entered = session.enter(first.embodiment)
         built: list[_Built] = []
         if entered:
             start_definition = bodies[start]
@@ -486,7 +516,11 @@ class Session:
             first.built = True
         # What was not built with the starting body waits for the first body it can run with.
         for name, definition in definitions.items():
-            if definition.type.embodiment is not None or name in failed:
+            if (
+                definition.type.embodiment is not None
+                or name in failed
+                or name in blocked
+            ):
                 continue
             if any(b.name == name for b in built):
                 continue
@@ -500,11 +534,17 @@ class Session:
 
         # The agent: its persona, read here; then each capability added, which wires it. An external
         # agent's own capabilities come first, pinned (specs/external-agent.md, "The session").
-        try:
-            character = _read_persona(config.persona_file)
-        except ConfigError as exc:
-            session.missing.append(f"Agent: {exc}")
+        if _AGENT in blocked:
+            with in_component(_AGENT):
+                session.missing.append(f"Agent: {blocked[_AGENT]}")
+            character = None
         else:
+            try:
+                character = _read_persona(config.persona_file)
+            except ConfigError as exc:
+                session.missing.append(f"Agent: {exc}")
+                character = None
+        if character is not None:
             session._character = character
             persona = session._persona_for(start)
             if config.agent is not None:
@@ -593,7 +633,11 @@ class Session:
         ordered = sorted(self._definitions.values(), key=lambda d: d.name not in wanted)
         for definition in ordered:
             name = definition.name
-            if (skip and name in skip) or (allowed is not None and name not in allowed):
+            if (
+                (skip and name in skip)
+                or (allowed is not None and name not in allowed)
+                or name in self._blocked
+            ):
                 continue
             if (
                 definition.embodiments is not None

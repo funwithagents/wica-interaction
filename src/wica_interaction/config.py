@@ -15,11 +15,12 @@ that body's extra — and each activated capability's ``config`` to its class.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from wica.config import WicaConfig
@@ -137,6 +138,8 @@ _ACTIVATED_LISTS_KEYS = frozenset({"devices", "capabilities"})
 
 # The capability the app builds always, which a file cannot define.
 PAGE = "page"
+# The agent's part, in what the check at launch blocks (specs/setup.md).
+AGENT_KEY = "agent"
 
 
 # The body of a file with `wica` alone: the computer, at its defaults, with nothing activated.
@@ -229,6 +232,12 @@ class WicaInteractionConfig:
     extends: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # Where the logs go: the file's `logging` and each definition's `logs` (specs/logging.md).
     logging: LoggingSettings = field(default_factory=LoggingSettings)
+    # The file as read, every `extends` resolved: what each type's setup checks
+    # (specs/setup.md, "The check at launch"). Empty for a config built in code.
+    document: Mapping[str, Any] = field(default_factory=dict)
+    # The parts the check at launch found cannot run, with why, and those that follow from them
+    # (an external agent whose body is blocked): none is started (specs/setup.md).
+    blocked: Mapping[str, str] = field(default_factory=dict)
 
     def embodiment(self, name: str | None = None) -> Embodiment:
         """The body *name* (the starting one when ``None``) this config describes, constructed
@@ -253,6 +262,7 @@ class WicaInteractionConfig:
         registry: Registry | None = None,
         source: str | None = None,
         activated: Mapping[str, Any] | None = None,
+        blocked: Mapping[str, str] | None = None,
     ) -> WicaInteractionConfig:
         """From an already-parsed document. A document has no location of its own, so relative
         paths (``persona_file``, WICA's) resolve against *base_dir* (the working directory when
@@ -267,6 +277,7 @@ class WicaInteractionConfig:
             base_dir=base_dir if base_dir is not None else ".",
             path=source if source is not None else "<config>",
             registry=registry,
+            blocked=blocked,
         )
 
     @classmethod
@@ -291,6 +302,7 @@ class WicaInteractionConfig:
         *,
         registry: Registry | None = None,
         activated: str | None = None,
+        blocked: Mapping[str, str] | None = None,
     ) -> WicaInteractionConfig:
         """From a JSON file, its relative paths resolving against the file's directory. With
         *activated*, the path of an activation file, its object replaces the file's ``activated``
@@ -301,6 +313,7 @@ class WicaInteractionConfig:
             registry=registry,
             source=path if activated is None else f"{path} with {activated}",
             activated=read_config_file(activated) if activated is not None else None,
+            blocked=blocked,
         )
 
 
@@ -570,6 +583,25 @@ def _shape(data: Mapping[str, Any], *, registry: Registry | None = None) -> _Tag
     if unknown:
         problems.append(f"unknown key(s): {', '.join(repr(k) for k in unknown)}")
     named_agent = data.get("agent")
+    # A part's name is its own: the check at launch, the logs and the page name parts by it
+    # (specs/setup.md, "The check at launch").
+    bodies_named = data.get("embodiments")
+    bodies_named = bodies_named if isinstance(bodies_named, Mapping) else {}
+    capabilities_named = data.get("capabilities")
+    capabilities_named = (
+        capabilities_named if isinstance(capabilities_named, Mapping) else {}
+    )
+    problems.where = "capabilities"
+    for name in capabilities_named:
+        if name in bodies_named:
+            problems.append(
+                f"capability {name!r} has the name of a body: a part's name is its own"
+            )
+    for key, label in (("embodiments", "embodiment"), ("capabilities", "capability")):
+        problems.where = key
+        named = bodies_named if key == "embodiments" else capabilities_named
+        if AGENT_KEY in named:
+            problems.append(f"{label} {AGENT_KEY!r}: the name is the agent's")
     problems.where = "logging"
     if data.get("logging") is not None:
         problems.extend(_logging_problems(data["logging"]))
@@ -1392,6 +1424,7 @@ def _examine(
             definitions=dict(parsed),
             activated_names=tuple(n for n in names if n in parsed),
             extends=dict(exam.chains),
+            document=dict(data),
             logging=logging_settings(
                 data,
                 base_dir=base_dir,
@@ -1437,6 +1470,7 @@ def _from_document(
     base_dir: str,
     path: str,
     registry: Registry | None,
+    blocked: Mapping[str, str] | None = None,
 ) -> WicaInteractionConfig:
     """Build the config from an already-parsed document (``_examine``), raising the first problem:
     a ``ValueError`` for anything wrong with it — and for a body whose extra is not installed —
@@ -1445,15 +1479,25 @@ def _from_document(
     resolved = resolve_extends(data, base_dir=base_dir, registry=registry)
     for where, message in resolved.problems.items():
         raise ValueError(f"config file {path!r}: {where}: {message}")
+    kept = _without_blocked(
+        resolved.data,
+        {**_unloadable(resolved.data, registry), **(blocked or {})},
+        registry,
+    )
     exam = _Examination(path=path, stop_at_first=True, chains=resolved.chains)
     config, _ = _examine(
-        resolved.data, base_dir=base_dir, path=path, registry=registry, exam=exam
+        kept.data, base_dir=base_dir, path=path, registry=registry, exam=exam
     )
     if exam.error is not None:
         raise exam.error
     if config is None:  # a problem with no error of its own cannot stop the loader
         raise ValueError(f"config file {path!r}: {exam.problems[0].message}")
-    return config
+    return replace(
+        config,
+        unavailable={**config.unavailable, **kept.unavailable},
+        unavailable_bodies={**config.unavailable_bodies, **kept.unavailable_bodies},
+        blocked=kept.blocked,
+    )
 
 
 def config_report(
@@ -1463,10 +1507,12 @@ def config_report(
     activated: Mapping[str, Any] | None = None,
     base_dir: str | None = None,
     source: str | None = None,
+    blocked: Mapping[str, str] | None = None,
 ) -> ConfigReport:
     """Every problem of *data* and what it describes, raising nothing and building nothing
     (specs/activation.md, "The check that reports"). *activated* replaces the document's block, as
-    an activation file does."""
+    an activation file does; *blocked* are the parts the machine cannot run, read as unavailable
+    (specs/setup.md)."""
     if activated is not None:
         data = {**data, "activated": activated}
     path = source if source is not None else "<config>"
@@ -1476,14 +1522,194 @@ def config_report(
     exam = _Examination(path=path, stop_at_first=False, chains=resolved.chains)
     for where, message in resolved.problems.items():
         exam.problem(where, message)
+    unloadable = {
+        name: why
+        for name, why in _unloadable(resolved.data, registry).items()
+        if name not in (blocked or {})
+    }
+    for name, why in unloadable.items():
+        # Its class cannot load, and no setup said why: one more problem, its part blocked.
+        exam.problems.append(Problem(f"load.{name}", why))
+    kept = _without_blocked(resolved.data, {**unloadable, **(blocked or {})}, registry)
     _, report = _examine(
-        resolved.data,
+        kept.data,
         base_dir=base_dir,
         path=path,
         registry=registry,
         exam=exam,
     )
-    return report
+    blocked_listed = tuple(
+        Listed(name, kind, "", (), (), "unavailable", kept.unavailable[name])
+        for name, kind in kept.kinds.items()
+    )
+    bodies = tuple(
+        BodyReport(name, kept.body_types.get(name, "?"), "unavailable", why, {}, ())
+        for name, why in kept.unavailable_bodies.items()
+    )
+    body = report.body
+    if kept.start_blocked is not None:
+        start, kind = kept.start_blocked
+        body = f"{start} ({kind}), not started: {kept.blocked[start]}"
+    return replace(
+        report,
+        body=body,
+        capabilities=(*report.capabilities, *blocked_listed),
+        bodies=(*report.bodies, *bodies),
+    )
+
+
+@dataclass
+class _Kept:
+    """A document with the blocked parts taken out, and what follows from them."""
+
+    data: dict[str, Any]
+    blocked: dict[str, str]
+    unavailable: dict[str, str]
+    unavailable_bodies: dict[str, str]
+    # The blocked capability definitions' types, and the blocked bodies' types, by name.
+    kinds: dict[str, str]
+    body_types: dict[str, str]
+    # The starting body, when blocked, and its type.
+    start_blocked: tuple[str, str] | None
+
+
+def _starting_body(data: Mapping[str, Any]) -> str | None:
+    activated = data.get("activated")
+    if not isinstance(activated, Mapping):
+        return None
+    embodiment = activated.get("embodiment")
+    if isinstance(embodiment, str):
+        return embodiment
+    if isinstance(embodiment, Mapping) and isinstance(embodiment.get("name"), str):
+        return embodiment["name"]
+    return None
+
+
+def _unloadable(data: Mapping[str, Any], registry: Registry) -> dict[str, str]:
+    """Each part whose type is installed but whose class cannot be loaded (its extra missing,
+    a broken install), with why: a part its setup did not block, or a type with no setup. It is
+    blocked like one the check at launch blocked, so it costs its part only (specs/setup.md, "The
+    check at launch")."""
+    found: dict[str, str] = {}
+    for key, kind in (("embodiments", "embodiment"), ("capabilities", "capability")):
+        definitions = data.get(key)
+        if not isinstance(definitions, Mapping):
+            continue
+        for name, definition in definitions.items():
+            if isinstance(definition, Mapping) and isinstance(
+                definition.get("type"), str
+            ):
+                why = registry.unloadable(kind, definition["type"])
+                if why is not None:
+                    found[name] = why
+    agent = data.get("agent")
+    if isinstance(agent, Mapping) and isinstance(agent.get("type"), str):
+        why = registry.unloadable("agent", agent["type"])
+        if why is not None:
+            found[AGENT_KEY] = why
+    return found
+
+
+def _without_blocked(
+    data: Mapping[str, Any], blocked: Mapping[str, str], registry: Registry
+) -> _Kept:
+    """*data* with each part the check at launch blocked taken out before anything reads it, so
+    a class whose extra is missing is never looked up (specs/setup.md, "The check at launch"):
+
+    - a capability definition: removed, unavailable with its reason;
+    - a body other than the starting one: removed, unavailable for the run;
+    - the external agent: removed;
+    - the starting body: stood in for by a computer with no device, never entered; what needs a
+      device of it is no longer activated, and an external agent, which takes its microphone,
+      is blocked with it."""
+    kept = copy.deepcopy(dict(data))
+    found = _Kept(kept, dict(blocked), {}, {}, {}, {}, None)
+    if not blocked:
+        return found
+    capabilities = kept.get("capabilities")
+    capabilities = capabilities if isinstance(capabilities, dict) else {}
+    activated = kept.get("activated")
+    activated = activated if isinstance(activated, dict) else {}
+    on = activated.get("capabilities")
+    on = on if isinstance(on, list) else []
+
+    def drop_capability(name: str, why: str) -> None:
+        definition = capabilities.pop(name, None)
+        if isinstance(definition, Mapping):
+            found.kinds[name] = str(definition.get("type"))
+        found.unavailable[name] = why
+        if name in on:
+            on.remove(name)
+
+    for name in list(capabilities):
+        if name in blocked:
+            drop_capability(name, blocked[name])
+
+    if AGENT_KEY in blocked and isinstance(kept.get("agent"), Mapping):
+        del kept["agent"]
+        kept.setdefault("wica", {})
+
+    bodies = kept.get("embodiments")
+    if isinstance(bodies, dict):
+        start = _starting_body(kept)
+        lists = activated.get("embodiments")
+        lists = lists if isinstance(lists, dict) else {}
+        for name in list(bodies):
+            if name not in blocked or name == start:
+                continue
+            definition = bodies.pop(name)
+            if isinstance(definition, Mapping):
+                found.body_types[name] = str(definition.get("type"))
+            found.unavailable_bodies[name] = blocked[name]
+            lists.pop(name, None)
+            # A definition for some bodies only forgets this one; for none left, it is out.
+            for other, entry in list(capabilities.items()):
+                for_bodies = (
+                    entry.get("embodiments") if isinstance(entry, Mapping) else None
+                )
+                if isinstance(for_bodies, list) and name in for_bodies:
+                    for_bodies.remove(name)
+                    if not for_bodies:
+                        drop_capability(other, f"is for {name}, which cannot start")
+        if (
+            start is not None
+            and start in blocked
+            and isinstance(bodies.get(start), Mapping)
+        ):
+            original = bodies[start]
+            stand_in: dict[str, Any] = {"type": _DEFAULT_BODY, "config": {}}
+            if "persona_file" in original:
+                stand_in["persona_file"] = original["persona_file"]
+            bodies[start] = stand_in
+            empty: dict[str, Any] = {"devices": [], "capabilities": []}
+            if isinstance(activated.get("embodiment"), Mapping):
+                activated["embodiment"] = {"name": start, **empty}
+            if start in lists:
+                lists[start] = dict(empty)
+            # What needs a device of it, or is written for its type, is no longer activated, and
+            # its reason is the body's.
+            for name, entry in list(capabilities.items()):
+                if not isinstance(entry, Mapping):
+                    continue
+                try:
+                    kind = registry.capability(str(entry.get("type")))
+                except ValueError:
+                    continue  # the loader says why
+                if kind.needs or kind.embodiment is not None:
+                    if name in on:
+                        on.remove(name)
+                    found.unavailable[name] = (
+                        f"needs {'a device of ' if kind.needs else ''}{start}, which cannot "
+                        f"start: {blocked[start]}"
+                    )
+            if isinstance(kept.get("agent"), Mapping):
+                del kept["agent"]
+                kept.setdefault("wica", {})
+                found.blocked.setdefault(
+                    AGENT_KEY, f"its body {start!r} cannot start: {blocked[start]}"
+                )
+            found.start_blocked = (start, str(original.get("type")))
+    return found
 
 
 def _parse_agent(

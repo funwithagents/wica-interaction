@@ -16,12 +16,15 @@ the app's code are not bound by it.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from wica import Content, TextPart
 
+from wica_interaction.capabilities.self_setup.config import (
+    SelfSetupConfig,
+    read_settings,
+)
 from wica_interaction.capability import (
     BuildContext,
     Capability,
@@ -52,16 +55,6 @@ You can switch to another body with `switch_embodiment`, by its name below: swit
 asks. Say that you are switching before you call it; it can take up to a minute while the body \
 gets ready, and you keep your current body until then. When the person or the app switches your \
 body, `embodiment_change` tells you."""
-
-_SETTINGS = frozenset({"locked"})
-
-
-@dataclass(frozen=True)
-class SelfSetupConfig:
-    """Its settings: the capabilities the agent may not turn on or off, by their names in the
-    session (``hearing``, ``reachy.speech``)."""
-
-    locked: tuple[str, ...] = ()
 
 
 def _rendered(value: Any, previous: Any) -> Content:
@@ -306,18 +299,7 @@ class SelfSetupCapability(Capability):
     def parse(
         cls, settings: Mapping[str, Any], context: ParseContext
     ) -> SelfSetupConfig:
-        unknown = sorted(set(settings) - _SETTINGS)
-        if unknown:
-            raise ValueError(
-                f"config file {context.path!r}: 'self_setup' has unknown key(s): "
-                f"{', '.join(repr(k) for k in unknown)}"
-            )
-        locked = settings.get("locked", [])
-        if not isinstance(locked, list) or not all(isinstance(n, str) for n in locked):
-            raise ValueError(
-                f"config file {context.path!r}: 'self_setup.locked' must be a list of names"
-            )
-        return SelfSetupConfig(locked=tuple(locked))
+        return read_settings(settings, path=context.path)
 
     @classmethod
     def from_definition(

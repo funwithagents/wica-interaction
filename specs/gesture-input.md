@@ -2,6 +2,7 @@
 code:
   - src/wica_interaction/capabilities/hand_signs/gesture_input.py
   - src/wica_interaction/capabilities/hand_signs/capability.py
+  - src/wica_interaction/capabilities/hand_signs/config.py
   - src/wica_interaction/app/system.py
 tests:
   - tests/capabilities/hand_signs/test_gesture_input.py

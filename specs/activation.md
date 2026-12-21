@@ -6,6 +6,7 @@ code:
   - src/wica_interaction/config.py
   - src/wica_interaction/external_agent.py
   - src/wica_interaction/capabilities/self_setup/capability.py
+  - src/wica_interaction/capabilities/self_setup/config.py
   - src/wica_interaction/capabilities/page/capability.py
   - src/wica_interaction/agents/realtime/agent.py
   - src/wica_interaction/agents/realtime/engine.py
@@ -308,6 +309,7 @@ def config_report(
 - **It reads the resolved file** ([configuration.md](configuration.md), "`extends`"): an `extends` that cannot be resolved is a problem at `<place>.config.extends`, and the definition is read as written without it, so its other problems are still listed.
 - **The command**: `wica-interaction check --config my.json [--activated on.json]` prints the body with its devices, then one line per capability (its state, its kind, its description, what it needs, why it is unavailable), then the problems. It exits with 1 when there is a problem, else 0. `wica-interaction --config my.json` keeps running the app.
   - **A block that extends says so**: `Extends: presets/my-mac.json, then naoqi:sim-desktop` under its body, an indented `extends …` under a capability's line, `Agent extends: …` for the agent.
+  - **The Machine block**, run first on the resolved file whatever is wrong in it, lists each part's setup items (the extras, the keys, Docker, the images, the models), one line each with its status; a blocker is one more problem ([setup.md](setup.md), "The command"). **`--prepare`** prepares every preparable item first.
   - **`--resolved`** prints the file with every `extends` merged and removed, as indented JSON, instead of the report: what the app will read. It exits with 1, printing the problems instead, when an `extends` cannot be resolved.
 
 ## `self_setup`

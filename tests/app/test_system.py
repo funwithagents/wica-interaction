@@ -1673,3 +1673,42 @@ def test_the_computer_templates_prompt_is_its_persona_then_each_capabilitys_sect
         assert agent_of(system.wica).output_command_name == "say"
     finally:
         _shutdown(system)
+
+
+# --- The check at launch (specs/setup.md, "The check at launch") ------------------------------------
+
+
+def test_a_blocked_capability_and_agent_are_not_built_and_the_body_is_up() -> None:
+    embodiment = FakeEmbodiment()
+    built_over: list[Any] = []
+    config = _config(
+        script=[{"text": "<noop/>"}], body=embodiment, asr_calls=built_over
+    )
+    system = build_system(
+        config,
+        embodiment,
+        blocked={"hearing": "DEEPGRAM_API_KEY: not set", "agent": "WICA_KEY: not set"},
+    )
+    try:
+        assert built_over == []  # the recognizer was never built
+        assert system.bridge is None
+        assert "hearing: DEEPGRAM_API_KEY: not set" in system.missing
+        assert "Agent: WICA_KEY: not set" in system.missing
+        assert system.wica is None
+        assert system.embodiment is embodiment and embodiment.entered
+    finally:
+        _shutdown(system)
+
+
+def test_a_blocked_starting_body_is_never_entered_and_the_agent_still_builds() -> None:
+    embodiment = FakeEmbodiment()
+    config = _config(script=[{"text": "<noop/>"}], body=embodiment)
+    name = config.body.name
+    system = build_system(config, embodiment, blocked={name: "Docker is not running"})
+    try:
+        assert system.embodiment is None
+        assert not embodiment.entered
+        assert f"{name}: Docker is not running" in system.missing
+        assert system.wica is not None
+    finally:
+        _shutdown(system)

@@ -216,6 +216,7 @@ class Session:
         *,
         embodiment: Embodiment | None = None,
         latency: LatencyCollector | None = None,
+        blocked: Mapping[str, str] | None = None,
     ) -> Session: ...
 ```
 
@@ -226,6 +227,8 @@ What a config describes, built: the steps the app's build took, without its page
 3. **The capabilities**, built: every one the body holds, from `capabilities()` (its whole catalogue its config can serve), then every definition that can run through its class's `from_definition`, the `BuildContext` carrying the session. One that raises is its banner line and its name in `unavailable`. A definition whose class is written for the body's type (`embodiment`) is added to the body with `add_capability`; a refusal there (a name the body already holds) is its banner line too.
 4. **The agent**: the persona file read (`config.persona_file`; an unreadable one is an `Agent: …` line and no agent), then `init_agent`, or `init_external_agent` when the config names an external agent ([external-agent.md](external-agent.md), "The session").
 5. **Each capability added**: an external agent's own first, pinned, under `agent.<name>`; then the activated ones, the body's under `<body>.<capability>`, then the definitions, in the order of `activated`; then the rest held ready, the body's then the definitions ([activation.md](activation.md), "A session from a config"). What the config, the body and the build could not make is in `unavailable`.
+
+**`blocked`** names the parts the check at launch found cannot run, with why ([setup.md](setup.md), "The check at launch"): the starting body is not entered, another body is unavailable, a definition is not built and is unavailable, the agent is not built; each with its line in `missing`.
 
 The session comes back entered and wired, **not started**, with its `missing` lines.
 

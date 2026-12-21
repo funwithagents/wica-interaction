@@ -146,7 +146,7 @@ One definition, the body. Its `type` names an **embodiment type**: an `Embodimen
 - **An embodiment type is a fixed object with a catalogue of capabilities** (`catalogue`, by name with their classes): what the body can give the agent. The file never defines them; it says which are on, in `activated`. A future tool lists the catalogue as soon as a type is picked; today the templates activate it whole, and an error naming a capability the body does not provide lists the ones it does.
 - **The `config` is the body's own config**: its devices and, for the robot, its driver's document, whole. Everything a capability of the catalogue needs is in it (the robot's voice in the bridge's `tts`), so the body's capabilities take no settings of their own. A capability another package writes for this body type is not in the catalogue: it is a definition under `capabilities`, which the app adds to the body once built ([capability.md](capability.md), "Capabilities bound to a body").
 - **One field question places a field: does it change when the agent changes body?** If yes, it is in the body's config: the microphone, the speaker, the camera, the echo canceller. The voice's engine does not, so it is a capability's.
-- **A body's class is loaded only for a file that defines that body.** `embodiments/reachy/embodiment.py` imports `reachy_mini_bridge`; `config.py` imports neither body. When loading the class fails, the loader raises a `ValueError` saying which extra to install when the entry names one (`the reachy body needs the 'reachy' extra (install wica-interaction[reachy])`, then the import error).
+- **A body's class is loaded only for a file that defines that body.** `embodiments/reachy/embodiment.py` imports `reachy_mini_bridge`; `config.py` imports neither body. When loading the class fails (its extra not installed, a broken install), that body is **blocked**, not the file: its reason says which extra to install when the entry names one (`the reachy body needs the 'reachy' extra (install wica-interaction[reachy])`, then the import error), and it is taken out of the load as a part the check at launch blocked ([setup.md](setup.md), "The check at launch"). The same holds for a capability's class and an external agent's. An unknown type, or one two packages declare, still refuses the file.
 - **The body's class parses its config**: `parse(name, config, *, devices, capabilities, path)`, with `devices` and `capabilities` the activated ones, in order. It refuses an activated capability its config cannot serve (the robot's `speech` with no `tts`), and the body config carries the activated names (`body.capabilities`) and the slots the body will fill, with their kinds (`body.slots`).
 
 | Body type | Its `config` | Its devices | Its catalogue | Spec |
@@ -214,6 +214,7 @@ A file breaking one is refused by the loader, with a message naming what is wron
 |---|---|
 | a definition is an object with a `type` (a string) and an optional `config` (an object), nothing else; a capability's may add `embodiments`, a non-empty list of defined bodies, each once, or `null` for every body; any definition may add `logs` ([logging.md](logging.md), "The config") | The app reads `type`; the rest is the type's |
 | `logging` and each `logs` hold only their keys, with values of their shape ([logging.md](logging.md), "The config") | A misspelt key never loads as the default |
+| a capability definition is not named like a body, and neither is named `agent` | A part's name is its own: the check at launch, the logs and the page name parts by it ([setup.md](setup.md)) |
 | no key appears twice in one object | `json` would keep the last silently |
 | `embodiments` holds at least one definition; a body's definition may add its `persona_file`, and `keep_ready` (true or false) | Several bodies, one activated at a time ([embodiment-switch.md](embodiment-switch.md)) |
 | `activated` is present with `embodiments`; its `embodiment` names the starting body, as a string or as an object holding that body's lists | What runs is said in one place |
@@ -353,6 +354,8 @@ class WicaInteractionConfig:
     # first ("`extends`").
     extends: Mapping[str, tuple[str, ...]] = {}
     # Where the logs go: `logging` and each definition's `logs`, by component (specs/logging.md).
+    # The file as read, every `extends` resolved: what each type's setup checks (specs/setup.md).
+    document: Mapping[str, Any] = {}
     logging: LoggingSettings = LoggingSettings()
 
     @classmethod
@@ -414,6 +417,8 @@ def resolve_extends(
 
 `activated=` (a mapping for `from_dict`, a file's path for `from_json_file`) replaces the document's `activated` block whole: an activation file ([activation.md](activation.md), "Activation in a file of its own").
 
+`blocked=` (the loaders and `config_report`) names the parts the check at launch found this machine cannot run, with why; to them the loader adds each part whose class is installed but cannot be loaded (`Registry.unloadable`), with its import error, ([setup.md](setup.md), "The check at launch"). They are taken out of the resolved document before step 1, so a class whose extra is missing is never looked up: a capability definition and a body other than the starting one become unavailable, the external agent is removed, and the starting body is stood in for by a computer with no device. `WicaInteractionConfig.blocked` holds them, with what follows (an external agent whose body is blocked).
+
 `read_config_file(path)` reads and JSON-parses a file; it raises `ValueError` if the file is missing, unreadable, not valid JSON (a key twice in one object included), or not a JSON object.
 
 **One error type.** Everything the loaders raise for a bad document is a `ValueError`, so `run_app` has a single thing to catch to open in degraded mode ([app.md](app.md), "Degraded start"). WICA's, tts-engine's and the bridge's `ConfigError` all subclass `ValueError`, the ASR loader raises `ValueError` directly, and the app's own parsers raise it too. A capability class's `parse` must raise `ValueError` as well; anything else it raises is wrapped into one naming the definition. Field-level errors keep their owner's message.
@@ -439,7 +444,7 @@ This composition rests on each library exposing a `from_dict` constructor that r
 - The shape: a missing or `null` `wica`, an unknown key, an old-shape key (the message names the new place), `embodiments` without `activated`, two embodiments, a definition without `type`, with a key beside `type` and `config`, or with a `config` that is not an object, an `activated.embodiment` that is not an object or names another, a body capability outside the catalogue or named twice, a name in `activated.capabilities` that is not defined or is named twice, two activated definitions of one type, `page` defined, an unknown capability type or body type (the installed ones named), a slot a definition needs that the body does not fill: each refused with its reason; a definition of the type of an activated body capability is set aside and listed; `config_problems` names every broken rule.
 - `wica` alone loads as the computer with no capability and no persona; a relative `persona_file` resolves against the file's directory, unread; a `persona_file` that is not a non-empty string, or a persona in `wica`'s block, is refused; keys unset do not fail the load.
 - The activated definitions load in the order of `activated.capabilities`, and only they: an unactivated definition with a broken `config` does not fail the load; a definition may share a name with a body capability.
-- A body whose class cannot be loaded raises a `ValueError` naming the extra, while a computer file still loads; body classes are found by entry point, the app's own two by name through the installed package's metadata.
+- A body whose class cannot be loaded is blocked, its reason naming the extra, and the file loads, the body stood in for when it is the starting one; a computer file never touches it; body classes are found by entry point, the app's own two by name through the installed package's metadata.
 - A capability class's `parse` raising something other than `ValueError` surfaces as a `ValueError` naming the definition.
 - Each committed template loads, and so does each end-to-end config.
 - `tests/test_extends.py`, through `resolve_extends` and the loaders:

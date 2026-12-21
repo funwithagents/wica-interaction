@@ -42,6 +42,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [extends.py](src/wica_interaction/extends.py) | `extends`: a definition's `config` merged over a preset its type ships or a file of its own | configuration |
 | [registry.py](src/wica_interaction/registry.py) | What is installed, by name: a config's `type` to its class and its presets, from entry points | session |
 | [session.py](src/wica_interaction/session.py) | `Session`, the Gradio-free assembly: a body, its capabilities (activated or ready, turned on and off while it runs) and a WICA agent on one loop; `Session.from_config` | session, activation |
+| [setup.py](src/wica_interaction/setup.py) | Setup per type (app-setup's contract, its defaults, forwarding to a library's) and the check at launch | setup |
 | [speech_input.py](src/wica_interaction/speech_input.py) | The `speech_input` World entry, shared by `hearing` and the realtime agent | asr-bridge, realtime-agent |
 | [voice.py](src/wica_interaction/voice.py) | What every voice shares: the `say` Command's type, "How you speak", `speakable` text cleaning | embodiment |
 | [log_context.py](src/wica_interaction/log_context.py) | Which component a log line belongs to: the step being worked for, else the loggers its type drives (`type_loggers`) | logging |
@@ -71,6 +72,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [judge.py](src/wica_interaction/agents/realtime/judge.py) | The interrupt judge (STOP or CONTINUE) |
 | [audio.py](src/wica_interaction/agents/realtime/audio.py) | The microphone as the server wants it: resampler, mute, `AudioClock` |
 | [fake_server.py](src/wica_interaction/agents/realtime/fake_server.py) | A scripted realtime server with no model, in-process or as a websocket server |
+| [setup.py](src/wica_interaction/agents/realtime/setup.py) | Its setup: the `realtime` extra, the key variables it names (spec: setup) |
 
 **`capabilities/`**
 
@@ -79,11 +81,17 @@ The Spec column names files under `specs/`, without `.md`.
 | [hearing/capability.py](src/wica_interaction/capabilities/hearing/capability.py) | `HearingCapability`: `speech_input` and the dictation Commands over a microphone | asr-bridge, capability, session |
 | [hearing/asr_bridge.py](src/wica_interaction/capabilities/hearing/asr_bridge.py) | `AsrBridge`: the `ASREngine`'s final segments and live partial view | asr-bridge |
 | [hearing/mic.py](src/wica_interaction/capabilities/hearing/mic.py) | `MutableMic`: silence while the person has muted the mic | asr-bridge |
+| [hearing/setup.py](src/wica_interaction/capabilities/hearing/setup.py) | Its setup: asr-engine's, forwarded | setup |
 | [hand_signs/capability.py](src/wica_interaction/capabilities/hand_signs/capability.py) | `HandSignsCapability`: one `hand_gesture_<n>` entry per hand, over a camera | gesture-input, capability, session |
+| [hand_signs/config.py](src/wica_interaction/capabilities/hand_signs/config.py) | `HandSignsConfig`: its settings, read and checked apart from the pipeline | gesture-input, setup |
+| [hand_signs/setup.py](src/wica_interaction/capabilities/hand_signs/setup.py) | Its setup: the `vision` extra, the two models, preparable | setup |
 | [hand_signs/gesture_input.py](src/wica_interaction/capabilities/hand_signs/gesture_input.py) | `GestureInput`: the camera feed through the hand and gesture pipeline to signs | gesture-input, latency-view |
 | [page/capability.py](src/wica_interaction/capabilities/page/capability.py) | `PageCapability`: `typed_input`, and a text-only `say` when nothing else has a voice | capability |
+| [self_setup/setup.py](src/wica_interaction/capabilities/self_setup/setup.py) | Its setup: its schema | setup |
 | [self_setup/capability.py](src/wica_interaction/capabilities/self_setup/capability.py) | `SelfSetupCapability`: the agent turning its own capabilities on and off, the catalog in its prompt | activation |
+| [self_setup/config.py](src/wica_interaction/capabilities/self_setup/config.py) | `SelfSetupConfig`: its settings, read and checked apart from the capability | activation, setup |
 | [speech/capability.py](src/wica_interaction/capabilities/speech/capability.py) | `SpeechCapability`: a `TTSEngine` through a speaker, as the `say` output Command | device, capability |
+| [speech/setup.py](src/wica_interaction/capabilities/speech/setup.py) | Its setup: tts-engine installed, then tts-engine's, forwarded | setup |
 
 **`embodiments/computer/`** (spec: computer-embodiment)
 
@@ -92,6 +100,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [config.py](src/wica_interaction/embodiments/computer/config.py) | Its config: `microphone`, `speaker`, `camera`, `audio_processing` |
 | [embodiment.py](src/wica_interaction/embodiments/computer/embodiment.py) | `ComputerEmbodiment`, a body of devices only |
 | [audio_processing.py](src/wica_interaction/embodiments/computer/audio_processing.py) | Echo cancellation and noise suppression on the mic (spec: audio-processing) |
+| [setup.py](src/wica_interaction/embodiments/computer/setup.py) | Its setup: its schema, its parser as `check_config`, a camera probe (spec: setup) |
 
 **`embodiments/reachy/`** (spec: reachy-embodiment)
 
@@ -102,6 +111,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [robot_control.py](src/wica_interaction/embodiments/reachy/robot_control.py) | `RobotControlCapability` and `TrackingCapability`: emotions, motors, head following |
 | [people.py](src/wica_interaction/embodiments/reachy/people.py) | `PeopleCapability`: who is in view, arrivals, personal space, the tracked person |
 | [view.py](src/wica_interaction/embodiments/reachy/view.py) | What the page shows of the robot |
+| [setup.py](src/wica_interaction/embodiments/reachy/setup.py) | Its setup: the `reachy` extra, then reachy-mini-bridge's (spec: setup) |
 
 **`embodiments/naoqi/`**, a Nao or a Pepper (spec: naoqi-embodiment)
 
@@ -113,6 +123,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [people.py](src/wica_interaction/embodiments/naoqi/people.py) | `PeopleCapability`: who is in view, arrivals, the tracked person |
 | [touch.py](src/wica_interaction/embodiments/naoqi/touch.py) | `TouchCapability`: a touch on the robot's head |
 | [view.py](src/wica_interaction/embodiments/naoqi/view.py) | What the page shows of the robot |
+| [setup.py](src/wica_interaction/embodiments/naoqi/setup.py) | Its setup: the `naoqi` extra, then naoqi-bridge's on `bridge` (spec: setup) |
 
 **Keep this map current, and keep it short.** When you add, rename or remove a module or a root directory, update the map in the same change; `tests/test_project_map.py` checks that every `src/wica_interaction/**/*.py` module (`__init__.py` aside) has a row and that no row is stale. A row is one line that says what the module is: what it does in detail belongs in its docstring and its spec, not here. This file is loaded into every agent session.
 
@@ -178,7 +189,7 @@ On Linux (null sinks, a headless sim rendered through EGL), see specs/e2e.md, "P
 
 ## Developing against a sibling checkout
 
-The six first-party dependencies (`wica`, `asr-engine`, `tts-engine`, `reachy-mini-bridge`, `naoqi-bridge`, `vision-modules`) are git sources on their `main` branch, each pinned to a commit by `uv.lock` ([specs/project.md](specs/project.md), "Sibling sources"). To pick up a newer commit of one: `uv lock --upgrade-package <name>`, then `uv sync --dev`, and commit `uv.lock` with the change that needs it.
+The seven first-party dependencies (`wica`, `asr-engine`, `tts-engine`, `reachy-mini-bridge`, `naoqi-bridge`, `vision-modules`, and `app-setup` in the dev group) are git sources on their `main` branch, each pinned to a commit by `uv.lock` ([specs/project.md](specs/project.md), "Sibling sources"). To pick up a newer commit of one: `uv lock --upgrade-package <name>`, then `uv sync --dev`, and commit `uv.lock` with the change that needs it.
 
 To work on a sibling locally, point its `[tool.uv.sources]` entry at the checkout, `<name> = { path = "../<repo>", editable = true }`, then `uv sync --dev`. `tts-engine` also needs `[tool.uv] override-dependencies = ["tts-engine"]` (the spec says why). Either edit is an **uncommitted convenience**: revert it before committing.
 
