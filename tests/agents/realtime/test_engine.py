@@ -612,8 +612,9 @@ def test_the_servers_own_account_of_a_turn_replaces_the_single_wait() -> None:
     shares = record.shares
     assert shares is not None
     assert shares.input_wait == pytest.approx(0.15, abs=0.01)
-    assert shares.agent_work >= 0.20
-    assert shares.output >= 0.08
+    # At least the server's own durations, to within the microsecond the timestamps are rounded to.
+    assert shares.agent_work >= 0.20 - 1e-5
+    assert shares.output >= 0.08 - 1e-5
     assert shares.input_work == pytest.approx(0.12 + _seconds(steps[5]), abs=0.02)
     assert (
         shares.input_wait

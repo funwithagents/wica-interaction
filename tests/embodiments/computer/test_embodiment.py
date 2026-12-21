@@ -542,7 +542,11 @@ def test_a_stream_that_ended_and_cannot_be_reopened_is_visible() -> None:
         frames: list[np.ndarray | None] = []
         reader = threading.Thread(target=lambda: frames.append(source.read()))
         reader.start()  # the stream has ended: the reopen fails, and the poll keeps retrying
-        time.sleep(0.05)
+        # Waited for, not slept on: the capture thread records the failure when it gets there,
+        # later on a slow machine.
+        deadline = time.monotonic() + 2.0
+        while source.capture_error is None and time.monotonic() < deadline:
+            time.sleep(0.01)
         error = source.capture_error
         assert error is not None and "camera open failed" in error
         inner.raise_on_open = None
