@@ -1,0 +1,22 @@
+{
+  "microphone": {
+    "type": "input-device",
+    "device": null
+  },
+  "speaker": {
+    "device": null
+  },
+  "camera": {
+    "device": 0
+  },
+  "audio_processing": {
+    "echo_cancellation": {
+      "enabled": true,
+      "stream_delay_ms": 50
+    },
+    "noise_suppression": {
+      "enabled": false,
+      "level": 2
+    }
+  }
+}

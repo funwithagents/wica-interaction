@@ -15,30 +15,10 @@
       "type": "naoqi",
       "persona_file": "../../prompts/naoqi.md",
       "config": {
+        "extends": "naoqi:robot",
         "bridge": {
-          "backend": "real",
           "robot": {
-            "ip": "192.168.1.42",
-            "port": 9559,
-            "connect_timeout_s": 5.0
-          },
-          "streams": {
-            "audio": {
-              "enabled": true,
-              "channel": "front"
-            },
-            "cameras": {
-              "top": {
-                "enabled": true,
-                "resolution": "qvga",
-                "fps": 10
-              }
-            }
-          },
-          "perception": {
-            "people": {
-              "enabled": true
-            }
+            "ip": "192.168.1.42"
           },
           "state": {
             "awareness": {
@@ -56,10 +36,6 @@
         },
         "voice": {
           "language": "English"
-        },
-        "microphone": {
-          "while_speaking": false,
-          "resume_after_s": 0.5
         }
       }
     }

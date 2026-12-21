@@ -1,0 +1,79 @@
+{
+  "bridge": {
+    "backend": "sim",
+    "sim": {
+      "spawn": "auto",
+      "config": {
+        "naoqi": {
+          "version": "2.1",
+          "port": 9559,
+          "ready_timeout_s": 240.0,
+          "packages_volume": null
+        },
+        "viewer": {
+          "headless": true,
+          "scene": "empty",
+          "variant": "auto",
+          "cameras_display": false,
+          "people_display": false
+        },
+        "audio_input": {
+          "source": "fake",
+          "mono": "duplicate"
+        },
+        "audio_output": {
+          "mode": "silent",
+          "record": null,
+          "latency": "auto"
+        },
+        "video_input": {
+          "top": {
+            "source": "render",
+            "fps": 15,
+            "device": 0
+          },
+          "bottom": {
+            "source": "none",
+            "fps": 15,
+            "device": 0
+          }
+        }
+      }
+    },
+    "streams": {
+      "joints": {
+        "enabled": false,
+        "period_s": 0.2
+      },
+      "audio": {
+        "enabled": true,
+        "channel": "front"
+      },
+      "cameras": {
+        "top": {
+          "enabled": true,
+          "resolution": "qvga",
+          "fps": 10
+        },
+        "bottom": {
+          "enabled": false,
+          "resolution": "qvga",
+          "fps": 10
+        }
+      },
+      "depth_camera": {
+        "enabled": false,
+        "resolution": "qqvga",
+        "fps": 10
+      }
+    },
+    "perception": {
+      "faces": {
+        "enabled": false
+      },
+      "people": {
+        "enabled": true
+      }
+    }
+  }
+}

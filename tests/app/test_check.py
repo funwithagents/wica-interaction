@@ -94,3 +94,68 @@ def test_a_body_kept_ready_is_printed_so(tmp_path: Path) -> None:
         "Body: reachy (reachy), kept ready (connected at start, while another body is the "
         "agent's)" in text
     )
+
+
+# --- extends (specs/configuration.md, "`extends`") -------------------------------------------------
+
+
+def test_a_body_over_a_machines_file_shows_its_chain(tmp_path: Path) -> None:
+    (tmp_path / "presets").mkdir()
+    (tmp_path / "presets" / "desk.json").write_text(
+        json.dumps({"extends": "computer:laptop", "camera": {"device": 1}})
+    )
+    config = json.loads((REPO / "examples/configs/computer.json").read_text("utf-8"))
+    config["embodiments"]["computer"]["config"] = {"extends": "presets/desk.json"}
+    path = tmp_path / "app.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    text, code = check(str(path))
+
+    assert code == 0
+    lines = text.splitlines()
+    body = lines.index("Body: computer (computer)")
+    assert lines[body + 1] == "Extends: presets/desk.json, then computer:laptop"
+
+
+def test_an_unresolved_extends_is_one_problem_and_the_others_are_still_listed(
+    tmp_path: Path,
+) -> None:
+    config = json.loads((REPO / "examples/configs/computer.json").read_text("utf-8"))
+    config["embodiments"]["computer"]["config"] = {"extends": "computer:desk"}
+    config["capabilities"]["hand_signs"]["config"]["fps"] = "fast"
+    path = tmp_path / "app.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    text, code = check(str(path))
+
+    assert code == 1
+    assert "Problems (2):" in text
+    assert (
+        "  embodiments.computer.config.extends: unknown preset 'computer:desk'; "
+        "'computer' has laptop"
+    ) in text
+    assert "  capabilities.hand_signs: " in text
+
+
+def test_resolved_prints_the_merged_file_and_the_problem_when_it_cannot(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(
+        ["--config", str(REPO / "examples/configs/computer.json"), "--resolved"]
+    )
+    printed = json.loads(capsys.readouterr().out)
+    assert code == 0
+    body = printed["embodiments"]["computer"]["config"]
+    assert "extends" not in body
+    assert body["audio_processing"]["echo_cancellation"] == {
+        "enabled": True,
+        "stream_delay_ms": 50,
+    }
+
+    config = json.loads((REPO / "examples/configs/computer.json").read_text("utf-8"))
+    config["embodiments"]["computer"]["config"] = {"extends": "gone.json"}
+    path = tmp_path / "app.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    text, code = check(str(path), resolved=True)
+    assert code == 1
+    assert "embodiments.computer.config.extends: gone.json" in text

@@ -13,8 +13,11 @@ what a computer-only install offers never imports a robot's SDK.
 from __future__ import annotations
 
 import importlib.metadata
+import importlib.util
+import inspect
 from collections.abc import Iterable
 from importlib.metadata import EntryPoint
+from pathlib import Path
 from typing import Any, TypeVar
 
 from wica_interaction.capability import Capability
@@ -25,6 +28,14 @@ from wica_interaction.external_agent import ExternalAgent
 EMBODIMENTS_GROUP = "wica_interaction.embodiments"
 CAPABILITIES_GROUP = "wica_interaction.capabilities"
 AGENTS_GROUP = "wica_interaction.agents"
+# A config's kind of definition, to its group.
+_GROUPS = {
+    "embodiment": EMBODIMENTS_GROUP,
+    "capability": CAPABILITIES_GROUP,
+    "agent": AGENTS_GROUP,
+}
+# The folder a type's presets are in, next to its module (specs/configuration.md, "Presets").
+PRESETS_FOLDER = "presets"
 
 T = TypeVar("T", Embodiment, Capability, ExternalAgent)
 
@@ -136,6 +147,44 @@ class Registry:
             )
         self._loaded[group][name] = found
         return found
+
+    # --- Presets ---------------------------------------------------------------------------------
+
+    def presets(self, kind: str, name: str) -> Path | None:
+        """The ``presets`` folder of type *name* of *kind* (``"embodiment"``, ``"capability"`` or
+        ``"agent"``), or ``None`` when it ships none or is unknown (specs/session.md, "The
+        registry"). Nothing of the type is imported: the folder is found from its entry point's
+        module with ``find_spec``, which imports that module's parents only; for a class added from
+        code, beside the class's module. ``ValueError`` for a name two packages declare."""
+        group = _GROUPS[kind]
+        added = self._added[group].get(name)
+        if added is not None:
+            folder = Path(inspect.getfile(added)).parent / PRESETS_FOLDER
+            return folder if folder.is_dir() else None
+        entries = list(
+            {
+                entry.value: entry for entry in self._declared[group].get(name, ())
+            }.values()
+        )
+        if not entries:
+            return None
+        if len(entries) > 1:
+            self._lookup(group, name, Embodiment, kind)  # raises: declared twice
+        try:
+            spec = importlib.util.find_spec(entries[0].module)
+        except (ImportError, ValueError):
+            return None
+        if spec is None or spec.origin is None:
+            return None
+        folder = Path(spec.origin).parent / PRESETS_FOLDER
+        return folder if folder.is_dir() else None
+
+    def preset_names(self, kind: str, name: str) -> tuple[str, ...]:
+        """The presets type *name* ships, by name (each file's stem), sorted."""
+        folder = self.presets(kind, name)
+        if folder is None:
+            return ()
+        return tuple(sorted(path.stem for path in folder.glob("*.json")))
 
     # --- From code -------------------------------------------------------------------------------
 

@@ -126,7 +126,7 @@ In place of `wica.agent`, a config may name an agent that is not WICA's own by i
 
 ## `embodiments`: the body
 
-One definition, or several ([below](#several-bodies-switching-the-agents-body)). Its `type` is `computer`, `reachy` or `naoqi`, its `config` is that body's own config: the computer's four blocks below, the Reachy Mini's bridge config, or a NAOqi robot's three blocks; its optional `persona_file` is the body's part of the persona, relative to the config file.
+One definition, or several ([below](#several-bodies-switching-the-agents-body)). Its `type` is `computer`, `reachy` or `naoqi`, its `config` is that body's own config, usually written over a preset ([`extends`](#extends-presets-and-shared-files)); the examples below write it out whole: the computer's four blocks below, the Reachy Mini's bridge config, or a NAOqi robot's three blocks; its optional `persona_file` is the body's part of the persona, relative to the config file.
 
 **A block describes a device; `activated` says whether it is on.** Each of the computer's three blocks is optional: absent, the device is described by its defaults. A device is on when `activated.embodiment.devices` lists it ([below](#activated-what-runs)): leave `camera` out for a computer with no camera, `speaker` for a silent one. A capability that needs a device that is not on cannot be activated.
 
@@ -354,6 +354,7 @@ Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoq
 | Field | What it does here |
 |---|---|
 | `bridge.backend` | `"real"` (a Nao or a Pepper at `robot.ip`; which one is read from the robot), `"sim"` (naoqi-sim, with the `naoqi-sim` extra: [../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md#the-simulator)) or `"fake"` (the default: an offline stand-in, no robot) |
+| `bridge.sim.config.audio_input.source`, `bridge.sim.config.video_input.top.source` | on the simulator, what feeds the robot's microphone (`"mic"`, the computer's; `"fake"`, what code plays) and its top camera (`"webcam"`, `"render"`). Both are `"none"` by default, so with `"sim"` and a simulator the bridge starts, activating the `microphone` or the `camera` device needs its input set; the file is refused otherwise, naming the field. A borrowed simulator (`sim.spawn: "never"`) is not checked |
 | `bridge.streams.audio` | the robot's microphone: `enabled` must be `true` for the `microphone` device to be activated; `channel` picks `front`, `rear`, `left` or `right` |
 | `bridge.streams.cameras.top` | the robot's top camera: `enabled` must be `true` for the `camera` device to be activated; `resolution` and `fps` are yours (`qvga` unless the robot is wired) |
 | `bridge.perception.people.enabled` | whether the robot sees people: must be `true` for `people` to be activated ([../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md#the-people-in-front-of-the-robot)) |
@@ -610,13 +611,70 @@ uv run wica-interaction --config my.local.json --activated on.local.json
 
 `--activated` names a file holding what the `activated` block holds, one object with `embodiment` and `capabilities`. It **replaces the block whole**: the main file's own `activated`, when there is one, is ignored, and may be left out. The rules are the same, and a message names both files. It is read once, at start; a change made while the app runs is not written to it.
 
+## `extends`: presets and shared files
+
+A definition's `config` can start from another document and say only what differs from it. Every template's body block does:
+
+```json
+"reachy": {
+  "type": "reachy",
+  "config": {
+    "extends": "reachy:sim-desktop",
+    "tts": {
+      "module": {
+        "type": "phonon",
+        "voice": "Micah"
+      }
+    }
+  }
+}
+```
+
+`extends` goes inside the `config` of a body, a capability or the `agent`. Its value is:
+
+- **a preset**, `"<type>:<name>"`, a file the type ships, every field written out so you can read the whole setup: `src/wica_interaction/embodiments/<body>/presets/<name>.json`. The type must be the definition's own;
+- **a file of yours**, a path ending in `.json`, relative to the file that holds the `extends`. It may extend a preset or another file.
+
+The block is merged over what it extends: objects key by key, anything else (a list, a value, `null`) replaced, the block's own values winning. `null` is a value, not a deletion. A chain that loops is refused, and so is a preset that extends a file.
+
+| Preset | What it sets up |
+|---|---|
+| `computer:laptop` | the computer's four blocks, the echo canceller on ([guide](../guides/embodiments/computer.md#echo-cancellation)) |
+| `naoqi:robot` | a Nao or a Pepper on the network: the streams and people perception on; `robot.ip` is yours to write |
+| `naoqi:sim-desktop` | naoqi-sim with a window, your microphone and webcam as the robot's, its voice on your speakers ([guide](../guides/embodiments/naoqi-robot.md#the-simulator)) |
+| `naoqi:sim-headless` | naoqi-sim with no window, the microphone fed by code, the rendered camera |
+| `reachy:robot` | a Reachy Mini Lite over USB, face detection on ([guide](../guides/embodiments/reachy-mini.md#a-reachy-mini-lite-over-usb)) |
+| `reachy:sim-desktop` | the simulator with its window, your webcam as the robot's camera, the viewer's overlays, face detection on |
+| `reachy:sim-headless` | the simulator with no window and the rendered camera, for Linux; on macOS a headless simulator has no camera |
+
+A preset makes no choice for your app: no voice, no persona, no motion, nothing about what plays alone. A setup of one machine, a webcam index or a robot's address, goes in a file of yours that every config on it extends:
+
+```json
+{
+  "extends": "naoqi:sim-desktop",
+  "bridge": {
+    "sim": {
+      "config": {
+        "video_input": {
+          "top": {
+            "device": 1
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+A problem in a block that extends names the chain it was resolved from: `… (the config extends presets/my-mac.json, which extends naoqi:sim-desktop)`. `wica-interaction check --resolved` prints the file as the app reads it, every `extends` merged.
+
 ## Checking a file
 
 ```
-uv run wica-interaction check --config my.local.json [--activated on.local.json]
+uv run wica-interaction check --config my.local.json [--activated on.local.json] [--resolved]
 ```
 
-Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready, suspended or unavailable and why, its kind, what it gives, the device it needs, what it requires), a block like it for each other body the file defines, then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A body or capability whose extra is not installed is a problem naming the extra.
+Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready, suspended or unavailable and why, its kind, what it gives, the device it needs, what it requires), a block like it for each other body the file defines, then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A body or capability whose extra is not installed is a problem naming the extra. A block that extends shows its chain under it (`Extends: presets/my-mac.json, then naoqi:sim-desktop`). `--resolved` prints the file with every `extends` merged, as JSON, instead of the report.
 
 ## Keys stay in the environment
 
@@ -629,6 +687,7 @@ A variable that is unset does not fail the load: it fails that capability's buil
 Everything a loader can raise for a bad file is one `ValueError`, so the app opens in degraded mode with the message in the banner rather than crashing:
 
 - a file that is missing, unreadable, not JSON, or not a JSON object;
+- an `extends` that names neither a preset of the definition's type nor a `.json` file holding an object, a preset that extends a file, a chain that loops ([above](#extends-presets-and-shared-files));
 - a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the six (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
 - a definition whose `config` is wrong, whether it is activated or not: every definition is checked;
 - an activated definition whose type requires a capability that is not activated, the message naming it;

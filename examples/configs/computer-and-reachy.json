@@ -15,47 +15,14 @@
       "type": "computer",
       "persona_file": "../../prompts/computer.md",
       "config": {
-        "microphone": {
-          "type": "input-device",
-          "device": null
-        },
-        "speaker": {
-          "device": null
-        },
-        "camera": {
-          "device": 0
-        },
-        "audio_processing": {
-          "echo_cancellation": {
-            "enabled": true,
-            "stream_delay_ms": 50
-          },
-          "noise_suppression": {
-            "enabled": false,
-            "level": 2
-          }
-        }
+        "extends": "computer:laptop"
       }
     },
     "reachy": {
       "type": "reachy",
       "persona_file": "../../prompts/reachy.md",
       "config": {
-        "backend": "sim",
-        "daemon": {
-          "spawn": "auto",
-          "headless": false,
-          "camera": {
-            "source": "webcam",
-            "device": null,
-            "hfov_deg": 70.0
-          },
-          "sim_displays": {
-            "camera_overlay": true,
-            "robot_gaze": true,
-            "face_markers": true
-          }
-        },
+        "extends": "reachy:sim-desktop",
         "tts": {
           "module": {
             "type": "phonon",
@@ -63,33 +30,17 @@
           }
         },
         "face_detection": {
-          "detector": "yunet",
-          "enabled": true,
           "width": 1280,
           "score_threshold": 0.6,
-          "target_fps": null,
           "max_distance_m": 2.0
         },
         "motion": {
-          "presence": true,
-          "wobbling": true,
           "tracking": {
-            "enabled": false,
-            "mirroring": {
-              "enabled": true
-            },
-            "approach": {
-              "enabled": true
-            },
             "personal_space": {
-              "enabled": true,
               "distance_m": 0.3,
               "span_m": 0.1,
               "exit_margin_m": 0.1
             }
-          },
-          "base_following": {
-            "enabled": true
           }
         }
       }

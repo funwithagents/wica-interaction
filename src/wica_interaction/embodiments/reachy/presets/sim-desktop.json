@@ -1,0 +1,34 @@
+{
+  "backend": "sim",
+  "daemon": {
+    "spawn": "auto",
+    "headless": false,
+    "scene": null,
+    "kinematics_engine": "analytical",
+    "camera": {
+      "source": "webcam",
+      "device": null,
+      "hfov_deg": 70.0
+    },
+    "audio": {
+      "input_device": null,
+      "output_device": null,
+      "discard_output": false
+    },
+    "sim_displays": {
+      "camera_overlay": true,
+      "robot_gaze": true,
+      "face_markers": true
+    },
+    "preload_datasets": true,
+    "startup_timeout": 120.0
+  },
+  "face_detection": {
+    "detector": "yunet",
+    "enabled": true,
+    "width": 640,
+    "score_threshold": null,
+    "target_fps": null,
+    "max_distance_m": null
+  }
+}

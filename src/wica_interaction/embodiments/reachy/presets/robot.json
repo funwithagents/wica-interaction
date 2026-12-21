@@ -1,0 +1,17 @@
+{
+  "backend": "real",
+  "daemon": {
+    "spawn": "auto",
+    "kinematics_engine": "analytical",
+    "preload_datasets": true,
+    "startup_timeout": 120.0
+  },
+  "face_detection": {
+    "detector": "yunet",
+    "enabled": true,
+    "width": 640,
+    "score_threshold": null,
+    "target_fps": null,
+    "max_distance_m": null
+  }
+}
