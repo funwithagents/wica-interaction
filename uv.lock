@@ -2736,7 +2736,7 @@ wheels = [
 [[package]]
 name = "naoqi-bridge"
 version = "1.0.0"
-source = { git = "https://github.com/funwithagents/naoqi-bridge?rev=main#97d6511ab9b10c5ee3c04f08b7f5e492472cffb6" }
+source = { git = "https://github.com/funwithagents/naoqi-bridge?rev=main#e29d191bdfc6cbfac6f1af50e108a5cbcc4f61bb" }
 dependencies = [
     { name = "mcp" },
     { name = "numpy" },
@@ -2756,7 +2756,7 @@ test = [
 [[package]]
 name = "naoqi-sim"
 version = "1.0.0"
-source = { git = "https://github.com/funwithagents/naoqi-sim?rev=b3d658e72d298d1dc9fe76665c3d3153c5fa3547#b3d658e72d298d1dc9fe76665c3d3153c5fa3547" }
+source = { git = "https://github.com/funwithagents/naoqi-sim?rev=35c752bda9882489fb276720ff29345fbbb9c9e5#35c752bda9882489fb276720ff29345fbbb9c9e5" }
 dependencies = [
     { name = "numpy" },
     { name = "platformdirs" },
