@@ -164,16 +164,14 @@ A robot's simulator can take a minute to come up, and the page opens only once t
 **The format** carries the time and the logger's name, so each line says which part it comes from:
 
 ```
-12:56:31.373 INFO    [app]        wica_interaction.app: Loaded examples/configs/computer.json: body computer, 3 capabilities activated, 0 ready
-12:56:31.374 INFO    [hand_signs] wica_interaction.session: Preparing hand_signs
-12:56:35.124 INFO    [hand_signs] wica_interaction.session: Prepared hand_signs (3.8 s)
+12:56:35.123 INFO    [app]        wica_interaction.app: Loaded examples/configs/computer.json: body computer, 3 capabilities activated, 0 ready
 12:56:35.124 INFO    [computer]   wica_interaction.session: Entering computer
 12:56:35.141 INFO    [computer]   wica_interaction.session: computer connected (0.0 s)
 12:56:35.150 INFO    [speech]     wica_interaction.session: Building speech (speech)
 12:56:38.252 INFO    [speech]     wica_interaction.session: Built speech (3.1 s)
 12:56:38.996 INFO    [agent]      wica_interaction.session: Building the agent (huggingface-hub, openai/gpt-oss-120b)
 12:56:38.997 WARNING [agent]      wica_interaction.session: Agent: environment variable 'WICA_HF_TOKEN' is not set
-12:56:39.134 INFO    [app]        wica_interaction.app: Built in 7.8 s
+12:56:39.134 INFO    [app]        wica_interaction.app: Built in 4.0 s
 ```
 
 `%(asctime)s.%(msecs)03d %(levelname)-7s %(component_tag)s %(name)s: %(message)s`, the time as `%H:%M:%S`, on stderr; `component_tag` is the line's component in brackets, padded ([logging.md](logging.md), "The component of a line").

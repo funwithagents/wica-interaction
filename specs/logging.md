@@ -206,7 +206,7 @@ logs/2026-12-20_13-14-17/
 
 ### Native output
 
-A C library (MediaPipe, GStreamer, NAOqi's `qi`) and a progress bar write to the process's stderr directly, never through Python's logging, so they have no prefix and follow no level. With `"native": true`, the app points stderr at a pipe before anything is built; a thread reads it line by line and logs each line under the logger `native`, component `native`, at INFO. The main log keeps writing to the real stderr. Off by default: a crash's last words go through the pipe too, and a reader that falls behind delays the library.
+A C library (GStreamer, NAOqi's `qi`) and a progress bar write to the process's stderr directly, never through Python's logging, so they have no prefix and follow no level. With `"native": true`, the app points stderr at a pipe before anything is built; a thread reads it line by line and logs each line under the logger `native`, component `native`, at INFO. The main log keeps writing to the real stderr. Off by default: a crash's last words go through the pipe too, and a reader that falls behind delays the library.
 
 ## The handlers
 

@@ -7,16 +7,14 @@ The checks for each symptom, in the order to make them, each pointing at the pag
 While the app starts, the terminal says each step with the time it took: the file loaded, the body connecting and starting, each capability built, the agent. A robot or a simulator says where it is during the minute it can take to come up. Every line the banner will carry is also printed, as a `WARNING`, at the moment the part fails:
 
 ```
-12:56:31.373 INFO    [app]        wica_interaction.app: Loaded examples/configs/computer.json: body computer, 3 capabilities activated, 0 ready
-12:56:31.374 INFO    [hand_signs] wica_interaction.session: Preparing hand_signs
-12:56:35.124 INFO    [hand_signs] wica_interaction.session: Prepared hand_signs (3.8 s)
+12:56:35.123 INFO    [app]        wica_interaction.app: Loaded examples/configs/computer.json: body computer, 3 capabilities activated, 0 ready
 12:56:35.124 INFO    [computer]   wica_interaction.session: Entering computer
 12:56:35.141 INFO    [computer]   wica_interaction.session: computer connected (0.0 s)
 12:56:35.150 INFO    [speech]     wica_interaction.session: Building speech (speech)
 12:56:38.252 INFO    [speech]     wica_interaction.session: Built speech (3.1 s)
 12:56:38.996 INFO    [agent]      wica_interaction.session: Building the agent (huggingface-hub, openai/gpt-oss-120b)
 12:56:38.997 WARNING [agent]      wica_interaction.session: Agent: environment variable 'WICA_HF_TOKEN' is not set
-12:56:39.134 INFO    [app]        wica_interaction.app: Built in 7.8 s
+12:56:39.134 INFO    [app]        wica_interaction.app: Built in 4.0 s
 ```
 
 `--log-level` changes what is shown, and so does the `WICA_INTERACTION_LOG` variable when the option is not given ([the option's reference](../reference/configuration.md#what-the-terminal-shows---log-level)):
@@ -27,7 +25,7 @@ While the app starts, the terminal says each step with the time it took: the fil
 
 The recognizer's own transcripts stay out unless asked for (`asr_engine.engine=INFO`): the page shows them.
 
-**The part in brackets** is the body, capability or agent the line belongs to. A noisy part can go to a file of its own instead of the terminal: `"logs": {"to": ["file"]}` on its definition, `"level": "DEBUG"` for its detail. The files are in `logs/<the run's start time>/`, next to the config file, with `main.log` holding what the terminal showed ([reference](../reference/configuration.md#logs-and-logging-where-the-lines-go)). Lines a native library writes straight to the terminal (`I0000 …`, GStreamer) carry no bracket; `"logging": {"native": true}` brings them in, as `[native]`.
+**The part in brackets** is the body, capability or agent the line belongs to. A noisy part can go to a file of its own instead of the terminal: `"logs": {"to": ["file"]}` on its definition, `"level": "DEBUG"` for its detail. The files are in `logs/<the run's start time>/`, next to the config file, with `main.log` holding what the terminal showed ([reference](../reference/configuration.md#logs-and-logging-where-the-lines-go)). Lines a native library writes straight to the terminal (GStreamer, NAOqi's `qi`) carry no bracket; `"logging": {"native": true}` brings them in, as `[native]`.
 
 ## The banner
 

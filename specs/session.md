@@ -233,7 +233,7 @@ The session comes back entered and wired, **not started**, with its `missing` li
 
 Each step above, and each later change of what the session holds, is a line at INFO under the `wica_interaction.session` logger, so a person watching the terminal sees where a slow start is. A step that takes time logs once when it begins and once when it ends, with how long it took:
 
-- each definition whose type has a `prepare` of its own: `Preparing hand_signs`, then `Prepared hand_signs (3.8 s)`, the imports' time; a type without one, nothing;
+- each definition whose type has a `prepare` of its own: `Preparing <definition>`, then `Prepared <definition> (3.8 s)`, the time of what it does ahead (none of this package's types has one since 2026-12-23); a type without one, nothing;
 - the body: `Entering laptop (computer)`, then `connected` and `started`, each with its time; a body kept ready, `Getting reachy ready in the background`, then `ready` or `not ready: <why>` ([embodiment-switch.md](embodiment-switch.md), "A body kept ready");
 - each capability built, `Building speech (speech)` then `Built speech (3.1 s)`, and each set aside with why;
 - the agent: `Building the agent (anthropic, claude-sonnet-5)` for WICA's own, its provider and model; for an external agent, its type (`Building the agent (realtime)`), all the session knows of it;
