@@ -5,7 +5,7 @@
 # dev environment installs on — Linux x86_64 and arm64, macOS on Apple silicon, Windows x86_64 —
 # since the fast tier needs no device, no network and no key, and is where each platform's
 # install and code paths meet a real machine. `e2e-computer`, `e2e-reachy` and `e2e-naoqi` run
-# the end-to-end tier's scenarios on Linux x86_64, one job per embodiment (the NAOqi robots' once per NAOqi
+# the end-to-end tier's scenarios on Linux x86_64, the Reachy Mini's on arm64 too, one job per embodiment (the NAOqi robots' once per NAOqi
 # version: a Nao on 2.1 and 2.8, a Pepper on 2.5), with the two provider keys as secrets: on
 # pushes to main and on a manual run (any branch), not on pull requests, since each run pays the
 # LLM and the ASR.
@@ -204,16 +204,26 @@ jobs:
           retention-days: 30
 
   e2e-reachy:
-    name: e2e (reachy)
+    name: e2e (${{ matrix.name }})
     # The end-to-end tier on the Reachy Mini embodiment (specs/e2e.md): the real app in the
     # headless MuJoCo sim the bridge's harness spawns, its camera rendered through EGL, hand
     # photos as props, the cable as the robot's mic; and the body switch, the computer and the sim
     # in one app (tests-e2e/test_switch.py). The bridge's own live job is the model
     # (reachy-mini-bridge/.github/workflows/ci.yml, `e2e-sim`). Not a required check yet; on main
-    # and by hand only, as the computer's.
+    # and by hand only, as the computer's. A second time as the wireless robot's own computer, a
+    # Raspberry Pi: arm64, in a container of the Debian its OS image is built on, with its Rust
+    # webrtc plugin, so the GStreamer under the daemon is the robot's (specs/ci.md).
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    # Empty: no container, the runner itself.
+    container: ${{ matrix.container }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: reachy, os: ubuntu-24.04, container: ''}
+          - {name: 'reachy, wireless robot OS', os: ubuntu-24.04-arm, container: 'debian:trixie'}
     env:
       WICA_ANTHROPIC_API_KEY: ${{ secrets.WICA_ANTHROPIC_API_KEY }}
       DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
@@ -226,6 +236,13 @@ jobs:
       # instead of skipping the scenarios.
       REACHY_MINI_E2E_REQUIRED_CAPS: audio,camera,props:hand,props:face
     steps:
+      # The bare image has none of what the runner's gives the steps below (OpenCV's libGL and
+      # GLib included).
+      - name: What the container lacks
+        if: matrix.container != ''
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends sudo git curl ca-certificates libgl1 libglib2.0-0t64
       - uses: actions/checkout@v7
       - name: Cache key (the packages built from source)
         shell: bash
@@ -279,14 +296,30 @@ jobs:
       # The daemon's media server needs the gst-plugins-rs webrtcsink element, which no Ubuntu
       # archive ships; upstream's action installs a prebuilt, pinned one (as the bridge's CI).
       - name: Rust webrtc plugin (upstream's action, pinned)
+        if: runner.arch == 'X64'
         uses: pollen-robotics/reachy_mini/.github/actions/webrtc-plugin@c14dc5fd43100582d349466aec4bdc4960490522
+      # That action's binary is x86_64 only. The arm64 one is the wireless robot's own, from the
+      # release its OS image installs: the URL and the checksum are those of reachy-mini-os's
+      # stage2/05-reachy-mini/files/gst-plugins-rs.pin, to bump together.
+      - name: Rust webrtc plugin (the wireless robot's, pinned)
+        if: runner.arch == 'ARM64'
+        run: |
+          dir="$RUNNER_TEMP/gst-plugins-rs"
+          mkdir -p "$dir"
+          curl -sSfL --retry 3 -o "$dir/plugins.tar.gz" \
+            https://github.com/pollen-robotics/reachy-mini-os/releases/download/gst-plugins-rs-gstreamer-1.29.2/gst-plugins-rs-rpi.tar.gz
+          echo "6a9174a98a601cba9096cc18855b6c7929f20e1f3667e64464e4319a8a22a177  $dir/plugins.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/plugins.tar.gz" -C "$dir"
+          export GST_PLUGIN_PATH="$dir/opt/gst-plugins-rs/lib/aarch64-linux-gnu/gstreamer-1.0"
+          gst-inspect-1.0 webrtcsink > /dev/null && echo "webrtcsink registered"
+          echo "GST_PLUGIN_PATH=$GST_PLUGIN_PATH" >> "$GITHUB_ENV"
       - name: End-to-end, reachy
         run: uv run pytest tests-e2e/test_reachy.py tests-e2e/test_switch.py -v -rs -o log_cli=true --log-cli-level=WARNING --basetemp=${{ runner.temp }}/e2e
       - name: Evidence
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-reachy-evidence
+          name: e2e-reachy-evidence-${{ runner.arch }}
           path: ${{ runner.temp }}/e2e
           if-no-files-found: ignore
 
