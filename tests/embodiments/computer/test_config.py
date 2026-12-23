@@ -212,3 +212,59 @@ def test_the_committed_template_loads() -> None:
     assert list(by_name) == ["speech", "hearing", "hand_signs"]
     assert cfg.body.camera == CameraConfig()
     assert list(cfg.body.slots) == ["microphone", "speaker", "camera"]
+
+
+# --- The preset (specs/computer-embodiment.md, "Presets") ------------------------------------------
+
+_PRESET_AGENT = {
+    "agent": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5",
+        "api_key_env": "WICA_ANTHROPIC_API_KEY",
+    }
+}
+
+
+def test_the_laptop_preset_turns_the_echo_canceller_on_and_leaves_the_rest_at_defaults() -> (
+    None
+):
+    loaded = WicaInteractionConfig.from_dict(
+        {
+            "wica": _PRESET_AGENT,
+            "embodiments": {
+                "laptop": {"type": "computer", "config": {"extends": "computer:laptop"}}
+            },
+            "activated": {
+                "embodiment": {
+                    "name": "laptop",
+                    "devices": ["microphone", "speaker", "camera"],
+                }
+            },
+        }
+    )
+    plain = WicaInteractionConfig.from_dict(
+        {
+            "wica": _PRESET_AGENT,
+            "embodiments": {"laptop": {"type": "computer"}},
+            "activated": {
+                "embodiment": {
+                    "name": "laptop",
+                    "devices": ["microphone", "speaker", "camera"],
+                }
+            },
+        }
+    )
+    body, default = loaded.body, plain.body
+    assert isinstance(body, ComputerConfig) and isinstance(default, ComputerConfig)
+    assert body.audio_processing.echo_cancellation.enabled is True
+    assert body.audio_processing.echo_cancellation.stream_delay_ms == 50
+    # Everything else is written out at the body's defaults.
+    assert (
+        body.audio_processing.noise_suppression
+        == default.audio_processing.noise_suppression
+    )
+    assert (body.microphone, body.speaker, body.camera) == (
+        default.microphone,
+        default.speaker,
+        default.camera,
+    )

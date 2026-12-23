@@ -31,6 +31,7 @@ from wica_interaction.capability import (
 )
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiment_switch import not_for
+from wica_interaction.extends import chain_text, resolve_extends
 from wica_interaction.external_agent import ExternalAgent
 from wica_interaction.registry import Registry
 
@@ -154,6 +155,9 @@ class WicaInteractionConfig:
     # Every definition that was parsed, by name, and the names `activated.capabilities` lists.
     definitions: Mapping[str, CapabilityDefinition] = field(default_factory=dict)
     activated_names: tuple[str, ...] = ()
+    # Each definition whose config extends, by place ("embodiments.naoqi"): its chain, nearest
+    # first (specs/configuration.md, "`extends`").
+    extends: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def embodiment(self, name: str | None = None) -> Embodiment:
         """The body *name* (the starting one when ``None``) this config describes, constructed
@@ -735,6 +739,8 @@ class ConfigReport:
     capabilities: tuple[Listed, ...]
     problems: tuple[Problem, ...]
     bodies: tuple[BodyReport, ...] = ()
+    # Each definition whose config extends, by place: its chain, nearest first.
+    extends: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 class _Stop(Exception):
@@ -746,11 +752,20 @@ class _Examination:
     """One reading of a document, shared by the loader and the check so the two cannot disagree:
     each problem is recorded; the loader stops at the first (raising it), the check reads on."""
 
-    def __init__(self, *, path: str, stop_at_first: bool) -> None:
+    def __init__(
+        self,
+        *,
+        path: str,
+        stop_at_first: bool,
+        chains: Mapping[str, tuple[str, ...]] | None = None,
+    ) -> None:
         self.path = path
         self.stop_at_first = stop_at_first
         self.problems: list[Problem] = []
         self.error: ValueError | None = None
+        # Each definition whose config extends, by place: its chain (specs/configuration.md,
+        # "`extends`").
+        self.chains: Mapping[str, tuple[str, ...]] = chains or {}
 
     def problem(
         self, where: str, message: str, error: ValueError | None = None
@@ -768,6 +783,18 @@ class _Examination:
         """A problem after which nothing further can be read."""
         self.problem(where, message, error)
         raise _Stop
+
+    def parsed(
+        self, where: str, message: str, error: ValueError, *, fatal: bool = False
+    ) -> None:
+        """A problem a type's ``parse`` raised on the block at *where*: when that block extends,
+        the message names the chain it was resolved from."""
+        chain = self.chains.get(where)
+        if chain is not None:
+            suffix = f" ({chain_text(chain)})"
+            message += suffix
+            error = ValueError(f"{error}{suffix}")
+        (self.fatal if fatal else self.problem)(where, message, error)
 
 
 def _examine(
@@ -791,7 +818,12 @@ def _examine(
 
     def report() -> ConfigReport:
         return ConfigReport(
-            body_label, devices, tuple(listed), tuple(exam.problems), tuple(reports)
+            body_label,
+            devices,
+            tuple(listed),
+            tuple(exam.problems),
+            tuple(reports),
+            dict(exam.chains),
         )
 
     try:
@@ -849,7 +881,7 @@ def _examine(
                     path=path,
                 )
             except ValueError as exc:
-                exam.fatal(where_body, _bare(str(exc), path), exc)
+                exam.parsed(where_body, _bare(str(exc), path), exc, fatal=True)
                 raise  # unreachable: fatal raises
             part = definition.get("persona_file")
             bodies[name] = _ReadBody(
@@ -880,7 +912,7 @@ def _examine(
                 path=path,
             )
         except ValueError as exc:
-            exam.problem("agent", _bare(str(exc), path), exc)
+            exam.parsed("agent", _bare(str(exc), path), exc)
         stands_for = agent.type.stands_for(agent.settings) if agent is not None else ()
 
         per_listed: dict[str, list[Listed]] = {name: [] for name in bodies}
@@ -980,11 +1012,11 @@ def _examine(
                     ParseContext(path=path, body=host.config),
                 )
             except ValueError as exc:
-                exam.problem(where, _bare(str(exc), path), exc)
+                exam.parsed(where, _bare(str(exc), path), exc)
                 continue
             except Exception as exc:  # noqa: BLE001 - a class's parse may raise anything; named
                 message = f"capability {name!r}: {exc}"
-                exam.problem(
+                exam.parsed(
                     where, message, ValueError(f"config file {path!r}: {message}")
                 )
                 continue
@@ -1164,6 +1196,7 @@ def _examine(
             unavailable_bodies=unavailable_bodies,
             definitions=dict(parsed),
             activated_names=tuple(n for n in names if n in parsed),
+            extends=dict(exam.chains),
         )
         return config, report()
     except _Stop:
@@ -1200,9 +1233,13 @@ def _from_document(
     """Build the config from an already-parsed document (``_examine``), raising the first problem:
     a ``ValueError`` for anything wrong with it — and for a body whose extra is not installed —
     so the entry point has one thing to catch."""
-    exam = _Examination(path=path, stop_at_first=True)
+    registry = registry if registry is not None else Registry.installed()
+    resolved = resolve_extends(data, base_dir=base_dir, registry=registry)
+    for where, message in resolved.problems.items():
+        raise ValueError(f"config file {path!r}: {where}: {message}")
+    exam = _Examination(path=path, stop_at_first=True, chains=resolved.chains)
     config, _ = _examine(
-        data, base_dir=base_dir, path=path, registry=registry, exam=exam
+        resolved.data, base_dir=base_dir, path=path, registry=registry, exam=exam
     )
     if exam.error is not None:
         raise exam.error
@@ -1225,10 +1262,15 @@ def config_report(
     if activated is not None:
         data = {**data, "activated": activated}
     path = source if source is not None else "<config>"
-    exam = _Examination(path=path, stop_at_first=False)
+    base_dir = base_dir if base_dir is not None else "."
+    registry = registry if registry is not None else Registry.installed()
+    resolved = resolve_extends(data, base_dir=base_dir, registry=registry)
+    exam = _Examination(path=path, stop_at_first=False, chains=resolved.chains)
+    for where, message in resolved.problems.items():
+        exam.problem(where, message)
     _, report = _examine(
-        data,
-        base_dir=base_dir if base_dir is not None else ".",
+        resolved.data,
+        base_dir=base_dir,
         path=path,
         registry=registry,
         exam=exam,

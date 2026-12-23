@@ -164,3 +164,44 @@ def test_the_committed_template_loads() -> None:
     assert reachy.face_detection.max_distance_m == 2.0
     assert reachy.motion.tracking.enabled is False
     assert cfg.body.capabilities == ("speech", "robot_control", "people", "tracking")
+
+
+# --- Presets (specs/reachy-embodiment.md, "Presets") -----------------------------------------------
+
+_PRESET_AGENT = {
+    "agent": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5",
+        "api_key_env": "WICA_ANTHROPIC_API_KEY",
+    }
+}
+
+
+@pytest.mark.parametrize("preset", ["robot", "sim-desktop", "sim-headless"])
+def test_a_file_over_each_preset_activates_the_whole_body(preset: str) -> None:
+    """Each preset switches face detection on, so a file activating the whole catalogue over it
+    says no more than the voice."""
+    loaded = WicaInteractionConfig.from_dict(
+        {
+            "wica": _PRESET_AGENT,
+            "embodiments": {
+                "reachy": {
+                    "type": "reachy",
+                    "config": {
+                        "extends": f"reachy:{preset}",
+                        "tts": {"module": {"type": "phonon", "voice": "Micah"}},
+                    },
+                }
+            },
+            "activated": {
+                "embodiment": {
+                    "name": "reachy",
+                    "devices": ["microphone", "camera"],
+                    "capabilities": ["speech", "robot_control", "people", "tracking"],
+                }
+            },
+        }
+    )
+    assert isinstance(loaded.body, ReachyConfig)
+    assert loaded.body.reachy.backend == ("real" if preset == "robot" else "sim")
+    assert loaded.body.reachy.face_detection.enabled

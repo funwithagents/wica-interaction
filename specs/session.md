@@ -184,6 +184,11 @@ class Registry:
     def add_capability(
         self, kind: type[Capability], *, name: str | None = None
     ) -> None: ...
+
+    # The presets a type ships: the folder, and the names in it (specs/configuration.md,
+    # "Presets"). kind: "embodiment", "capability" or "agent".
+    def presets(self, kind: str, name: str) -> Path | None: ...
+    def preset_names(self, kind: str, name: str) -> tuple[str, ...]: ...
 ```
 
 - **`Registry.installed()`** reads two entry-point groups, `wica_interaction.embodiments` and `wica_interaction.capabilities` ([project.md](project.md), "Entry point"): each entry is a name and the class it stands for, written by the package that provides the class. Reading them imports nothing.
@@ -196,6 +201,7 @@ class Registry:
 - **`add_embodiment` and `add_capability`** put a class in from code, under `name` or its `type_name`. A class added from code wins over the entry points, which is how an ambiguity is settled and how a built-in is replaced on purpose. It is also how a class that no package declares (an app's own, in its own code) becomes a type a config can name.
 - **`Registry()` is empty**; a test fills one with `add_capability` and `add_embodiment`, or hands it entry points it made up. The constructor takes entry points, never classes: a class is given with the two `add` methods.
 - **A third-party name starts with its package's** (`acme_lidar`). The short names are this package's.
+- **`presets(kind, name)`** is the `presets` folder of a type, or `None` when it ships none; `preset_names` lists the files in it by stem, sorted. **It imports nothing of the type**: the folder is found from the entry point's module name with `importlib.util.find_spec`, which imports that module's parent packages only, so a robot's presets are found on an install without its extra. For a class added from code, the folder is beside the class's own module. A name declared by two packages is refused as `embodiment(name)` refuses it. The loader's `extends` uses it ([configuration.md](configuration.md), "Presets").
 - **The config's loaders take one** (`registry=None`: the installed one), in place of the scripted classes they took ([configuration.md](configuration.md), "Loading"). `load_types()` is gone.
 
 ## A session from a config
@@ -280,7 +286,7 @@ The body's capabilities are built by the body in `enter()`, added with `add_capa
 - a capability added to a running session reaches the agent's next step: its Command is callable, its section is in the prompt; its producer is started at once and what it delivers lands in the World; one whose producer raises on start stays added;
 - `close` stops the producers in reverse order before the body exits, and a second call does nothing.
 
-`tests/test_registry.py`, over entry points a test fakes: the installed names listed without a class loaded; a name looked up giving its class; an unknown name, a class that fails to load (its extra named), an entry that is not such a class, each refused; a name two packages declare refused when looked up, naming both, and harmless when not; two entries naming one class counted as one; a class added from code found, and winning over an installed one of its name.
+`tests/test_registry.py`, over entry points a test fakes: a type's presets found by its entry point's module, without that module being imported (one that raises on import), and beside a class added from code; `None` for a type with no `presets` folder; the installed names listed without a class loaded; a name looked up giving its class; an unknown name, a class that fails to load (its extra named), an entry that is not such a class, each refused; a name two packages declare refused when looked up, naming both, and harmless when not; two entries naming one class counted as one; a class added from code found, and winning over an installed one of its name.
 
 `Session.from_config`, in `tests/test_session.py`: a config over the fakes gives a session entered and wired, the body's capabilities first, then the definitions, not started; a definition written for the body's type had its `before_enter` run with the body before the body's `connect`, is held by the body after its own, and is added to the agent under the body's name; one whose `before_enter` raised, or whose name the body already holds, left its line and is not added; nothing the config does not name is added; a body handed over is the one entered, its added device given to the capability that needs it; a definition that fails to build, a persona file that cannot be read: one line each, the rest up.
 

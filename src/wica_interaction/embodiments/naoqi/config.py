@@ -166,6 +166,46 @@ def _check_activated(
                 f"config file {path!r}: {what} is activated but embodiment {name!r} does "
                 f"not have what {does}: set '{field_name}' in its config"
             )
+    _check_sim_inputs(bridge, name, devices=devices, path=path)
+
+
+def _check_sim_inputs(
+    bridge: NaoqiBridgeConfig, name: str, *, devices: tuple[str, ...], path: str
+) -> None:
+    """Refuse a device the simulator feeds from nothing: naoqi-sim's audio input and top camera
+    are ``"none"`` by default, and a silent microphone says nothing about why
+    (specs/naoqi-embodiment.md, "Configuration"). Only a sim the bridge starts: one it borrows
+    (``spawn: "never"``) runs what it was started with."""
+    if bridge.backend != "sim" or bridge.sim.spawn == "never":
+        return
+    sim = bridge.sim.config
+    if sim is None:
+        # No `sim.config`: naoqi-sim's defaults. Without naoqi-sim the bridge refused the backend.
+        from naoqi_sim.config import AudioInputSettings, VideoInputSettings
+
+        audio, video = AudioInputSettings(), VideoInputSettings()
+    else:
+        audio, video = sim.audio_input, sim.video_input
+    fed = (
+        (
+            "microphone",
+            audio.source,
+            "bridge.sim.config.audio_input.source",
+            "'mic' (the computer's microphone) or 'fake' (what code plays into it)",
+        ),
+        (
+            "camera",
+            video.top.source,
+            "bridge.sim.config.video_input.top.source",
+            "'webcam' or 'render' (the simulated scene)",
+        ),
+    )
+    for device, source, field_name, choices in fed:
+        if device in devices and source == "none":
+            raise ValueError(
+                f"config file {path!r}: the {device!r} device is activated but the simulator of "
+                f"embodiment {name!r} feeds it nothing: set '{field_name}' to {choices}"
+            )
 
 
 def _object(value: Any, where: str, keys: frozenset[str], *, path: str) -> Mapping:

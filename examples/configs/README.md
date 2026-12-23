@@ -2,6 +2,8 @@
 
 One file stands up the app: `uv run wica-interaction --config <file>`. These are templates: copy the one for what you have **next to it**, as `<name>.local.json` (git ignores `*.local.json`), and point the command at your copy. Kept in this folder, a copy keeps the `persona_file` path working, since a file's relative paths resolve against its own folder (`../../prompts/…`). Every field is in [docs/reference/configuration.md](../../docs/reference/configuration.md).
 
+Each body's block starts from a preset its type ships (`"extends": "computer:laptop"`, `"naoqi:robot"`, `"reachy:sim-desktop"`) and says only what differs from it. A preset is a file you can read, every field written out, in `src/wica_interaction/embodiments/<body>/presets/`; `uv run wica-interaction check --resolved --config <file>` prints your file with every preset merged in. A machine's own setup (a webcam index, a robot's address) can be a file of yours that each config extends ([presets](../../docs/reference/configuration.md#extends-presets-and-shared-files)).
+
 | Template | Body | Agent | Keys |
 |---|---|---|---|
 | [computer.json](computer.json) | this computer: its microphone, speaker and webcam | WICA's, on the Hugging Face Hub; speech in and the voice on this machine | `WICA_HF_TOKEN` |

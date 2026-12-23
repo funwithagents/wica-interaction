@@ -119,6 +119,62 @@ def test_what_is_activated_needs_the_bridge_to_run_it(
     _parse({"bridge": bridge}, (), ())
 
 
+def _sim(sim_config: dict[str, Any] | None, *, spawn: str = "auto") -> dict[str, Any]:
+    sim: dict[str, Any] = {"spawn": spawn}
+    if sim_config is not None:
+        sim["config"] = {"naoqi": {"version": "2.1"}, **sim_config}
+    return {"bridge": {"backend": "sim", "sim": sim, **_ON}}
+
+
+@pytest.mark.parametrize(
+    ("device", "sim_config", "field"),
+    [
+        ("microphone", {"audio_input": {"source": "none"}}, "audio_input.source"),
+        ("microphone", {}, "audio_input.source"),
+        ("microphone", None, "audio_input.source"),
+        (
+            "camera",
+            {"video_input": {"top": {"source": "none"}}},
+            "video_input.top.source",
+        ),
+        ("camera", None, "video_input.top.source"),
+    ],
+)
+def test_a_device_the_simulator_feeds_nothing_is_refused_naming_the_field(
+    device: str, sim_config: dict[str, Any] | None, field: str
+) -> None:
+    """naoqi-sim feeds its microphones and top camera from nothing by default: a silent
+    microphone says nothing about why, so the file is refused (specs/naoqi-embodiment.md,
+    "Configuration")."""
+    with pytest.raises(ValueError, match=f"'bridge.sim.config.{field}'"):
+        _parse(_sim(sim_config), devices=(device,))
+
+
+@pytest.mark.parametrize(
+    "sim_config",
+    [
+        {
+            "audio_input": {"source": "mic"},
+            "video_input": {"top": {"source": "webcam"}},
+        },
+        {
+            "audio_input": {"source": "fake"},
+            "video_input": {"top": {"source": "render"}},
+        },
+    ],
+)
+def test_a_simulator_that_feeds_both_devices_loads(sim_config: dict[str, Any]) -> None:
+    cfg = _parse(_sim(sim_config))
+    assert cfg.devices == ("microphone", "camera")
+
+
+def test_a_borrowed_simulator_and_an_unread_input_are_not_checked() -> None:
+    # A sim the bridge borrows runs what it was started with, which the file does not say.
+    _parse(_sim(None, spawn="never"))
+    # Neither device on: nothing reads the inputs.
+    _parse(_sim(None), devices=())
+
+
 @pytest.mark.parametrize(
     ("config", "named"),
     [
@@ -175,3 +231,45 @@ def test_the_committed_template_loads() -> None:
     assert Path(cfg.persona_file).as_posix().endswith("prompts/character.md")
     part = next(iter(cfg.bodies.values())).persona_file
     assert part is not None and Path(part).as_posix().endswith("prompts/naoqi.md")
+
+
+# --- Presets (specs/naoqi-embodiment.md, "Presets") ------------------------------------------------
+
+_PRESET_AGENT = {
+    "agent": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5",
+        "api_key_env": "WICA_ANTHROPIC_API_KEY",
+    }
+}
+
+
+@pytest.mark.parametrize("preset", ["robot", "sim-desktop", "sim-headless"])
+def test_a_file_over_each_preset_activates_the_whole_body(preset: str) -> None:
+    """Each preset switches on what the catalogue and both devices read, and a sim one feeds
+    both inputs, so a file activating everything over it says no more than the robot's address."""
+    config: dict[str, Any] = {"extends": f"naoqi:{preset}"}
+    if preset == "robot":
+        config["bridge"] = {"robot": {"ip": "192.168.1.42"}}
+    loaded = WicaInteractionConfig.from_dict(
+        {
+            "wica": _PRESET_AGENT,
+            "embodiments": {"naoqi": {"type": "naoqi", "config": config}},
+            "activated": {
+                "embodiment": {
+                    "name": "naoqi",
+                    "devices": ["microphone", "camera"],
+                    "capabilities": [
+                        "speech",
+                        "robot_control",
+                        "people",
+                        "tracking",
+                        "touch",
+                    ],
+                }
+            },
+        }
+    )
+    assert isinstance(loaded.body, NaoqiConfig)
+    assert loaded.body.bridge.backend == ("real" if preset == "robot" else "sim")
+    assert loaded.extends == {"embodiments.naoqi": (f"naoqi:{preset}",)}

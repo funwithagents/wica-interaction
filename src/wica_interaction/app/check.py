@@ -9,6 +9,7 @@ unavailable), then the problems. It exits with 1 when there is a problem, else 0
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Mapping, Sequence
@@ -19,14 +20,22 @@ from wica_interaction.config import (
     config_report,
     read_config_file,
 )
+from wica_interaction.extends import resolve_extends
 
 
 def format_report(report: ConfigReport, *, path: str) -> str:
     """The report as the command prints it."""
     lines = [f"Config: {path}"]
+    chains = report.extends
+    if "agent" in chains:
+        lines.append(f"Agent extends: {_chain(chains['agent'])}")
+    start = next((b.name for b in report.bodies if b.state == "activated"), None)
     if report.body is not None:
-        lines += [f"Body: {report.body}", f"Devices: {_devices(report.devices)}"]
-    lines += _listing(report.capabilities)
+        lines.append(f"Body: {report.body}")
+        if start is not None and f"embodiments.{start}" in chains:
+            lines.append(f"Extends: {_chain(chains[f'embodiments.{start}'])}")
+        lines.append(f"Devices: {_devices(report.devices)}")
+    lines += _listing(report.capabilities, chains)
     # With several bodies, a block for each of the others (specs/embodiment-switch.md, "What the
     # loader returns").
     for body in report.bodies if len(report.bodies) > 1 else ():
@@ -36,9 +45,11 @@ def format_report(report: ConfigReport, *, path: str) -> str:
         if body.keep_ready and body.state == "defined":
             state = "kept ready (connected at start, while another body is the agent's)"
         lines += ["", f"Body: {body.name} ({body.type}), {state}"]
+        if f"embodiments.{body.name}" in chains:
+            lines.append(f"Extends: {_chain(chains[f'embodiments.{body.name}'])}")
         if body.devices:
             lines.append(f"Devices: {_devices(body.devices)}")
-        lines += _listing(body.capabilities)
+        lines += _listing(body.capabilities, chains)
     if report.problems:
         lines += ["", f"Problems ({len(report.problems)}):"]
         lines += [f"  {p.where}: {p.message}" for p in report.problems]
@@ -56,7 +67,14 @@ def _devices(devices: Mapping[str, bool]) -> str:
     return text
 
 
-def _listing(capabilities: Sequence[Listed]) -> list[str]:
+def _chain(chain: Sequence[str]) -> str:
+    """A chain as the check prints it: ``presets/my-mac.json, then naoqi:sim-desktop``."""
+    return ", then ".join(chain)
+
+
+def _listing(
+    capabilities: Sequence[Listed], chains: Mapping[str, Sequence[str]]
+) -> list[str]:
     if not capabilities:
         return []
     lines = ["", "Capabilities:"]
@@ -72,17 +90,33 @@ def _listing(capabilities: Sequence[Listed]) -> list[str]:
         if listed.reason:
             line += f" — {listed.reason}"
         lines.append(line)
+        chain = chains.get(f"capabilities.{listed.name}")
+        if chain is not None:
+            lines.append(f"  {'':<11} {'':<{width}}  extends {_chain(chain)}")
     return lines
 
 
-def check(path: str, activated: str | None = None) -> tuple[str, int]:
+def check(
+    path: str, activated: str | None = None, *, resolved: bool = False
+) -> tuple[str, int]:
     """The printed report of the file at *path* (with *activated*, an activation file, in place
-    of its block) and the exit code."""
+    of its block) and the exit code. With *resolved*, the file with every ``extends`` merged, as
+    JSON, instead of the report (specs/activation.md, "The check that reports")."""
     try:
         data = read_config_file(path)
         on = read_config_file(activated) if activated is not None else None
     except ValueError as exc:
         return f"Config: {path}\n\nProblems (1):\n  file: {exc}", 1
+    if resolved:
+        document = {**data, "activated": on} if on is not None else data
+        result = resolve_extends(document, base_dir=os.path.dirname(path))
+        if result.problems:
+            lines = [f"Config: {path}", "", f"Problems ({len(result.problems)}):"]
+            lines += [
+                f"  {where}: {message}" for where, message in result.problems.items()
+            ]
+            return "\n".join(lines), 1
+        return json.dumps(result.data, indent=2), 0
     report = config_report(
         data,
         activated=on,
@@ -103,8 +137,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--activated",
         help="An activation file, in place of the config's 'activated' block.",
     )
+    parser.add_argument(
+        "--resolved",
+        action="store_true",
+        help="Print the file with every 'extends' merged, as JSON, instead of the report.",
+    )
     args = parser.parse_args(argv)
-    text, code = check(args.config, args.activated)
+    text, code = check(args.config, args.activated, resolved=args.resolved)
     print(text)
     return code
 

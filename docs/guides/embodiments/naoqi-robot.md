@@ -41,22 +41,20 @@ uv run naoqi-sim fetch-and-build-images --naoqi 2.1 2.5 2.8
 
 `naoqi-sim` and `reachy-sim` install together: both simulators run on one MuJoCo, 3.15 or later and below 4. The development install, `uv sync --dev`, has both.
 
-Then, in your copy of the template, replace the `backend` and `robot` lines of the body's `bridge` block with:
+Then, in your copy of the template, change the body's `extends` from `"naoqi:robot"` to `"naoqi:sim-desktop"` and delete its `robot` block:
 
 ```json
-"backend": "sim",
-"sim": {
-  "spawn": "auto",
-  "config": {
-    "naoqi": { "version": "2.1" },
-    "viewer": { "headless": false },
-    "audio_input": { "source": "mic" },
-    "video_input": { "top": { "source": "webcam", "device": 0 } }
+"config": {
+  "extends": "naoqi:sim-desktop",
+  "bridge": {
+    "state": { "…": "as in the template" }
   }
 }
 ```
 
-`sim.config` is a naoqi-sim config as it stands; the bridge's [simulator guide](https://github.com/funwithagents/naoqi-bridge/blob/main/docs/guides/simulator.md) says what each block sets and what to do when the sim does not start. With your webcam as the robot's top camera, your hand signs reach the agent; with the rendered camera (`"source": "render"`) the robot sees the simulated scene instead.
+The preset, `src/wica_interaction/embodiments/naoqi/presets/sim-desktop.json`, writes out the whole simulator setup: a Nao on NAOqi 2.1 with the viewer's window, your microphone as the robot's (`audio_input.source: "mic"`), your webcam as its top camera (`video_input.top`), its voice on your speakers. Anything you write next to `extends` wins over it: `"bridge": {"sim": {"config": {"naoqi": {"version": "2.5"}}}}` for a Pepper. `naoqi:sim-headless` is the same with no window, the microphone fed by code and the rendered camera, for a server or CI ([presets](../../reference/configuration.md#extends-presets-and-shared-files)).
+
+`audio_input` and `video_input` are what the simulated robot hears and sees; both are `"none"` unless set, so a file that activates the `microphone` or the `camera` without them is refused at load, naming the field, rather than running with a robot that hears nothing. `sim.config` is a naoqi-sim config as it stands; the bridge's [simulator guide](https://github.com/funwithagents/naoqi-bridge/blob/main/docs/guides/simulator.md) says what each block sets and what to do when the sim does not start. With your webcam as the robot's top camera, your hand signs reach the agent; with the rendered camera (`"source": "render"`) the robot sees the simulated scene instead.
 
 `"version": "2.5"` runs a Pepper. A simulated robot has the expressive reactions and nothing else installed: no dance, no arm, hand or head movement. The agent is given no command for what the robot cannot play.
 

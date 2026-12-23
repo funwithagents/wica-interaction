@@ -206,3 +206,55 @@ def test_a_class_with_no_type_name_needs_a_name_to_be_added_under() -> None:
         registry.add_capability(Capability)
     registry.add_capability(Capability, name="plain")
     assert registry.capability("plain") is Capability
+
+
+# --- Presets (specs/session.md, "The registry"; specs/configuration.md, "Presets") ---------------
+
+
+def test_a_types_presets_are_found_by_its_entry_point_without_importing_it(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "acme_presets"
+    (package / "presets").mkdir(parents=True)
+    (package / "__init__.py").write_text("raise ImportError('not to be imported')\n")
+    for name in ("sim", "robot"):
+        (package / "presets" / f"{name}.json").write_text("{}")
+    (package / "presets" / "notes.txt").write_text("not a preset")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    registry = Registry(
+        embodiments=[
+            EntryPoint(name="acme", value="acme_presets:Body", group=EMBODIMENTS_GROUP)
+        ]
+    )
+
+    assert registry.presets("embodiment", "acme") == package / "presets"
+    assert registry.preset_names("embodiment", "acme") == ("robot", "sim")
+    assert "acme_presets" not in sys.modules
+    # Another kind, or a name nobody declares, ships none.
+    assert registry.presets("capability", "acme") is None
+    assert registry.preset_names("embodiment", "nobody") == ()
+
+
+def test_the_installed_bodies_ship_their_presets_and_a_type_without_a_folder_none() -> (
+    None
+):
+    registry = Registry.installed()
+    assert registry.preset_names("embodiment", "computer") == ("laptop",)
+    assert registry.preset_names("embodiment", "naoqi") == (
+        "robot",
+        "sim-desktop",
+        "sim-headless",
+    )
+    assert registry.presets("capability", "hearing") is None
+
+
+def test_a_class_added_from_code_has_its_presets_beside_its_module() -> None:
+    from wica_interaction.embodiments.reachy.embodiment import ReachyEmbodiment
+
+    registry = Registry()
+    registry.add_embodiment(ReachyEmbodiment, name="my_reachy")
+    assert registry.preset_names("embodiment", "my_reachy") == (
+        "robot",
+        "sim-desktop",
+        "sim-headless",
+    )

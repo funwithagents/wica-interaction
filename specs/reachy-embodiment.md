@@ -6,6 +6,9 @@ code:
   - src/wica_interaction/embodiments/reachy/view.py
   - src/wica_interaction/embodiments/reachy/config.py
   - prompts/reachy.md
+  - src/wica_interaction/embodiments/reachy/presets/robot.json
+  - src/wica_interaction/embodiments/reachy/presets/sim-desktop.json
+  - src/wica_interaction/embodiments/reachy/presets/sim-headless.json
 tests:
   - tests/embodiments/reachy/test_embodiment.py
   - tests/embodiments/reachy/test_robot_control.py
@@ -34,15 +37,7 @@ The `config` of the body's definition, under `embodiments`, parsed by `ReachyEmb
 "reachy-sim": {
   "type": "reachy",
   "config": {
-    "backend": "sim",
-    "daemon": {
-      "spawn": "auto",
-      "headless": false,
-      "camera": {
-        "source": "webcam",
-        "device": null
-      }
-    },
+    "extends": "reachy:sim-desktop",
     "tts": {
       "module": {
         "type": "phonon",
@@ -83,7 +78,7 @@ class ReachyConfig:
     def slots(self) -> Mapping[str, type[Device]]: ...  # its activated devices
 ```
 
-**The `config` is a bridge config, whole and untouched**: every field, default and validation rule the bridge's own (`reachy-mini-bridge/specs/core/config.md`), handed as written to `ReachyMiniConfig.from_dict`. The app never splits it or writes into it, so the bridge's own documentation describes it as it is written, and a field the bridge adds needs no change here:
+**The `config` is a bridge config, whole and untouched**: every field, default and validation rule the bridge's own (`reachy-mini-bridge/specs/core/config.md`), handed as written to `ReachyMiniConfig.from_dict`, once its `extends` is merged ("Presets" below; [configuration.md](configuration.md), "`extends`"). The app never splits it or writes into it, so the bridge's own documentation describes it as it is written, and a field the bridge adds needs no change here:
 
 - `backend`: `"real"` (default), `"sim"` (the upstream MuJoCo mockup), or `"fake"` (the bridge's in-package stand-in: no daemon, no hardware; the offline and test path).
 - `robot`: upstream `ReachyMini(...)` kwargs, forwarded verbatim.
@@ -92,6 +87,18 @@ class ReachyConfig:
 - `audio.xvf3800`: the tuned XVF3800 profile; `null` or absent keeps the firmware defaults.
 - `face_detection`: the detector and whether it runs from the session's start.
 - `motion`: presence, the idle mode (`"breathing"` by default, else `"hold"` / `"custom"`), wobbling, base following — the bridge's own aliveness, none of it agent-facing — and `tracking`, the head tracking's posture and whether it follows someone from the start.
+
+### Presets
+
+Three presets, by where the robot runs ([configuration.md](configuration.md), "Presets"), in `embodiments/reachy/presets/`. Each says where the robot is and switches on face detection, which `people` and `tracking` need. Each writes out every field of `backend`, `daemon` and `face_detection`, at the bridge's default unless the table says otherwise (`reachy:robot` leaves out the daemon's simulator settings, `headless`, `scene`, `camera`, `audio` and `sim_displays`): the detector's `score_threshold`, `width`, `target_fps` and `max_distance_m` appear at their defaults, for the file to set. Nothing else: the voice (`tts`), `audio` and the motion are the file's.
+
+| Preset | Where | What it sets |
+|---|---|---|
+| `reachy:robot` | a Reachy Mini Lite over USB | `backend: "real"`; `daemon.spawn: "auto"`: the bridge spawns the hardware daemon of the robot plugged in. A wireless robot runs its own daemon: `robot.host` and `daemon.spawn: "never"` over this preset |
+| `reachy:sim-desktop` | the MuJoCo simulator on this computer, with a window | `backend: "sim"`; `daemon`: `spawn: "auto"`, `headless: false`, the webcam as the robot's camera (`camera.source: "webcam"`), and the viewer's three overlays (`sim_displays`: `camera_overlay`, `robot_gaze`, `face_markers`) |
+| `reachy:sim-headless` | the simulator with no window: Linux, a server, CI | `backend: "sim"`; `daemon`: `spawn: "auto"`, `headless: true`, the simulated scene as the camera (`camera.source: "sim"`) |
+
+All three add `face_detection: {"detector": "yunet", "enabled": true}`. On macOS a headless simulator renders no camera, so `sim-desktop` is the one to use there ([e2e.md](e2e.md), "Platforms").
 
 **The catalogue takes no settings.** Each capability is on at start when `activated.embodiment.capabilities` names it, and finds what it needs in the bridge's config. The robot builds every one the bridge's config can serve, activated or not, and the session holds the others ready ([activation.md](activation.md), "The body's catalogue"). The loader refuses an activated one the bridge's config cannot serve, naming the field to set; not activated, it is unavailable with the same words (`ReachyConfig.unavailable`, read from the bridge's config):
 
@@ -424,7 +431,7 @@ Like the computer persona, it says nothing about hands: the "Hand signs" section
 
 `tests/embodiments/reachy/` — the bridge's `fake` backend or a fake `ReachyMiniBridge` (no daemon, no hardware, no cloud):
 
-- **Config:** `WicaInteractionConfig.from_json_file` on a file with a `reachy` definition yields its `ReachyConfig`; its `reachy` is `ReachyMiniConfig.from_dict` of the `config` as written; an empty `config` ⇒ the bridge's defaults; a bridge validation error (`daemon.spawn` on `fake`, an unknown key, a `score_threshold` outside (0, 1)) surfaces as `ValueError`; what is configured but not activated stays in the bridge's config; `speech` activated with no `tts`, `people` activated with no detector or detection off: each refused naming the field; a `microphone`, `speaker`, `audio_processing` or `camera` key is refused; `slots` names the devices the file activates, a `speaker` is refused as a device the robot does not have, and a `speech` definition activated without the robot's own is refused for want of a speaker; `tracking` without `people` is refused; **the committed reachy template loads**.
+- **Config:** `WicaInteractionConfig.from_json_file` on a file with a `reachy` definition yields its `ReachyConfig`; its `reachy` is `ReachyMiniConfig.from_dict` of the `config` as written; an empty `config` ⇒ the bridge's defaults; a bridge validation error (`daemon.spawn` on `fake`, an unknown key, a `score_threshold` outside (0, 1)) surfaces as `ValueError`; what is configured but not activated stays in the bridge's config; `speech` activated with no `tts`, `people` activated with no detector or detection off: each refused naming the field; a `microphone`, `speaker`, `audio_processing` or `camera` key is refused; `slots` names the devices the file activates, a `speaker` is refused as a device the robot does not have, and a `speech` definition activated without the robot's own is refused for want of a speaker; `tracking` without `people` is refused; each preset parses with the bridge's loader, and a file activating the whole catalogue over it (with a `tts` of its own) loads; **the committed reachy template loads**.
 - **Enter / members:** with a fake bridge, `enter()` connects it and does not start it, `start()` starts it once (`running` reads `True`) and `stop()` stops it with the connection kept, `speech`'s output is the `say`, the microphone device's source is a `RobotMicSource` over it, `robot_control` has the three actions with `play_emotion` described by the fetched names and instructions "How you move" naming every emotion and the `play_emotion` command; a `connect()` that raises propagates out of `enter()`, carrying the offline hint on a non-`fake` backend and untouched on `fake`; a failing `list_emotions` degrades to `Robot: emotions unavailable` with the plain docstring and "How you move" naming no emotion; `synthesizer_error` yields the `TTS:` line while `speech` stays returned; a capability not activated is not returned, and without `robot_control` no emotion fetch is made; `bridge` is the injected one, and without one is built on first read, once, and is readable before `enter()`; `exit()` disconnects the bridge.
 - **Added from outside:** a capability added to an entered robot with `add_capability` is listed by `capabilities()` after the robot's own; one written for another body type is refused. Through a session built from a config: a scripted capability class written for `reachy`, defined in the test, registers a face detector with `bridge.set_face_detector` in its `before_enter`; over the `fake` backend with `detector: "custom"`, the body then enters, the bridge runs that detector, and the capability is held by the body and added to the agent.
 - **`say`:** WICA reads the voice as a streaming output Command; a tag's pieces reach `bridge.say_stream` and `say` returns `"OK"`; the first words reach the bridge before the tag closes and `say` returns only after it; an empty, `""`, whitespace-only or punctuation-only tag returns the empty-text error without calling it; an exception maps to `"TTS error: …"`.
