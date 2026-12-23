@@ -166,9 +166,7 @@ wica = { git = "https://github.com/funwithagents/wica-framework", rev = "main" }
 asr-engine = { git = "https://github.com/funwithagents/asr-engine", rev = "main" }
 tts-engine = { git = "https://github.com/funwithagents/tts-engine", rev = "main" }
 reachy-mini-bridge = { git = "https://github.com/funwithagents/reachy-mini-bridge", rev = "main" }
-# On the branch of its pull request #6 (the hand pipeline on ONNX Runtime) until that merges:
-# back to `rev = "main"` then.
-vision-modules = { git = "https://github.com/funwithagents/vision-modules", rev = "onnx-hand-pipeline" }
+vision-modules = { git = "https://github.com/funwithagents/vision-modules", rev = "main" }
 naoqi-bridge = { git = "https://github.com/funwithagents/naoqi-bridge", rev = "main" }
 # PyPI's Linux torch wheel is the CUDA build and drags gigabytes of NVIDIA libraries; on Linux
 # torch resolves from PyTorch's CPU index instead, the same choice as the sibling that pulls it

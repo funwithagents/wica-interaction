@@ -8,7 +8,7 @@ Implements the settled behavior in `specs/gesture-input.md` ("The pipeline", "Th
 
 ## Scope
 
-- `pyproject.toml`, `uv.lock` — `vision-modules` on the branch of its pull request #6 until it merges; `torch` named in the `dev` group so its CPU-index source still applies on Linux.
+- `pyproject.toml`, `uv.lock` — `vision-modules` at the commit that merged its pull request #6; `torch` named in the `dev` group so its CPU-index source still applies on Linux.
 - `src/wica_interaction/capabilities/hand_signs/gesture_input.py` — no `device` argument, no preload functions.
 - `src/wica_interaction/capabilities/hand_signs/capability.py` — no `device` setting, no `prepare`.
 - `examples/configs/*.json`, `tests-e2e/configs/*.json` — the `device` line removed from every `hand_signs` block.
@@ -21,7 +21,7 @@ Implements the settled behavior in `specs/gesture-input.md` ("The pipeline", "Th
 
 ## Steps
 
-1. **The pin.** Point the `vision-modules` source at `rev = "onnx-hand-pipeline"`, `uv lock --upgrade-package vision-modules`. The lock loses `mediapipe`, `matplotlib` and `opencv-contrib-python`.
+1. **The pin.** `uv lock --upgrade-package vision-modules`, the source on `rev = "main"` (on the pull request's branch until it merged). The lock loses `mediapipe`, `matplotlib` and `opencv-contrib-python`.
 2. **torch on Linux.** `vision-modules[hand]` required torch itself, and its own source put the CPU build in this lock. With it gone, `pocket-tts` alone pulls torch and the lock took PyPI's CUDA build, NVIDIA libraries included. Name `torch` in the `dev` group so this project's source applies; check the lock holds no `nvidia-*` package.
 3. **The code.** Drop `device` from `GestureInput`, `HandSignsConfig` and its `_KEYS`; drop the two preload functions and `HandSignsCapability.prepare`. `Capability.prepare` stays, the hook of any capability class.
 4. **The configs.** Remove `"device": null` from every `hand_signs` block.
@@ -39,7 +39,6 @@ Implements the settled behavior in `specs/gesture-input.md` ("The pipeline", "Th
 
 ## After this plan
 
-1. **The pin back to `main`** once `vision-modules`' pull request #6 merges: `rev = "main"`, `uv lock --upgrade-package vision-modules`. This one merges after it.
-2. **The other end-to-end jobs on Linux arm64** (`specs/ci.md`, open question 2).
-3. **`libgles2` and `libegl1`** out of CI's `APT_RUNTIME` once an end-to-end run passes without them (`specs/ci.md`, open question 3).
-4. **Rates on a robot's own computer**, and whether `max_hands: 1` should be a robot preset's default.
+1. **The other end-to-end jobs on Linux arm64** (`specs/ci.md`, open question 2).
+2. **`libgles2` and `libegl1`** out of CI's `APT_RUNTIME` once an end-to-end run passes without them (`specs/ci.md`, open question 3).
+3. **Rates on a robot's own computer**, and whether `max_hands: 1` should be a robot preset's default.

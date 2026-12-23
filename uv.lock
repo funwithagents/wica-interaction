@@ -4875,7 +4875,7 @@ wheels = [
 [[package]]
 name = "vision-modules"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/vision-modules?rev=onnx-hand-pipeline#9beeaf9c0887e84a30527943cc928fcb24b27e37" }
+source = { git = "https://github.com/funwithagents/vision-modules?rev=main#71d3cb15f781a26b37e1ec358aa4ee08837a5fea" }
 dependencies = [
     { name = "numpy" },
 ]
@@ -5322,8 +5322,8 @@ requires-dist = [
     { name = "tts-engine", extras = ["piper"], marker = "extra == 'tts-piper'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "tts-engine", extras = ["pocket"], marker = "extra == 'tts-pocket'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "tts-engine", extras = ["qwen3"], marker = "extra == 'tts-qwen3'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
-    { name = "vision-modules", git = "https://github.com/funwithagents/vision-modules?rev=onnx-hand-pipeline" },
-    { name = "vision-modules", extras = ["hand", "opencv"], marker = "extra == 'vision'", git = "https://github.com/funwithagents/vision-modules?rev=onnx-hand-pipeline" },
+    { name = "vision-modules", git = "https://github.com/funwithagents/vision-modules?rev=main" },
+    { name = "vision-modules", extras = ["hand", "opencv"], marker = "extra == 'vision'", git = "https://github.com/funwithagents/vision-modules?rev=main" },
     { name = "websockets", marker = "extra == 'realtime'", specifier = ">=13" },
     { name = "wica", extras = ["anthropic"], marker = "extra == 'wica-anthropic'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
     { name = "wica", extras = ["gemini"], marker = "extra == 'wica-gemini'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
