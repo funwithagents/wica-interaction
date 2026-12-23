@@ -87,7 +87,7 @@ What the lock file resolves on each platform, checked on 2026-11-09, apart from 
 |---|---|---|---|
 | macOS, Apple silicon | everything | | **yes**: developed here; the computer embodiment; the Reachy Mini on its simulator and on a Reachy Mini Lite over USB; a Nao and a Pepper on their simulator and on the robots |
 | Linux x86_64 | everything, with the [system packages](#system-packages) below | | in CI only: the fast tier on every change, and the three embodiments end to end on every push to `main`, over virtual audio devices, the robots on their headless simulators (a Nao on NAOqi 2.1 and 2.8, a Pepper on 2.5); not on a desk with real devices |
-| Linux arm64 (a Raspberry Pi, a Jetson) | expected: everything, hand signs included since they run on ONNX Runtime | | not yet: nothing has been installed or run there |
+| Linux arm64 (a Raspberry Pi, a Jetson) | everything but a Nao or a Pepper, with the [system packages](#system-packages) below | a Nao or a Pepper, robot and simulator: `qi` has no wheel, so the `naoqi` body runs on its offline `fake` backend only | the fast tier, in CI on every change; the app itself has not run there |
 | Windows x86_64 | everything | | the fast tier, in CI on every change; the app itself has not run there, the robot path is unvalidated, and the simulator's viewer and a Lite over USB are untried |
 | macOS, Intel | the base, the agent providers, the hosted voices, the robot | hand signs and the local voices: torch and onnxruntime ship no wheel for an Intel Mac | not yet |
 
@@ -101,6 +101,7 @@ Nothing on macOS beyond `mjpython`, which MuJoCo's wheel installs, for the simul
 |---|---|
 | the computer's microphone and speakers (`sounddevice`) | `libportaudio2` |
 | echo cancellation (`aec-audio-processing` builds from source) | a C++ toolchain: `build-essential`, `cmake` |
+| the ElevenLabs voice on Linux arm64 (`miniaudio` builds from source there) | a C compiler: `build-essential` |
 | a Reachy Mini daemon on this machine, the simulator or a Lite over USB | the system GStreamer and the Rust webrtc plugin, which no distribution packages; Mesa's EGL for the headless simulator's camera: the bridge's [Linux guide](https://github.com/funwithagents/reachy-mini-bridge/blob/main/docs/guides/linux.md) |
 
 On Windows, the audio and echo-cancellation packages ship wheels; GStreamer comes with the `reachy-mini` wheels.

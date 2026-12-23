@@ -2,11 +2,10 @@
 #
 # The static gate and the fast tier on GitHub's hosted runners, on every pull request and
 # push to main: `check` (lint, format, types) on Linux, and `fast-tier` once per platform the
-# dev environment installs on — Linux x86_64, macOS on Apple silicon, Windows x86_64 — since
-# the fast tier needs no device, no network and no key, and is where each platform's install
-# and code paths meet a real machine. Linux arm64 is left out: the dev group has
-# not been installed there yet (specs/ci.md, open question 2). `e2e-computer`, `e2e-reachy` and `e2e-naoqi` run the
-# end-to-end tier's scenarios on Linux, one job per embodiment (the NAOqi robots' once per NAOqi
+# dev environment installs on — Linux x86_64 and arm64, macOS on Apple silicon, Windows x86_64 —
+# since the fast tier needs no device, no network and no key, and is where each platform's
+# install and code paths meet a real machine. `e2e-computer`, `e2e-reachy` and `e2e-naoqi` run
+# the end-to-end tier's scenarios on Linux x86_64, one job per embodiment (the NAOqi robots' once per NAOqi
 # version: a Nao on 2.1 and 2.8, a Pepper on 2.5), with the two provider keys as secrets: on
 # pushes to main and on a manual run (any branch), not on pull requests, since each run pays the
 # LLM and the ASR.
@@ -47,10 +46,10 @@ env:
     gstreamer1.0-tools
   # The cache key. The uv cache keeps, after its CI prune, only the wheels uv built itself, and
   # the ones that cost minutes are these sdist-only packages: aec-audio-processing (Linux and
-  # macOS, ~2 min — its wheels are Windows-only), PyGObject and pycairo (Linux). Keying on their
-  # locked entries instead of the whole uv.lock keeps the cache across sibling bumps; a new
+  # macOS, ~2 min — its wheels are Windows-only), PyGObject and pycairo (Linux), and miniaudio
+  # (Linux arm64, the one platform here it has no wheel for). Keying on their locked entries instead of the whole uv.lock keeps the cache across sibling bumps; a new
   # sdist-only dependency joins this pattern, or it rebuilds on every run.
-  SOURCE_BUILDS: '^name = "(aec-audio-processing|pygobject|pycairo)"'
+  SOURCE_BUILDS: '^name = "(aec-audio-processing|pygobject|pycairo|miniaudio)"'
   # uv, pinned: a newer uv can stop reusing the wheels an older one built, and the cache key above
   # would not notice, so every job would rebuild while the cache reports a hit (it did, from
   # 0.13.9 on). The version joins the key; bump it on purpose, and the next run rebuilds once.
@@ -99,7 +98,7 @@ jobs:
       # from reachy-mini's wheels and ship the audio wheels, so they skip the apt step.
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
     steps:
       - uses: actions/checkout@v7
       - name: Cache key (the packages built from source)
