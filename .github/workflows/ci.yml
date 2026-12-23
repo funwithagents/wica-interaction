@@ -316,14 +316,18 @@ jobs:
           export GST_PLUGIN_PATH="$dir/opt/gst-plugins-rs/lib/aarch64-linux-gnu/gstreamer-1.0"
           gst-inspect-1.0 webrtcsink > /dev/null && echo "webrtcsink registered"
           echo "GST_PLUGIN_PATH=$GST_PLUGIN_PATH" >> "$GITHUB_ENV"
+      # `$RUNNER_TEMP`, not the `runner.temp` expression: in a container that one is the host's
+      # path, which does not exist there.
       - name: End-to-end, reachy
-        run: uv run pytest tests-e2e/test_reachy.py tests-e2e/test_switch.py -v -rs -o log_cli=true --log-cli-level=WARNING --basetemp=${{ runner.temp }}/e2e
+        run: |
+          echo "E2E_EVIDENCE=$RUNNER_TEMP/e2e" >> "$GITHUB_ENV"
+          uv run pytest tests-e2e/test_reachy.py tests-e2e/test_switch.py -v -rs -o log_cli=true --log-cli-level=WARNING --basetemp="$RUNNER_TEMP/e2e"
       - name: Evidence
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: e2e-reachy-evidence-${{ runner.arch }}
-          path: ${{ runner.temp }}/e2e
+          path: ${{ env.E2E_EVIDENCE }}
           if-no-files-found: ignore
 
   e2e-naoqi:
