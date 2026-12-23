@@ -25,8 +25,8 @@ The model is the sibling bridge's CI (`reachy-mini-bridge/specs/testing/ci.md`):
 - **Images pinned by name** — `ubuntu-24.04`, `macos-15`, `windows-2025` — never `*-latest`, so the system packages the jobs were validated against move only when a pin is bumped on purpose.
 - **One Python**, 3.12: the floor of `requires-python`, the version `.python-version` names. uv installs it on the runner.
 - **The fast tier on three platforms**: Linux x86_64, macOS on Apple silicon, Windows x86_64. The fast tier needs no device, no network and no key ([testing.md](testing.md)), so it runs the same on all three, and each is where that platform's install and code paths meet a real machine: the lock's environment markers, wheels, paths, clocks and the event loop.
-- **Not Linux arm64.** MediaPipe ships no wheel for it, so the `vision` extra does not install there, and neither does the `dev` group that pulls it ([docs/reference/install.md](../docs/reference/install.md), "Platforms"). An arm64 entry joins when MediaPipe publishes a wheel, or when the dev group can be installed without hand signs.
-- **Not Intel macOS.** torch, MediaPipe and onnxruntime ship no wheel for it, so the dev group does not install there either.
+- **Not Linux arm64, yet.** Until 2026-12-23 MediaPipe, which ships no wheel for it, kept the `vision` extra and so the `dev` group from installing there. The hand pipeline now needs only wheels that exist for it ([docs/reference/install.md](../docs/reference/install.md), "Platforms"), but the whole `dev` group has not been installed on an arm64 runner (open question 2).
+- **Not Intel macOS.** torch and onnxruntime ship no wheel for it, so the dev group does not install there either.
 - **CI is the project's Linux and Windows target.** Development happens on macOS. A Linux-only or Windows-only failure is a bug to fix, not a reason to drop the platform.
 
 ### System packages
@@ -35,7 +35,7 @@ Installed on the Linux runners only, before the sync where the sync needs them; 
 
 | List | What | Installed by |
 |---|---|---|
-| `APT_RUNTIME` | What the app loads: `libportaudio2`, which `sounddevice` loads when asr-engine and tts-engine import it; `libgles2` and `libegl1`, which MediaPipe loads; PyGObject's and pycairo's shared libraries (`libgirepository-1.0-1`, `libcairo2`) and GLib's introspection data (`gir1.2-glib-2.0`), since upstream `reachy-mini`, pulled by the bridge, imports `gi` | the fast tier, the end-to-end jobs |
+| `APT_RUNTIME` | What the app loads: `libportaudio2`, which `sounddevice` loads when asr-engine and tts-engine import it; `libgles2` and `libegl1`, which MediaPipe loaded while the hand pipeline used it (kept until an end-to-end run without them: the headless simulators render their camera through EGL); PyGObject's and pycairo's shared libraries (`libgirepository-1.0-1`, `libcairo2`) and GLib's introspection data (`gir1.2-glib-2.0`), since upstream `reachy-mini`, pulled by the bridge, imports `gi` | the fast tier, the end-to-end jobs |
 | `APT_BUILD` | What the sdist-only packages build with: the girepository and cairo headers with `pkg-config` for PyGObject and pycairo (sdist-only in the locked range), and a C++ toolchain, `build-essential` and `cmake`, for `aec-audio-processing` (sdist-only on Linux and macOS: its 1.0.1 wheels are Windows-only) | every Linux job, **only when the uv cache misses** (below): a hit already holds the wheels built from them |
 | `APT_GSTREAMER` | The system GStreamer the robot's media runs on: its introspection data and the base, good and bad plugin sets. The same set as the bridge's CI | the end-to-end jobs only |
 
@@ -87,4 +87,5 @@ One file, `.github/workflows/ci.yml`. It triggers on `pull_request`, on `push` t
 ## Open questions
 
 1. **A nightly run with the production providers**: the example configs' providers instead of the tier's.
-2. **Linux arm64.** Waits on MediaPipe, or on a dev group that installs without hand signs.
+2. **Linux arm64.** MediaPipe no longer stands in the way. To try: `uv sync --locked` of the `dev` group on `ubuntu-24.04-arm`, then a `fast-tier` entry there.
+3. **`libgles2` and `libegl1`.** Nothing this package installs names them any more; drop them from `APT_RUNTIME` once an end-to-end run on `main` passes without them.

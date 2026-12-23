@@ -4,8 +4,8 @@
 # push to main: `check` (lint, format, types) on Linux, and `fast-tier` once per platform the
 # dev environment installs on — Linux x86_64, macOS on Apple silicon, Windows x86_64 — since
 # the fast tier needs no device, no network and no key, and is where each platform's install
-# and code paths meet a real machine. Linux arm64 is left out: MediaPipe ships no wheel there,
-# so the dev group does not install. `e2e-computer`, `e2e-reachy` and `e2e-naoqi` run the
+# and code paths meet a real machine. Linux arm64 is left out: the dev group has
+# not been installed there yet (specs/ci.md, open question 2). `e2e-computer`, `e2e-reachy` and `e2e-naoqi` run the
 # end-to-end tier's scenarios on Linux, one job per embodiment (the NAOqi robots' once per NAOqi
 # version: a Nao on 2.1 and 2.8, a Pepper on 2.5), with the two provider keys as secrets: on
 # pushes to main and on a manual run (any branch), not on pull requests, since each run pays the
@@ -26,8 +26,8 @@ concurrency:
 env:
   # Linux only, in three lists, each job installing only what it uses (specs/ci.md, "System
   # packages"), through the apt-install action's cache of .deb files.
-  # What the app loads at run time: sounddevice's PortAudio, the GLES/EGL libraries MediaPipe
-  # loads, and PyGObject's and pycairo's shared libraries with GLib's introspection data
+  # What the app loads at run time: sounddevice's PortAudio, the GLES/EGL libraries (MediaPipe
+  # loaded them; kept until an end-to-end run without them), and PyGObject's and pycairo's shared libraries with GLib's introspection data
   # (upstream reachy-mini, pulled by the bridge, imports gi).
   APT_RUNTIME: >-
     libportaudio2
@@ -166,7 +166,9 @@ jobs:
       - name: Model cache (the hand models, the phonon voice)
         uses: actions/cache@v6
         with:
-          path: ~/.cache/huggingface
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/vision-modules
           key: hf-e2e-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: hf-e2e-${{ runner.os }}-
       - name: Sync (the dev group, against the lock)
@@ -248,7 +250,9 @@ jobs:
       - name: Model cache (the hand models, the phonon voice, the emotions library)
         uses: actions/cache@v6
         with:
-          path: ~/.cache/huggingface
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/vision-modules
           key: hf-e2e-reachy-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: hf-e2e-reachy-${{ runner.os }}-
       - name: Sync (the dev group, against the lock)
@@ -341,7 +345,9 @@ jobs:
       - name: Model cache (the hand models, the phonon voice)
         uses: actions/cache@v6
         with:
-          path: ~/.cache/huggingface
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/vision-modules
           key: hf-e2e-naoqi-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: hf-e2e-naoqi-${{ runner.os }}-
       - name: Sync (the dev group, both simulators in it, against the lock)

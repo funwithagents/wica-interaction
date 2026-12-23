@@ -52,7 +52,6 @@ from wica.testing import TestRun
 
 from wica_interaction.app.system import AppSystem, _shutdown, _start, build_system
 from wica_interaction.app.ui import entry_display
-from wica_interaction.capabilities.hand_signs.gesture_input import preload_mediapipe
 from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiments.computer.config import ComputerConfig
 from wica_interaction.embodiments.computer.embodiment import ComputerEmbodiment
@@ -93,11 +92,6 @@ def pytest_configure(config: pytest.Config) -> None:
     if speaker:
         os.environ.setdefault("REACHY_MINI_E2E_AUDIO_OUTPUT", speaker)
     config.pluginmanager.import_plugin("reachy_mini_bridge.testing.fixtures")
-    # The app imports MediaPipe before entering the robot's body, because once GStreamer media runs
-    # in a process MediaPipe's import aborts it on Linux (`preload_mediapipe`). In this process the
-    # harness's own bridge sessions (its capability probe) run before any app is built, so the
-    # import comes first here too.
-    preload_mediapipe()
 
 
 def pytest_reachy_mini_scene_props() -> tuple[Any, ...]:

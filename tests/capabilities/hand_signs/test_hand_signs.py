@@ -33,7 +33,6 @@ def test_an_empty_object_takes_the_defaults() -> None:
         max_hands=2,
         hold_s=0.3,
         release_hold_s=0.5,
-        device=None,
     )
 
 
@@ -45,7 +44,6 @@ def test_the_fields_are_carried() -> None:
             "max_hands": 1,
             "hold_s": 0,
             "release_hold_s": 1,
-            "device": "cpu",
         }
     )
     assert config == HandSignsConfig(
@@ -54,7 +52,6 @@ def test_the_fields_are_carried() -> None:
         max_hands=1,
         hold_s=0.0,
         release_hold_s=1.0,
-        device="cpu",
     )
     assert isinstance(config.hold_s, float)  # the integer 0 is carried as a float
 
@@ -77,7 +74,6 @@ def test_the_fields_are_carried() -> None:
         ({"hold_s": True}, "hold_s"),
         ({"release_hold_s": -0.1}, "release_hold_s"),
         ({"release_hold_s": "0.5"}, "release_hold_s"),
-        ({"device": 3}, "device"),
     ],
 )
 def test_an_invalid_value_names_the_field(settings: dict, field: str) -> None:
@@ -85,9 +81,10 @@ def test_an_invalid_value_names_the_field(settings: dict, field: str) -> None:
         _parse(settings)
 
 
-@pytest.mark.parametrize("key", ["mirror", "enabled"])
+@pytest.mark.parametrize("key", ["mirror", "enabled", "device"])
 def test_an_unknown_key_is_named(key: str) -> None:
-    # `enabled` is gone: the capability is on when it is activated.
+    # `enabled` is gone: the capability is on when it is activated. So is `device`: the models
+    # run on the CPU.
     with pytest.raises(ValueError, match=f"'{key}'"):
         _parse({key: True})
 

@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 FAIL_ON_MISSING = "WICA_E2E_FAIL_ON_MISSING"
 
-# First run: the hand models download (~340 MB) and every engine warms up.
+# First run: the hand models download (~53 MB) and every engine warms up.
 READY_TIMEOUT_S = 300.0
 
 

@@ -40,8 +40,8 @@ reachy-sim = ["reachy-mini-bridge[sim]"]
 naoqi = ["naoqi-bridge"]
 # naoqi-sim, the simulator the `sim` robot backend runs on (Docker), the bridge's own `sim` extra.
 naoqi-sim = ["naoqi-bridge[sim]"]
-# The hand-sign input, either embodiment: MediaPipe + the torch/transformers HaGRID classifier, and
-# the library's `opencv` extra for its webcam source (the computer's camera) and its snapshot
+# The hand-sign input, either embodiment: the hand detector and the HaGRID classifier, both on
+# ONNX Runtime (wheels only), and the library's `opencv` extra for its webcam source (the computer's camera) and its snapshot
 # writer (the Vision snapshot buttons) — both imported lazily, only when that feature runs.
 vision = ["vision-modules[hand,opencv]"]
 # The agent providers, one extra per WICA provider extra, all interchangeable: a config selects
@@ -147,6 +147,9 @@ dev = [
     # Both simulators, the Reachy Mini's and naoqi-sim: one MuJoCo serves the two (3.15 or later,
     # below 4: specs/project.md "One MuJoCo for both simulators").
     "wica-interaction[reachy-sim,naoqi-sim]",
+    # Named here (`tts-pocket`'s pocket-tts already brings it) only so the `torch` source below
+    # applies: a source reaches a package this project names itself, not one a dependency pulls.
+    "torch",
 ]
 
 [tool.uv.sources]
@@ -163,11 +166,14 @@ wica = { git = "https://github.com/funwithagents/wica-framework", rev = "main" }
 asr-engine = { git = "https://github.com/funwithagents/asr-engine", rev = "main" }
 tts-engine = { git = "https://github.com/funwithagents/tts-engine", rev = "main" }
 reachy-mini-bridge = { git = "https://github.com/funwithagents/reachy-mini-bridge", rev = "main" }
-vision-modules = { git = "https://github.com/funwithagents/vision-modules", rev = "main" }
+# On the branch of its pull request #6 (the hand pipeline on ONNX Runtime) until that merges:
+# back to `rev = "main"` then.
+vision-modules = { git = "https://github.com/funwithagents/vision-modules", rev = "onnx-hand-pipeline" }
 naoqi-bridge = { git = "https://github.com/funwithagents/naoqi-bridge", rev = "main" }
 # PyPI's Linux torch wheel is the CUDA build and drags gigabytes of NVIDIA libraries; on Linux
-# torch resolves from PyTorch's CPU index instead, the same choice as the siblings that pull it
-# (`vision-modules[hand]`, `tts-engine[pocket]`). `explicit`: only `torch` comes from there.
+# torch resolves from PyTorch's CPU index instead, the same choice as the sibling that pulls it
+# (`tts-engine[pocket]`), which is why the `dev` group names `torch`. `explicit`: only `torch`
+# comes from there.
 # macOS and Windows keep PyPI's wheel, CPU-only there. Declared here because a dependency's
 # own index choice is not something a consumer can rely on inheriting.
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
