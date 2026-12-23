@@ -243,6 +243,9 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends sudo git curl ca-certificates libgl1 libglib2.0-0t64
+          # The home GitHub mounts belongs to the runner's user, not to the container's root, and
+          # PulseAudio does not start in a home that is not its user's.
+          chown "$(id -u)" "$HOME"
       - uses: actions/checkout@v7
       - name: Cache key (the packages built from source)
         shell: bash
