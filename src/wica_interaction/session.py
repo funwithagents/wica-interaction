@@ -54,7 +54,13 @@ from wica_interaction.embodiment_switch import (
     plan_switch,
 )
 from wica_interaction.external_agent import ExternalAgent, ExternalAgentContext
-from wica_interaction.log_context import APP, claim, in_component, outside_component
+from wica_interaction.log_context import (
+    APP,
+    claim,
+    in_component,
+    outside_component,
+    type_loggers,
+)
 from wica_interaction.log_context import reset as reset_claims
 
 if TYPE_CHECKING:
@@ -112,7 +118,7 @@ _AGENT = "agent"
 def _claim_body(name: str, embodiment: Embodiment) -> None:
     """Body *name* owns the records of the loggers its type drives."""
     kind = type(embodiment).type_name or name
-    claim(name, type(embodiment).loggers, kind=kind)
+    claim(name, type_loggers(type(embodiment)), kind=kind)
 
 
 # Per-step bound on each teardown coroutine, so a hung provider connection or media session cannot
@@ -747,7 +753,7 @@ class Session:
     ) -> bool:
         """``_init_external_agent``, working for the agent, which claims WICA's loggers and its
         class's."""
-        claim(_AGENT, ("wica", *definition.type.loggers), kind=_AGENT)
+        claim(_AGENT, ("wica", *type_loggers(definition.type)), kind=_AGENT)
         with in_component(_AGENT):
             return self._init_external_agent(
                 definition, persona=persona, base_dir=base_dir
@@ -1044,7 +1050,7 @@ class Session:
             if item.body is None:
                 claim(
                     component,
-                    type(capability).loggers,
+                    type_loggers(type(capability)),
                     kind=type(capability).type_name or component,
                 )
             if slot.activated:

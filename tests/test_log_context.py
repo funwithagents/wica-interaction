@@ -6,18 +6,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 import pytest
 
 from tests.fakes import FakeEmbodiment, app_config, scripted_wica_config
 from wica_interaction.capability import BuildContext, Capability, ParseContext
+from wica_interaction.embodiment import Embodiment
 from wica_interaction.log_context import (
     claim,
     component_of,
     current_component,
     in_component,
     reset,
+    type_loggers,
 )
 from wica_interaction.session import Session
 
@@ -87,13 +90,57 @@ def test_the_step_being_worked_for_wins_over_a_claim_and_reset_forgets() -> None
     assert component_of(_record("naoqi_sim.sim")) == "app"
 
 
+# --- The loggers of a type -----------------------------------------------------------------------
+
+
+def test_a_types_own_package_is_found_and_its_libraries_come_at_their_levels() -> None:
+    from wica_interaction.capabilities.hearing import HearingCapability
+    from wica_interaction.capabilities.self_setup import SelfSetupCapability
+
+    assert type_loggers(HearingCapability) == {
+        "wica_interaction.capabilities.hearing": logging.INFO,
+        "asr_engine": logging.INFO,
+        "asr_engine.engine": logging.WARNING,
+    }
+    # Nothing declared: its own package all the same.
+    assert type_loggers(SelfSetupCapability) == {
+        "wica_interaction.capabilities.self_setup": logging.INFO
+    }
+
+
+def test_the_core_is_no_types_own() -> None:
+    """A plain capability or body, built from code, must not claim every line of the app."""
+    assert type_loggers(Capability) == {}
+    assert type_loggers(Embodiment) == {}
+
+
+def test_a_type_that_extends_another_keeps_its_loggers_and_may_set_its_own_level() -> (
+    None
+):
+    from wica_interaction.capabilities.speech import SpeechCapability
+
+    class Louder(SpeechCapability):
+        """In this test's package, `tests`."""
+
+    assert type_loggers(Louder) == {
+        "wica_interaction.capabilities.speech": logging.INFO,
+        "tests": logging.INFO,
+        "tts_engine": logging.INFO,
+    }
+
+    class Chatty(SpeechCapability):
+        loggers: ClassVar[Mapping[str, int]] = {"tests": logging.DEBUG}
+
+    assert type_loggers(Chatty)["tests"] == logging.DEBUG
+
+
 # --- The session sets it ----------------------------------------------------------------------------
 
 
 class _Body(FakeEmbodiment):
     """A body whose entry logs, then logs again from a task it leaves running."""
 
-    loggers = ("acme_body",)
+    loggers: ClassVar[Mapping[str, int]] = {"acme_body": logging.INFO}
 
     async def enter(self) -> None:
         await super().enter()
@@ -142,7 +189,7 @@ def _probe_type() -> type[Capability]:
     class _Probe(Capability):
         type_name = "probe"
         description = "A probe"
-        loggers = ("acme_probe",)
+        loggers: ClassVar[Mapping[str, int]] = {"acme_probe": logging.INFO}
 
         @classmethod
         def parse(cls, settings: Any, context: ParseContext) -> Any:

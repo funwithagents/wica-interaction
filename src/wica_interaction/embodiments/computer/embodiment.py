@@ -368,11 +368,6 @@ class ComputerEmbodiment(Embodiment):
     type_name = "computer"
     # Its devices' own threads too: the microphone's capture and the speaker's player, which a
     # capability reads through, are the body's (specs/logging.md).
-    loggers = (
-        "wica_interaction.embodiments.computer",
-        "asr_engine.audio",
-        "tts_engine.audio",
-    )
     fills: ClassVar[Mapping[str, type[Device]]] = DEVICES
     description: ClassVar[str] = "the computer you run on"
 

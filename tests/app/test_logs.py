@@ -38,19 +38,19 @@ def _level(name: str) -> int:
 
 
 def _typed() -> Any:
-    """The settings of a file with a NAOqi robot and `hearing`: the loggers their types declare,
-    `hearing`'s transcripts quiet."""
+    """The settings of a file with a NAOqi robot and `hearing`: the loggers their types drive,
+    each at its type's level."""
     from wica_interaction.capabilities.hearing.capability import HearingCapability
     from wica_interaction.config import logging_settings
+    from wica_interaction.log_context import type_loggers
 
     return logging_settings(
         {},
         base_dir=".",
         loggers={
-            "naoqi": ("naoqi_bridge", "naoqi_sim"),
-            "hearing": HearingCapability.loggers,
+            "naoqi": {"naoqi_bridge": logging.INFO, "naoqi_sim": logging.INFO},
+            "hearing": type_loggers(HearingCapability),
         },
-        quiet={"hearing": HearingCapability.quiet_loggers},
     )
 
 
@@ -64,9 +64,7 @@ def test_before_the_file_only_our_steps_and_the_agents_are_at_info() -> None:
     assert logging.getLogger().level == logging.WARNING
 
 
-def test_the_files_types_bring_their_loggers_at_info_and_their_quiet_ones_at_warning() -> (
-    None
-):
+def test_the_files_types_bring_their_loggers_each_at_its_level() -> None:
     configure_logging(None, _typed())
 
     assert _level("naoqi_sim") == logging.INFO
@@ -88,7 +86,7 @@ def test_a_reconfigure_starts_from_the_levels_before_the_first() -> None:
     assert logging.getLogger("naoqi_sim").getEffectiveLevel() == logging.WARNING
 
 
-def test_a_bare_level_moves_what_is_at_info_and_leaves_the_quiet_ones() -> None:
+def test_a_bare_level_moves_what_is_at_info_and_leaves_the_others() -> None:
     configure_logging("DEBUG", _typed())
 
     assert all(

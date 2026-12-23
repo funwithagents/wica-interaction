@@ -48,6 +48,14 @@ The maintainer confirmed attribution per definition and a folder of files per ru
 13. **The run folder**: made with one `mkdir`, a clash taking the next suffix; a folder that cannot be made is one ERROR line and no files. `main_file` in the `logging` block. Pruning with overlapping runs, native output at exit and claims never released written down as limits.
 14. **Stale lines**: `specs/app.md`'s format and levels; the reference's top-level keys (seven); the extending guides name `loggers`.
 
+### One mapping of logger to level (23 December)
+
+Decided with the maintainer, replacing steps 2, 10 and 12 where they differ:
+
+15. **`loggers` is a mapping**, logger name to default level, on the three base classes; `quiet_loggers` is removed. `LoggingSettings.type_levels` takes each type's levels, the more detailed one when two types disagree.
+16. **A type's own package is found**, not declared: `log_context.type_loggers(cls)`, used by the session's claims and the loader. The core's package is no type's own.
+17. **The computer's audio names are gone** (step 12): neither module logs anything, and a claim on another library's file layout breaks silently.
+
 ## Verification
 
 - After review: a producer's task delivering a triggering entry, the World's listener seeing no component (it saw `ears` before step 9); the levels before and after the file, a quiet logger, a bare level, a command-line item over a definition's level, a child logger lowered; `main_file` alone; two runs in one second; a folder that cannot be made; the joined names; `main_file` and `type_levels` read by the loader.

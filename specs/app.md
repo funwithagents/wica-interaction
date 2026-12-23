@@ -181,8 +181,8 @@ A robot's simulator can take a minute to come up, and the page opens only once t
 | Logger | Level | Why |
 |---|---|---|
 | `wica_interaction`, `wica` | INFO | our own steps, and the agent's |
-| each logger a type of the file declares (`loggers`): `naoqi_sim`, `reachy_mini_bridge`, `asr_engine`, `tts_engine`, `vision_modules`… | INFO | a robot or a simulator coming up, a model downloaded or loaded: the step it is at. Set once the file is loaded, before anything is built |
-| each one a type declares quiet (`quiet_loggers`): `asr_engine.engine`, `hearing`'s | WARNING | it logs every interim and final transcript at INFO; the page shows them |
+| each type of the file's own package, and the libraries it declares (`loggers`): `naoqi_sim`, `reachy_mini_bridge`, `asr_engine`, `tts_engine`, `vision_modules`… | INFO | a robot or a simulator coming up, a model downloaded or loaded: the step it is at. Set once the file is loaded, before anything is built |
+| a library a type declares at another level: `asr_engine.engine`, `hearing`'s | WARNING | it logs every interim and final transcript at INFO; the page shows them |
 | everything else (`httpx`, `websockets`, `gradio`, …) | WARNING | the root logger's level |
 
 **`--log-level`**, or the `WICA_INTERACTION_LOG` variable when the option is not given, changes them. Its value is a comma-separated list of items:

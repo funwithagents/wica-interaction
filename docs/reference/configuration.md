@@ -688,7 +688,7 @@ Each log line names the body, capability or agent it belongs to, in brackets, an
 | `logs` key | Values | What it does |
 |---|---|---|
 | `to` | `["main"]`, `["file"]`, `["main", "file"]` | the terminal, a file of its own, or both; left out, what `logging.to` says |
-| `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | the level of its lines, wherever they go; left out, its type's defaults (INFO, the chatty loggers at WARNING) |
+| `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | the level of its lines, wherever they go; left out, its type's defaults (INFO, a chatty library at WARNING) |
 
 A `logs` key goes next to `type` and `config` in a body, a capability or the `agent`. The top-level `logging` block holds the rest, every key optional:
 
@@ -718,7 +718,7 @@ Reads the file as the app does, starts nothing, and prints the body with its dev
 uv run wica-interaction --config my.local.json --log-level naoqi_sim=DEBUG,WARNING
 ```
 
-`--log-level` sets what the terminal shows; the `WICA_INTERACTION_LOG` variable, holding the same value, is read when the option is not given. Without either, the app's own steps, WICA's and those of the libraries the file's bodies and capabilities drive (each type names them: the robots and simulators, the recognizer, the voice, the hand models) are at `INFO`, a type's chatty ones (the recognizer's transcripts) and everything else at `WARNING`. The value is a comma-separated list of items, applied in order, a later one winning:
+`--log-level` sets what the terminal shows; the `WICA_INTERACTION_LOG` variable, holding the same value, is read when the option is not given. Without either, the app's own steps, WICA's and those of the libraries the file's bodies and capabilities drive (each type names them: the robots and simulators, the recognizer, the voice, the hand models) are at `INFO`, what a type marks as chatty (the recognizer's transcripts) and everything else at `WARNING`. The value is a comma-separated list of items, applied in order, a later one winning:
 
 - **a level**, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (case ignored, `WARN` for `WARNING`), sets everything shown at `INFO` by default;
 - **`<logger>=<level>`** sets one logger and its children, by the name each line shows (`naoqi_sim`, `asr_engine.engine`), over a definition's own `logs.level` too ([`logs` and `logging`](#logs-and-logging-where-the-lines-go)).

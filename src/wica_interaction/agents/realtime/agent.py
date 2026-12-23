@@ -68,7 +68,6 @@ class RealtimeAgent(ExternalAgent):
     """The ``realtime`` agent type. ``mic`` is its mute switch, for the page's mute button."""
 
     type_name = "realtime"
-    loggers = ("wica_interaction.agents.realtime",)
 
     def __init__(
         self,

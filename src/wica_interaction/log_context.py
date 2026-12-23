@@ -5,8 +5,8 @@ found in three ways, in order:
 
 1. the component the session is working for when the line is written: a context variable it sets
    around each step, which asyncio copies into every task created under it;
-2. the logger the record comes from, as a held component's type declares it (``loggers``): the
-   longest claimed prefix wins, and a logger several components claim gives all their names,
+2. the logger the record comes from, which a held component's type claims (``type_loggers``: its
+   own package, and the libraries it declares in ``loggers``): the longest claimed prefix wins, and a logger several components claim gives all their names,
    joined (``dictation+hearing``);
 3. otherwise ``app``.
 
@@ -15,13 +15,14 @@ The library only sets and reads this; the app's handlers put it in each line (``
 
 from __future__ import annotations
 
+import logging
+import sys
 from collections.abc import Awaitable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    import logging
+# The core's package: what its base classes and the app's own lines are in, no type's own.
+_CORE = __name__.rpartition(".")[0]
 
 APP = "app"
 
@@ -65,6 +66,22 @@ async def as_component[T](name: str, awaitable: Awaitable[T]) -> T:
     """Await *awaitable* working for *name*."""
     with in_component(name):
         return await awaitable
+
+
+def type_loggers(cls: type) -> dict[str, int]:
+    """The loggers a body, capability or external agent type drives, each with its default level:
+    the package its class is defined in, and those of the classes it extends, at INFO; then what
+    it declares in ``loggers``, which may give its own package another level."""
+    own: dict[str, int] = {}
+    for base in reversed(cls.__mro__):
+        if not hasattr(base, "loggers"):
+            continue  # `object`, a mixin: not one of our types
+        module = sys.modules.get(base.__module__)
+        # A module outside any package is its own.
+        package = getattr(module, "__package__", None) or base.__module__
+        if package != _CORE:
+            own[package] = logging.INFO
+    return {**own, **getattr(cls, "loggers", {})}
 
 
 def claim(component: str, loggers: Iterable[str], *, kind: str) -> None:

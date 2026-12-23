@@ -126,7 +126,6 @@ class SelfSetupCapability(Capability):
     change."""
 
     type_name = "self_setup"
-    loggers = ("wica_interaction.capabilities.self_setup",)
     description = "Turn your own abilities on and off"
     pinned = True
 

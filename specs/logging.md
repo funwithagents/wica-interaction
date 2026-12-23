@@ -29,9 +29,9 @@ This spec gives each log line the **component** it belongs to (a body, a capabil
 ## Decided
 
 - **A component is a definition**: a body under its name, a capability definition under its name (a capability added from code too, under its name: the app's `page`), `agent` for the agent (WICA's own or the external one), `app` for what belongs to none. A body's own capabilities (`reachy.speech`) are the body's: they share its bridge.
-- **The component is found in three ways, in order**: what the session is doing when the line is written; else the logger the line comes from, as the component's type declares it; else `app`.
+- **The component is found in three ways, in order**: what the session is doing when the line is written; else the logger the line comes from, its type's own package or a library the type declares; else `app`.
 - **Configured per definition**, with a `logs` key next to `type` and `config`, and defaults in a top-level `logging` block.
-- **The default levels come from the types**, not from a list in the app: the loggers a type declares are at INFO, its quiet ones at WARNING ("The levels").
+- **The default levels come from the types**, not from a list in the app: a type gives each library it drives its default level, and its own package is at INFO ("The levels"). Decided on 21 December, one mapping of logger to level since 23 December (before: a tuple, and a second one of quiet loggers).
 - **Files go in one folder per run**, the last runs kept.
 - Attribution per definition and a folder of files per run were confirmed by the maintainer on 21 December, with `main_file`.
 - **Native output** (what a C library writes straight to stderr) is captured only when asked, under the component `native`.
@@ -70,36 +70,37 @@ asyncio copies the context into every task created under it, so what a body or a
 
 **What a producer delivers reaches the agent outside its component.** WICA carries the writer's context into what a World update schedules: the agent's reaction, the Commands and output it starts, the World's listeners (it does so on purpose, for the trace spans). A producer writes from inside its component, so without care the agent's whole reaction to speech would log as `[hearing]`, and follow `hearing`'s `logs`. The session's `deliver` therefore updates the World under `outside_component()`: the agent's lines are found the second way (`wica`, claimed by `agent`), a Command's by its library (`tts_engine`, claimed by `speech`), and the trace spans, which WICA keeps in its own context variables, are untouched.
 
-**2. The logger, as the type declares it.** Each body, capability and external agent type lists the loggers it drives, its own package included:
+**2. The logger, as the type claims it.** Each body, capability and external agent type declares the libraries it drives, each with its default level:
 
 ```python
 class NaoqiEmbodiment(Embodiment):
-    loggers: ClassVar[tuple[str, ...]] = (
-        "wica_interaction.embodiments.naoqi",
-        "naoqi_bridge",
-        "naoqi_sim",
-        "naoqi_viewer",
-    )
+    loggers: ClassVar[Mapping[str, int]] = {
+        "naoqi_bridge": logging.INFO,
+        "naoqi_sim": logging.INFO,
+        "naoqi_viewer": logging.INFO,
+    }
 ```
 
-`loggers` is a class attribute of `Embodiment`, `Capability` and `ExternalAgent`, empty by default. When the session holds a component, it **claims** its type's loggers for it: a record from `naoqi_sim.sim` belongs to the body that claimed `naoqi_sim`, the longest claimed prefix winning. This catches what the context variable cannot reach: a thread a library starts by itself (the recognizer's audio thread, NAOqi's callbacks, the Reachy daemon's relayed lines), a Command's work. WICA's agent claims `wica`.
+`loggers` is a class attribute of `Embodiment`, `Capability` and `ExternalAgent`, empty by default.
+
+**The type's own package needs no entry**: `type_loggers(cls)` finds it, at INFO, from the module the class is defined in (`wica_interaction.embodiments.naoqi`; the module itself when it is in no package), and those of the types it extends. The core's package, `wica_interaction`, is no type's own, so a plain `Capability` or `Embodiment` built from code claims nothing. A type may list its own package to give it another level. Two types in one package share its lines; one that wants its own apart lists its module (`acme.arm`), the longest prefix winning.
+
+**The libraries are declared, not guessed.** A package's dependencies do not tell the library worth following (`naoqi_sim`) from plumbing (`httpx`), and what an import loads depends on the order.
+
+When the session holds a component, it **claims** its type's loggers, own package included, for it: a record from `naoqi_sim.sim` belongs to the body that claimed `naoqi_sim`, the longest claimed prefix winning. This catches what the context variable cannot reach: a thread a library starts by itself (the recognizer's audio thread, NAOqi's callbacks, the Reachy daemon's relayed lines), a Command's work. WICA's agent claims `wica`.
 
 A logger several held components claim (`hearing` and `dictation`, both of type hearing, drive `asr_engine`) cannot say which one wrote a line: the record gets **all their names, joined**, `dictation+hearing`. Not the type's name, which a definition is often named after: `hearing` would read as that one's. Such a line has no `logs` of its own: it goes where `logging.to` says, at its loggers' main level. The context variable, when set, still names the definition.
 
 Claims are replaced, never changed in place, so a thread reading them while the loop claims sees one whole set. They are never released: a capability turned off or a body switched away keeps its claims for the run, which only matters if another component takes up the same logger.
 
-| Type | `loggers` |
+| Type | `loggers` declared, beside its own package |
 |---|---|
-| `computer` | `wica_interaction.embodiments.computer`, `asr_engine.audio`, `tts_engine.audio` (its microphone's capture and its speaker's player, which the capabilities read through) |
-| `reachy` | `wica_interaction.embodiments.reachy`, `reachy_mini_bridge`, `reachy_mini` |
-| `naoqi` | `wica_interaction.embodiments.naoqi`, `naoqi_bridge`, `naoqi_sim`, `naoqi_viewer` |
-| `hearing` | `wica_interaction.capabilities.hearing`, `asr_engine`; quiet: `asr_engine.engine` |
-| `speech` | `wica_interaction.capabilities.speech`, `tts_engine` |
-| `hand_signs` | `wica_interaction.capabilities.hand_signs`, `vision_modules` |
-| `self_setup` | `wica_interaction.capabilities.self_setup` |
-| `realtime` | `wica_interaction.agents.realtime` |
-
-`quiet_loggers`, a class attribute beside `loggers`, empty by default, names the chatty ones among them or below them ("The levels").
+| `reachy` | `reachy_mini_bridge`, `reachy_mini` at INFO |
+| `naoqi` | `naoqi_bridge`, `naoqi_sim`, `naoqi_viewer` at INFO |
+| `hearing` | `asr_engine` at INFO, `asr_engine.engine` at WARNING: it logs every interim and final transcript at INFO, and the page shows them |
+| `speech` | `tts_engine` at INFO |
+| `hand_signs` | `vision_modules` at INFO |
+| `computer`, `self_setup`, `realtime` | nothing |
 
 **3. Otherwise `app`**: the app's own lines (`wica_interaction.app`, the session's between steps), and any library nobody claimed (`httpx`, `gradio`).
 
@@ -167,8 +168,8 @@ At the top level, a `logging` block, every key optional:
 From the lowest priority to the highest:
 
 1. **The app's own**: `wica_interaction` and `wica` at INFO; the root, and so every logger nobody names (`httpx`, `gradio`), at WARNING.
-2. **The types'**: each logger a type of the file declares in `loggers` at INFO, each in `quiet_loggers` at WARNING. A type from another package gets the same treatment as ours, with no list in the app to update.
-3. **A bare level on the command line** (`--log-level DEBUG`) moves every logger of 1 and 2 at INFO; the quiet ones stay.
+2. **The types'**: each type of the file's own package at INFO, and each library in its `loggers` at the level given there. Two types that disagree on a logger: the more detailed level. A type from another package gets the same treatment as ours, with no list in the app to update.
+3. **A bare level on the command line** (`--log-level DEBUG`) moves every logger of 1 and 2 at INFO; those a type put at another level stay.
 4. **A definition's `logs.level`**: that component's lines, wherever they go. Its loggers are lowered to it so the records are made at all, and so are their children with a level of their own (`hearing` at DEBUG reaches `asr_engine.engine`).
 5. **A `<logger>=<level>` item on the command line**: that logger and its children, over any definition's level, for the run. A definition's level does not lower a logger the command line names.
 
@@ -227,22 +228,23 @@ A filter on each sets `record.component` once (`component_of`). Where a componen
 - `tests/test_log_context.py`:
   - `in_component` and `as_component` set the component, and a task created under them keeps it; a thread does not;
   - `claim` and `component_of`: the longest prefix wins; a logger several components claim gives all their names, joined; no claim and no context is `app`; the context wins over a claim; `reset` forgets;
+  - `type_loggers`: a type's own package found, with nothing declared too; the core claimed by no type; a type that extends another keeping its loggers, and setting its own package's level;
   - the session sets the component: a capability's producer that logs from a task it starts, a body's `enter` that logs, `from_definition` that logs, each under its name; a body's own capability under the body;
   - what a producer's task delivers reaches the World's listeners with no component (it gave the producer's before `outside_component`).
 - `tests/app/test_logs.py`:
   - the prefix in the line format;
   - `to`: a component to `main` only, to `file` only, to both, each record where it should be and nowhere else; `main.log` holding what the terminal held;
-  - the levels: before the file, only `wica_interaction` and `wica` at INFO; the file's types' loggers at INFO and their quiet ones at WARNING; a bare level moving the INFO ones only; items in order;
+  - the levels: before the file, only `wica_interaction` and `wica` at INFO; the file's types' loggers each at its type's level; a bare level moving the INFO ones only; items in order;
   - `level`: a component at `DEBUG` in its file while the terminal stays at INFO for the others; its loggers lowered, and a child with a level of its own; a command-line item winning over a definition's level, a bare level not;
   - the run folder named by the start time, the oldest beyond `keep_runs` deleted, a folder not named that way left alone; two runs in one second, two folders; a folder that cannot be made, one ERROR and the terminal still logging; nothing written when nothing goes to `file`; `main_file` writing `main.log` alone;
   - `native`: a write to fd 2 comes back as a record of component `native`.
-- `tests/test_config.py`: `logs` on a body, a capability and the agent, `logging` at the top level (`main_file` included), read into `WicaInteractionConfig.logging` with the types' default levels; each wrong shape refused.
+- `tests/test_config.py`: `logs` on a body, a capability and the agent, `logging` at the top level (`main_file` included), read into `WicaInteractionConfig.logging` with the types' default levels, the more detailed one when two types disagree; each wrong shape refused.
 
 ## Later
 
 - **A component's logs on the page**, in its status row and in a Logs panel filtered by component: the app's next step, which reads the same `record.component`.
 - **What runs inside naoqi-sim's containers**, relayed into logging by naoqi-sim, as reachy-mini-bridge relays its daemon's.
-- **A thread a capability starts itself** carrying its component, with `contextvars.copy_context().run` as its target. The type's `loggers` covers it meanwhile.
+- **A thread a capability starts itself** carrying its component, with `contextvars.copy_context().run` as its target. The type's own package and its `loggers` cover it meanwhile.
 
 ## Open questions
 

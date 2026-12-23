@@ -34,6 +34,7 @@ from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiment_switch import not_for
 from wica_interaction.extends import chain_text, resolve_extends
 from wica_interaction.external_agent import ExternalAgent
+from wica_interaction.log_context import type_loggers
 from wica_interaction.registry import Registry
 
 # The top-level keys a config may carry.
@@ -99,7 +100,7 @@ class LoggingSettings:
     # The main log written to `main.log` in the run's folder, even with no component in a file.
     main_file: bool = False
     components: Mapping[str, ComponentLogs] = field(default_factory=dict)
-    # The default level of each logger the file's types declare: INFO, WARNING for a quiet one
+    # The default level of each logger the file's types drive, as each type says
     # (specs/logging.md, "The levels").
     type_levels: Mapping[str, int] = field(default_factory=dict)
     # Every component the file defines (its bodies, its capability definitions, the agent): the
@@ -451,31 +452,30 @@ def logging_settings(
     data: Mapping[str, Any],
     *,
     base_dir: str,
-    loggers: Mapping[str, tuple[str, ...]] | None = None,
-    quiet: Mapping[str, tuple[str, ...]] | None = None,
+    loggers: Mapping[str, Mapping[str, int]] | None = None,
 ) -> LoggingSettings:
     """The file's logging settings: its ``logging`` block, ``directory`` made absolute against
     *base_dir*, and each definition's ``logs`` by component, with the loggers its type drives
-    (*loggers*, by component) and, of those, the quiet ones (*quiet*): every one of them at INFO
-    by default, a quiet one at WARNING. Reads a document whose shape has been checked."""
+    and their default levels (*loggers*, by component). Two types that give one logger different
+    levels: the more detailed one. Reads a document whose shape has been checked."""
     loggers = loggers or {}
-    quiet = quiet or {}
     type_levels: dict[str, int] = {}
-    for names in loggers.values():
-        type_levels.update(dict.fromkeys(names, logging.INFO))
-    for names in quiet.values():
-        type_levels.update(dict.fromkeys(names, logging.WARNING))
+    for levels in loggers.values():
+        for name, level in levels.items():
+            type_levels[name] = min(level, type_levels.get(name, level))
     block = data.get("logging") or {}
     components: dict[str, ComponentLogs] = {}
     for key in ("embodiments", "capabilities"):
         for name, definition in (data.get(key) or {}).items():
             if isinstance(definition, Mapping) and definition.get("logs") is not None:
                 components[name] = _component_logs(
-                    definition["logs"], loggers.get(name, ())
+                    definition["logs"], tuple(loggers.get(name, ()))
                 )
     agent = data.get("agent")
     if isinstance(agent, Mapping) and agent.get("logs") is not None:
-        components["agent"] = _component_logs(agent["logs"], loggers.get("agent", ()))
+        components["agent"] = _component_logs(
+            agent["logs"], tuple(loggers.get("agent", ()))
+        )
     return LoggingSettings(
         directory=os.path.abspath(
             os.path.join(base_dir, block.get("directory", "logs"))
@@ -1396,19 +1396,12 @@ def _examine(
                 data,
                 base_dir=base_dir,
                 loggers={
-                    **{n: b.type.loggers for n, b in bodies.items()},
-                    **{n: d.type.loggers for n, d in parsed.items()},
+                    **{n: type_loggers(b.type) for n, b in bodies.items()},
+                    **{n: type_loggers(d.type) for n, d in parsed.items()},
                     **(
-                        {"agent": ("wica", *agent.type.loggers)}
+                        {"agent": {"wica": logging.INFO, **type_loggers(agent.type)}}
                         if agent is not None
                         else {}
-                    ),
-                },
-                quiet={
-                    **{n: b.type.quiet_loggers for n, b in bodies.items()},
-                    **{n: d.type.quiet_loggers for n, d in parsed.items()},
-                    **(
-                        {"agent": agent.type.quiet_loggers} if agent is not None else {}
                     ),
                 },
             ),

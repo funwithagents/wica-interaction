@@ -1237,12 +1237,12 @@ def test_logs_and_logging_are_read_by_component(tmp_path: Path) -> None:
     assert logging_settings.directory == str(tmp_path / "runs")
     assert (logging_settings.keep_runs, logging_settings.native) == (3, True)
     assert logging_settings.main_file
-    # The default level of each logger the file's types declare: `hearing`'s transcripts quiet.
+    # The default level of each logger the file's types drive, as each type says.
     assert logging_settings.type_levels["asr_engine"] == logging.INFO
     assert logging_settings.type_levels["asr_engine.engine"] == logging.WARNING
     assert logging_settings.destinations("laptop") == ("file",)
     assert logging_settings.level("laptop") == 10
-    # Its type's loggers come with it, for the level to reach them.
+    # Its type's loggers come with it, its own package found, for the level to reach them.
     assert "wica_interaction.embodiments.computer" in (
         logging_settings.components["laptop"].loggers
     )
@@ -1251,6 +1251,15 @@ def test_logs_and_logging_are_read_by_component(tmp_path: Path) -> None:
     # Everything else goes where `logging.to` says: the main log by default.
     assert logging_settings.destinations("speech") == ("main",)
     assert logging_settings.writes_files
+
+
+def test_two_types_that_disagree_on_a_logger_get_the_more_detailed_level() -> None:
+    from wica_interaction.config import logging_settings
+
+    info, warning = {"acme": logging.INFO}, {"acme": logging.WARNING}
+    for loggers in ({"a": info, "b": warning}, {"a": warning, "b": info}):
+        settings = logging_settings({}, base_dir=".", loggers=loggers)
+        assert settings.type_levels == {"acme": logging.INFO}
 
 
 def test_a_file_without_logging_writes_no_file(tmp_path: Path) -> None:

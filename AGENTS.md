@@ -44,7 +44,7 @@ The Spec column names files under `specs/`, without `.md`.
 | [session.py](src/wica_interaction/session.py) | `Session`, the Gradio-free assembly: a body, its capabilities (activated or ready, turned on and off while it runs) and a WICA agent on one loop; `Session.from_config` | session, activation |
 | [speech_input.py](src/wica_interaction/speech_input.py) | The `speech_input` World entry, shared by `hearing` and the realtime agent | asr-bridge, realtime-agent |
 | [voice.py](src/wica_interaction/voice.py) | What every voice shares: the `say` Command's type, "How you speak", `speakable` text cleaning | embodiment |
-| [log_context.py](src/wica_interaction/log_context.py) | Which component a log line belongs to: the step being worked for, else the loggers a type claims | logging |
+| [log_context.py](src/wica_interaction/log_context.py) | Which component a log line belongs to: the step being worked for, else the loggers its type drives (`type_loggers`) | logging |
 | [latency.py](src/wica_interaction/latency.py) | The latency measure: OpenTelemetry spans joined into one `ReactionRecord` per reaction | latency-view |
 
 **`app/`**, the Gradio reference app
