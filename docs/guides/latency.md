@@ -67,7 +67,7 @@ In the waterfall each row reads `<lane> · <step> · <detail>`:
 | Row | What happens |
 |---|---|
 | Seeing · waiting for hand detection | the frame waits for the hand stage to pick it up: the stage runs at `vision.fps` (10 by default) and samples the newest frame on each turn, so a frame waits up to one period, or longer while the stage is still busy with the previous frame. A configured wait: a higher `vision.fps` shortens it, at a CPU cost |
-| Seeing · hand detection | MediaPipe finding the hand and cropping it |
+| Seeing · hand detection | the hand detector finding the hand and cropping it |
 | Seeing · waiting for classification, classification | the same for the gesture classifier, on that hand's crop |
 | Seeing · read by the app | the app's watcher reading the classifier's result (it looks every 10 ms) |
 | Seeing · holding the sign | the sign must stay unbroken for `vision.hold_s` (0.3 s) before it counts, so a flicker never wakes the agent |

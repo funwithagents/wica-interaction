@@ -9,6 +9,8 @@ and the bridge's config does not run.
 
 from __future__ import annotations
 
+import platform
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,14 @@ from wica_interaction.embodiments.naoqi.config import NaoqiConfig, from_definiti
 
 PATH = "app.json"
 REPO = Path(__file__).resolve().parents[3]
+
+# The bridge installs naoqi-sim nowhere on Linux arm64 (its `qi` has no wheel there) and refuses
+# the `sim` backend without it. By platform, not by what is importable: anywhere else a missing
+# naoqi-sim is a broken install, and these tests fail on it.
+needs_naoqi_sim = pytest.mark.skipif(
+    sys.platform == "linux" and platform.machine() == "aarch64",
+    reason="naoqi-sim does not install on Linux arm64 (no qi wheel)",
+)
 
 _ON = {
     "streams": {
@@ -126,6 +136,7 @@ def _sim(sim_config: dict[str, Any] | None, *, spawn: str = "auto") -> dict[str,
     return {"bridge": {"backend": "sim", "sim": sim, **_ON}}
 
 
+@needs_naoqi_sim
 @pytest.mark.parametrize(
     ("device", "sim_config", "field"),
     [
@@ -150,6 +161,7 @@ def test_a_device_the_simulator_feeds_nothing_is_refused_naming_the_field(
         _parse(_sim(sim_config), devices=(device,))
 
 
+@needs_naoqi_sim
 @pytest.mark.parametrize(
     "sim_config",
     [
@@ -168,6 +180,7 @@ def test_a_simulator_that_feeds_both_devices_loads(sim_config: dict[str, Any]) -
     assert cfg.devices == ("microphone", "camera")
 
 
+@needs_naoqi_sim
 def test_a_borrowed_simulator_and_an_unread_input_are_not_checked() -> None:
     # A sim the bridge borrows runs what it was started with, which the file does not say.
     _parse(_sim(None, spawn="never"))
@@ -244,7 +257,14 @@ _PRESET_AGENT = {
 }
 
 
-@pytest.mark.parametrize("preset", ["robot", "sim-desktop", "sim-headless"])
+@pytest.mark.parametrize(
+    "preset",
+    [
+        "robot",
+        pytest.param("sim-desktop", marks=needs_naoqi_sim),
+        pytest.param("sim-headless", marks=needs_naoqi_sim),
+    ],
+)
 def test_a_file_over_each_preset_activates_the_whole_body(preset: str) -> None:
     """Each preset switches on what the catalogue and both devices read, and a sim one feeds
     both inputs, so a file activating everything over it says no more than the robot's address."""

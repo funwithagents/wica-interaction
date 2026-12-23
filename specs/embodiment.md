@@ -20,7 +20,7 @@ tests:
 
 The app is one program that can be **embodied** in different things: a computer (a microphone, speakers, optionally a webcam), a Reachy Mini robot, a Nao or a Pepper. Everything WICA-side is the same whatever the body — the app's capabilities (`hearing` with its dictation Commands, `hand_signs`, the page's typed text), the transcript and observability panels, the build → UI → start → close lifecycle. What varies is only **the devices the body has** (where audio comes in and goes out, what it sees through) **and the capabilities the body provides**: what the agent can act with, what the body itself perceives (the robot's people in view), the robot's own voice. This spec names that variation: the `Embodiment` class the shared lifecycle in [app.md](app.md) is written against, and the three bodies built on it, [computer-embodiment.md](computer-embodiment.md), [reachy-embodiment.md](reachy-embodiment.md) and [naoqi-embodiment.md](naoqi-embodiment.md).
 
-The word is deliberate: the persona already says "you are the voice and mind of a Reachy Mini". An embodiment is the body the agent has in a given deployment — not a *backend* (the bridge uses that word for `real`/`sim`/`fake`), not a *device* (used for audio, camera, and torch devices throughout the configs), not a *setup* (static configuration; this object is live).
+The word is deliberate: the persona already says "you are the voice and mind of a Reachy Mini". An embodiment is the body the agent has in a given deployment — not a *backend* (the bridge uses that word for `real`/`sim`/`fake`), not a *device* (used for audio and camera devices throughout the configs), not a *setup* (static configuration; this object is live).
 
 ## The class
 

@@ -1079,7 +1079,7 @@ def test_run_app_degrades_a_bad_config_into_the_banner(
     assert seen[0].missing == ["could not read config file 'nope.json'"]
 
 
-# --- Vision in: the hand-sign input (specs/gesture-input.md, "App integration") ----------------
+# --- Vision in: the hand-sign input (specs/gesture-input.md, "The `hand_signs` capability") ----------------
 
 
 _HAND_FRAME = np.full((48, 64, 3), 200, dtype=np.uint8)

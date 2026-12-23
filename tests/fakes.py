@@ -235,15 +235,11 @@ def fake_speech(
 
 
 def fake_hand_signs(models: GestureModels | None = None) -> type[HandSignsCapability]:
-    """The `hand_signs` type over *models* (scripted stages), preparing nothing: a subclass whose
+    """The `hand_signs` type over *models* (scripted stages): a subclass whose
     constructor hands *models* to the real one, so the real `parse` and `from_definition` run and
     no shipped model is imported."""
 
     class FakeHandSigns(HandSignsCapability):
-        @classmethod
-        def prepare(cls, settings: HandSignsConfig | None = None) -> None:
-            pass
-
         def __init__(self, camera: CameraDevice, *args: Any, **kwargs: Any) -> None:
             super().__init__(camera, *args, models=models, **kwargs)
 

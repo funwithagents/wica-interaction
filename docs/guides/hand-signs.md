@@ -30,7 +30,7 @@ Anything else, `call` and `mute` among them, a label below the confidence thresh
 
 Define `hand_signs` under `capabilities` and name it in `activated.capabilities` ([reference](../reference/configuration.md#hand_signs-hand-signs)) with the `vision` extra installed ([extras](../reference/install.md#extras)); both templates ship it activated. Without it, no camera is opened, no model loaded, and the agent is told nothing about hands.
 
-The first run downloads the models, a MediaPipe hand bundle and a gesture classifier of about 340 MB, into the Hugging Face cache ([first-run downloads](../reference/install.md#first-run-downloads)); until they are loaded the Vision line shows no label. The models load on the first frame, so a download that fails, with no network, is reported on the Vision line rather than crashing the app.
+The first run downloads the models, two hand models and a gesture classifier, about 53 MB in all, into `~/.cache/vision-modules` ([first-run downloads](../reference/install.md#first-run-downloads)); until they are loaded the Vision line shows no label. The models load on the first frame, so a download that fails, with no network, is reported on the Vision line rather than crashing the app.
 
 Which camera is the body's: the computer's webcam, named by `camera.device` ([embodiments/computer.md](embodiments/computer.md#the-webcam)); on the robot, its own camera, the same feed the bridge's face detector samples ([embodiments/reachy-mini.md](embodiments/reachy-mini.md#the-people-in-front-of-the-robot)). Hand signs are not available on Linux arm64 or an Intel Mac, where MediaPipe ships no wheel ([platforms](../reference/install.md#platforms)).
 
@@ -43,9 +43,8 @@ Which camera is the body's: the computer's webcam, named by `camera.device` ([em
 | `max_hands` | `2` | how many hands are detected and classified, and how many entries the agent has |
 | `hold_s` | `0.3` | how long a sign must be seen, unbroken, before it is delivered; `0` delivers on the first frame |
 | `release_hold_s` | `0.5` | how long a hand must show no sign, unbroken, before its sign counts as gone |
-| `device` | `null` | the classifier's torch device; `null` picks `mps`, then `cuda`, then `cpu` |
 
-Two hands by default because `max_hands` is also the detector's tracking capacity: with one, the detector locks onto the first hand it sees, and a person whose relaxed hand was tracked first can sign with the other and never be seen. The price is up to one more classifier pass per frame; if the classifier's achieved rate on the Vision line falls well below the target on a slow machine, `max_hands: 1` is the fallback.
+Two hands by default because `max_hands` is also the detector's tracking capacity: with one, the detector locks onto the first hand it sees, and a person whose relaxed hand was tracked first can sign with the other and never be seen. The price is up to one more pass of the hand model and of the classifier per frame; if the classifier's achieved rate on the Vision line falls well below the target on a slow machine, `max_hands: 1` is the fallback.
 
 The hold is what keeps a one-frame flicker of the classifier, between `stop` and `five`, or across the threshold, from waking the agent. It applies to every change, and the clock restarts on any dissenting frame. A sign appearing, or replacing another, waits `hold_s`: that is the delay a person feels, so it is the short one. A sign going away waits `release_hold_s`, which never delays a reaction (a hand relaxing does not wake the agent) and only has to outlast a dip below the threshold, so that the same sign coming back is not delivered twice.
 

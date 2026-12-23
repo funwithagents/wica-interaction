@@ -92,7 +92,6 @@ session.start()
 - **Order.** Enter the body, build the agent, then add the capabilities. A body's own capabilities come from `body.capabilities()`. A capability that needs another (`tracking` needs `people`) is added after it.
 - **A capability takes its device, not the body.** `body.device(slot, kind)` returns the device in a slot, checked to be of that kind, and says what is missing otherwise.
 - **What can fail.** A body that cannot be entered, a device that fails to open, an agent whose key is unset, a capability whose Command name is already taken: each is one line in `session.missing`, and the rest comes up. Show those lines on your page.
-- **Hand signs.** Call `HandSignsCapability.prepare()` before entering a robot: it imports the hand models' libraries on the main thread, where they load cleanly. `Session.from_config` does it for you.
 
 ## Your own elements
 

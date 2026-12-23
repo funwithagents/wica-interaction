@@ -250,7 +250,7 @@ tests-e2e/
 - **The robot's fixture** builds its own bridge over the harness's daemon (`live_daemon`, with `robot_options` for the connection) and takes `sim_scene` for the hand props, clearing the scene before and after. Its config is the template's on what the people need: face detection on (`yunet`, width 640) and head tracking off, the agent's to start — so no face pulls the head away from the hand props unless the agent chose to follow it; presence, breathing and wobbling stay on, as in the template. The person's stage spawns a hand prop and a portrait independently: showing a hand never takes a person away, and the fixture clears the whole scene before and after. The plugin is registered from the conftest's `pytest_configure` (a conftest below the rootdir cannot declare `pytest_plugins`), and the props are declared through `pytest_reachy_mini_scene_props`, the photos converted to PNG once per run.
 - **The robot's session fixture `sim_audio`** is the audio-device check above, failing (never skipping) on a daemon that does not listen on the cable.
 - **The robot's devices on Linux.** The bridge and the sim's daemon find a named device through upstream's GStreamer listing, which on a PulseAudio host without PipeWire only accepts a virtual device through its `device.string`; the CI job sets one ([ci.md](ci.md)). The bridge in the test's process still logs that it finds no `wica_mic` card and falls back to the default source, which the job makes the cable's: the robot hears the person either way, and the daemon's report, which the session fixture checks, names the cable.
-- **Building it found a crash in the app.** On Linux, MediaPipe's first import, once the robot's GStreamer media ran, killed the process inside matplotlib's FreeType extension (a segmentation fault, or an abort). Importing it on the main thread but after the body was entered crashed the same way; importing it before the body does not. `build_system` now imports it first ([gesture-input.md](gesture-input.md), "App integration"). The tier's process imports it at session start as well: the harness's own bridge sessions (its capability probe) run GStreamer media there before any app is built.
+- **Building it found a crash in the app.** On Linux, MediaPipe's first import, once the robot's GStreamer media ran, killed the process inside matplotlib's FreeType extension (a segmentation fault, or an abort). Importing it on the main thread but after the body was entered crashed the same way; importing it before the body does not. `build_system` imported it first, and so did the tier's process at session start, until 2026-12-23: the hand pipeline no longer loads MediaPipe ([gesture-input.md](gesture-input.md), "The `hand_signs` capability").
 - **Each scenario and step is written once** (`scenarios.py`) and run by each embodiment's file on its own fixture; the emotion is the robot's alone.
 
 ### The realtime agent
@@ -303,7 +303,7 @@ The tests are the same on every platform; only the setup differs.
 ### Cost and cadence
 
 - **Each run calls two paid services**, the LLM and the ASR. A full run makes a few dozen LLM reactions per embodiment, each over a persona and primer of several thousand tokens. The framework's token counts give the cost per run once the tier exists.
-- **A run is slow**: the model downloads on the first run (about 340 MB of hand models plus the phonon checkpoint), the sim's startup, and speech at real-time speed. Expect 5 to 10 minutes per embodiment once the caches are warm.
+- **A run is slow**: the model downloads on the first run (about 53 MB of hand models plus the phonon checkpoint), the sim's startup, and speech at real-time speed. Expect 5 to 10 minutes per embodiment once the caches are warm.
 - **A run is non-deterministic**: a misheard phrase, or the model choosing another action, can fail a run without a bug. The assertions stay behavioural and the time limits generous.
 - **Where it runs** is the CI spec's decision ([ci.md](ci.md)): on Linux, on pushes to `main` and by hand, not on pull requests (each run pays the LLM and the ASR), and not as a required check until its history shows it stable.
 
@@ -316,7 +316,7 @@ The fast tier proves the install and the device-free code on Windows ([ci.md](ci
 3. The Reachy embodiment starts against the viewer sim (`daemon.headless: false`). A spoken turn gets a reply through the sim's audio, and the agent plays an emotion on request.
 4. Shutdown leaves no daemon or audio stream behind.
 
-Windows on Arm (for example in Parallels on an Apple silicon Mac) is a different platform, where MediaPipe and onnxruntime may have no wheels, so a failure there says little about Windows itself.
+Windows on Arm (for example in Parallels on an Apple silicon Mac) is a different platform, where onnxruntime may have no wheel, so a failure there says little about Windows itself.
 
 ## The body switch
 

@@ -26,7 +26,7 @@ runs:
         echo "list=$list" >> "$GITHUB_OUTPUT"
         echo "hash=$(echo "$list" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
         echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-        echo "image=$ImageOS-$(uname -m)" >> "$GITHUB_OUTPUT"
+        echo "image=$(. /etc/os-release && echo "$ID$VERSION_ID")-$(uname -m)" >> "$GITHUB_OUTPUT"
     - name: Restore the .deb files
       id: restore
       uses: actions/cache/restore@v6

@@ -21,8 +21,6 @@ from wica_interaction.capabilities.hand_signs.gesture_input import (
     GestureInput,
     GestureModels,
     hand_signs_prompt_section,
-    preload_mediapipe,
-    preload_transformers,
     sign_shown,
 )
 from wica_interaction.capability import (
@@ -40,9 +38,7 @@ from wica_interaction.device import CameraDevice, CameraFeed, Device
 # so it is answered (specs/gesture-input.md).
 HAND_GESTURE_TTL = timedelta(seconds=3)
 
-_KEYS = frozenset(
-    {"threshold", "fps", "max_hands", "hold_s", "release_hold_s", "device"}
-)
+_KEYS = frozenset({"threshold", "fps", "max_hands", "hold_s", "release_hold_s"})
 
 
 def _is_number(value: Any) -> bool:
@@ -53,15 +49,14 @@ def _is_number(value: Any) -> bool:
 class HandSignsConfig:
     """The ``hand_signs`` settings. Its defaults are the library's (threshold 0.55, two hands) and
     the app's (10 fps for the camera poll, hand stage and classifier alike; a 0.3 s hold before a
-    sign counts and a 0.5 s one before it counts as gone; ``device`` None lets the classifier pick
-    mps → cuda → cpu)."""
+    sign counts and a 0.5 s one before it counts as gone). The models run on the CPU: there is no
+    device to choose."""
 
     threshold: float = 0.55
     fps: float = 10.0
     max_hands: int = 2
     hold_s: float = 0.3
     release_hold_s: float = 0.5
-    device: str | None = None
 
     @classmethod
     def from_dict(
@@ -80,7 +75,6 @@ class HandSignsConfig:
         max_hands = data.get("max_hands", cls.max_hands)
         hold_s = data.get("hold_s", cls.hold_s)
         release_hold_s = data.get("release_hold_s", cls.release_hold_s)
-        device = data.get("device", cls.device)
         if not _is_number(threshold) or not 0.0 <= threshold <= 1.0:
             raise ValueError(f"{where}: threshold must be a number in [0, 1]")
         if not _is_number(fps) or fps <= 0:
@@ -91,15 +85,12 @@ class HandSignsConfig:
             raise ValueError(f"{where}: hold_s must be a number >= 0")
         if not _is_number(release_hold_s) or release_hold_s < 0:
             raise ValueError(f"{where}: release_hold_s must be a number >= 0")
-        if device is not None and not isinstance(device, str):
-            raise ValueError(f"{where}: device must be a string or null")
         return cls(
             threshold=float(threshold),
             fps=float(fps),
             max_hands=max_hands,
             hold_s=float(hold_s),
             release_hold_s=float(release_hold_s),
-            device=device,
         )
 
 
@@ -190,9 +181,7 @@ class HandSignsCapability(Capability):
         name: str = "hand_signs",
     ) -> None:
         """A ``GestureInput`` over the feed of *camera* (a body's camera device), with *settings* (the
-        defaults when ``None``). It loads no model and opens no camera, both happen on start;
-        calling ``prepare`` first, before a body is entered, is the caller's
-        (specs/gesture-input.md, "App integration")."""
+        defaults when ``None``). It loads no model and opens no camera: both happen on start."""
         settings = settings if settings is not None else HandSignsConfig()
         producer = _HandSigns()
         self._settings = settings
@@ -205,7 +194,6 @@ class HandSignsCapability(Capability):
             max_hands=settings.max_hands,
             hold_s=settings.hold_s,
             release_hold_s=settings.release_hold_s,
-            device=settings.device,
             models=models,
         )
         producer.gesture = self.gesture
@@ -243,14 +231,6 @@ class HandSignsCapability(Capability):
         cls, settings: Mapping[str, Any], context: ParseContext
     ) -> HandSignsConfig:
         return HandSignsConfig.from_dict(settings, path=context.path)
-
-    @classmethod
-    def prepare(cls, settings: HandSignsConfig | None = None) -> None:
-        """The two imports the shipped models need on the main thread: MediaPipe before a body is
-        entered, Transformers before any worker thread starts (specs/gesture-input.md, "App
-        integration"). A missing one is left to its stage, which reports it."""
-        preload_mediapipe()
-        preload_transformers()
 
     @classmethod
     def from_definition(

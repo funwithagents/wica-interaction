@@ -53,8 +53,8 @@ OnGesture = Callable[[int, str | None], None]
 # The app's sign vocabulary: HaGRID class (the library reports them verbatim) → the value the World
 # carries. Several classes collapse onto one sign — a fist and a flat hand both mean "stop", and
 # `peace` / `rock` / `two_up` all show two fingers — and the counts are named by fingers, so `palm`
-# is "five". `call` and `mute` are the classes left unmapped (they reduce to `None`, like an
-# unconfident or absent hand). Hardcoded for now: the prompt and the persona depend on it (specs/gesture-input.md,
+# is "five". `call`, `mute` and `no_gesture` (a hand making none of them) are the classes left
+# unmapped (they reduce to `None`, like an unconfident or absent hand). Hardcoded for now: the prompt and the persona depend on it (specs/gesture-input.md,
 # "The reduction: label → sign, per hand").
 SIGNS: Mapping[str, str] = {
     "fist": "stop",
@@ -250,37 +250,10 @@ class _FpsMeter:
         self._last_count, self._last_t = published_count, now
 
 
-def preload_mediapipe() -> None:
-    """Import MediaPipe now, before the body is entered. The shipped hand detector would import it
-    on first use, on its stage's thread, once the camera runs; on Linux, after the robot's GStreamer
-    media has loaded the system's native libraries, that import aborted the process inside
-    matplotlib's FreeType extension, which MediaPipe pulls in (2026-11-10, specs/gesture-input.md,
-    "App integration"). A missing MediaPipe is left to the stage, which reports it as its error."""
-    try:
-        import mediapipe  # noqa: F401  # pyright: ignore[reportUnusedImport]
-    except ImportError:
-        pass
-
-
-def preload_transformers() -> None:
-    """Import ``transformers``' ``pipeline`` now, on the calling (main) thread, before any worker
-    starts. The shipped gesture classifier would import it on its stage's thread at the first hand;
-    with the ``mlx-audio`` ASR, the engine's worker imports ``transformers`` too while loading its
-    model, and ``transformers`` resolving its lazy names on two threads at once fails with
-    ``ImportError: cannot import name …`` on either side (2026-11-18, specs/gesture-input.md, "App
-    integration"). A missing ``transformers`` is left to the classifier, which reports it."""
-    try:
-        from transformers import (  # noqa: F401  # pyright: ignore[reportUnusedImport]
-            pipeline,
-        )
-    except ImportError:
-        pass
-
-
 @dataclass(frozen=True)
 class GestureModels:
     """Injectable perception backends (tests); ``None`` for either means the library's shipped
-    model (MediaPipe hand landmarker / HaGRID ViT), loaded lazily on its stage's thread."""
+    model (the ONNX hand detector / the HaGRID ResNet), loaded lazily on its stage's thread."""
 
     detector: HandDetector | None = None
     classifier: ImageClassifier | None = None
@@ -323,7 +296,6 @@ class GestureInput:
         max_hands: int = 2,
         hold_s: float = 0.3,
         release_hold_s: float = 0.5,
-        device: str | None = None,
         models: GestureModels | None = None,
         stall_s: float = _STALL_S,
         fps_window_s: float = _FPS_WINDOW_S,
@@ -355,7 +327,6 @@ class GestureInput:
             target_fps=fps,
             threshold=threshold,
             classifier=models.classifier,
-            device=device,
         )
         self._pipeline = Pipeline([self._hands, self._gestures])
         self._stop_event = threading.Event()

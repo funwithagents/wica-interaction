@@ -48,7 +48,7 @@ One extra per body, per optional feature, per provider, named after the sibling'
 | `reachy-sim` | `reachy-mini-bridge[sim]` | the MuJoCo simulator the `sim` backend runs on, what the reachy template targets; a real robot needs none of it |
 | `naoqi` | `naoqi-bridge` | the NAOqi embodiment, a Nao or a Pepper (pulls `qi`, the NAOqi client library, on macOS arm64, Linux x86_64 and Windows x64; elsewhere only the bridge's offline `fake` backend runs) |
 | `naoqi-sim` | `naoqi-bridge[sim]` | naoqi-sim, the simulator the NAOqi embodiment's `sim` backend runs on (a Nao or a Pepper) (Docker); a real robot needs none of it ([../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md#the-simulator)) |
-| `vision` | `vision-modules[hand,opencv]` | the hand-sign input, either body: MediaPipe, the torch classifier, OpenCV for the webcam and the snapshots |
+| `vision` | `vision-modules[hand,opencv]` | the hand-sign input, either body: the hand detector and the gesture classifier on ONNX Runtime, OpenCV for the webcam and the snapshots |
 | `realtime` | `websockets`, `httpx` | the `realtime` external agent: a session on a server speaking the OpenAI Realtime protocol ([../guides/realtime-agent.md](../guides/realtime-agent.md)) |
 | `otlp` | `opentelemetry-exporter-otlp-proto-http` | sending the app's traces to a tracing backend (`WICA_INTERACTION_TRACES=otlp`, [../guides/latency.md](../guides/latency.md)); the page's latency view needs none of it |
 | `wica-anthropic` | `wica[anthropic]` | the Anthropic agent provider |
@@ -87,9 +87,9 @@ What the lock file resolves on each platform, checked on 2026-11-09, apart from 
 |---|---|---|---|
 | macOS, Apple silicon | everything | | **yes**: developed here; the computer embodiment; the Reachy Mini on its simulator and on a Reachy Mini Lite over USB; a Nao and a Pepper on their simulator and on the robots |
 | Linux x86_64 | everything, with the [system packages](#system-packages) below | | in CI only: the fast tier on every change, and the three embodiments end to end on every push to `main`, over virtual audio devices, the robots on their headless simulators (a Nao on NAOqi 2.1 and 2.8, a Pepper on 2.5); not on a desk with real devices |
-| Linux arm64 (a Raspberry Pi, a Jetson) | everything but the `vision` extra | hand signs: MediaPipe ships no wheel, so the `vision` extra does not install, and neither does the `dev` group that pulls it | not yet |
+| Linux arm64 (a Raspberry Pi, a Jetson) | everything but a Nao or a Pepper, with the [system packages](#system-packages) below | a Nao or a Pepper, robot and simulator: `qi` has no wheel, so the `naoqi` body runs on its offline `fake` backend only | in CI only: the fast tier on every change, and the Reachy Mini end to end on its headless simulator on every push to `main`, on the wireless robot's Debian; not on a Raspberry Pi or a robot |
 | Windows x86_64 | everything | | the fast tier, in CI on every change; the app itself has not run there, the robot path is unvalidated, and the simulator's viewer and a Lite over USB are untried |
-| macOS, Intel | the base, the agent providers, the hosted voices, the robot | hand signs and the local voices: torch, MediaPipe and onnxruntime ship no wheel for an Intel Mac | not yet |
+| macOS, Intel | the base, the agent providers, the hosted voices, the robot | hand signs and the local voices: torch and onnxruntime ship no wheel for an Intel Mac | not yet |
 
 The Reachy Mini side follows the bridge's own matrix, one table of what each setup needs and gives and how far it is validated: [backends and capabilities](https://github.com/funwithagents/reachy-mini-bridge/blob/main/docs/reference/backends-and-capabilities.md). The wireless Reachy Mini is untested by the bridge's author too.
 
@@ -101,7 +101,7 @@ Nothing on macOS beyond `mjpython`, which MuJoCo's wheel installs, for the simul
 |---|---|
 | the computer's microphone and speakers (`sounddevice`) | `libportaudio2` |
 | echo cancellation (`aec-audio-processing` builds from source) | a C++ toolchain: `build-essential`, `cmake` |
-| hand signs (MediaPipe loads the system's GLES and EGL) | `libgles2 libegl1` |
+| the ElevenLabs voice on Linux arm64 (`miniaudio` builds from source there) | a C compiler: `build-essential` |
 | a Reachy Mini daemon on this machine, the simulator or a Lite over USB | the system GStreamer and the Rust webrtc plugin, which no distribution packages; Mesa's EGL for the headless simulator's camera: the bridge's [Linux guide](https://github.com/funwithagents/reachy-mini-bridge/blob/main/docs/guides/linux.md) |
 
 On Windows, the audio and echo-cancellation packages ship wheels; GStreamer comes with the `reachy-mini` wheels.
@@ -112,7 +112,7 @@ Some features fetch a model the first time they run, so the first start needs th
 
 | Feature | Download | Where |
 |---|---|---|
-| hand signs (`vision`) | a MediaPipe hand bundle and a ~340 MB gesture classifier | the Hugging Face cache; until they are ready the Vision line shows no label |
+| hand signs (`vision`) | two hand models and a gesture classifier, about 53 MB in all | `~/.cache/vision-modules` (`VISION_MODULES_CACHE` moves it); until they are ready the Vision line shows no label |
 | the local speech recognizer (`mlx-audio`) | the Parakeet model | the Hugging Face cache, when the engine starts; the ASR line says `stopped` until it is ready |
 | the voice-activity gate (`silero`) | a 2.3 MB model | at the engine's start |
 | the `phonon` voice, and the other local voices | the voice model | the Hugging Face cache, at the first `say` |

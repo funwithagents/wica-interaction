@@ -466,8 +466,7 @@ The recognizer does not have to match the microphone: the robot's mic and the co
     "fps": 10,
     "max_hands": 2,
     "hold_s": 0.3,
-    "release_hold_s": 0.5,
-    "device": null
+    "release_hold_s": 0.5
   }
 }
 ```
@@ -481,7 +480,6 @@ The hand-sign input over the body's camera ([guides/hand-signs.md](../guides/han
 | `max_hands` | `2` | how many hands are detected and classified per frame, and so how many `hand_gesture_<n>` entries the agent has; an integer `>= 1` |
 | `hold_s` | `0.3` | how long a hand's sign must be seen, unbroken, before it reaches the agent; `0` delivers on the first frame |
 | `release_hold_s` | `0.5` | how long a hand must show no sign, unbroken, before its sign counts as gone; `0` clears it on the first frame |
-| `device` | `null` | the classifier's torch device (`mps`, `cuda`, `cpu`); `null` lets the library pick |
 
 The camera itself is the body's: the computer's `camera`, the robot's own camera. The `vision` extra must be installed; its first run downloads the models ([install.md](install.md#first-run-downloads)).
 

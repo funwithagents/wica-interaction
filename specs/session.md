@@ -264,7 +264,7 @@ Each capability is built by its class's constructor, with typed arguments: the c
 
 The body's capabilities are built by the body in `enter()`, added with `add_capability` and returned by `capabilities()` ([embodiment.md](embodiment.md)): an app takes them from there. A capability an app or another package writes for the robot is built over `body.bridge` and added to the body the same way ([capability.md](capability.md), "Capabilities bound to a body").
 
-`HandSignsCapability` loads no model and opens no camera. The two imports the hand models need on the main thread, `preload_mediapipe()` before a robot is entered and `preload_transformers()` before any worker starts ([gesture-input.md](gesture-input.md), "App integration"), stay the caller's: `HandSignsCapability.prepare()` makes both, as the app's build does.
+`HandSignsCapability` loads no model and opens no camera, and needs nothing imported ahead ([gesture-input.md](gesture-input.md), "The `hand_signs` capability").
 
 ## Entries out of the prompt
 
