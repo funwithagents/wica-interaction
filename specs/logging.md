@@ -28,7 +28,7 @@ This spec gives each log line the **component** it belongs to (a body, a capabil
 
 ## Decided
 
-- **A component is a definition**: a body under its name, a capability definition under its name (a capability added from code too, under its name: the app's `page`), `agent` for the agent (WICA's own or the external one), `app` for what belongs to none. A body's own capabilities (`reachy.speech`) are the body's: they share its bridge.
+- **A component is a definition**: a body under its name, a capability definition under its name (a capability added from code too, under its name: the app's `page`), `agent` for the agent (WICA's own or the external one), `app` for what belongs to none. A capability a body or the agent brings is named after it (`reachy.speech`, `agent.hearing`), so a line says which part it is, and **follows its owner's `logs`**: same places, same level, same file. Decided on 24 December (before: a body's own logged as the body, and the agent's stood alone).
 - **The component is found in three ways, in order**: what the session is doing when the line is written; else the logger the line comes from, its type's own package or a library the type declares; else `app`.
 - **Configured per definition**, with a `logs` key next to `type` and `config`, and defaults in a top-level `logging` block.
 - **The default levels come from the types**, not from a list in the app: a type gives each library it drives its default level, and its own package is at INFO ("The levels"). Decided on 21 December, one mapping of logger to level since 23 December (before: a tuple, and a second one of quiet loggers).
@@ -89,7 +89,7 @@ class NaoqiEmbodiment(Embodiment):
 
 When the session holds a component, it **claims** its type's loggers, own package included, for it: a record from `naoqi_sim.sim` belongs to the body that claimed `naoqi_sim`, the longest claimed prefix winning. This catches what the context variable cannot reach: a thread a library starts by itself (the recognizer's audio thread, NAOqi's callbacks, the Reachy daemon's relayed lines), a Command's work. WICA's agent claims `wica`.
 
-A logger several held components claim (`hearing` and `dictation`, both of type hearing, drive `asr_engine`) cannot say which one wrote a line: the record gets **all their names, joined**, `dictation+hearing`. Not the type's name, which a definition is often named after: `hearing` would read as that one's. Such a line has no `logs` of its own: it goes where `logging.to` says, at its loggers' main level. The context variable, when set, still names the definition.
+A logger several held components claim (`hearing` and `dictation`, both of type hearing, drive `asr_engine`) cannot say which one wrote a line: the record gets **all their names, joined**, `dictation+hearing`. Not the type's name, which a definition is often named after: `hearing` would read as that one's. Such a line has no `logs` of its own: it goes where `logging.to` says, at its loggers' main level. When the others belong to one of them (the realtime agent and its `agent.hearing`, in one package), that one's name alone. The context variable, when set, still names the definition.
 
 Claims are replaced, never changed in place, so a thread reading them while the loop claims sees one whole set. They are never released: a capability turned off or a body switched away keeps its claims for the run, which only matters if another component takes up the same logger.
 
@@ -104,7 +104,9 @@ Claims are replaced, never changed in place, so a thread reading them while the 
 
 **3. Otherwise `app`**: the app's own lines (`wica_interaction.app`, the session's between steps), and any library nobody claimed (`httpx`, `gradio`).
 
-**The prefix** shows it after the level, padded to the longest component name the file defines:
+**What a component belongs to** is recorded by the session (`belongs(component, *owners)`), not read from the dot in its name, which a definition's name may hold too. A component with no `logs` of its own follows the first of its owners that has some: for a body's own capability built from a definition of the file, that definition, then the body. What a robot's library logs from a thread of its own stays under the body's name: which capability it was for is not known.
+
+**The prefix** shows it after the level, padded so that the logger names line up. The column starts at the longest name the file defines and widens as longer ones appear (what a body or an agent brings is not known when the file is loaded), up to 24 characters, brackets included. A longer name is printed whole and pushes its own line only: cut, two could read the same, and a search for the name would miss it:
 
 ```
 13:15:02.512 INFO    [naoqi]      naoqi_sim.sim: NAOqi 2.1 (sim): starting the containers
@@ -215,7 +217,7 @@ A C library (GStreamer, NAOqi's `qi`) and a progress bar write to the process's 
 
 - **the main handler**, on stderr: every record whose component goes to `main` and whose level reaches the command line's item for its logger, else that component's level, else the main level of its logger ("The levels");
 - with a run folder, **`main.log`**, the same records;
-- **the file router**: each record whose component goes to `file` and reaches its level, into `<component>.log`.
+- **the file router**: each record whose component goes to `file` and reaches its level, into `<component>.log`, its owner's when it follows its owner's `logs`.
 
 A filter on each sets `record.component` once (`component_of`). Where a component asks for a level lower than its loggers' main level, those loggers and their children with a level of their own are lowered to it, so the records are made at all; the main handler still holds the other components to their own level.
 
@@ -228,11 +230,13 @@ A filter on each sets `record.component` once (`component_of`). Where a componen
 - `tests/test_log_context.py`:
   - `in_component` and `as_component` set the component, and a task created under them keeps it; a thread does not;
   - `claim` and `component_of`: the longest prefix wins; a logger several components claim gives all their names, joined; no claim and no context is `app`; the context wins over a claim; `reset` forgets;
+  - an owner and what belongs to it claiming one logger give the owner's name;
   - `type_loggers`: a type's own package found, with nothing declared too; the core claimed by no type; a type that extends another keeping its loggers, and setting its own package's level;
-  - the session sets the component: a capability's producer that logs from a task it starts, a body's `enter` that logs, `from_definition` that logs, each under its name; a body's own capability under the body;
+  - the session sets the component: a capability's producer that logs from a task it starts, a body's `enter` that logs, `from_definition` that logs, each under its name; a body's own capability under its full name, belonging to the body;
   - what a producer's task delivers reaches the World's listeners with no component (it gave the producer's before `outside_component`).
 - `tests/app/test_logs.py`:
-  - the prefix in the line format;
+  - the prefix in the line format; its column growing with the names, a very long one moving its own line only;
+  - what a body or the agent brings following its `logs` and written in its file, a definition's own `logs` winning;
   - `to`: a component to `main` only, to `file` only, to both, each record where it should be and nowhere else; `main.log` holding what the terminal held;
   - the levels: before the file, only `wica_interaction` and `wica` at INFO; the file's types' loggers each at its type's level; a bare level moving the INFO ones only; items in order;
   - `level`: a component at `DEBUG` in its file while the terminal stays at INFO for the others; its loggers lowered, and a child with a level of its own; a command-line item winning over a definition's level, a bare level not;

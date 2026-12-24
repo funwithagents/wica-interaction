@@ -56,6 +56,8 @@ Decided with the maintainer, replacing steps 2, 10 and 12 where they differ:
 16. **A type's own package is found**, not declared: `log_context.type_loggers(cls)`, used by the session's claims and the loader. The core's package is no type's own.
 17. **The computer's audio names are gone** (step 12): neither module logs anything, and a claim on another library's file layout breaks silently.
 18. **`hearing` holds nothing back** (24 December): asr-engine logs transcripts at DEBUG only since its log levels were reviewed, so `asr_engine` is at INFO like the others and the `asr_engine.engine` entry is gone. The pin moves to that commit. A bare `--log-level DEBUG` now shows the transcripts.
+19. **What a body or the agent brings** logs under its full name (`reachy.people`, `agent.hearing`) and follows its owner's `logs` (24 December). `log_context.belongs`, set by the session; `logs._configured_as` finds whose `logs` and file apply. Before, a body's own capability showed the body's name only, and `agent.hearing` ignored the agent's `logs` and overflowed the column.
+20. **The column** widens with the names seen, up to `MAX_TAG_WIDTH` (24); a longer name is printed whole.
 
 ## Verification
 

@@ -690,7 +690,7 @@ Each log line names the body, capability or agent it belongs to, in brackets, an
 | `to` | `["main"]`, `["file"]`, `["main", "file"]` | the terminal, a file of its own, or both; left out, what `logging.to` says |
 | `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | the level of its lines, wherever they go; left out, its type's defaults (INFO, unless the type gives a library another) |
 
-A `logs` key goes next to `type` and `config` in a body, a capability or the `agent`. The top-level `logging` block holds the rest, every key optional:
+A `logs` key goes next to `type` and `config` in a body, a capability or the `agent`. A body's covers the capabilities it brings (`reachy.people`), and the agent's those it brings (`agent.hearing`): their lines carry their full name and go where their owner's go. The top-level `logging` block holds the rest, every key optional:
 
 | `logging` key | Default | What it does |
 |---|---|---|

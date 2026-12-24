@@ -15,10 +15,12 @@ from tests.fakes import FakeEmbodiment, app_config, scripted_wica_config
 from wica_interaction.capability import BuildContext, Capability, ParseContext
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.log_context import (
+    belongs,
     claim,
     component_of,
     current_component,
     in_component,
+    owners_of,
     reset,
     type_loggers,
 )
@@ -88,6 +90,19 @@ def test_the_step_being_worked_for_wins_over_a_claim_and_reset_forgets() -> None
         assert component_of(_record("naoqi_sim.sim")) == "hand_signs"
     reset()
     assert component_of(_record("naoqi_sim.sim")) == "app"
+
+
+def test_a_logger_claimed_by_an_owner_and_its_own_gives_the_owner() -> None:
+    """The realtime agent and the hearing it brings are in one package."""
+    belongs("agent.hearing", "agent")
+    claim("agent", ["acme_agent"], kind="agent")
+    claim("agent.hearing", ["acme_agent", "acme_ears"], kind="hearing")
+
+    assert component_of(_record("acme_agent.engine")) == "agent"
+    assert component_of(_record("acme_ears")) == "agent.hearing"
+
+    reset()
+    assert owners_of("agent.hearing") == ()
 
 
 # --- The loggers of a type -----------------------------------------------------------------------
@@ -281,7 +296,7 @@ def test_what_a_producer_delivers_reaches_the_agent_outside_its_component() -> N
         session.close()
 
 
-def test_a_bodys_own_capability_logs_as_the_body(
+def test_a_bodys_own_capability_logs_under_its_name_and_belongs_to_the_body(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO)
@@ -301,6 +316,7 @@ def test_a_bodys_own_capability_logs_as_the_body(
         assert session.add(own, section=f"{body}.watch", body=body)
         session.start()
         asyncio.run_coroutine_threadsafe(asyncio.sleep(0.05), session.loop).result(2)
+        owners = owners_of(f"{body}.watch")
     finally:
         session.close()
 
@@ -309,4 +325,5 @@ def test_a_bodys_own_capability_logs_as_the_body(
         for r in caplog.records
         if r.name == "tests.producer"
     }
-    assert components == {"started": body, "running": body}
+    assert components == {"started": f"{body}.watch", "running": f"{body}.watch"}
+    assert owners == (body,)

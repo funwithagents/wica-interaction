@@ -104,7 +104,7 @@ class LoggingSettings:
     # (specs/logging.md, "The levels").
     type_levels: Mapping[str, int] = field(default_factory=dict)
     # Every component the file defines (its bodies, its capability definitions, the agent): the
-    # width the prefix is padded to.
+    # width the prefix is padded to at first.
     names: tuple[str, ...] = ()
 
     def destinations(self, component: str) -> tuple[str, ...]:

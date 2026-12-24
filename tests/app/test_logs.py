@@ -383,6 +383,60 @@ def test_a_component_at_debug_in_its_file_leaves_the_terminal_at_info(
     assert "detail" not in capsys.readouterr().err
 
 
+def test_what_a_body_or_the_agent_brings_follows_its_logs_under_its_full_name(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from wica_interaction.log_context import belongs
+
+    belongs("agent.hearing", "agent")
+    belongs("reachy.people", "reachy")
+    # Built from a definition of the file, which has `logs` of its own: they win.
+    belongs("reachy.robot_voice", "robot_voice", "reachy")
+    settings = _settings(
+        tmp_path,
+        agent={"to": ("file",)},
+        reachy={"to": ("file",), "level": logging.WARNING},
+        robot_voice={"to": ("main",)},
+    )
+    folder = configure_logging(None, settings)
+    assert folder is not None
+
+    _say("agent.hearing", "asr_engine", "listening")
+    _say("reachy.people", "wica_interaction.session", "someone left")
+    _say("reachy.people", "wica_interaction.session", "no camera", logging.WARNING)
+    _say("reachy.robot_voice", "asr_engine", "voice loaded")
+
+    terminal = capsys.readouterr().err
+    assert "[reachy.robot_voice]" in terminal and "voice loaded" in terminal
+    assert "listening" not in terminal and "no camera" not in terminal
+    # One file per owner, each line under its full name.
+    assert "[agent.hearing]" in (folder / "agent.log").read_text()
+    reachy = (folder / "reachy.log").read_text()
+    assert "[reachy.people]" in reachy and "no camera" in reachy
+    assert "someone left" not in reachy
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "agent.log",
+        "main.log",
+        "reachy.log",
+    ]
+
+
+def test_the_column_grows_with_the_names_and_a_very_long_one_moves_its_line_only(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging(None)
+    long = "reachy.a_capability_with_a_very_long_name"
+    for component in ("agent", "agent.hearing", "agent", long, "agent"):
+        _say(component, "wica", "x")
+
+    lines = capsys.readouterr().err.splitlines()
+    columns = [line.index(" wica: x") - line.index("[") for line in lines]
+    grown = len("[agent.hearing]")
+    # Printed whole, and the lines after it stay where they were.
+    assert columns == [len("[agent]"), grown, grown, len(f"[{long}]"), grown]
+    assert f"[{long}]" in lines[3]
+
+
 def test_the_run_folder_is_named_by_the_start_and_old_runs_are_pruned(
     tmp_path: Any,
 ) -> None:

@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
-from wica_interaction.log_context import component_of
+from wica_interaction.log_context import component_of, owners_of
 
 if TYPE_CHECKING:
     from wica_interaction.config import LoggingSettings
@@ -36,6 +36,9 @@ FORMAT = (
     "%(asctime)s.%(msecs)03d %(levelname)-7s %(component_tag)s %(name)s: %(message)s"
 )
 DATE_FORMAT = "%H:%M:%S"
+# The bracket's column widens to the names seen, up to this; a longer name is printed whole and
+# pushes its own line only.
+MAX_TAG_WIDTH = 24
 ENV_VAR = "WICA_INTERACTION_LOG"
 # Native stderr, captured on request: its logger and its component (specs/logging.md).
 NATIVE = "native"
@@ -119,15 +122,20 @@ def main_level(name: str) -> int:
 
 
 class _ComponentFormatter(logging.Formatter):
-    """The app's format: the component in brackets, padded to *width*."""
+    """The app's format: the component in brackets, padded to *width*, which grows with the names
+    seen (a robot's capabilities are not known when the file is loaded), up to
+    ``MAX_TAG_WIDTH``."""
 
     def __init__(self, width: int) -> None:
         super().__init__(FORMAT, DATE_FORMAT)
-        self._width = width
+        self._width = min(width, MAX_TAG_WIDTH)
 
     def format(self, record: logging.LogRecord) -> str:
         component = getattr(record, "component", None) or component_of(record)
-        record.component_tag = f"[{component}]".ljust(self._width)
+        tag = f"[{component}]"
+        if len(tag) <= MAX_TAG_WIDTH:
+            self._width = max(self._width, len(tag))
+        record.component_tag = tag.ljust(self._width)
         return super().format(record)
 
 
@@ -146,6 +154,15 @@ class _ComponentFilter(logging.Filter):
         return accepts(record, self._destination, self._settings)
 
 
+def _configured_as(component: str, settings: LoggingSettings | None) -> str:
+    """The name whose ``logs`` *component* follows, and whose file it writes to: its own when it
+    has some, else the nearest of its owners that has, else its furthest owner's (its body, the
+    agent)."""
+    names = (component, *owners_of(component))
+    configured = settings.components if settings is not None else {}
+    return next((n for n in names if n in configured), names[-1])
+
+
 def accepts(
     record: logging.LogRecord, destination: str, settings: LoggingSettings | None
 ) -> bool:
@@ -153,7 +170,7 @@ def accepts(
     component: str = record.component  # type: ignore[attr-defined]
     if settings is None:
         return destination == "main" and record.levelno >= _threshold(record, None)
-    if destination not in settings.destinations(component):
+    if destination not in settings.destinations(_configured_as(component, settings)):
         return False
     return record.levelno >= _threshold(record, settings)
 
@@ -165,7 +182,11 @@ def _threshold(record: logging.LogRecord, settings: LoggingSettings | None) -> i
     if cli is not None:
         return cli
     component: str = record.component  # type: ignore[attr-defined]
-    own = settings.level(component) if settings is not None else None
+    own = (
+        settings.level(_configured_as(component, settings))
+        if settings is not None
+        else None
+    )
     if own is not None:
         return own
     if component == NATIVE:
@@ -174,16 +195,21 @@ def _threshold(record: logging.LogRecord, settings: LoggingSettings | None) -> i
 
 
 class _ComponentFiles(logging.Handler):
-    """Each component's lines in its own file in the run's folder, opened at its first line."""
+    """Each component's lines in its own file in the run's folder, opened at its first line; what
+    belongs to a body or the agent in its file."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, settings: LoggingSettings) -> None:
         super().__init__()
         self._folder = folder
+        self._settings = settings
         self._files: dict[str, TextIO] = {}
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            component: str = record.component  # type: ignore[attr-defined]
+            component = _configured_as(
+                record.component,  # type: ignore[attr-defined]
+                self._settings,
+            )
             stream = self._files.get(component)
             if stream is None:
                 name = re.sub(r"[^A-Za-z0-9_.-]", "_", component) or "unnamed"
@@ -245,7 +271,7 @@ def configure_logging(
     for name, level in _main_levels.items():
         _set_level(name, level)
 
-    # The bracket padded to the widest name, so the logger names line up.
+    # The bracket padded to the widest name the file defines, so the logger names line up.
     width = len("[agent]")
     if settings is not None:
         names = [*settings.names, *settings.components, "app", "agent", "page"]
@@ -295,7 +321,7 @@ def configure_logging(
     main_file.setFormatter(formatter)
     main_file.addFilter(_ComponentFilter("main", settings))
     root.addHandler(main_file)
-    files = _ComponentFiles(folder)
+    files = _ComponentFiles(folder, settings)
     files.setFormatter(formatter)
     files.addFilter(_ComponentFilter("file", settings))
     root.addHandler(files)

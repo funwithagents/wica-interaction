@@ -1,13 +1,15 @@
 """Which component a log line belongs to (specs/logging.md, "The component of a line").
 
-A component is a body, a capability definition, ``agent``, or ``app``. A record's component is
-found in three ways, in order:
+A component is a body, a capability, ``agent``, or ``app``. A capability a body or the agent brings
+is named after it (``reachy.people``, ``agent.hearing``) and follows its ``logs`` (``belongs``). A
+record's component is found in three ways, in order:
 
 1. the component the session is working for when the line is written: a context variable it sets
    around each step, which asyncio copies into every task created under it;
 2. the logger the record comes from, which a held component's type claims (``type_loggers``: its
-   own package, and the libraries it declares in ``loggers``): the longest claimed prefix wins, and a logger several components claim gives all their names,
-   joined (``dictation+hearing``);
+   own package, and the libraries it declares in ``loggers``): the longest claimed prefix wins,
+   and a logger several components claim gives all their names, joined (``dictation+hearing``),
+   or the owner's alone when the others belong to it;
 3. otherwise ``app``.
 
 The library only sets and reads this; the app's handlers put it in each line (``app/logs.py``).
@@ -33,6 +35,8 @@ _current: ContextVar[str | None] = ContextVar(
 # Logger prefix -> the components claiming it, each with its kind (its type's name). Replaced, never
 # changed in place: another thread's `component_of` reads it while the loop claims.
 _claims: dict[str, dict[str, str]] = {}
+# Component -> what it belongs to, nearest first. Replaced, never changed in place, as the claims.
+_owners: dict[str, tuple[str, ...]] = {}
 
 
 def current_component() -> str | None:
@@ -93,6 +97,18 @@ def claim(component: str, loggers: Iterable[str], *, kind: str) -> None:
     _claims = claims
 
 
+def belongs(component: str, *owners: str) -> None:
+    """*component* belongs to *owners*, nearest first: with no ``logs`` of its own, it follows
+    those of the first that has some (the definition it is built from, then its body)."""
+    global _owners
+    _owners = {**_owners, component: owners}
+
+
+def owners_of(component: str) -> tuple[str, ...]:
+    """What *component* belongs to, nearest first; empty for one that stands alone."""
+    return _owners.get(component, ())
+
+
 def component_of(record: logging.LogRecord) -> str:
     """*record*'s component: the one being worked for, else its logger's claim, else ``app``."""
     current = _current.get()
@@ -102,14 +118,18 @@ def component_of(record: logging.LogRecord) -> str:
     while True:
         owners = _claims.get(name)
         if owners:
-            # Several: the line is one of theirs, which one it cannot say.
-            return "+".join(sorted(owners))
+            # What belongs to another claimant is covered by its name. Several left: the line is
+            # one of theirs, which one it cannot say.
+            return "+".join(
+                sorted(c for c in owners if not owners.keys() & set(owners_of(c)))
+            )
         if "." not in name:
             return APP
         name = name.rsplit(".", 1)[0]
 
 
 def reset() -> None:
-    """Forget every claim: a new session in the same process, a test."""
-    global _claims
+    """Forget every claim and owner: a new session in the same process, a test."""
+    global _claims, _owners
     _claims = {}
+    _owners = {}

@@ -56,6 +56,7 @@ from wica_interaction.embodiment_switch import (
 from wica_interaction.external_agent import ExternalAgent, ExternalAgentContext
 from wica_interaction.log_context import (
     APP,
+    belongs,
     claim,
     in_component,
     outside_component,
@@ -316,8 +317,10 @@ class _Refused(Exception):
 
 
 def _component(slot: _Slot) -> str:
-    """The component *slot* logs as: its body for a body's own capability, else its name."""
-    return slot.body or slot.name
+    """The component *slot* logs as: its name, after its body's for a body's own capability."""
+    if slot.body is None or slot.name.startswith(f"{slot.body}."):
+        return slot.name
+    return f"{slot.body}.{slot.name}"
 
 
 def kind_of(capability: Capability) -> str:
@@ -513,7 +516,9 @@ class Session:
                 session.init_agent(config.wica, persona=persona)
         if session.external_agent is not None:
             for capability in session.external_agent.capabilities():
-                session.add(capability, section=f"agent.{capability.name}", pinned=True)
+                section = f"{_AGENT}.{capability.name}"
+                belongs(section, _AGENT)
+                session.add(capability, section=section, pinned=True)
         for item in built:
             held = item.wanted and session._run(
                 session._ahold(item, activate=True), "_ahold", default=False
@@ -608,7 +613,10 @@ class Session:
                 # build fails with its own line, next to the device's.
             try:
                 began = time.monotonic()
-                with in_component(name):
+                component = f"{prefix}.{name}" if own else name
+                if own:
+                    belongs(component, name, prefix)
+                with in_component(component):
                     logger.info("Building %s (%s)", name, definition.type.type_name)
                     capability = definition.type.from_definition(
                         name, definition.settings, context
@@ -1036,6 +1044,10 @@ class Session:
                 if item.definition is not None
                 else item.embodiments,
             )
+            component = _component(slot)
+            if item.body is not None:
+                definition = (item.definition.name,) if item.definition else ()
+                belongs(component, *definition, item.body)
             elsewhere = item.body is not None and item.body != self.embodiment_name
             if activate and elsewhere:
                 self._bodies[item.body].own_on.append(name)  # type: ignore[index]
@@ -1046,7 +1058,6 @@ class Session:
                     self.missing.append(refused.line)
                     return False
             self._slots.append(slot)
-            component = _component(slot)
             if item.body is None:
                 claim(
                     component,
