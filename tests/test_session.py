@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 import pytest
 from asr_engine.config import ASREngineConfig
 from asr_engine.segmenter import SpeechSegment
-from wica import Content, TextPart
+from wica import Content, OutputStream, TextPart
 from wica.contrib.gradio import ReactionLog
 
 from tests.fakes import (
@@ -1009,6 +1009,63 @@ def test_a_failure_at_a_switch_turns_off_only_what_needs_it(session: Session) ->
     errors = _errors(session)
     assert errors["greeter"] == (True, "") and errors["two.people"] == (True, "")
     assert errors["ear"] == (False, "no microphone") and not errors["parrot"][0]
+
+
+def test_a_second_voice_the_agent_refuses_leaves_no_line(session: Session) -> None:
+    async def say(stream: OutputStream) -> str:
+        """Say it on the radio."""
+        return "OK"
+
+    async def nod() -> None:
+        """Nod."""
+
+    _with_body(session, [{"text": "<noop/>"}])  # its own voice is on
+    session.add(Capability("arm", "Arm", commands=(nod,)))
+    session.add(
+        Capability("radio", "Radio", output=say, commands=(nod,)), activated=False
+    )
+    session.start()
+    for _ in range(2):
+        refused = session.activate("radio")
+        assert not refused.done and "nod" in refused.message
+        assert not session.missing and not session.problems()
+
+    # Taken, it says once that its voice is not used, until it is off.
+    assert session.deactivate("arm").done and session.activate("radio").done
+    assert [p.part for p in session.problems()] == ["radio"]
+    assert "a second output" in session.missing[0] and len(session.missing) == 1
+    assert session.deactivate("radio").done and not session.missing
+
+
+def test_a_paused_capability_whose_start_fails_is_off_not_paused(
+    session: Session,
+) -> None:
+    class Ear(Capability):
+        needs: ClassVar = {"microphone": MicrophoneDevice}
+        broken = True
+
+        async def rebind(self, context: Any) -> None:
+            if self.broken:
+                raise RuntimeError("format refused")
+
+    first, second = FakeEmbodiment(), FakeEmbodiment()
+    session.add_embodiment("one", first)
+    session.add_embodiment("two", second)
+    assert session.enter(first)
+    assert session.init_agent(scripted_wica_config([{"text": "<noop/>"}]))
+    source = ScriptedInput(entries=(InputEntry("ear", str, serialize_fn=_text),))
+    ear = Ear("ear", "Ear", entries=source.entries, producer=source)
+    session.add(ear)
+    session.start()
+    assert session.switch_embodiment("two").done
+    held = next(h for h in session.held if h.name == "ear")
+    assert held.suspended is not None and "format refused" in held.suspended
+
+    ear.broken = False
+    source._raise_on_start = "no microphone"
+    assert not session.activate("ear").done
+    held = next(h for h in session.held if h.name == "ear")
+    assert held.suspended is None and held.error == "no microphone"
 
 
 def test_what_a_body_could_not_give_goes_once_it_can(session: Session) -> None:

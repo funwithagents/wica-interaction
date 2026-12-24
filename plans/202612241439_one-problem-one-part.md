@@ -16,7 +16,8 @@ The check at launch ([202612201811_setup-review-fixes.md](202612201811_setup-rev
   - an external agent that failed to start is started when a switch builds it again, with the capabilities left on; its earlier line goes;
   - a start that fails at a switch turns off only what needs that capability, and leaves it off, not paused, with or without `rebind`; a pinned one asks for a restart; a removed one takes its line along; a fallback's prompt section goes with it;
   - a requirement is absent only when nothing on provides it, and a blocked external agent never refuses the file for the job it did; a blocked body does not bring back its blocked voice, and has no line when it is not the starting one;
-  - a reason is never empty, and is one line on the page.
+  - a reason is never empty, and is one line on the page, its Markdown escaped.
+- After a second review: an external agent built again is started at every switch, not only the first; the line on an unused second voice goes with a refusal; a body made ready then stopped does not repeat the launch's reason; a paused capability whose start fails when ticked is off; what a caller blocks beside the config is kept.
 - `tests/app/test_problem_table.py`, `tests/test_session.py`, `tests/test_external_agent.py`; specs and docs.
 
 Left out: other launch modes (refusing to start unless everything, or everything turned on, works), an unknown `type` costing only its part, a part that fails after it started (a recognizer retrying a server that rejects its key) showing as not working, and the agent preparing or installing what is missing.

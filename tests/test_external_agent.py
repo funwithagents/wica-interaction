@@ -484,5 +484,33 @@ def test_an_agent_built_again_after_two_failures_leaves_no_line(
             assert list(session.missing) == [f"Agent: could not change body: {why}"]
         assert session.switch_embodiment("d").done
         assert session.agent_down == "" and not session.missing
+        assert session.external_agent._running  # type: ignore[union-attr]
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize("first", [None, RuntimeError("server down")])
+def test_an_agent_built_again_is_started_at_every_switch(
+    first: Exception | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session, _ = _built_again(monkeypatch, starts=[first], builds=[])
+    try:
+        session.start()
+        seen = [session.external_agent]
+        for name in ("b", "c", "d", "b"):
+            assert session.switch_embodiment(name).done
+            agent = session.external_agent
+            assert isinstance(agent, _BuiltAgain) and agent not in seen
+            assert agent._running and agent.log.count("start") == 1
+            assert not session.missing
+            seen.append(agent)
+        # One at a time: each one replaced was stopped.
+        assert [a._running for a in seen if isinstance(a, _BuiltAgain)] == [
+            False,
+            False,
+            False,
+            False,
+            True,
+        ]
     finally:
         session.close()

@@ -558,6 +558,12 @@ def test_a_body_made_ready_and_not_used_says_so_until_a_body_is_used(
     assert "nobody answers" not in ready and "Use it under" in ready
     assert "`hearing`" in waiting and "`robot_control`" in waiting
 
+    # Stopped again: the launch's reason is an old one.
+    assert session.release_embodiment("robot").done
+    stopped = _groups(system)["⚠️ **The body, robot, is not in use**"][0]
+    assert "nobody answers" not in stopped and "Use it under" in stopped
+
+    assert session.prepare_embodiment("robot").done
     assert session.switch_embodiment("laptop").done
     assert banner(system) == "" and not_on(system) == ("", "")
 
@@ -585,6 +591,66 @@ def test_a_reason_with_no_text_or_several_lines_stays_one_line(
     assert all(line.startswith(">") for line in text.splitlines())
     assert "> - \\# cannot \\| connect # Hint - a &lt;b&gt;." in text
     assert len(body_rows(system).splitlines()) == 2 + 2  # the head, then a row per body
+
+
+def test_a_body_made_ready_with_something_missing_has_one_title(
+    launch: Callable[..., AppSystem], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect = ReachyEmbodiment.connect
+    faults = ["nobody answers"]
+
+    async def once(self: ReachyEmbodiment) -> None:
+        if faults:
+            raise RuntimeError(faults.pop())
+        await connect(self)
+
+    monkeypatch.setattr(ReachyEmbodiment, "connect", once)
+    file = _file()
+    file["embodiments"]["robot"]["persona_file"] = "absent.md"
+    system = launch(file)
+    session = system.session
+    assert session is not None and session.prepare_embodiment("robot").done
+    ((title, lines),) = _groups(system).items()
+    assert title == "⚠️ **The body, robot, is not in use**"
+    assert any("absent.md" in line for line in lines)
+    assert any("it is ready now" in line for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("reason", "shown"),
+    [
+        ("__init__() got *args", r"\_\_init\_\_() got \*args"),
+        ("see [here](http://a.b) or `x|y`", r"see \[here\](http://a.b) or \`x\|y\`"),
+        ("- set WICA_KEY <now>", r"\- set WICA_KEY &lt;now&gt;"),
+    ],
+)
+def test_a_reason_reads_as_it_was_written(
+    reason: str,
+    shown: str,
+    launch: Callable[..., AppSystem],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def faulty(self: ReachyEmbodiment) -> None:
+        raise RuntimeError(reason)
+
+    monkeypatch.setattr(ReachyEmbodiment, "connect", faulty)
+    system = launch(_file())
+    assert f"> - {shown}. *Fix it" in banner(system)
+    assert f"could not start: {shown} |" in body_rows(system)
+
+
+def test_what_a_caller_blocks_beside_the_config_is_blocked_too(tmp_path: Path) -> None:
+    path = _write(tmp_path, _file())
+    config = WicaInteractionConfig.from_json_file(path, blocked={"laptop": "broken"})
+    system = build_system(
+        config, config.embodiment(), blocked={"laptop": "x", "hearing": "no key"}
+    )
+    try:
+        assert _off(system)["hearing"] == "no key"
+        assert _off(system)["laptop"] == "broken"
+        assert "hearing" not in _on(system)
+    finally:
+        _shutdown(system)
 
 
 def test_a_body_blocked_with_its_voice_is_one_problem(

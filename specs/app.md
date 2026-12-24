@@ -114,7 +114,7 @@ Debug surface (behind the toggle, at the bottom):
 | **The app itself** | what is about none of them (an exporter that cannot be had) |
 
 - **Each line ends with what to do**: fix it then restart, or try again from the page, for a body or a capability whose start failed.
-- **A reason is one line**: line breaks, headings and table marks of an error's text are flattened, so it stays in its place.
+- **A reason is one line**: line breaks are flattened and what Markdown would format is escaped, so an error stays in its place and reads as written.
 - **What is not on is folded** under the banner, "Not turned on, with a problem (2)": the bodies then the capabilities the file defines and does not turn on, and what belongs to a body that is not the one in use. It costs this session nothing, so alone it shows no banner.
 - **A file that could not be used** says that nothing is running, with why.
 - **No body-specific wording**: an offline-development hint is part of the body's own error message (the robot appends `reachy.backend = "fake"` / `"sim"` to a failed connection, [reachy-embodiment.md](reachy-embodiment.md)), which the banner shows as it is.

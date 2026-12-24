@@ -95,7 +95,8 @@ class Problem:
     partial: bool = False
     # It can be tried again while the session runs; else a restart is needed.
     retry: bool = False
-    # A body that did not start and was made ready since: it can be used now, and is not.
+    # A body that did not start with the session and was made ready since: it can be used, and is
+    # not.
     ready: bool = False
     # Whether the session has it on: false for what the file does not turn on, and for what
     # belongs to a body that is not the one in use.
@@ -344,7 +345,8 @@ class _Body:
     lock: asyncio.Lock | None = None
     # Made ready when the session starts, and only stopped, not exited, once switched away from.
     keep_ready: bool = False
-    # The banner line saying it did not start: taken off once a body is in use after all.
+    # The banner line saying it did not start: taken off once it is in use, or ready with another
+    # body in use.
     line: str = ""
     # The lines on what its last entry could not give: taken off at the next one.
     lacking: list[str] = field(default_factory=list)
@@ -498,7 +500,13 @@ class Session:
         session = cls(latency=latency)
         # What the loader took out (config.blocked, with what follows from it) and what the
         # caller adds: none of it is started (specs/setup.md, "The check at launch").
-        blocked = dict(config.blocked or blocked or {})
+        blocked = {**(blocked or {}), **config.blocked}
+        # A blocked body's reason covers its own capabilities: the loader took them out with it.
+        blocked = {
+            name: why
+            for name, why in blocked.items()
+            if "." not in name or name.partition(".")[0] not in blocked
+        }
         session._blocked = set(blocked)
         session._base_dir = config.base_dir
         session.unavailable.update(config.unavailable)
@@ -1314,6 +1322,8 @@ class Session:
             try:
                 await self._activate(slot)
             except _Refused as refused:
+                if isinstance(refused, _StartFailed):
+                    slot.suspended = None  # off, not waiting for a body
                 logger.info("%s not turned on: %s", name, refused.sentence)
                 return Outcome(False, refused.sentence)
             slot.suspended = None
@@ -1427,7 +1437,8 @@ class Session:
         name = slot.name
         # What an earlier start failed on is tried again: said again if it still fails.
         self.missing.discard(slot.line)
-        slot.error, slot.line, slot.lacks = "", "", ()
+        self.missing.discard(slot.unused)
+        slot.error, slot.line, slot.lacks, slot.unused = "", "", (), ""
         # A banner line names the capability by its own name; a sentence by its name in the session.
         own = capability.name
         absent = [r for r in capability.requires if r not in self._active_names()]
@@ -1522,6 +1533,8 @@ class Session:
                     instructions=capability.fallback.instructions,
                 )
         except ValueError as exc:
+            self.missing.discard(slot.unused)  # it is not on: no output of its to use
+            slot.unused = ""
             self._unwire(slot, setup, world)
             if self._output_holder == name:
                 self._clear_output(setup)
@@ -2355,7 +2368,8 @@ class Session:
         without ``change_embodiment`` (specs/embodiment-switch.md, "With an external agent"): its
         own capabilities taken off and it stopped; built over the same ``Wica``; the persona and
         every capability that is on wired into it; its own capabilities replaced and put on; started
-        when the session was. A failure is one ``Agent:`` line, the old agent kept, stopped."""
+        when the session was. A failure is one ``Agent:`` line and no agent running: the old one kept,
+        stopped, when the new one was not built."""
         definition = self._agent_definition
         assert definition is not None
         own = [
@@ -2413,10 +2427,6 @@ class Session:
         if self.agent_down:
             self.missing.discard(f"Agent: {self.agent_down}")
             self.agent_down = ""
-        # Whether `start` was called: an agent built again at a switch is then started, even when
-        # the first one failed to. And the banner line on its last change of body, when it failed.
-        self._start_asked = False
-        self._agent_unchanged = ""
         now = agent.stands_for_now()
         if now is not None:
             self._stands_for = tuple(now)
@@ -2666,6 +2676,9 @@ class Session:
                     about = replace(about, reason=held.error)  # the last try's
                 elif held.state == "ready":
                     about = replace(about, reason="it is ready now", ready=True)
+                elif held.state == "defined":
+                    # Made ready since, and stopped again: the launch's reason is an old one.
+                    about = replace(about, reason="it is stopped now", ready=True)
             found.append(
                 replace(about, active=about.active and (of is None or of == current))
             )

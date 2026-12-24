@@ -616,14 +616,16 @@ def release_body(system: AppSystem, name: str | None) -> str:
     return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
 
 
-_LEADING_MARK = re.compile(r"^([#+*-])")
+# What Markdown would read as formatting: a heading or a list at the start; a code span, emphasis,
+# a link or a table cell anywhere. An underscore inside a word (a variable's name) is only itself.
+_MARKS = re.compile(r"^[#+-]|[\\`*\[\]|]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])")
 
 
 def _one_line(text: str) -> str:
     """*text* as one line of the page: no HTML, and no line break, heading, list or table cell of
-    its own, so an error on several lines stays in its place."""
-    line = html.escape(" ".join(text.split()), quote=False).replace("|", "\\|")
-    return _LEADING_MARK.sub(r"\\\1", line)
+    its own, so an error on several lines stays in its place, and reads as it was written."""
+    line = _MARKS.sub(r"\\\g<0>", " ".join(text.split()))
+    return html.escape(line, quote=False)
 
 
 _RESTART = "Fix it, then restart."
@@ -686,7 +688,7 @@ def banner(system: AppSystem) -> str:
         name = html.escape(body[0].part)
         down = session.embodiment_name is None
         title = (
-            f"⚠️ **The body, {name}, {'is not in use' if body[0].ready else 'could not start'}**"
+            f"⚠️ **The body, {name}, {'is not in use' if any(p.ready for p in body) else 'could not start'}**"
             if down
             else f"⚠️ **The body in use, {name}, runs with something missing**"
         )
