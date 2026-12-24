@@ -1,6 +1,6 @@
 # Audio: a cut heard at once, a dead output opened again
 
-**Status:** In progress
+**Status:** Done
 
 Implements [specs/device.md](../specs/device.md) ("A speaker plays a stream") and [specs/audio-processing.md](../specs/audio-processing.md). With echo cancellation, a cut audio reply played on for 100 to 350 ms and a kept one repeated that much; an output stream that stopped on its own left the voice silent for the rest of the run, `say` answering `OK`.
 

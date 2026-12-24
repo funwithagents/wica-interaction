@@ -1,6 +1,6 @@
 # Docs and tests brought up to date
 
-**Status:** In progress
+**Status:** Done
 
 Implements [specs/project.md](../specs/project.md) ("Documentation checks") and [specs/testing.md](../specs/testing.md). Corrects what the docs and specs say of timeouts, downloads, platforms and the live tier, and guards the live tier's table.
 

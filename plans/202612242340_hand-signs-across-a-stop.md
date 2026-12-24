@@ -1,6 +1,6 @@
 # Hand signs across a stop
 
-**Status:** In progress
+**Status:** Done
 
 Implements [specs/gesture-input.md](../specs/gesture-input.md). Turned off and on while a model loaded, hand signs were on and saw nothing; a sign could be delivered at the next start with nobody showing it; an error stayed on the page once it was over, and missing packages were logged at each frame.
 
