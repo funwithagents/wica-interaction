@@ -16,7 +16,8 @@ creates one and hands it to ``Wica.init``) and runs it in a daemon thread from c
 - ``activate(name)`` and ``deactivate(name)`` turn a held capability on and off while the session
   runs, a refusal being a sentence; ``remove(name)`` forgets one;
 - ``start()`` starts the agent then the activated producers; ``close()`` tears everything down;
-- ``find(kind)`` returns the first capability held of a class, for a UI that did not build it;
+- ``find(kind)`` returns the capability of a class that is activated, else the first held, for a UI that
+  did not build it;
 - ``add_embodiment`` holds another body, ``prepare_embodiment`` makes it ready,
   ``plan_embodiment_switch`` says what a switch to it would do and ``switch_embodiment`` does it:
   the old body deactivated, then the new one activated (specs/embodiment-switch.md).
@@ -237,6 +238,8 @@ class EmbodimentSwitch:
     plan: EmbodimentSwitchPlan
     # The outcome's sentence: the body, what is on, what is suspended.
     message: str = ""
+    # Whether who asked for it cancelled it, too late: they have not read the outcome.
+    cancelled: bool = False
 
 
 @dataclass(frozen=True)
@@ -485,6 +488,8 @@ class Session:
         self._switch_listeners: list[Callable[[EmbodimentSwitch], None]] = []
         # Whether the switch in progress is past its last refusal: a cancel cuts nothing more.
         self._committed = False
+        # Whether who asked for the switch in progress cancelled it past that.
+        self._too_late = False
         # The Command that asked for it, by name (None: none did).
         self._asking: str | None = None
         # Whether the person muted the microphone (specs/asr-bridge.md, "Muting the microphone").
@@ -766,8 +771,8 @@ class Session:
         body ready"). Each through its class's ``from_definition``; one that raises is its
         ``missing`` line. *wanted* are the definitions activated with it, *suspended* those
         activated and suspended with it, with why; *allowed*, when given, the only definitions
-        considered (the starting body's, as the file lists them). *again*: only what belongs to
-        no body and was never built, the body's own being held already."""
+        considered (the starting body's, as the file lists them). *again*: only the definitions
+        never built, the rest being held already."""
         embodiment = body.embodiment
         prefix = body.name
         for name, why in embodiment.unavailable.items():
@@ -805,7 +810,10 @@ class Session:
             ):
                 continue  # for other bodies: built with the first of them made ready
             own = definition.type.embodiment is not None
-            if own and (again or not written_for(definition.type, type(embodiment))):
+            if own and (
+                not written_for(definition.type, type(embodiment))
+                or (again and self._slot(f"{prefix}.{name}") is not None)
+            ):
                 continue
             if not own:
                 why = _needs_misfit(definition.type, embodiment, prefix)
@@ -1307,11 +1315,15 @@ class Session:
             for entry in capability.entries:
                 if entry.display_fn is not None:
                     self._labels[entry.key] = entry.display_fn
-            if item.definition is not None and item.body is None:
-                self._unbuilt.pop(item.definition.name, None)
-                self.unavailable.pop(item.definition.name, None)
+            if item.definition is not None:
+                if item.body is None:
+                    self._unbuilt.pop(name, None)
+                self.unavailable.pop(name, None)
                 # Built at last, with a body it can run with: the earlier failure is over.
-                self.missing.discard(self._not_built.pop(item.definition.name, ""))
+                self.missing.discard(self._not_built.pop(name, ""))
+            if slot.activated:
+                # Again, now that `mute` finds it: the button may have been pressed as it started.
+                self._mute(name, capability, self.muted)
         return True
 
     async def aactivate(self, name: str, *, by: By = "app") -> Outcome:
@@ -1874,9 +1886,7 @@ class Session:
             return await self._make_ready(body)
         except asyncio.CancelledError:
             body.state = "defined"
-            if body.entered:
-                await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
-                body.entered = False
+            await self._exit_entered(body)
             raise
 
     async def _make_ready(self, body: _Body) -> Outcome:
@@ -1890,6 +1900,7 @@ class Session:
             " in the background" if body.keep_ready and not self._switching else "",
         )
         began = time.monotonic()
+        await self._exit_entered(body)  # what a release cut short left open
         failed = await self._abefore_enter(body)
         before = len(body.embodiment.missing)
         try:
@@ -1917,14 +1928,13 @@ class Session:
             body.state, body.entered = "defined", False
             await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
             return Outcome(False, "the session is closed")
-        if not body.built or any(n in self._definitions for n in self._unbuilt):
-            # Whole even when this is cancelled: a body half built could not be built again.
-            building = asyncio.create_task(self._hold_built(body, skip=failed))
-            try:
-                await asyncio.shield(building)
-            except asyncio.CancelledError:
-                await asyncio.wait({building})
-                raise
+        # Whole even when this is cancelled: a body half built could not be built again.
+        building = asyncio.create_task(self._hold_built(body, skip=failed))
+        try:
+            await asyncio.shield(building)
+        except asyncio.CancelledError:
+            await asyncio.wait({building})
+            raise
         body.state = "ready"
         if self.embodiment_name is not None:
             self._body_said(body)
@@ -1933,8 +1943,7 @@ class Session:
 
     async def _hold_built(self, body: _Body, *, skip: set[str]) -> None:
         """Build and hold what is *body*'s, the first time; at a later entry only the definitions
-        still waiting for a body they can run with, as when a device that failed to open now
-        does."""
+        still not built, as when a device that failed to open now does."""
         definition = body.definition
         built = self._build_body(
             body,
@@ -1970,7 +1979,7 @@ class Session:
             return Outcome(False, f"cannot release {name}: a switch is in progress")
         if body.state == "preparing":
             return Outcome(False, f"cannot release {name}: it is getting ready")
-        if body.state != "ready":
+        if body.state != "ready" and not body.entered:
             return Outcome(True, f"{name} is not ready")
         with self._body_task():
             await self._exit_body(body)
@@ -2116,6 +2125,7 @@ class Session:
         if self._switching:
             return Outcome(False, "another switch is in progress")
         self._switching, self._committed, self._asking = True, False, command
+        self._too_late = False
         task = asyncio.create_task(
             self._switch(name, by=by, force=force, wait_s=wait_s)
         )
@@ -2124,7 +2134,11 @@ class Session:
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
-            if not task.done() and not self._committed:
+            if task.done():
+                pass
+            elif self._committed:
+                self._too_late = True
+            else:
                 logger.info("Switch to %s cancelled", name)
                 task.cancel()
             raise
@@ -2169,7 +2183,9 @@ class Session:
             self._switching, self._asking = False, None
         message = self._switched(plan, lines)
         logger.info("%s", message)
-        event = EmbodimentSwitch(plan.source, name, by, plan, message)
+        event = EmbodimentSwitch(
+            plan.source, name, by, plan, message, cancelled=self._too_late
+        )
         for callback in list(self._switch_listeners):
             try:
                 callback(event)
@@ -2642,9 +2658,11 @@ class Session:
         a failure logged."""
         if not (body.started or force):
             return
-        body.started = False
+        # Until it has stopped: a stop cut short is asked again.
+        body.started = True
         with in_component(body.name):
             await _bounded(body.embodiment.stop(), "stop", timeout=_EXIT_TIMEOUT_S)
+        body.started = False
 
     async def _exit_body(self, body: _Body) -> None:
         """Stop *body*, then exit it, which nothing on the agent reads any more; bounded."""
@@ -2652,13 +2670,17 @@ class Session:
             body.lock = asyncio.Lock()
         async with body.lock:
             body.state = "defined"
-            await self._stop_body(body)
-            if not body.entered:
-                return
-            with in_component(body.name):
-                await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
-            # Not before: an exit cut short leaves it entered, to be exited again.
-            body.entered = False
+            await self._exit_entered(body)
+
+    async def _exit_entered(self, body: _Body) -> None:
+        """``_exit_body`` once *body*'s lock is held; nothing for a body not entered."""
+        await self._stop_body(body)
+        if not body.entered:
+            return
+        with in_component(body.name):
+            await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
+        # Not before: an exit cut short leaves it entered, to be exited again.
+        body.entered = False
 
     # --- What the session holds ------------------------------------------------------------------
 
@@ -2709,9 +2731,20 @@ class Session:
         (specs/asr-bridge.md, "Muting the microphone")."""
         self.muted = muted
         for slot in list(self._slots):
-            slot.capability.mute(muted)
+            self._mute(slot.name, slot.capability, muted)
         if self.external_agent is not None:
-            self.external_agent.mute(muted)
+            self._mute("the agent", self.external_agent, muted)
+
+    def _mute(
+        self, name: str, listener: Capability | ExternalAgent, muted: bool
+    ) -> None:
+        """Mute one, or unmute it; one that raises costs only itself."""
+        try:
+            listener.mute(muted)
+        except Exception:
+            logger.exception(
+                "%s could not be %s", name, "muted" if muted else "unmuted"
+            )
 
     # --- Running ---------------------------------------------------------------------------------
 
@@ -2853,10 +2886,12 @@ class Session:
         producer = slot.capability.producer
         if producer is None or slot.deliver is None:
             return
-        if self.muted:
-            slot.capability.mute(True)
         try:
             with in_component(_component(slot)):
+                if self.muted:
+                    slot.capability.mute(
+                        True
+                    )  # one that cannot be muted does not start
                 await producer.start(slot.deliver)
         except Exception as exc:
             logger.exception("capability %r failed to start", slot.name)

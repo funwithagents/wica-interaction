@@ -15,7 +15,6 @@ the app's code are not bound by it.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -109,7 +108,7 @@ class _Watcher:
     def _on_switch(self, switch: EmbodimentSwitch) -> None:
         self._owner.refresh()
         deliver = self._deliver
-        told = switch.by == "agent" and not self._owner.switch_cancelled
+        told = switch.by == "agent" and not switch.cancelled
         if deliver is not None and not told and self._owner.switches:
             deliver(EMBODIMENT_CHANGE, _switched(switch))
 
@@ -137,8 +136,6 @@ class SelfSetupCapability(Capability):
     ) -> None:
         self.session = session
         self.locked = tuple(locked)
-        # Whether the agent's last `switch_embodiment` was cancelled.
-        self.switch_cancelled = False
 
         async def activate_capability(name: str) -> str:
             """Turn on one of your abilities, by its name in the list "Off, ready to turn on".
@@ -225,14 +222,9 @@ class SelfSetupCapability(Capability):
             return (
                 f"{current} is not yours to switch from; the person does it on the page"
             )
-        self.switch_cancelled = False
-        try:
-            outcome = await self.session.aswitch_embodiment(
-                name, by="agent", command="switch_embodiment"
-            )
-        except asyncio.CancelledError:
-            self.switch_cancelled = True
-            raise
+        outcome = await self.session.aswitch_embodiment(
+            name, by="agent", command="switch_embodiment"
+        )
         return outcome.message
 
     def _description(self, name: str) -> str:

@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 
 import pytest
 
+from tests.fakes import FakeEmbodiment
 from tests.test_embodiment_switch import (
     Setup,
     _held,
@@ -141,6 +142,50 @@ def test_cancelled_while_it_waits_for_a_command_the_target_is_put_back_as_it_was
 
 
 # --- Cancelled too late --------------------------------------------------------------------------
+
+
+def test_cancelled_while_a_refused_switch_is_undone_the_target_still_stops(
+    session: Session,
+) -> None:
+    """The stop the cancel cut is asked again: a body said to be ready runs nothing."""
+    started, release = threading.Event(), threading.Event()
+
+    async def listen_long() -> str:
+        """Listen for a long time."""
+        started.set()
+        await asyncio.to_thread(release.wait, 5)
+        return "done"
+
+    setup = Setup(
+        session,
+        [
+            {"tool_calls": [{"name": "listen_long", "args": {}}]},
+            *[{"text": "<noop/>"}] * 4,
+        ],
+    )
+    setup.ears.commands = (*setup.ears.commands, listen_long)
+    assert session.remove("hearing") and session.add(setup.ears)
+    session.start()
+    assert session.prepare_embodiment("robot").done
+    stop, stopping = setup.robot.stop, threading.Event()
+
+    async def slow_stop() -> None:
+        stopping.set()
+        await asyncio.sleep(0.2)
+        await stop()
+
+    setup.robot.stop = slow_stop  # type: ignore[method-assign]
+    setup.page.submit("go")
+    assert started.wait(3)
+    try:
+        asked = _ask(session, wait_s=0.05)
+        assert stopping.wait(3)
+        _cancel(asked)
+        assert _wait_until(lambda: setup.robot.hooks == ["start", "stop"])
+        _assert_untouched(session, setup)
+        assert _state(session, "robot") == "ready"
+    finally:
+        release.set()
 
 
 @pytest.mark.parametrize("where", ["rebind", "ends"])
@@ -277,7 +322,10 @@ def test_a_device_that_failed_to_open_is_tried_again_at_the_next_entry(
     assert setup.ears.microphone is setup.robot.microphone
 
 
-def test_a_definition_waiting_for_that_device_is_built_at_the_next_entry() -> None:
+@pytest.mark.parametrize("own_type", [False, True], ids=["any-body", "own-type"])
+def test_a_definition_waiting_for_that_device_is_built_at_the_next_entry(
+    own_type: bool,
+) -> None:
     from tests.fakes import FakeBodyConfig, persona_file, scripted_wica_config
     from wica_interaction.config import (
         BodyDefinition,
@@ -286,8 +334,14 @@ def test_a_definition_waiting_for_that_device_is_built_at_the_next_entry() -> No
     )
     from wica_interaction.device import Device, MicrophoneDevice
 
+    class Robo(FakeEmbodiment):
+        """A body of a type of its own."""
+
+    Robo.type_name = "robo"  # after the class: built here, never from a config
+
     class Listener(Capability):
         type_name: ClassVar[str | None] = "listener"
+        embodiment: ClassVar[str | None] = "robo" if own_type else None
         needs: ClassVar[Mapping[str, type[Device]]] = {"microphone": MicrophoneDevice}
 
         @classmethod
@@ -323,7 +377,7 @@ def test_a_definition_waiting_for_that_device_is_built_at_the_next_entry() -> No
         definitions={"robot_ears": listener},
         activated_names=("robot_ears",),
     )
-    robot = _robot()
+    robot = Robo(display_name="robot", devices=("microphone", "camera"))
     opens = robot.microphone.open
     busy = {"now": True}
 
@@ -338,15 +392,52 @@ def test_a_definition_waiting_for_that_device_is_built_at_the_next_entry() -> No
     )
     try:
         assert session.prepare_embodiment("robot").done
-        assert "robot_ears" not in [h.name for h in session.held]
+        name = "robot.robot_ears" if own_type else "robot_ears"
+        assert name not in [h.name for h in session.held]
         assert session.release_embodiment("robot").done
         busy["now"] = False
         assert session.switch_embodiment("robot").done
-        assert _held(session, "robot_ears").activated
+        assert _held(session, name).activated
+        # What said it could not be built is over.
+        assert name not in session.unavailable
+        assert not [line for line in session.missing if "robot_ears" in line]
         assert robot.capabilities_built == 1
         assert [h.name for h in session.held].count("robot.speech") == 1
     finally:
         session.close()
+
+
+# --- A release cut short -------------------------------------------------------------------------
+
+
+def test_a_body_whose_release_was_cut_is_exited_before_it_is_entered_again(
+    session: Session,
+) -> None:
+    setup = Setup(session)
+    connect, disconnect = setup.robot.connect, setup.robot.disconnect
+    steps: list[str] = []
+    leaving = threading.Event()
+
+    async def connects() -> None:
+        steps.append("connect")
+        await connect()
+
+    async def disconnects() -> None:
+        leaving.set()
+        await asyncio.sleep(0.2)
+        await disconnect()
+        steps.append("disconnected")
+
+    setup.robot.connect = connects  # type: ignore[method-assign]
+    setup.robot.disconnect = disconnects  # type: ignore[method-assign]
+    assert session.prepare_embodiment("robot").done
+    asked = asyncio.run_coroutine_threadsafe(
+        session.arelease_embodiment("robot"), session.loop
+    )
+    assert leaving.wait(3)
+    _cancel(asked)
+    assert session.prepare_embodiment("robot").done
+    assert steps == ["connect", "disconnected", "connect"]
 
 
 # --- Closing during a release --------------------------------------------------------------------

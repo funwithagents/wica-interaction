@@ -63,7 +63,7 @@ Muting acts on the audio, upstream of the recognizer, and touches nothing else. 
 - **Unmuted**, each chunk of the wrapped source passes through unchanged.
 - **Muted**, each chunk is replaced by silence of the same length, in the same format and at the same rhythm: zero bytes for `linear16`, `0xFF` for `mulaw`. The recognizer keeps receiving a continuous stream, so its connection stays up and unmuting is immediate; it hears a silent room.
 
-The engine, the bridge and the delivery to `speech_input` are the same muted or not, and none of them knows about the mute. `muted` is a plain attribute of the mic, written from the page's thread and read once per chunk.
+The engine, the bridge and the delivery to `speech_input` are the same muted or not, and none of them knows about the mute. `muted` is a plain attribute of the mic, written from the page's thread and read once per chunk. A capability that cannot be muted costs only itself: the others are muted, and it does not start while the person has the microphone muted.
 
 ```python
 class MutableMic:  # an asr-engine AudioSource

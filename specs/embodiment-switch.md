@@ -395,6 +395,8 @@ class EmbodimentSwitch:
     target: str
     by: str  # "agent", "person" or "app"
     plan: EmbodimentSwitchPlan
+    message: str  # the outcome's sentence
+    cancelled: bool  # by who asked for it, too late to be undone
 ```
 
 - **`enter(embodiment)` is unchanged**: it enters the starting body, which is activated. The session names it after `add_embodiment` when it was added first, else after its `display_name`.
@@ -419,7 +421,7 @@ class EmbodimentSwitch:
 
 - **It does not take the session's lock while it enters**: entering a robot can take most of a minute, and the agent goes on with its body meanwhile. A second prepare of the same body waits for the first.
 - **A body already ready answers at once.** What was built is kept across the body's exits ([capability.md](capability.md), "Capabilities bound to a body").
-- **A body entered again tries its devices again**, one that failed to open the last time included ([embodiment.md](embodiment.md), "A body that can be switched to"). A definition never built because that device was missing is built then.
+- **A body entered again tries its devices again**, one that failed to open the last time included ([embodiment.md](embodiment.md), "A body that can be switched to"). A definition never built because that device was missing is built then, one written for the body's type included.
 - **`release_embodiment(name)`** exits a ready body that was not switched to. The activated body cannot be released. Nor can a body while it is getting ready (`cannot release reachy: it is getting ready`), nor any body while a switch is in progress (`cannot release reachy: a switch is in progress`): the switch may be starting it.
 - **A switch that refuses, or is cancelled, releases the body it prepared**, unless it is kept ready ("A body kept ready"). When `switch_embodiment` made the target ready itself and then refuses (a problem in the plan, Commands still running past `wait_s`, the external agent), it stops the target when it started it, then exits it, before it answers: a robot is not left connected while it is not the agent's body. A body that was ready before the switch was asked for stays ready. A refusal that would pass a moment later costs a new preparation. A body stopped by a refusal is in the state its driver leaves it in at a stop: a NAOqi robot's state is put back only when its bridge's `restore_at_stop` says so, and the templates leave it as it is ([naoqi-embodiment.md](naoqi-embodiment.md), "The robot's state").
 - **`prepare`**, the class's own ([capability.md](capability.md)), still runs once at start for every definition, before any body is entered: what it does must come before any robot's SDK is loaded.
@@ -478,7 +480,7 @@ class EmbodimentSwitchPlan:
   - a capability written for another body type: `is for a reachy embodiment`;
   - a capability whose definition is for other bodies: `is for laptop`;
   - a capability of a kind one of the target's own holds, the body's own winning: `reachy's own speech is on`;
-  - one of two of the same kind that would both be on, which turning them on and off with different bodies can lead to. One whose definition names the target wins over one for every body, suspended with `robot_voice is for reachy`. When both name it, or neither does, the one that is on stays: `voice is on`. The other is on again at the next switch to a body where they do not clash; it does not come back by itself when the winner is turned off;
+  - one of two of the same kind that would both be on, which turning them on and off with different bodies can lead to. One whose definition names the target wins over one for every body, suspended with `robot_voice is for reachy`. When both name it, or neither does, the one that is on stays: `voice is on`. The other is on again at the next switch to a body where they do not clash; it does not come back by itself when the winner is turned off; One that would lack what it requires is suspended for that, and takes no other's place;
   - a capability that requires one that is deactivated or suspended: `needs robot_control`;
   - a capability that would be rebound and cannot change body: neither `rebind` nor a definition (`cannot change body: it has no rebind and no definition to build it from`).
 - **What is resumed**: each suspended capability whose reason the switch removes. One that needs a slot is rebound first.

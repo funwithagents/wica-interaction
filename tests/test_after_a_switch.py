@@ -5,6 +5,7 @@ agent speaks, an agent leaving a body its `self_setup` is for."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import threading
 from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar, cast
@@ -228,6 +229,77 @@ def test_of_two_definitions_of_a_type_a_switch_keeps_one(
     assert kept in (*plan.kept, *plan.resumed)
 
 
+def test_one_that_lacks_what_it_requires_takes_no_others_place() -> None:
+    """The robot's own voice cannot be on without its amplifier: the agent keeps the other."""
+    voice, robot_voice = _voices(None, ("robot",), on="voice")
+    needy = dataclasses.replace(robot_voice, requires=("amp",))
+    plan = plan_switch(
+        "laptop", BodyRecord("robot", "ready"), [voice, needy], output_holder="voice"
+    )
+    assert plan.output == "voice" and "voice" in plan.kept
+    assert plan.still_suspended == {"robot_voice": "needs amp"}
+
+    # Also when what it requires goes only once the two are compared.
+    amp = CapabilityRecord("amp", "amp", "amp", activated=True, requires=("voice",))
+    plan = plan_switch(
+        "laptop",
+        BodyRecord("robot", "ready"),
+        [voice, needy, amp],
+        output_holder="voice",
+    )
+    assert set(plan.kept) == {"voice", "amp"}
+    assert set(plan.still_suspended) == {"robot_voice"}
+
+
+def test_one_that_cannot_be_muted_costs_only_itself(session: Session) -> None:
+    setup = Setup(session)
+    heard: list[bool] = []
+
+    def broken(muted: bool) -> None:
+        raise RuntimeError("no such switch")
+
+    setup.ears.mute = broken  # type: ignore[method-assign]
+    setup.page.mute = heard.append  # type: ignore[method-assign]
+    session.start()
+    session.mute(True)
+    assert heard == [True]  # the others are muted
+
+    # It does not come on while the person has the microphone muted; the switch goes on.
+    outcome = session.switch_embodiment("robot")
+    assert outcome.done and "hearing could not start: no such switch" in outcome.message
+    assert session.embodiment is setup.robot and session.output_holder == "robot.speech"
+    assert not _held(session, "hearing").activated
+    assert setup.laptop.hooks[-1] == "exit"
+
+
+def test_a_mute_pressed_while_a_capability_starts_reaches_it(session: Session) -> None:
+    Setup(session)
+    session.start()
+    starting, go = threading.Event(), threading.Event()
+    heard: list[bool] = []
+
+    class Slow:
+        async def start(self, deliver: Any) -> None:
+            starting.set()
+            await asyncio.to_thread(go.wait, 5)
+
+        async def stop(self) -> None:
+            pass
+
+    class Listener(Capability):
+        def mute(self, muted: bool) -> None:
+            heard.append(muted)
+
+    adding = asyncio.run_coroutine_threadsafe(
+        session.aadd(Listener("listener", "Listen", producer=Slow())), session.loop
+    )
+    assert starting.wait(3)
+    session.mute(True)
+    go.set()
+    assert adding.result(3)
+    assert heard[-1] is True
+
+
 def test_the_voice_for_the_robot_wins_there_and_the_other_comes_back(
     session: Session,
 ) -> None:
@@ -348,6 +420,32 @@ def test_the_agent_is_told_of_a_switch_it_cancelled_too_late(session: Session) -
 
 
 # --- `before_enter` ------------------------------------------------------------------------------
+
+
+def test_the_agent_is_told_even_when_it_asks_to_go_back_meanwhile(
+    session: Session,
+) -> None:
+    setup = Setup(session)
+    owner = SelfSetupCapability(session)
+    assert session.add(owner)
+    applying, go = threading.Event(), threading.Event()
+
+    async def hold() -> None:
+        applying.set()
+        await asyncio.to_thread(go.wait, 5)
+
+    setup.laptop.on_deactivation = hold  # type: ignore[method-assign]
+    session.start()
+    wica = session.wica
+    assert wica is not None
+    asked = asyncio.run_coroutine_threadsafe(owner._switch("robot"), session.loop)
+    assert applying.wait(3)
+    asked.cancel()
+    back = asyncio.run_coroutine_threadsafe(owner._switch("laptop"), session.loop)
+    assert back.result(3) == "another switch is in progress"
+    go.set()
+    assert _wait_until(lambda: wica.world.get("embodiment_change") is not None)
+    assert "Your body is now robot" in wica.world.get("embodiment_change")
 
 
 def test_before_enter_runs_only_for_the_bodies_a_definition_is_for() -> None:
