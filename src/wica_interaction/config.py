@@ -998,6 +998,8 @@ class _Examination:
         self.start_blocked: str | None = None
         self.gone: tuple[str, ...] = ()
         self.lost: set[str] = set()
+        # An external agent was taken out: what it did the job of is not known, its block unread.
+        self.agent_lost = False
 
     @property
     def bodies_lost(self) -> bool:
@@ -1344,11 +1346,24 @@ def _examine(
         while dropped:
             dropped = False
             for found in list(definitions):
-                absent = [r for r in found.type.requires if r in exam.lost]
+                # What is still on provides it, whatever else of its kind was taken out.
+                on_now = {*first.capabilities, *(d.name for d in definitions)}
+                absent = [
+                    r
+                    for r in found.type.requires
+                    if r not in on_now
+                    and r not in stands_for
+                    and (r in exam.lost or exam.agent_lost)
+                ]
                 if absent:
                     definitions.remove(found)
                     exam.lost.update({found.name, defined[found.name]["type"]})
-                    why = f"needs {', '.join(absent)}, which cannot start"
+                    needed = ", ".join(absent)
+                    why = (
+                        f"needs {needed}, which cannot start"
+                        if exam.lost.issuperset(absent)
+                        else f"needs {needed}, which nothing gives without the agent"
+                    )
                     if several:
                         suspended_at_start[found.name] = why
                     else:
@@ -1647,6 +1662,8 @@ class _Kept:
     off: set[str] = field(default_factory=set)
     # What no body or definition provides any more: types and names, as `requires` names them.
     lost: set[str] = field(default_factory=set)
+    # Whether an external agent was taken out.
+    agent_lost: bool = False
 
     def tell(self, exam: _Examination) -> None:
         """Give *exam* what was taken out, so that what follows is no problem of the file."""
@@ -1654,6 +1671,7 @@ class _Kept:
             exam.start_blocked = self.blocked[self.start_blocked[0]]
         exam.gone = tuple(self.unavailable_bodies)
         exam.lost = set(self.lost)
+        exam.agent_lost = self.agent_lost
 
 
 def _needs_blocked(kind: type[Capability], start: str, why: str) -> str:
@@ -1664,7 +1682,7 @@ def _needs_blocked(kind: type[Capability], start: str, why: str) -> str:
 
 def _with_gone(why: str, gone: tuple[str, ...]) -> str:
     """*why* no body left can run a capability, and the bodies that might have."""
-    return f"{why}; {', '.join(gone)} cannot start"
+    return f"{why}; {', '.join(gone)} cannot start, and was not checked for it"
 
 
 def _starting_body(data: Mapping[str, Any]) -> str | None:
@@ -1750,7 +1768,7 @@ def _without_blocked(
             drop_capability(name, blocked[name])
 
     if AGENT_KEY in blocked:
-        kept.pop("agent", None)
+        found.agent_lost = kept.pop("agent", None) is not None
         kept["wica"] = {}
 
     bodies = kept.get("embodiments")
@@ -1796,6 +1814,7 @@ def _without_blocked(
         if isinstance(definition, Mapping):
             found.body_types[name] = str(definition.get("type"))
         found.unavailable_bodies[name] = blocked[name]
+        found.off.add(name)
         lists.pop(name, None)
         # A definition for some bodies only forgets this one; for none left, it is out.
         for other, entry in list(capabilities.items()):
@@ -1822,6 +1841,7 @@ def _without_blocked(
             place.update(devices=[], capabilities=[])
         if isinstance(kept.get("agent"), Mapping):
             del kept["agent"]
+            found.agent_lost = True
             kept.setdefault("wica", {})
             found.blocked.setdefault(
                 AGENT_KEY, f"its body {start!r} cannot start: {blocked[start]}"

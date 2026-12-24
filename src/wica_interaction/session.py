@@ -95,6 +95,8 @@ class Problem:
     partial: bool = False
     # It can be tried again while the session runs; else a restart is needed.
     retry: bool = False
+    # A body that did not start and was made ready since: it can be used now, and is not.
+    ready: bool = False
     # Whether the session has it on: false for what the file does not turn on, and for what
     # belongs to a body that is not the one in use.
     active: bool = True
@@ -284,6 +286,10 @@ class _Slot:
     # Why its last start failed, and the banner line saying so.
     error: str = ""
     line: str = ""
+    # What it requires and that could not start, when that is why it is off.
+    lacks: tuple[str, ...] = ()
+    # The banner line saying that its output is not used, another being the voice.
+    unused: str = ""
 
     def held(self, current: str | None = None) -> Held:
         """Its record, with the body named *current* activated."""
@@ -338,8 +344,10 @@ class _Body:
     lock: asyncio.Lock | None = None
     # Made ready when the session starts, and only stopped, not exited, once switched away from.
     keep_ready: bool = False
-    # The banner line saying it did not start: taken off once it is made ready after all.
+    # The banner line saying it did not start: taken off once a body is in use after all.
     line: str = ""
+    # The lines on what its last entry could not give: taken off at the next one.
+    lacking: list[str] = field(default_factory=list)
 
     def held(self) -> HeldBody:
         return HeldBody(
@@ -366,6 +374,11 @@ def _reason(exc: BaseException) -> str:
     """What *exc* says, as one line: its first, else its type."""
     line = next((t.strip() for t in str(exc).splitlines() if t.strip()), "")
     return line or type(exc).__name__
+
+
+def _why(exc: BaseException) -> str:
+    """What *exc* says, else its type: a ``TimeoutError()`` says nothing."""
+    return str(exc).strip() or type(exc).__name__
 
 
 def _component(slot: _Slot) -> str:
@@ -409,6 +422,10 @@ class Session:
         # Why no agent runs (empty: one does, or none was asked for yet). Its line is in
         # `missing` too.
         self.agent_down = ""
+        # Whether `start` was called: an agent built again at a switch is then started, even when
+        # the first one failed to. And the banner line on its last change of body, when it failed.
+        self._start_asked = False
+        self._agent_unchanged = ""
         # The body the session starts with, by name, and the problems with no line: those of
         # parts the file does not turn on.
         self._start_name = ""
@@ -421,6 +438,8 @@ class Session:
         self._output: Voice | None = None
         self._output_holder: str | None = None
         self._output_is_fallback = False
+        # The fallback's prompt section, when it has one on the agent.
+        self._output_section: str | None = None
         self._labels: dict[str, Callable[[Any], str]] = {}
         self._effects: dict[str, EffectStart] = {}
         self._listeners: list[Callable[[Change], None]] = []
@@ -479,7 +498,7 @@ class Session:
         session = cls(latency=latency)
         # What the loader took out (config.blocked, with what follows from it) and what the
         # caller adds: none of it is started (specs/setup.md, "The check at launch").
-        blocked = {**config.blocked, **(blocked or {})}
+        blocked = dict(config.blocked or blocked or {})
         session._blocked = set(blocked)
         session._base_dir = config.base_dir
         session.unavailable.update(config.unavailable)
@@ -541,8 +560,8 @@ class Session:
             except Exception as exc:
                 if name == start:
                     raise
-                session.unavailable_bodies[name] = str(exc)
-                session._quiet.append(Problem("body", name, str(exc), active=False))
+                session.unavailable_bodies[name] = _why(exc)
+                session._quiet.append(Problem("body", name, _why(exc), active=False))
                 continue
             part = ""
             if body_definition.persona_file is not None:
@@ -550,7 +569,8 @@ class Session:
                     part = _read_persona(body_definition.persona_file)
                 except ConfigError as exc:
                     session.missing.append(
-                        f"{name}: {exc}", Problem("body", name, str(exc), partial=True)
+                        f"{name}: {_why(exc)}",
+                        Problem("body", name, _why(exc), partial=True),
                     )
             session.add_embodiment(
                 name, body, persona=part, keep_ready=body_definition.keep_ready
@@ -640,7 +660,7 @@ class Session:
             try:
                 character = _read_persona(config.persona_file)
             except ConfigError as exc:
-                session._no_agent(str(exc))
+                session._no_agent(_why(exc))
                 character = None
         if character is not None:
             session._character = character
@@ -687,15 +707,15 @@ class Session:
                     )
             except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
                 self.missing.append(
-                    f"{definition.name}: {exc}",
+                    f"{definition.name}: {_why(exc)}",
                     Problem(
                         "capability",
                         definition.name,
-                        str(exc),
+                        _why(exc),
                         active=definition.name in self._wanted,
                     ),
                 )
-                self.unavailable[definition.name] = str(exc)
+                self.unavailable[definition.name] = _why(exc)
                 failed.add(definition.name)
         return failed
 
@@ -780,16 +800,16 @@ class Session:
             except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
                 label = f"{prefix}.{name}" if own else name
                 self.missing.append(
-                    f"{name}: {exc}",
+                    f"{name}: {_why(exc)}",
                     Problem(
                         "capability",
                         label,
-                        str(exc),
+                        _why(exc),
                         body=prefix if own else None,
                         active=name in self._wanted,
                     ),
                 )
-                self.unavailable[label] = str(exc)
+                self.unavailable[label] = _why(exc)
                 self._unbuilt.pop(name, None)
                 continue
             if own:
@@ -855,17 +875,18 @@ class Session:
         try:
             asyncio.run_coroutine_threadsafe(embodiment.enter(), self.loop).result()
         except Exception as exc:  # noqa: BLE001 - any enter failure degrades, it never crashes
-            body.line = f"{embodiment.display_name}: {exc}"
+            body.line = f"{embodiment.display_name}: {_why(exc)}"
             self.missing.append(
-                body.line, Problem("body", body.name, str(exc), retry=True)
+                body.line, Problem("body", body.name, _why(exc), retry=True)
             )
-            body.error = str(exc)
+            body.error = _why(exc)
             return False
         logger.info("%s connected (%s)", body.name, _took(began))
         # What the body could not give is known once it is entered: said now, not after the start
         # (a minute later on a simulator).
         for line in embodiment.missing[before:]:
             self.missing.append(line, Problem("body", body.name, line, partial=True))
+            body.lacking.append(line)
         began = time.monotonic()
         body.entry += 1
         body.entered = True
@@ -874,11 +895,11 @@ class Session:
             # (specs/session.md, "enter").
             asyncio.run_coroutine_threadsafe(embodiment.start(), self.loop).result()
         except Exception as exc:  # noqa: BLE001 - a body that cannot start is no body
-            body.line = f"{embodiment.display_name}: {exc}"
+            body.line = f"{embodiment.display_name}: {_why(exc)}"
             self.missing.append(
-                body.line, Problem("body", body.name, str(exc), retry=True)
+                body.line, Problem("body", body.name, _why(exc), retry=True)
             )
-            body.error = str(exc)
+            body.error = _why(exc)
             asyncio.run_coroutine_threadsafe(self._exit_body(body), self.loop).result()
             return False
         logger.info("%s started (%s)", body.name, _took(began))
@@ -950,7 +971,7 @@ class Session:
         try:
             wica = Wica.init(WicaConfig(), loop=self.loop)
         except (ConfigError, ImportError) as exc:
-            self._no_agent(str(exc))
+            self._no_agent(_why(exc))
             return False
         context = ExternalAgentContext(
             wica=wica,
@@ -967,7 +988,7 @@ class Session:
                 agent.set_persona_prompt(persona)
         except Exception as exc:  # noqa: BLE001 - an agent that cannot be built degrades
             wica.close()
-            self._no_agent(str(exc))
+            self._no_agent(_why(exc))
             return False
         self.wica = wica
         self.external_agent = agent
@@ -1285,7 +1306,7 @@ class Session:
                     try:
                         await self._bind(slot, current)
                     except Exception as exc:  # noqa: BLE001 - a capability degrades alone
-                        why = f"could not change body: {exc}"
+                        why = f"could not change body: {_why(exc)}"
                 if why is not None:
                     return Outcome(
                         False, f"{name} cannot be turned on with {current.name}: {why}"
@@ -1345,6 +1366,7 @@ class Session:
             was_on = slot.activated
             if was_on:
                 await self._deactivate(slot)
+            self.missing.discard(slot.line)  # nothing to turn on again
             self._slots.remove(slot)
         logger.info("%s removed", name)
         if was_on:
@@ -1405,7 +1427,7 @@ class Session:
         name = slot.name
         # What an earlier start failed on is tried again: said again if it still fails.
         self.missing.discard(slot.line)
-        slot.error = slot.line = ""
+        slot.error, slot.line, slot.lacks = "", "", ()
         # A banner line names the capability by its own name; a sentence by its name in the session.
         own = capability.name
         absent = [r for r in capability.requires if r not in self._active_names()]
@@ -1440,12 +1462,11 @@ class Session:
         voice: Voice | None = None
         if capability.output is not None:
             if self._output_holder is not None and not self._output_is_fallback:
-                self._refused_line(
-                    slot,
+                slot.unused = (
                     f"{own}: a second output; {self._output_holder!r} is the voice, "
-                    f"{own!r}'s output is not used",
-                    partial=True,
+                    f"{own!r}'s output is not used"
                 )
+                self._refused_line(slot, slot.unused, partial=True)
             else:
                 voice = capability.output
 
@@ -1506,7 +1527,7 @@ class Session:
                 self._clear_output(setup)
             if self._output_holder is None:
                 self._fall_back(setup)
-            raise _Refused(f"{own}: {exc}", f"{name}: {exc}") from exc
+            raise _Refused(f"{own}: {_why(exc)}", f"{name}: {_why(exc)}") from exc
 
         slot.activated = True
         slot.deliver = self._deliver(wica, name, frozenset(slot.keys))
@@ -1515,6 +1536,9 @@ class Session:
         if self._started:
             # Activated on a running session: its producer starts now, as `start()` would have.
             await self._start_producer(slot)
+        for other in self._slots:
+            if own in other.lacks and not set(other.lacks) - self._active_names():
+                other.error, other.lacks = "", ()  # off, with nothing wrong any more
 
     async def _deactivate(self, slot: _Slot, *, fall_back: bool = True) -> None:
         """Take *slot* off the agent (specs/activation.md, "Deactivating"): its producer stopped,
@@ -1530,6 +1554,8 @@ class Session:
         slot.producing = False
         slot.activated = False
         slot.deliver = None
+        self.missing.discard(slot.unused)
+        slot.unused = ""
         wica = self.wica
         if wica is None:
             if self._output_holder == slot.name:
@@ -1609,28 +1635,24 @@ class Session:
                 except ValueError:
                     setup.set_output_command(None)
                     raise
+                self._output_section = f"{holder}.fallback"
         self._output, self._output_holder = voice, holder
         self._output_is_fallback = fallback
 
     def _clear_output(self, setup: AgentSetup | None) -> None:
         """Clear the output Command, and a fallback's section with it."""
-        holder, was_fallback = self._output_holder, self._output_is_fallback
+        holder, section = self._output_holder, self._output_section
         self._output, self._output_holder, self._output_is_fallback = None, None, False
+        self._output_section = None
         if setup is None or holder is None:
             return
         try:
             setup.set_output_command(None)
         except ValueError:
             logger.exception("clearing the output Command failed")
-        slot = self._slot(holder)
-        if (
-            was_fallback
-            and slot is not None
-            and slot.capability.fallback is not None
-            and slot.capability.fallback.instructions.strip()
-        ):
+        if section is not None:
             try:
-                setup.remove_prompt_section(f"{holder}.fallback")
+                setup.remove_prompt_section(section)
             except ValueError:
                 logger.exception("removing the fallback's section failed")
 
@@ -1648,7 +1670,7 @@ class Session:
                         instructions=fallback.instructions,
                     )
                 except ValueError as exc:
-                    self.missing.append(f"{slot.name}: {exc}")
+                    self.missing.append(f"{slot.name}: {_why(exc)}")
                 return
 
     def _push_effects(self) -> None:
@@ -1807,20 +1829,21 @@ class Session:
             await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
             raise
         except Exception as exc:  # noqa: BLE001 - a body that cannot be entered costs nothing
-            body.state, body.error = "defined", str(exc)
+            body.state, body.error = "defined", _why(exc)
             logger.info("%s not ready: %s", name, exc)
-            return Outcome(False, f"could not start {name}: {exc}")
+            return Outcome(False, f"could not start {name}: {_why(exc)}")
         body.entry += 1
         body.entered = True
-        # It did not start with the session, and does now.
-        self.missing.discard(body.line)
-        body.line = ""
+        for line in body.lacking:
+            self.missing.discard(line)
+        body.lacking.clear()
         # Its own lines, named after it: another body is the agent's (specs/session.md, "What
         # the session logs").
         for line in body.embodiment.missing[before:]:
             self.missing.append(
                 f"{name}: {line}", Problem("body", name, line, partial=True)
             )
+            body.lacking.append(f"{name}: {line}")
         if self._closed:
             body.state, body.entered = "defined", False
             await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
@@ -1841,8 +1864,15 @@ class Session:
                 await self._ahold(item, activate=item.wanted)
             body.built = True
         body.state = "ready"
+        if self.embodiment_name is not None:
+            self._body_said(body)
         logger.info("%s ready (%s)", name, _took(began))
         return Outcome(True, f"{name} is ready")
+
+    def _body_said(self, body: _Body) -> None:
+        """Take off the line saying that *body* did not start."""
+        self.missing.discard(body.line)
+        body.line = ""
 
     async def arelease_embodiment(self, name: str) -> Outcome:
         """``release_embodiment``, on the loop."""
@@ -1977,7 +2007,7 @@ class Session:
         try:
             return agent.refuses_embodiment(target.embodiment)
         except Exception as exc:  # noqa: BLE001 - an agent that cannot answer refuses
-            return f"the agent: {exc}"
+            return f"the agent: {_why(exc)}"
 
     async def aswitch_embodiment(
         self,
@@ -2012,6 +2042,7 @@ class Session:
         ready_before = target.state == "ready"
         refusal: Outcome | None = None
         source: _Body | None = None
+        was_started = self._started
         lines: list[str] = []
         try:
             prepared = await self._prepare(name)
@@ -2029,6 +2060,7 @@ class Session:
                     why = await self._start_body(target)
                     if why is None:
                         logger.info("%s started (%s)", name, _took(began))
+                    target.error = why or ""
                     if why is not None:
                         refusal = Outcome(False, f"could not start {name}: {why}")
                     else:
@@ -2055,6 +2087,7 @@ class Session:
                     )
                 if refusal is None:
                     source = self._bodies.get(plan.source or "")
+                    was_started = self._started
                     lines = await self._apply(plan)
             if refusal is not None:
                 logger.info("Switch to %s refused: %s", name, refusal.message)
@@ -2067,7 +2100,7 @@ class Session:
                 else:
                     await self._stop_body(target)
                 return refusal
-            await self._ends(source, target)
+            await self._ends(source, target, was_started=was_started)
         finally:
             self._switching = False
         message = self._switched(plan, lines)
@@ -2162,17 +2195,24 @@ class Session:
         target.state = "activated"
         self.embodiment = target.embodiment
         self.embodiment_name = target.name
+        for body in self._bodies.values():
+            if body is target or body.state == "ready":
+                self._body_said(body)
         self._set_persona()
+        was_started = self._started
         await self._change_agent(target, voice=voice)
         for name in plan.rebound:
             slot = slots[name]
             try:
                 await self._bind(slot, target)
+            except _StartFailed as failed:
+                lines.append(failed.sentence)  # off, not waiting for a body
+                continue
             except Exception as exc:
                 logger.exception("rebinding %r failed", name)
                 await self._deactivate(slot, fall_back=False)
-                slot.suspended = f"could not change body: {exc}"
-                lines.append(f"{name}: could not change body: {exc}")
+                slot.suspended = f"could not change body: {_why(exc)}"
+                lines.append(f"{name}: could not change body: {_why(exc)}")
                 continue
             if self._started and slot.activated and not slot.producing:
                 try:
@@ -2186,8 +2226,8 @@ class Session:
                     await self._bind(slot, target)
                 except Exception as exc:
                     logger.exception("rebinding %r failed", name)
-                    slot.suspended = f"could not change body: {exc}"
-                    lines.append(f"{name}: could not change body: {exc}")
+                    slot.suspended = f"could not change body: {_why(exc)}"
+                    lines.append(f"{name}: could not change body: {_why(exc)}")
                     continue
             try:
                 await self._activate(slot)
@@ -2199,6 +2239,15 @@ class Session:
                     slot.suspended = refused.sentence
                 continue
             slot.suspended = None
+        if self._started and not was_started:
+            # The agent started at this switch, having failed to with the session: what stayed on
+            # starts with it.
+            for slot in list(self._slots):
+                if slot.activated and not slot.producing:
+                    try:
+                        await self._start_producer(slot)
+                    except _StartFailed as failed:
+                        lines.append(failed.sentence)
         if self._output_holder is None:
             self._fall_back(self._setup() if self.wica is not None else None)
         self._push_effects()
@@ -2229,12 +2278,16 @@ class Session:
         )
         definition = self._agent_definition
         if _changes_embodiment(agent):
+            self.missing.discard(self._agent_unchanged)
+            self._agent_unchanged = ""
             try:
                 await agent.change_embodiment(context)
             except Exception as exc:
                 logger.exception("the agent could not change body")
+                self._agent_unchanged = f"Agent: {_why(exc)}"
                 self.missing.append(
-                    f"Agent: {exc}", Problem("agent", _AGENT, str(exc), partial=True)
+                    self._agent_unchanged,
+                    Problem("agent", _AGENT, _why(exc), partial=True),
                 )
         elif definition is not None and definition.type.needs(definition.settings):
             # Without code of its own, an agent that reads a device is built again over the new
@@ -2290,6 +2343,8 @@ class Session:
         if was_on:
             try:
                 await self._activate(slot)
+            except _StartFailed:
+                raise
             except _Refused as refused:
                 raise RuntimeError(refused.sentence) from refused
 
@@ -2319,7 +2374,7 @@ class Session:
             agent = definition.type.from_definition(definition.settings, context)
         except Exception as exc:
             logger.exception("building the agent again failed")
-            self._no_agent(f"could not change body: {exc}")
+            self._no_agent(f"could not change body: {_why(exc)}")
             return
         self.external_agent = agent
         self._stands_for = definition.type.stands_for(definition.settings)
@@ -2343,16 +2398,25 @@ class Session:
                 pass  # its line is there
             except _Refused as refused:
                 self._refused_line(slot, refused.line)
-        if self._started:
+        if self._start_asked:
+            assert self.wica is not None
+            self.wica.start()  # stopped when the first agent failed to start; else no effect
             try:
                 await agent.start()
             except Exception as exc:
                 logger.exception("starting the agent again failed")
-                self._no_agent(f"could not change body: {exc}")
+                self._no_agent(f"could not change body: {_why(exc)}")
+                if not self._started:
+                    self.wica.stop()
                 return
+            self._started = True
         if self.agent_down:
             self.missing.discard(f"Agent: {self.agent_down}")
             self.agent_down = ""
+        # Whether `start` was called: an agent built again at a switch is then started, even when
+        # the first one failed to. And the banner line on its last change of body, when it failed.
+        self._start_asked = False
+        self._agent_unchanged = ""
         now = agent.stands_for_now()
         if now is not None:
             self._stands_for = tuple(now)
@@ -2369,7 +2433,7 @@ class Session:
             if slot.section:
                 setup.add_prompt_section(slot.name, capability.instructions)
         except ValueError as exc:
-            self._refused_line(slot, f"{capability.name}: {exc}")
+            self._refused_line(slot, f"{capability.name}: {_why(exc)}")
             slot.activated = False
             slot.deliver = None
             assert self.wica is not None
@@ -2378,6 +2442,7 @@ class Session:
     def _rewire_output(self, setup: AgentSetup) -> None:
         """Give a new agent the output Command, and a fallback's section with it."""
         holder = self._slot(self._output_holder or "")
+        self._output_section = None
         try:
             setup.set_output_command(self._output)
             fallback = holder.capability.fallback if holder is not None else None
@@ -2389,23 +2454,27 @@ class Session:
                 setup.add_prompt_section(
                     f"{self._output_holder}.fallback", fallback.instructions
                 )
+                self._output_section = f"{self._output_holder}.fallback"
         except ValueError as exc:
             self.missing.append(
-                f"Agent: {exc}", Problem("agent", _AGENT, str(exc), partial=True)
+                f"Agent: {_why(exc)}", Problem("agent", _AGENT, _why(exc), partial=True)
             )
 
-    async def _ends(self, source: _Body | None, target: _Body) -> None:
+    async def _ends(
+        self, source: _Body | None, target: _Body, *, was_started: bool
+    ) -> None:
         """The bodies' own ends, side by side: the old body's ``on_deactivation``, its stop and its
         exit, the new body's ``on_activation`` (specs/embodiment-switch.md, "Applying it", step
         5). Before the session starts there are no hooks: no body has been activated yet, and
         ``start`` runs ``on_activation`` of the body activated then. A body kept ready is stopped
-        and stays ready, not exited ("A body kept ready")."""
+        and stays ready, not exited ("A body kept ready"). *was_started*: whether the old body was
+        the agent's, which it was not when the agent started at this very switch."""
         hooks = self._started
 
         async def old() -> None:
             if source is None:
                 return
-            if hooks:
+            if was_started:
                 await _bounded(source.embodiment.on_deactivation(), "on_deactivation")
             if source.keep_ready:
                 await self._stop_body(source)
@@ -2437,7 +2506,7 @@ class Session:
             logger.exception("starting %r failed", body.name)
             # What the start brought up before it raised is stopped, as after a timeout.
             await self._stop_body(body, force=True)
-            return str(exc) or type(exc).__name__
+            return _why(exc)
         body.started = True
         return None
 
@@ -2528,6 +2597,7 @@ class Session:
         if self.wica is None:
             return
         logger.info("Starting the agent and the capabilities")
+        self._start_asked = True
         with in_component(_AGENT):
             self.wica.start()
         agent = self.external_agent
@@ -2536,7 +2606,7 @@ class Session:
                 with in_component(_AGENT):
                     asyncio.run_coroutine_threadsafe(agent.start(), self.loop).result()
             except Exception as exc:  # noqa: BLE001 - the session runs on, without an agent
-                self._no_agent(str(exc))
+                self._no_agent(_why(exc))
                 self.wica.stop()
                 return
             notice = agent.notice()
@@ -2567,6 +2637,8 @@ class Session:
 
     def _no_agent(self, why: str) -> None:
         """No agent runs, for *why*: its banner line, and what the page says first."""
+        if self.agent_down:
+            self.missing.discard(f"Agent: {self.agent_down}")
         self.agent_down = why
         self.missing.append(f"Agent: {why}", Problem("agent", _AGENT, why))
 
@@ -2589,8 +2661,11 @@ class Session:
             about = self.missing.about.get(line) or Problem("app", "", line)
             of = about.part if about.kind == "body" else about.body
             held = self._bodies.get(about.part) if about.kind == "body" else None
-            if held is not None and not about.partial and held.error:
-                about = replace(about, reason=held.error)  # the last try's
+            if held is not None and not about.partial:
+                if held.error:
+                    about = replace(about, reason=held.error)  # the last try's
+                elif held.state == "ready":
+                    about = replace(about, reason="it is ready now", ready=True)
             found.append(
                 replace(about, active=about.active and (of is None or of == current))
             )
@@ -2610,8 +2685,12 @@ class Session:
             return ()
         first = self._bodies.get(self._start_name)
         own = first.first_on or () if first is not None else ()
-        needy = (n for n, why in self._unbuilt.items() if why and n in self._wanted)
-        return tuple(dict.fromkeys((*own, *needy)))
+        needy = (
+            n for n, why in list(self._unbuilt.items()) if why and n in self._wanted
+        )
+        # Built with a body made ready and not used: held, and waiting all the same.
+        held = (s.name for s in list(self._slots) if s.suspended is not None)
+        return tuple(dict.fromkeys((*own, *needy, *held)))
 
     async def _start_producers(self) -> None:
         async with self._locked():
@@ -2640,34 +2719,51 @@ class Session:
             # Stopped all the same: a half-started one releases there.
             slot.producing = True
             why = _reason(exc)
-            await self._turn_off_failed(slot, why)
+            dropped = await self._turn_off_failed(slot, why)
             sentence = f"{slot.name} could not start: {why}"
+            if dropped:
+                sentence += f" (off with it: {', '.join(dropped)})"
             raise _StartFailed(slot.line, sentence) from exc
         slot.producing = True
         slot.error = ""
 
-    async def _turn_off_failed(self, slot: _Slot, why: str) -> None:
+    async def _turn_off_failed(self, slot: _Slot, why: str) -> list[str]:
         """Turn *slot* off, whose start failed for *why*, and each capability that requires it,
-        until nothing more does. One banner line: the first's."""
+        until nothing more does; returns those. One banner line: the first's. Only what needs
+        *slot*: at a switch, what another capability requires may be coming on next."""
         slot.error = why
         slot.line = f"{_component(slot)}: could not start: {why}"
         with in_component(_component(slot)):
             self.missing.append(
                 slot.line,
-                Problem("capability", slot.name, why, body=slot.body, retry=True),
+                Problem(
+                    "capability",
+                    slot.name,
+                    why,
+                    body=slot.body,
+                    retry=not slot.pinned,  # a pinned one has no box to tick again
+                ),
             )
         await self._deactivate(slot)
-        dropped = True
-        while dropped:
-            dropped = False
-            names = self._active_names()
-            for other in self._slots:
-                absent = [r for r in other.capability.requires if r not in names]
-                if other.activated and absent:
-                    other.error = f"needs {', '.join(absent)}, which could not start"
-                    await self._deactivate(other)
-                    dropped = True
-                    break
+        lost = {slot.capability.name}
+        dropped: list[str] = []
+        while True:
+            gone = lost - self._active_names()
+            other = next(
+                (
+                    s
+                    for s in self._slots
+                    if s.activated and gone.intersection(s.capability.requires)
+                ),
+                None,
+            )
+            if other is None:
+                return dropped
+            other.lacks = tuple(r for r in other.capability.requires if r in gone)
+            other.error = f"needs {', '.join(other.lacks)}, which could not start"
+            await self._deactivate(other)
+            lost.add(other.capability.name)
+            dropped.append(other.name)
 
     def close(self) -> None:
         """Tear down in dependency order: the agent, each running producer in reverse order, the

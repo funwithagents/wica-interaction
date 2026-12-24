@@ -496,7 +496,7 @@ class EmbodimentSwitchPlan:
    - the persona is set: the character and the target's part;
    - `session.embodiment` and `embodiment_name` become the target;
    - the external agent changes body ("With an external agent");
-   - what is rebound is rebound, or built again without `rebind` ("Without `rebind`: built again"), and its producer started;
+   - what is rebound is rebound, or built again without `rebind` ("Without `rebind`: built again"), and its producer started. One whose start fails is off, not suspended, with only what requires it;
    - what is activated and what is resumed is put on the agent, in order: the body's own, then the others. One the agent or the World refuses is left off, with its line;
    - the output is settled once: the capability that carries one, else a fallback ([activation.md](activation.md), "The fallback output").
 5. **The bodies' own ends**, side by side: the old body's `on_deactivation()`, then `stop()`, then its exit (devices closed, `disconnect()`); the new body's `on_activation()` ("The hooks").
@@ -577,7 +577,7 @@ class ExternalAgent:
   2. its definition's class builds it again through `from_definition`, with the context of the new body, over the same `Wica`: the World and its values, the agent Events and the latency collector are kept;
   3. the persona is set on it, and every capability that is on is wired into it again: its Commands, guards and section, and the output Command;
   4. its own capabilities are replaced by those of the new object, under the same names, and put on again;
-  5. it is started (`start()`) when the session was.
+  5. it is started (`start()`) when the session was. When the first one had failed to start with the session, nothing ran: this one's start is the agent's first, and the producers of every capability left on start with it.
 
   What the agent held itself is lost: a server's session and its history, for one that has one. One that fails to build or to start is the `Agent: could not change body: <why>` line, and the session runs on without an agent, as when one stops by itself. An agent whose `needs` is empty reads no device: without `change_embodiment` nothing is done for it.
 - **`stands_for_now()`** is what the agent does the job of at this moment, where `stands_for(settings)` is what the file is checked against at start. The kind rule and `requires` read it after `change_embodiment`. `None`, the default, keeps what `stands_for` said at start.

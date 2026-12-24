@@ -11,7 +11,13 @@ The check at launch ([202612201811_setup-review-fixes.md](202612201811_setup-rev
 - `config.py`: a blocked part never refuses the file: what needed it is suspended or unavailable with its reason; a blocked agent's block is not read; `blocked_off`.
 - `session.py`, `embodiment_switch.py`: a blocked starting body not held; what the file turns on remembered until a body can run it; what belongs to no body kept on when there is no body to leave; a body's line taken off once it starts; any error in the agent's build caught; a capability whose start fails turned off with what requires it, and able to be turned on again; `agent_down`.
 - `app/`: the banner read at each tick, as groups (the agent, the body, the capabilities, the app) over `Session.problems()`, what is not on folded under it; the bodies' section shown for a body that did not start; `--prepare` printing its progress as it comes.
-- `tests/app/test_problem_table.py`; specs and docs.
+- After a review, what the banner lost or kept too long, and what went off without need:
+  - a body that connects and does not start keeps its line, with the last reason; one made ready and not used says so; what a body could not give goes at its next entry;
+  - an external agent that failed to start is started when a switch builds it again, with the capabilities left on; its earlier line goes;
+  - a start that fails at a switch turns off only what needs that capability, and leaves it off, not paused, with or without `rebind`; a pinned one asks for a restart; a removed one takes its line along; a fallback's prompt section goes with it;
+  - a requirement is absent only when nothing on provides it, and a blocked external agent never refuses the file for the job it did; a blocked body does not bring back its blocked voice, and has no line when it is not the starting one;
+  - a reason is never empty, and is one line on the page.
+- `tests/app/test_problem_table.py`, `tests/test_session.py`, `tests/test_external_agent.py`; specs and docs.
 
 Left out: other launch modes (refusing to start unless everything, or everything turned on, works), an unknown `type` costing only its part, a part that fails after it started (a recognizer retrying a server that rejects its key) showing as not working, and the agent preparing or installing what is missing.
 

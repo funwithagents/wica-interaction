@@ -9,7 +9,7 @@ import logging
 import re
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from asr_engine.config import ASREngineConfig
@@ -891,3 +891,143 @@ def test_a_config_with_two_bodies_holds_both_and_switches_without_building_twice
         assert "hand_signs" not in session.unavailable
     finally:
         session.close()
+
+
+# --- A start that fails, and what goes with it -------------------------------------------------
+
+
+def _producing(name: str, **more: Any) -> tuple[ScriptedInput, Capability]:
+    """A capability with one entry and a producer that can be told to fail."""
+    source = ScriptedInput(entries=(InputEntry(name, str, serialize_fn=_text),))
+    capability = Capability(name, name, entries=source.entries, producer=source, **more)
+    return source, capability
+
+
+def _errors(session: Session) -> dict[str, tuple[bool, str]]:
+    return {h.name: (h.activated, h.error) for h in session.held}
+
+
+def test_a_pinned_capability_that_fails_asks_for_a_restart_it_has_no_box(
+    session: Session,
+) -> None:
+    _with_body(session, [{"text": "<noop/>"}])
+    for name, pinned in (("fixed", True), ("free", False)):
+        source, capability = _producing(name)
+        source._raise_on_start = "no"
+        assert session.add(capability, pinned=pinned)
+    session.start()
+    assert {p.part: p.retry for p in session.problems()} == {
+        "fixed": False,
+        "free": True,
+    }
+
+
+def test_a_failed_capability_that_is_removed_takes_its_line_along(
+    session: Session,
+) -> None:
+    _with_body(session, [{"text": "<noop/>"}])
+    source, capability = _producing("eyes")
+    source._raise_on_start = "no camera"
+    session.add(capability)
+    session.start()
+    assert session.missing
+    assert session.remove("eyes")
+    assert not session.missing and not session.problems()
+
+
+def test_what_went_off_with_a_failed_one_says_so_until_it_is_back(
+    session: Session,
+) -> None:
+    _with_body(session, [{"text": "<noop/>"}])
+    source, eyes = _producing("eyes")
+    source._raise_on_start = "no camera"
+    session.add(eyes)
+    session.add(_producing("watcher", requires=("eyes",))[1])
+    session.start()
+    assert _errors(session)["watcher"] == (
+        False,
+        "needs eyes, which could not start",
+    )
+    source._raise_on_start = None
+    assert session.activate("eyes").done
+    assert _errors(session)["watcher"] == (False, "")
+    assert session.activate("watcher").done
+
+
+def test_a_page_whose_start_failed_can_be_turned_on_again_while_running(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert session.enter(FakeEmbodiment())
+    assert session.init_agent(scripted_wica_config([{"text": "<noop/>"}]))
+    session.start()
+    page = PageCapability()
+    assert page.fallback is not None and page.fallback.instructions.strip()
+    start = page.typed.start
+
+    async def refused(deliver: Any) -> None:
+        raise RuntimeError("no page")
+
+    monkeypatch.setattr(page.typed, "start", refused)
+    session.add(page, section="page")
+    assert session.output is None and _errors(session)["page"] == (False, "no page")
+
+    monkeypatch.setattr(page.typed, "start", start)
+    outcome = session.activate("page")
+    assert outcome.done, outcome.message
+    assert session.output_holder == "page" and not session.missing
+
+
+def test_a_failure_at_a_switch_turns_off_only_what_needs_it(session: Session) -> None:
+    """`ear` changes body and fails before the new body's own `people` comes on: `greeter`, which
+    needs `people`, stays on; `parrot`, which needs `ear`, goes off with it."""
+
+    class Ear(Capability):
+        needs: ClassVar = {"microphone": MicrophoneDevice}
+
+        async def rebind(self, context: Any) -> None:
+            pass
+
+    first, second = FakeEmbodiment(), FakeEmbodiment()
+    session.add_embodiment("one", first)
+    second.add_capability(Capability("people", "People"))
+    session.add_embodiment("two", second)
+    first.add_capability(Capability("people", "People"))
+    assert session.enter(first)
+    assert session.init_agent(scripted_wica_config([{"text": "<noop/>"}]))
+    for capability in first.capabilities():
+        session.add(capability, section=f"one.{capability.name}", body="one")
+    source = ScriptedInput(entries=(InputEntry("ear", str, serialize_fn=_text),))
+    session.add(Ear("ear", "Ear", entries=source.entries, producer=source))
+    session.add(Capability("greeter", "Greets", requires=("people",)))
+    session.add(Capability("parrot", "Repeats", requires=("ear",)))
+    session.start()
+
+    source._raise_on_start = "no microphone"
+    outcome = session.switch_embodiment("two")
+    assert outcome.done
+    assert "ear could not start: no microphone (off with it: parrot)" in outcome.message
+    errors = _errors(session)
+    assert errors["greeter"] == (True, "") and errors["two.people"] == (True, "")
+    assert errors["ear"] == (False, "no microphone") and not errors["parrot"][0]
+
+
+def test_what_a_body_could_not_give_goes_once_it_can(session: Session) -> None:
+    first, second = FakeEmbodiment(), FakeEmbodiment()
+    session.add_embodiment("one", first)
+    session.add_embodiment("two", second)
+    connect, tries = first.connect, []
+
+    async def lacking_once() -> None:
+        await connect()
+        tries.append(1)
+        if len(tries) == 1:
+            first.missing.append("microphone unavailable")
+
+    first.connect = lacking_once  # type: ignore[method-assign]
+    assert session.enter(first)
+    assert session.init_agent(scripted_wica_config([{"text": "<noop/>"}]))
+    session.start()
+    assert [p.reason for p in session.problems()] == ["microphone unavailable"]
+    assert session.switch_embodiment("two").done
+    assert session.switch_embodiment("one").done
+    assert len(tries) == 2 and not session.problems()

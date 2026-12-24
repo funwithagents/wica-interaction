@@ -109,11 +109,12 @@ Debug surface (behind the toggle, at the bottom):
 | Group | What is in it |
 |---|---|
 | **There is no agent: nothing will answer** | why. First, since every other part can be missing and the agent still answers. An agent that runs with something to know has a milder title |
-| **The body, `<name>`, could not start** | why, then what waits for a body. When the body runs with a part of it missing (a robot whose emotions cannot be read), the title says so |
+| **The body, `<name>`, could not start** | why, then what waits for a body. When the body runs with a part of it missing (a robot whose emotions cannot be read), the title says so; one made ready since and not used "is not in use", with how to use it |
 | **Capabilities turned on, but not working** | each by name, with why |
 | **The app itself** | what is about none of them (an exporter that cannot be had) |
 
 - **Each line ends with what to do**: fix it then restart, or try again from the page, for a body or a capability whose start failed.
+- **A reason is one line**: line breaks, headings and table marks of an error's text are flattened, so it stays in its place.
 - **What is not on is folded** under the banner, "Not turned on, with a problem (2)": the bodies then the capabilities the file defines and does not turn on, and what belongs to a body that is not the one in use. It costs this session nothing, so alone it shows no banner.
 - **A file that could not be used** says that nothing is running, with why.
 - **No body-specific wording**: an offline-development hint is part of the body's own error message (the robot appends `reachy.backend = "fake"` / `"sim"` to a failed connection, [reachy-embodiment.md](reachy-embodiment.md)), which the banner shows as it is.

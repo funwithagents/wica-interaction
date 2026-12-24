@@ -471,11 +471,11 @@ def capability_rows(system: AppSystem) -> str:
         if held.body is not None and held.body != body:
             state = f"comes with {held.body}"
         elif held.suspended is not None:
-            state = f"paused: {held.suspended}"
+            state = f"paused: {_one_line(held.suspended)}"
         elif held.unavailable is not None:
-            state = f"not available: {held.unavailable}"
+            state = f"not available: {_one_line(held.unavailable)}"
         elif held.error:
-            state = f"off, could not start: {held.error}"
+            state = f"off, could not start: {_one_line(held.error)}"
         elif held.pinned:
             state = "always on"
         else:
@@ -483,7 +483,7 @@ def capability_rows(system: AppSystem) -> str:
         rows.append(f"| {held.name} | {held.capability.description} | {state} |")
     for name, why in session.unavailable.items():
         if not any(h.name == name for h in session.held):
-            rows.append(f"| {name} | | not available: {why} |")
+            rows.append(f"| {name} | | not available: {_one_line(why)} |")
     return "\n".join(rows)
 
 
@@ -568,13 +568,13 @@ def body_rows(system: AppSystem) -> str:
     for held in session.bodies:
         state = _BODY_STATES.get(held.state, held.state)
         if held.state == "defined" and held.error:
-            state = f"could not start: {held.error}"
+            state = f"could not start: {_one_line(held.error)}"
         elif held.keep_ready and held.state == "ready":
             state = "ready, kept ready"
         what = held.embodiment.description or held.embodiment.display_name
         rows.append(f"| {held.name} | {what} | {state} |")
     for name, why in session.unavailable_bodies.items():
-        rows.append(f"| {name} | | not available: {why} |")
+        rows.append(f"| {name} | | not available: {_one_line(why)} |")
     return "\n".join(rows)
 
 
@@ -616,16 +616,29 @@ def release_body(system: AppSystem, name: str | None) -> str:
     return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
 
 
+_LEADING_MARK = re.compile(r"^([#+*-])")
+
+
+def _one_line(text: str) -> str:
+    """*text* as one line of the page: no HTML, and no line break, heading, list or table cell of
+    its own, so an error on several lines stays in its place."""
+    line = html.escape(" ".join(text.split()), quote=False).replace("|", "\\|")
+    return _LEADING_MARK.sub(r"\\\1", line)
+
+
 _RESTART = "Fix it, then restart."
 _BODY_AGAIN = "Fix it, then try again under “The agent's body”."
+_USE_BODY = "Use it under “The agent's body”."
 _CAPABILITY_AGAIN = "Fix it, then tick it again under “What the agent can do”."
 
 
 def _said(problem: Problem, *, named: bool) -> str:
     """One line of the banner: the part when *named*, why, and what to do."""
-    reason = html.escape(problem.reason).rstrip(".")
+    reason = _one_line(problem.reason).rstrip(".")
     name = f"`{problem.part}`: " if named else ""
-    if problem.retry:
+    if problem.ready:
+        action = _USE_BODY
+    elif problem.retry:
         action = _BODY_AGAIN if problem.kind == "body" else _CAPABILITY_AGAIN
     else:
         action = _RESTART
@@ -646,7 +659,7 @@ def banner(system: AppSystem) -> str:
             return ""
         return _group(
             "⛔ **Nothing is running. Fix what this says, then restart.**",
-            [html.escape(m) for m in system.missing],
+            [_one_line(m) for m in system.missing],
         )
     on = [p for p in session.problems() if p.active]
     groups: list[str] = []
@@ -662,7 +675,7 @@ def banner(system: AppSystem) -> str:
             _group(
                 title,
                 [
-                    html.escape(p.reason) if p.partial else _said(p, named=False)
+                    _one_line(p.reason) if p.partial else _said(p, named=False)
                     for p in agent
                 ],
             )
@@ -673,7 +686,7 @@ def banner(system: AppSystem) -> str:
         name = html.escape(body[0].part)
         down = session.embodiment_name is None
         title = (
-            f"⚠️ **The body, {name}, could not start**"
+            f"⚠️ **The body, {name}, {'is not in use' if body[0].ready else 'could not start'}**"
             if down
             else f"⚠️ **The body in use, {name}, runs with something missing**"
         )
@@ -695,7 +708,7 @@ def banner(system: AppSystem) -> str:
     app = [p for p in on if p.kind == "app"]
     if app:
         groups.append(
-            _group("⚠️ **The app itself**", [html.escape(p.reason) for p in app])
+            _group("⚠️ **The app itself**", [_one_line(p.reason) for p in app])
         )
     return "\n>\n".join(groups)
 

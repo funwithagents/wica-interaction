@@ -43,7 +43,7 @@ This spec gives each body, capability and agent type a **setup**: what its confi
 - **Setups are checked before any class is loaded**, on the resolved file: a class whose extra is missing cannot be imported, and the setup is what says so.
 - **One rule, whichever step finds the problem**: a problem turns off the smallest named part that cannot work without the thing at fault, and the rest runs. A part is a body, one of a body's own capabilities (`reachy.speech`), a capability, or the agent. The check, the load, the build and the start follow it alike, so a key unset costs the same whether the check found it or the start did.
 - **What the file turns on is remembered.** What waits for a body that did not start comes on with the first body it can run with. Nothing shows as on while it is not working.
-- **The file is refused only when the app cannot tell what its parts are**: a shape that does not hold, a `type` nothing installed provides. Never because a part was blocked.
+- **The file is refused only when the app cannot tell what its parts are**: a shape that does not hold, a `type` nothing installed provides. Never because a part was blocked: what requires it waits or is unavailable, with the reason, unless another part that is on provides the same thing. What a blocked external agent did the job of is not known, its block being unread, so any capability left without what it requires is then unavailable, not a problem of the file.
 - **`check` is about everything the file defines**: it exits with 1 for a part that is wrong and not turned on, which at launch is only unavailable, with no banner line.
 
 ## The contract
@@ -186,7 +186,7 @@ def check_machine(
 
 **A class that cannot load is blocked too.** Before reading the file, the loader tries each installed type it names: one whose class fails to import (a broken install the setup did not see, a type with no setup) is blocked like the others, its import error the reason, and `check` lists it as a problem (`load.<name>`). Only an unknown type, or one two packages declare, refuses the file.
 
-**A blocked part the file does not turn on** is unavailable with its reason, and has no line: the page lists it folded under the banner ([app.md](app.md), "The banner").
+**A blocked part the file does not turn on**, a body other than the starting one included, is unavailable with its reason, and has no line: the page lists it folded under the banner ([app.md](app.md), "The banner").
 
 **What follows**: the file is loaded with the blocked parts taken out (`WicaInteractionConfig.from_json_file(..., blocked=…)`, [configuration.md](configuration.md)), so no blocked class is ever looked up; then the session ([session.md](session.md)):
 

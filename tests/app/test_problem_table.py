@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from tests.fakes import FakeExternalAgent
 from wica_interaction.app.check import check
 from wica_interaction.app.system import (
     AppSystem,
@@ -27,6 +28,7 @@ from wica_interaction.app.system import (
 from wica_interaction.app.ui import (
     apply_ticks,
     banner,
+    body_rows,
     capability_rows,
     changeable,
     not_on,
@@ -35,12 +37,15 @@ from wica_interaction.app.ui import (
     turned_on,
 )
 from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
+from wica_interaction.capabilities.hearing.capability import HearingCapability
 from wica_interaction.capabilities.self_setup.capability import (
     CAPABILITY_CHANGE,
     SelfSetupCapability,
 )
+from wica_interaction.capability import Capability
 from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiments.reachy.embodiment import ReachyEmbodiment
+from wica_interaction.registry import Registry
 
 REPO = Path(__file__).resolve().parents[2]
 # A key that is set, and one that is not.
@@ -500,3 +505,216 @@ def test_a_capability_whose_only_body_is_blocked_waits_with_the_reason() -> None
     assert config.unavailable_bodies == {"reachy": "broken"}
     assert "camera" in config.unavailable["hand_signs"]
     assert "reachy cannot start" in config.unavailable["hand_signs"]
+
+
+# --- What the banner keeps saying --------------------------------------------------------------
+
+
+def test_a_body_that_connects_and_fails_to_start_twice_stays_in_the_banner(
+    launch: Callable[..., AppSystem], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = ReachyEmbodiment.start
+    faults = ["motor fault", "still a motor fault"]
+
+    async def faulty(self: ReachyEmbodiment) -> None:
+        if faults:
+            raise RuntimeError(faults.pop(0))
+        await start(self)
+
+    monkeypatch.setattr(ReachyEmbodiment, "start", faulty)
+    system = launch(_file())
+    session = system.session
+    assert session is not None
+    could_not = "⚠️ **The body, robot, could not start**"
+    assert _groups(system)[could_not][0].startswith("motor fault.")
+
+    assert not session.switch_embodiment("robot").done
+    said = _groups(system)[could_not]
+    assert said[0].startswith("still a motor fault.")
+    assert "`hearing`" in said[1] and "`robot_control`" in said[1]
+    assert "could not start: still a motor fault" in body_rows(system)
+
+    assert session.switch_embodiment("robot").done
+    assert banner(system) == "" and not system.missing
+    assert {"hearing", "robot.robot_control"} <= _on(system)
+
+
+def test_a_body_made_ready_and_not_used_says_so_until_a_body_is_used(
+    launch: Callable[..., AppSystem], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect = ReachyEmbodiment.connect
+    faults = ["nobody answers"]
+
+    async def once(self: ReachyEmbodiment) -> None:
+        if faults:
+            raise RuntimeError(faults.pop())
+        await connect(self)
+
+    monkeypatch.setattr(ReachyEmbodiment, "connect", once)
+    system = launch(_file())
+    session = system.session
+    assert session is not None and session.prepare_embodiment("robot").done
+    ready, waiting = _groups(system)["⚠️ **The body, robot, is not in use**"]
+    assert "nobody answers" not in ready and "Use it under" in ready
+    assert "`hearing`" in waiting and "`robot_control`" in waiting
+
+    assert session.switch_embodiment("laptop").done
+    assert banner(system) == "" and not_on(system) == ("", "")
+
+
+def test_a_reason_with_no_text_or_several_lines_stays_one_line(
+    launch: Callable[..., AppSystem], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    faults: list[Exception] = [
+        TimeoutError(),
+        RuntimeError("# cannot | connect\n\n# Hint\n- a <b>"),
+    ]
+
+    async def faulty(self: ReachyEmbodiment) -> None:
+        raise faults.pop(0)
+
+    monkeypatch.setattr(ReachyEmbodiment, "connect", faulty)
+    system = launch(_file())
+    session = system.session
+    assert session is not None
+    assert "> - TimeoutError. *Fix it" in banner(system)
+    assert "could not start: TimeoutError |" in body_rows(system)
+
+    assert not session.switch_embodiment("robot").done
+    text = banner(system)
+    assert all(line.startswith(">") for line in text.splitlines())
+    assert "> - \\# cannot \\| connect # Hint - a &lt;b&gt;." in text
+    assert len(body_rows(system).splitlines()) == 2 + 2  # the head, then a row per body
+
+
+def test_a_body_blocked_with_its_voice_is_one_problem(
+    launch: Callable[..., AppSystem],
+) -> None:
+    file = _changed(_voice(UNSET_VOICE, on=False))
+    _set(*ROBOT, "typo", to=1)(file)
+    system = launch(file)
+    assert list(_groups(system)) == ["⚠️ **The body, robot, could not start**"]
+    assert len(system.missing) == 1 and not_on(system) == ("", "")
+
+
+def test_a_blocked_body_that_is_not_the_starting_one_is_folded_with_no_line(
+    launch: Callable[..., AppSystem],
+) -> None:
+    system = launch(_changed(_set("embodiments", "laptop", "config", to={"typo": 1})))
+    assert not system.missing and banner(system) == ""
+    assert "Body `laptop`" in not_on(system)[1]
+    assert "typo" in _off(system)["laptop"]
+
+
+@pytest.mark.parametrize("built_again", [False, True])
+def test_a_recognizer_that_fails_at_a_switch_is_off_and_not_paused(
+    built_again: bool,
+    launch: Callable[..., AppSystem],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if built_again:  # a class without `rebind`
+        monkeypatch.setattr(HearingCapability, "rebind", Capability.rebind)
+    file = _file()
+    for place in (file["embodiments"], file["activated"]["embodiments"]):
+        place["other"] = copy.deepcopy(place["robot"])
+    system = launch(file)
+    session = system.session
+    assert session is not None and "hearing" in _on(system)
+
+    start = AsrBridge.start
+
+    async def refused(self: AsrBridge) -> None:
+        raise RuntimeError("no microphone")
+
+    monkeypatch.setattr(AsrBridge, "start", refused)
+    outcome = session.switch_embodiment("other")
+    assert outcome.done and "hearing could not start: no microphone" in outcome.message
+    assert "tick it again" in _groups(system)[NOT_WORKING][0]
+    assert "| off, could not start: no microphone |" in capability_rows(system)
+    assert "hearing" not in turned_on(system)  # its box is there to tick
+
+    monkeypatch.setattr(AsrBridge, "start", start)
+    apply_ticks(system, [*turned_on(system), "hearing"])
+    assert "hearing" in _on(system) and banner(system) == ""
+
+
+# --- What a capability requires, with a part blocked -------------------------------------------
+
+
+class _Wake(Capability):
+    """A capability that needs one of type ``hearing``."""
+
+    type_name = "wake"
+    description = "Wake word"
+    requires = ("hearing",)
+
+    @classmethod
+    def parse(cls, settings: Any, context: Any) -> None:
+        return None
+
+    @classmethod
+    def from_definition(cls, name: str, settings: Any, context: Any) -> _Wake:
+        return cls("wake", "Wake word")
+
+
+def _wake_file() -> dict[str, Any]:
+    file = _file()
+    file["capabilities"]["wake"] = {"type": "wake"}
+    file["activated"]["capabilities"].append("wake")
+    return file
+
+
+def _load(
+    tmp_path: Path, file: dict[str, Any], blocked: dict[str, str]
+) -> WicaInteractionConfig:
+    registry = Registry.installed()
+    registry.add_capability(_Wake)
+    registry.add_agent(FakeExternalAgent)
+    return WicaInteractionConfig.from_json_file(
+        _write(tmp_path, file), registry=registry, blocked=blocked
+    )
+
+
+@pytest.mark.parametrize("bodies", [1, 2])
+def test_a_blocked_definition_nobody_uses_leaves_what_the_working_one_provides(
+    bodies: int, tmp_path: Path
+) -> None:
+    file = _wake_file()
+    file["capabilities"]["other_ears"] = {"type": "hearing", "config": {"typo": 1}}
+    if bodies == 1:
+        del file["embodiments"]["laptop"], file["activated"]["embodiments"]["laptop"]
+    config = _load(tmp_path, file, {"other_ears": "typo"})
+    assert {"hearing", "wake"} <= {d.name for d in config.capabilities}
+    # The one that is used, blocked, takes it along.
+    config = _load(tmp_path, file, {"hearing": "typo", "other_ears": "typo"})
+    assert "wake" not in {d.name for d in config.capabilities}
+
+
+@pytest.mark.parametrize("blocked", ["agent", "robot"])
+@pytest.mark.parametrize("bodies", [1, 2])
+def test_a_blocked_agent_never_refuses_the_file_for_the_job_it_did(
+    bodies: int, blocked: str, tmp_path: Path
+) -> None:
+    file = _wake_file()
+    del file["wica"], file["capabilities"]["hearing"]
+    file["agent"] = {"type": "fake_agent", "config": {"stands_for": ["hearing"]}}
+    file["activated"]["capabilities"].remove("hearing")
+    if bodies == 1:
+        del file["embodiments"]["laptop"], file["activated"]["embodiments"]["laptop"]
+    assert "wake" in {d.name for d in _load(tmp_path, file, {}).capabilities}
+
+    config = _load(tmp_path, file, {blocked: "broken"})
+    assert "wake" not in {d.name for d in config.capabilities}
+    why = {**config.unavailable, **config.bodies["robot"].suspended}["wake"]
+    assert "needs hearing" in why
+
+
+def test_a_reason_does_not_blame_a_body_that_was_only_not_checked(
+    tmp_path: Path,
+) -> None:
+    file = _file()
+    file["activated"]["embodiments"]["robot"]["devices"] = []
+    with pytest.raises(ValueError, match="no defined embodiment"):
+        _load(tmp_path, file, {})
+    why = _load(tmp_path, file, {"laptop": "typo"}).unavailable["hearing"]
+    assert why.startswith("needs a microphone") and "was not checked for it" in why
