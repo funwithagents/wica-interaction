@@ -1,6 +1,6 @@
 # A switch that fails, or is cut short
 
-**Status:** In progress
+**Status:** Done
 
 Implements [specs/embodiment-switch.md](../specs/embodiment-switch.md) ("Applying it", "Cancelling a switch", "Closing during a switch", "Making a body ready") and [specs/embodiment.md](../specs/embodiment.md) ("A body that can be switched to"). A switch cancelled halfway left the session between two bodies; a body kept ready whose link dropped was refused for the rest of the run while the page said "ready"; a device that failed to open once was never tried again; closing during a release cut the disconnection. What is on after a switch that went through is the next plan's ([202612242322_after-a-switch.md](202612242322_after-a-switch.md)).
 
