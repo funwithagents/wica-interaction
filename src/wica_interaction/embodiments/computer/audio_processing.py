@@ -155,6 +155,13 @@ Played = Callable[[np.ndarray], None]
 StreamFactory = Callable[[str | int | None, int, Callable[..., None]], Any]
 
 
+# The length of the blocks the stream asks its callback for. Left to PortAudio, a device whose own
+# rate is not the voice's can ask for blocks of under a millisecond (15 samples, 1600 times a
+# second, on a MacBook's speakers at 24 kHz): a Python callback cannot keep that pace once another
+# thread holds the interpreter, and the voice comes out in pieces.
+_BLOCK_S = 0.02
+
+
 def _default_stream(
     device: str | int | None, sample_rate: int, callback: Callable[..., None]
 ) -> Any:
@@ -166,6 +173,7 @@ def _default_stream(
         dtype="int16",
         device=device,
         callback=callback,
+        blocksize=int(_BLOCK_S * sample_rate),
     )
 
 
