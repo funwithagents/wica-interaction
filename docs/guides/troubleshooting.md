@@ -1,6 +1,31 @@
 # Troubleshooting
 
-The checks for each symptom, in the order to make them, each pointing at the page that owns the explanation. The app's own signals come first: the **banner** at the top of the page, the **ASR** status line, the **Vision** line, and the result of each Command in the transcript (a ❌ item shows the reply the model got, a `TTS error: …` among them). For a full trace, run with WICA's logs on: the app configures Python logging, and `logging.getLogger("wica")` at `DEBUG` shows every trigger, step, Command and cancellation.
+The checks for each symptom, in the order to make them, each pointing at the page that owns the explanation. The app's own signals come first: the **banner** at the top of the page, the **ASR** status line, the **Vision** line, and the result of each Command in the transcript (a ❌ item shows the reply the model got, a `TTS error: …` among them). The terminal is the other signal: it says what the app is doing while the page is not up yet ([What the terminal says](#what-the-terminal-says)).
+
+## What the terminal says
+
+While the app starts, the terminal says each step with the time it took: the file loaded, the body connecting and starting, each capability built, the agent. A robot or a simulator says where it is during the minute it can take to come up. Every line the banner will carry is also printed, as a `WARNING`, at the moment the part fails:
+
+```
+12:56:35.123 INFO    [app]        wica_interaction.app: Loaded examples/configs/computer.json: body computer, 3 capabilities activated, 0 ready
+12:56:35.124 INFO    [computer]   wica_interaction.session: Entering computer
+12:56:35.141 INFO    [computer]   wica_interaction.session: computer connected (0.0 s)
+12:56:35.150 INFO    [speech]     wica_interaction.session: Building speech (speech)
+12:56:38.252 INFO    [speech]     wica_interaction.session: Built speech (3.1 s)
+12:56:38.996 INFO    [agent]      wica_interaction.session: Building the agent (huggingface-hub, openai/gpt-oss-120b)
+12:56:38.997 WARNING [agent]      wica_interaction.session: Agent: environment variable 'WICA_HF_TOKEN' is not set
+12:56:39.134 INFO    [app]        wica_interaction.app: Built in 4.0 s
+```
+
+`--log-level` changes what is shown, and so does the `WICA_INTERACTION_LOG` variable when the option is not given ([the option's reference](../reference/configuration.md#what-the-terminal-shows---log-level)):
+
+- `--log-level DEBUG` for the detail of the app and of what it drives: WICA's triggers, steps, Commands and cancellations, the bridges' calls;
+- `--log-level WARNING` for a quiet terminal: only what failed;
+- `--log-level naoqi_sim=DEBUG` for one part alone, by its logger's name, as each line shows it; items combine with commas, a later one winning.
+
+What people say is in the recognizer's lines at `DEBUG` only, so `--log-level DEBUG` shows it, and `asr_engine=DEBUG` for it alone. The page shows the transcripts at any level.
+
+**The part in brackets** is the body, capability or agent the line belongs to; what a body or the agent brings is named after it (`[reachy.people]`, `[agent.hearing]`). A noisy part can go to a file of its own instead of the terminal: `"logs": {"to": ["file"]}` on its definition, `"level": "DEBUG"` for its detail. The files are in `logs/<the run's start time>/`, next to the config file, with `main.log` holding what the terminal showed ([reference](../reference/configuration.md#logs-and-logging-where-the-lines-go)). Lines a native library writes straight to the terminal (GStreamer, NAOqi's `qi`) carry no bracket; `"logging": {"native": true}` brings them in, as `[native]`.
 
 ## The banner
 

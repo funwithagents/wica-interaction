@@ -9,6 +9,7 @@ is read is the body's, so the recognizer is always handed the device's source.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -114,6 +115,7 @@ class HearingCapability(Capability):
     ``mic`` the mic the engine reads, the person's mute."""
 
     type_name = "hearing"
+    loggers: ClassVar[Mapping[str, int]] = {"asr_engine": logging.INFO}
     needs: ClassVar[Mapping[str, type[Device]]] = {"microphone": MicrophoneDevice}
     description = "Hear what people say, and take a longer dictated passage on request"
 

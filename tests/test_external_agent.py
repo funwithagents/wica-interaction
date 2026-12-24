@@ -21,6 +21,7 @@ from tests.fakes import (
 from wica_interaction.capability import Capability, Deliver, InputEntry
 from wica_interaction.config import WicaInteractionConfig, config_problems
 from wica_interaction.external_agent import ExternalAgent
+from wica_interaction.log_context import owners_of
 from wica_interaction.registry import AGENTS_GROUP, Registry
 from wica_interaction.session import Session
 
@@ -276,6 +277,8 @@ def test_a_session_over_an_external_agent_wires_it_and_keeps_the_world_in_wica()
             "speech",
             "actions",
         ]
+        # What the agent brings logs under its own name, with the agent's `logs`.
+        assert owners_of("agent.heard") == ("agent",)
         # Entries in WICA's World; Commands, sections and the output on the agent.
         assert "agent_heard" in list(session.wica.world.keys())
         assert "wave" in agent.commands

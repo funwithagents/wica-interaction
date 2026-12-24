@@ -98,6 +98,10 @@ class Capability:
     only). It may also override ``prepare``, run before the body is entered."""
 
     type_name: ClassVar[str | None] = None
+    # The libraries this capability type drives, by logger name, each with its default level: their
+    # records are the component's when no step names one. Its own package needs no entry: it is
+    # found, at INFO (specs/logging.md, "The component of a line", "The levels").
+    loggers: ClassVar[Mapping[str, int]] = {}
     # The slots it needs, and the kind of device it needs in each: checked against the body's
     # when a file loads, and given at build (specs/device.md, "Needs").
     needs: ClassVar[Mapping[str, type[Device]]] = {}

@@ -90,6 +90,10 @@ class Embodiment:
     loads, ``from_config`` constructs the body from what it returned."""
 
     type_name: ClassVar[str | None] = None
+    # The libraries this body type drives, by logger name, each with its default level: their
+    # records are the component's when no step names one. Its own package needs no entry: it is
+    # found, at INFO (specs/logging.md, "The component of a line", "The levels").
+    loggers: ClassVar[Mapping[str, int]] = {}
     # The devices it has, by slot, with their kinds: a config activates the ones to fill.
     fills: ClassVar[Mapping[str, type[Device]]] = {}
     # Its catalogue: the capabilities it can provide, by name, with their classes. What each gives

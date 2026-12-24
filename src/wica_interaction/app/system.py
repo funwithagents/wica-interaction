@@ -27,12 +27,16 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from wica import Wica
 
+from wica_interaction.app.logs import ENV_VAR, configure_logging
 from wica_interaction.app.ui import build_ui
 from wica_interaction.capabilities.hand_signs.capability import HandSignsCapability
 from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
@@ -47,6 +51,8 @@ if TYPE_CHECKING:
     from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
 
 logger = logging.getLogger(__name__)
+# What run_app says of the run as a whole (specs/app.md, "Startup logs").
+app_logger = logging.getLogger("wica_interaction.app")
 
 
 class Mutable(Protocol):
@@ -210,6 +216,20 @@ def _serve(system: AppSystem) -> None:
         _shutdown(system)
 
 
+def loaded_line(path: str, config: WicaInteractionConfig) -> str:
+    """What ``run_app`` logs of a file it loaded: the starting body and how many capabilities are
+    activated and held ready."""
+    body = config.body
+    kind = config.body_type.type_name if config.body_type is not None else "computer"
+    named = body.name if kind == body.name else f"{body.name} ({kind})"
+    activated = len(body.capabilities) + len(config.capabilities)
+    return (
+        f"Loaded {path}: body {named}, "
+        f"{activated} {'capability' if activated == 1 else 'capabilities'} activated, "
+        f"{len(config.ready)} ready"
+    )
+
+
 def run_app(
     *,
     description: str,
@@ -223,9 +243,6 @@ def run_app(
     missing, malformed, or wrongly-sectioned file — opens the UI with the message in the banner
     rather than a traceback.
     """
-    logging.basicConfig(level=logging.WARNING)
-    logging.getLogger("wica").setLevel(logging.INFO)
-
     parser = argparse.ArgumentParser(description=description)
     # Required, with no default: the committed example configs are templates to copy and adapt, not
     # configs anyone should run unmodified — argparse exits with usage guidance instead of silently
@@ -239,7 +256,24 @@ def run_app(
         "--activated",
         help="An activation file, in place of the config's 'activated' block.",
     )
+    parser.add_argument(
+        "--log-level",
+        help="What the terminal shows: a level (DEBUG, INFO, WARNING, ERROR, CRITICAL) for the app and "
+        "the libraries it drives, and <logger>=<level> items, comma-separated. Default: "
+        f"the {ENV_VAR} variable, else the app's defaults.",
+    )
     args = parser.parse_args()
+    started = datetime.now().astimezone()
+    # The option wins over the variable; a bad value is refused under the name it was given by.
+    source, log_level = (
+        ("--log-level", args.log_level)
+        if args.log_level
+        else (ENV_VAR, os.environ.get(ENV_VAR))
+    )
+    try:
+        configure_logging(log_level)
+    except ValueError as exc:
+        parser.error(f"{source}: {exc}")
 
     try:
         app_config, embodiment = (
@@ -249,9 +283,20 @@ def run_app(
         )
     except ValueError as exc:
         # A malformed/missing config still opens the UI with an explanation rather than a traceback.
+        app_logger.error("%s", exc)
         system = _degraded_system(str(exc))
     else:
+        # Again with the file's own settings: where each component's lines go
+        # (specs/logging.md).
+        folder = configure_logging(log_level, app_config.logging, started=started)
+        if folder is not None:
+            app_logger.info("Logging to %s", folder)
+        app_logger.info("%s", loaded_line(args.config, app_config))
+        for place, chain in app_config.extends.items():
+            app_logger.info("%s extends %s", place, ", then ".join(chain))
+        began = time.monotonic()
         system = build_system(app_config, embodiment)
+        app_logger.info("Built in %.1f s", time.monotonic() - began)
     # build → UI → wire → start → launch → close; everything after the build is `_serve`'s, under
     # the one `finally` that tears the entered body down.
     _serve(system)

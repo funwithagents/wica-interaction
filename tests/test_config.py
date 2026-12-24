@@ -9,6 +9,7 @@ parts). A body's own definition is tested with that body (``tests/computer/test_
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -1215,3 +1216,109 @@ def test_a_definition_of_a_job_the_agent_does_is_refused_whatever_body_it_is_for
         match="does the job of 'hearing' itself; 'robot_hearing' cannot be activated",
     ):
         _load(tmp_path, config, registry=registry)
+
+
+# --- Where the logs go (specs/logging.md, "The config") --------------------------------------------
+
+
+def test_logs_and_logging_are_read_by_component(tmp_path: Path) -> None:
+    config = _computer_file()
+    config["embodiments"]["laptop"]["logs"] = {"to": ["file"], "level": "debug"}
+    config["capabilities"]["hearing"]["logs"] = {"to": ["main", "file"]}
+    config["logging"] = {
+        "directory": "runs",
+        "keep_runs": 3,
+        "native": True,
+        "main_file": True,
+    }
+
+    logging_settings = _load(tmp_path, config).logging
+
+    assert logging_settings.directory == str(tmp_path / "runs")
+    assert (logging_settings.keep_runs, logging_settings.native) == (3, True)
+    assert logging_settings.main_file
+    # The default level of each logger the file's types drive, as each type says.
+    assert logging_settings.type_levels["asr_engine"] == logging.INFO
+    assert logging_settings.destinations("laptop") == ("file",)
+    assert logging_settings.level("laptop") == 10
+    # Its type's loggers come with it, its own package found, for the level to reach them.
+    assert "wica_interaction.embodiments.computer" in (
+        logging_settings.components["laptop"].loggers
+    )
+    assert logging_settings.destinations("hearing") == ("main", "file")
+    assert "asr_engine" in logging_settings.components["hearing"].loggers
+    # Everything else goes where `logging.to` says: the main log by default.
+    assert logging_settings.destinations("speech") == ("main",)
+    assert logging_settings.writes_files
+
+
+def test_two_types_that_disagree_on_a_logger_get_the_more_detailed_level() -> None:
+    from wica_interaction.config import logging_settings
+
+    info, warning = {"acme": logging.INFO}, {"acme": logging.WARNING}
+    for loggers in ({"a": info, "b": warning}, {"a": warning, "b": info}):
+        settings = logging_settings({}, base_dir=".", loggers=loggers)
+        assert settings.type_levels == {"acme": logging.INFO}
+
+
+def test_a_file_without_logging_writes_no_file(tmp_path: Path) -> None:
+    settings = _load(tmp_path, _computer_file()).logging
+    assert settings.directory == str(tmp_path / "logs")
+    assert not settings.writes_files
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (
+            lambda c: c["embodiments"]["laptop"].update(logs={"to": ["screen"]}),
+            "'to' must be a non-empty list of 'main' and 'file'",
+        ),
+        (
+            lambda c: c["capabilities"]["hearing"].update(logs={"to": []}),
+            "'to' must be a non-empty list",
+        ),
+        (
+            lambda c: c["capabilities"]["hearing"].update(
+                logs={"to": ["file", "file"]}
+            ),
+            "each once",
+        ),
+        (
+            lambda c: c["capabilities"]["hearing"].update(logs={"level": "LOUD"}),
+            "'level' must be one of DEBUG, INFO, WARNING, ERROR",
+        ),
+        (
+            lambda c: c["capabilities"]["hearing"].update(logs={"file": True}),
+            "unknown key(s): 'file'",
+        ),
+        (
+            lambda c: c["capabilities"]["hearing"].update(logs="file"),
+            "must be an object",
+        ),
+        (
+            lambda c: c.update(logging={"keep_runs": 0}),
+            "'keep_runs' must be an integer",
+        ),
+        (
+            lambda c: c.update(logging={"keep_runs": True}),
+            "'keep_runs' must be an integer",
+        ),
+        (
+            lambda c: c.update(logging={"native": "yes"}),
+            "'native' must be true or false",
+        ),
+        (
+            lambda c: c.update(logging={"main_file": "yes"}),
+            "'main_file' must be true or false",
+        ),
+        (
+            lambda c: c.update(logging={"directory": ""}),
+            "'directory' must be a non-empty",
+        ),
+        (lambda c: c.update(logging={"folder": "x"}), "unknown key(s): 'folder'"),
+    ],
+)
+def test_a_wrong_logs_or_logging_is_refused(change: Any, expected: str) -> None:
+    problems = _broken(change)
+    assert any(expected in problem for problem in problems), problems

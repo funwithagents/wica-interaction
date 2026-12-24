@@ -10,6 +10,7 @@ the capability is on when it is activated.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
@@ -169,6 +170,7 @@ class HandSignsCapability(Capability):
     end here. ``gesture`` is the ``GestureInput`` (its status, the last sign of each hand)."""
 
     type_name = "hand_signs"
+    loggers: ClassVar[Mapping[str, int]] = {"vision_modules": logging.INFO}
     description = "See the hand signs a camera detects (stop, like, ok, counts…)"
     needs: ClassVar[Mapping[str, type[Device]]] = {"camera": CameraDevice}
 

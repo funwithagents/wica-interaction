@@ -53,6 +53,7 @@ class SpeechCapability(Capability):
     ``engine`` is the ``TTSEngine`` and ``voice`` its ``say``, the output Command."""
 
     type_name = "speech"
+    loggers: ClassVar[Mapping[str, int]] = {"tts_engine": logging.INFO}
     description = "Speak aloud"
     needs: ClassVar[Mapping[str, type[Device]]] = {"speaker": SpeakerDevice}
 

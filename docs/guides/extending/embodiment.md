@@ -106,4 +106,4 @@ session.add(MappingCapability(body.device("lidar", LidarDevice)))
 
 ## Named by a config file
 
-Set `type_name`, list the devices it has in `fills` (a config activates the ones to fill), and implement `parse` and `from_config`. Then declare it as an entry point, and a config can say `"type": "yours"` ([the registry](../library.md#the-registry-your-types-in-a-config)).
+Set `type_name`, list the devices it has in `fills` (a config activates the ones to fill), and implement `parse` and `from_config`. Its own package's lines carry its name and show at INFO with nothing to declare. Name the libraries it drives in `loggers`, each with its default level (`{"acme_arm": logging.INFO}`, a chatty one at `logging.WARNING`), for theirs to do the same ([specs/logging.md](../../../specs/logging.md), "The levels"). Then declare it as an entry point, and a config can say `"type": "yours"` ([the registry](../library.md#the-registry-your-types-in-a-config)).

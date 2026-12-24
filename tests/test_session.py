@@ -5,6 +5,8 @@ the ASR engine a `FakeASREngine` (specs/session.md, "Testing")."""
 from __future__ import annotations
 
 import asyncio
+import logging
+import re
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -30,6 +32,7 @@ from wica_interaction.capabilities.hearing.capability import HearingCapability
 from wica_interaction.capabilities.page.capability import PageCapability
 from wica_interaction.capability import Capability, InputEntry
 from wica_interaction.device import MicrophoneDevice
+from wica_interaction.log_context import owners_of
 from wica_interaction.session import Session
 
 
@@ -413,6 +416,123 @@ def test_from_config_degrades_one_part_at_a_time(tmp_path: Any) -> None:
         session.close()
 
 
+def test_each_degraded_part_is_logged_as_it_degrades(
+    tmp_path: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Every `missing` line is also a WARNING, once, when it is added (specs/session.md, "What the
+    session logs"), the body's own lines included, said once it is entered, before it starts."""
+    caplog.set_level(logging.INFO, logger="wica_interaction.session")
+    body = FakeEmbodiment(missing=["TTS: no voice"])
+    config = app_config(
+        scripted_wica_config([]),
+        body=body,
+        extra=(("hearing", HearingCapability, _asr_config()),),  # the real recognizer
+        persona_path=str(tmp_path / "no-such-persona.md"),
+    )
+    session = Session.from_config(config, embodiment=body)
+    try:
+        warnings = [
+            r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+        ]
+        assert warnings == session.missing
+        assert "TTS: no voice" in warnings
+        said = [r.getMessage() for r in caplog.records]
+        started = f"{session.embodiment_name} started"
+        assert said.index("TTS: no voice") < next(
+            i for i, line in enumerate(said) if line.startswith(started)
+        )
+        assert any(line.startswith("hearing:") for line in warnings)
+        assert any(line.startswith("Agent:") for line in warnings)
+    finally:
+        session.close()
+
+
+def test_from_config_says_each_step_as_it_goes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The build's steps at INFO, in order: the body entered, connected and started with their
+    times, each capability added, the agent built; then start and close."""
+    caplog.set_level(logging.INFO, logger="wica_interaction.session")
+    body = FakeEmbodiment()
+    config = app_config(
+        scripted_wica_config([]), body=body, hearing=_asr_config(), asr=FakeASREngine()
+    )
+    session = Session.from_config(config, embodiment=body)
+    session.start()
+    session.close()
+
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "wica_interaction.session" and r.levelno == logging.INFO
+    ]
+    timed = re.compile(r" \(\d+\.\d s\)$")
+    steps = [timed.sub("", line) for line in lines]
+    name = session.embodiment_name
+    assert steps[:3] == [f"Entering {name}", f"{name} connected", f"{name} started"]
+    assert all(timed.search(line) for line in lines[1:3])
+    assert steps.index("Building the agent (fake, scripted)") < steps.index(
+        "Added hearing, activated"
+    )
+    assert steps.index("Added hearing, activated") < steps.index(
+        "Starting the agent and the capabilities"
+    )
+    # Close: each step with its time, the body's last.
+    closing = lines[steps.index("Closing") :]
+    assert closing[0] == "Closing" and steps[-1] == "Closed"
+    assert all(
+        line.startswith("Closing: ") and timed.search(line) for line in closing[1:-1]
+    )
+    assert f"Closing: {name}.exit" in steps
+
+
+def test_a_prepare_of_any_kind_is_said_when_it_begins_and_ends(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A type's own ``prepare``, a staticmethod as well as a classmethod, is one line before and
+    one after with its time; a type that has none, nothing."""
+    caplog.set_level(logging.INFO, logger="wica_interaction.session")
+    prepared: list[Any] = []
+
+    class Plain(Capability):
+        type_name = "plain"
+
+        @classmethod
+        def parse(cls, settings: Any, context: Any) -> Any:
+            return settings
+
+        @classmethod
+        def from_definition(cls, name: str, settings: Any, context: Any) -> Capability:
+            return cls(name, "plain")
+
+    class Static(Plain):
+        type_name = "static"
+
+        # A third party's, written as a staticmethod: what the session must not trip on.
+        @staticmethod
+        def prepare(settings: Any) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
+            prepared.append(settings)
+
+    body = FakeEmbodiment()
+    config = app_config(
+        scripted_wica_config([]),
+        body=body,
+        extra=(("loud", Static, {"n": 1}), ("quiet", Plain, {})),
+    )
+    session = Session.from_config(config, embodiment=body)
+    session.close()
+
+    assert prepared == [{"n": 1}]
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines.index("Preparing loud") < next(
+        i
+        for i, line in enumerate(lines)
+        if re.fullmatch(r"Prepared loud \(\d+\.\d s\)", line)
+    )
+    assert not any("quiet" in line for line in lines if line.startswith("Prepar"))
+    assert lines.index("Building loud (static)") < lines.index("Added loud, activated")
+
+
 # --- Capabilities bound to a body (specs/capability.md, "Capabilities bound to a body") ----------
 
 
@@ -479,6 +599,8 @@ def test_from_config_adds_a_capability_written_for_the_body_to_the_body() -> Non
         assert session.wica is not None
         assert list(dict(session.wica.prompt_sections)) == ["fake.wave"]
         assert session.missing == []
+        # Its lines follow its definition's `logs`, else the body's.
+        assert owners_of("fake.wave") == ("wave", "fake")
     finally:
         session.close()
 

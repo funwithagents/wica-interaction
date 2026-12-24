@@ -80,6 +80,10 @@ class ExternalAgent:
     since what an agent takes from the body may depend on them."""
 
     type_name: ClassVar[str] = ""
+    # The libraries this external agent type drives, by logger name, each with its default level: their
+    # records are the component's when no step names one. Its own package needs no entry: it is
+    # found, at INFO (specs/logging.md, "The component of a line", "The levels").
+    loggers: ClassVar[Mapping[str, int]] = {}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)

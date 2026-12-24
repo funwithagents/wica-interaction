@@ -3,6 +3,7 @@ code:
   - src/wica_interaction/app/system.py
   - src/wica_interaction/app/main.py
   - src/wica_interaction/app/ui.py
+  - src/wica_interaction/app/logs.py
   - src/wica_interaction/capabilities/page/capability.py
   - prompts/computer.md
   - prompts/reachy.md
@@ -10,6 +11,7 @@ tests:
   - tests/app/test_system.py
   - tests/app/test_app.py
   - tests/app/test_app_ui.py
+  - tests/app/test_logs.py
   - tests/capabilities/page/test_page.py
 ---
 
@@ -155,6 +157,49 @@ The ordering rules this obeys, all from the contrib's contract: presenters after
 
 **One event loop — the app owns it; WICA and the embodiment adopt it.** A single asyncio loop runs the Agent, the ASR engine, and the embodiment's async verbs (`say`, the robot api, the mic pump). This is not optional: the `ASREngine` binds `asyncio.get_running_loop()` when it starts, and `say` and the action Commands run there as Commands. **`Wica` exposes no public accessor for the loop it creates**, so the app *owns* it — the session's `asyncio.new_event_loop()`, run in a daemon thread from the session's construction ([session.md](session.md)) — and injects it as `Wica.init(…, loop=loop)`; WICA adopts it and spawns no loop thread of its own. Coroutines are scheduled onto it with `run_coroutine_threadsafe` from the main/Gradio thread: `embodiment.enter()` and the producers' `start()` at startup, `stop_dictation()` from the Stop button, the producers' `stop()` and `embodiment.exit()` at teardown. The ASR callback runs on that loop and calls `world.update`, thread-safe and with no cross-loop hazard.
 
+## Startup logs
+
+A robot's simulator can take a minute to come up, and the page opens only once the build is done. Meanwhile the terminal says what is happening, part by part. `run_app` configures logging before it reads the file, through `app/logs.py` (`configure_logging(value)`, `value` the option's or the variable's); the library logs and never configures ([session.md](session.md), "What the session logs").
+
+**The format** carries the time and the logger's name, so each line says which part it comes from:
+
+```
+12:56:35.123 INFO    [app]        wica_interaction.app: Loaded examples/configs/computer.json: body computer, 3 capabilities activated, 0 ready
+12:56:35.124 INFO    [computer]   wica_interaction.session: Entering computer
+12:56:35.141 INFO    [computer]   wica_interaction.session: computer connected (0.0 s)
+12:56:35.150 INFO    [speech]     wica_interaction.session: Building speech (speech)
+12:56:38.252 INFO    [speech]     wica_interaction.session: Built speech (3.1 s)
+12:56:38.996 INFO    [agent]      wica_interaction.session: Building the agent (huggingface-hub, openai/gpt-oss-120b)
+12:56:38.997 WARNING [agent]      wica_interaction.session: Agent: environment variable 'WICA_HF_TOKEN' is not set
+12:56:39.134 INFO    [app]        wica_interaction.app: Built in 4.0 s
+```
+
+`%(asctime)s.%(msecs)03d %(levelname)-7s %(component_tag)s %(name)s: %(message)s`, the time as `%H:%M:%S`, on stderr; `component_tag` is the line's component in brackets, padded ([logging.md](logging.md), "The component of a line").
+
+**The default levels**: what we drive at INFO, or at the level its type gives it, the rest at WARNING, with no list of libraries in the app ([logging.md](logging.md), "The levels").
+
+| Logger | Level | Why |
+|---|---|---|
+| `wica_interaction`, `wica` | INFO | our own steps, and the agent's |
+| each type of the file's own package, and the libraries it declares (`loggers`): `naoqi_sim`, `reachy_mini_bridge`, `asr_engine`, `tts_engine`, `vision_modules`… | INFO | a robot or a simulator coming up, a model downloaded or loaded: the step it is at. Set once the file is loaded, before anything is built |
+| a library a type declares at another level (none of ours today) | the one declared | a chatty one, held at WARNING |
+| everything else (`httpx`, `websockets`, `gradio`, …) | WARNING | the root logger's level |
+
+**`--log-level`**, or the `WICA_INTERACTION_LOG` variable when the option is not given, changes them. Its value is a comma-separated list of items:
+
+- **a level** (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`, case ignored; `WARN` taken as `WARNING`) sets every logger of the table that is at INFO by default, under a definition's own `logs.level`: `--log-level DEBUG` for detail, `--log-level WARNING` for a quiet terminal;
+- **`<logger>=<level>`** sets one logger and its children, over a definition's own `logs.level`: `--log-level naoqi_sim=DEBUG,asr_engine=WARNING`.
+
+Items apply in order, a later one winning. A logger's name holds no `=`. A value that does not parse stops the command with a usage error naming the item and where the value came from (`--log-level: 'loud' is not a level …`, or `WICA_INTERACTION_LOG: …` when the option was not given), before anything is read. `wica-interaction check` logs nothing and takes no `--log-level`.
+
+**Each line also names its component**, a body, a capability, the agent or the app, and the file says per component whether its lines go to this log, to a file of their own, or both ([logging.md](logging.md)).
+
+**What `run_app` logs itself**, under `wica_interaction.app`:
+
+- the file loaded, at INFO: the starting body with its type, how many capabilities are activated and how many ready; then, for each definition whose `config` extends, its place and its chain (`embodiments.naoqi extends presets/my-mac.json, then naoqi:sim-desktop`, [configuration.md](configuration.md), "`extends`");
+- a file that fails to load, at ERROR, with the message the banner carries: the reason is in the terminal too, where the person who launched the app is looking;
+- the build's end, with its total time, before the page is launched.
+
 ## Degraded start
 
 Like the WICA demo, the app **opens even when something could not be built** and says what to fix, rather than crashing. Every failure lands as one line in `AppSystem.missing`, shown in the banner; the surviving components still work (typed text reaches the agent whenever the agent built). Nothing contacts a model, ASR or TTS provider, or a robot, without its prerequisite in place.
@@ -163,7 +208,7 @@ Like the WICA demo, the app **opens even when something could not be built** and
 |---|---|---|---|
 | Config file missing / invalid / unknown or old-shape key / a rule broken / bad block / unknown type / the body's extra not installed | `ValueError` from `WicaInteractionConfig.from_json_file` ([configuration.md](configuration.md)) | `run_app` | A do-nothing system carrying only the message; the UI opens with the banner and no agent. |
 | The body unavailable (the robot cannot be connected) | any exception from `embodiment.enter()` | `build_system` | `embodiment = None`, banner `<display_name>: …`; no body capability, no `hearing`, no `hand_signs`; the page's text-only `say` is the output. |
-| A component of the body (the robot's voice failing to build, audio-processing dependency absent, emotions unreadable, a device that fails to open) | recorded in `embodiment.missing` by `enter()` | merged by `build_system` | That part degrades (the robot's `say` stays wired and reports the TTS error, `robot_control` without emotion names, `people` absent, the microphone raw, a slot left empty and the capability that needs it absent); the rest of the body is up. |
+| A component of the body (the robot's voice failing to build, audio-processing dependency absent, emotions unreadable, a device that fails to open) | recorded in `embodiment.missing` by `enter()` | merged by the session once the body is entered, before it starts ([session.md](session.md), "What the session logs") | That part degrades (the robot's `say` stays wired and reports the TTS error, `robot_control` without emotion names, `people` absent, the microphone raw, a slot left empty and the capability that needs it absent); the rest of the body is up. |
 | Agent key env var unset | WICA `MissingSecretError` at `Wica.init` | `build_system` | `wica = None`; banner names the env var. The presenters are built over `None` (empty, nothing subscribed); the World panel's place shows a note; the capabilities are held but nothing is registered; ASR capture is not started. |
 | Persona file unreadable, or any other WICA config error | WICA `ConfigError` (from the app's own persona read, or `Wica.init`) | `build_system` | `wica = None`; banner carries WICA's message. |
 | Configured agent provider's extra not installed | `ImportError` at `Wica.init` | `build_system` | `wica = None`; banner says what to install. |
@@ -173,7 +218,7 @@ Like the WICA demo, the app **opens even when something could not be built** and
 
 ## Testing
 
-Fast, deterministic, no browser/mic/camera/network/robot ([testing.md](testing.md)). The lifecycle tests in `tests/app/test_system.py` stand the real app up through the same Gradio-free steps `run_app` uses — `build_system(config, FakeEmbodiment(...))`, the config's `hearing` and `hand_signs` of the subclasses that fake only the recognizer and the hand models (`fake_hearing`, `fake_hand_signs`), with scripted capability types where a test needs one ([capability.md](capability.md), "Testing"), then a `TranscriptLog` (and, where a test reads prompts, a `ReactionLog`) the test builds itself, playing the UI's role, then `_start` — against WICA's scripted `fake` provider, and assert on the embodiment's recorded side effects (a `<say>` tag's body reaching its voice, a registered command routing back to it), on the presenters' `snapshot()`s (the transcript's input items, a typed line as `typed_input`, the 💭 item carrying the text outside the tag, a step's prompt carrying each capability's instructions in order, a capability's delivery reaching the prompt and waking the agent as its entry says), and on the degrade and teardown paths ([embodiment.md](embodiment.md), "Testing") — `_serve` included, with `build_ui` stubbed: a raise while building the page or while starting each still exits the body and stops the loop, and a Command name taken twice drops that capability with a banner line. The session itself is driven from code in `tests/test_session.py` ([session.md](session.md), "Testing"). `build_ui` itself is not driven (no browser); `tests/app/test_app_ui.py` covers `display_entry` and its composition with the capabilities' `display_fn`s (`entry_display`), the ASR status line (the muted status and both button labels included, a capture error ahead of the mute), the Vision line and the page's name (a live body, a body that failed to enter, no config) over a system with a fake embodiment. The three contrib panels are tested in WICA's own suite.
+Fast, deterministic, no browser/mic/camera/network/robot ([testing.md](testing.md)). The lifecycle tests in `tests/app/test_system.py` stand the real app up through the same Gradio-free steps `run_app` uses — `build_system(config, FakeEmbodiment(...))`, the config's `hearing` and `hand_signs` of the subclasses that fake only the recognizer and the hand models (`fake_hearing`, `fake_hand_signs`), with scripted capability types where a test needs one ([capability.md](capability.md), "Testing"), then a `TranscriptLog` (and, where a test reads prompts, a `ReactionLog`) the test builds itself, playing the UI's role, then `_start` — against WICA's scripted `fake` provider, and assert on the embodiment's recorded side effects (a `<say>` tag's body reaching its voice, a registered command routing back to it), on the presenters' `snapshot()`s (the transcript's input items, a typed line as `typed_input`, the 💭 item carrying the text outside the tag, a step's prompt carrying each capability's instructions in order, a capability's delivery reaching the prompt and waking the agent as its entry says), and on the degrade and teardown paths ([embodiment.md](embodiment.md), "Testing") — `_serve` included, with `build_ui` stubbed: a raise while building the page or while starting each still exits the body and stops the loop, and a Command name taken twice drops that capability with a banner line. `tests/app/test_logs.py` drives the logging setup `run_app` uses: the default levels of the table, a level and `<logger>=<level>` items applied in order, the variable used without the option and ignored with it, a bad item refused with its name (a logger name holding `=` among them), `CRITICAL` and `WARN` taken, a bad variable refused under the variable's name, the line format; and `run_app`'s own lines (`caplog`): the file loaded with its body and counts and each chain it extends, a file that fails to load at ERROR. The session itself is driven from code in `tests/test_session.py` ([session.md](session.md), "Testing"). `build_ui` itself is not driven (no browser); `tests/app/test_app_ui.py` covers `display_entry` and its composition with the capabilities' `display_fn`s (`entry_display`), the ASR status line (the muted status and both button labels included, a capture error ahead of the mute), the Vision line and the page's name (a live body, a body that failed to enter, no config) over a system with a fake embodiment. The three contrib panels are tested in WICA's own suite.
 
 ## Out of scope (v1)
 

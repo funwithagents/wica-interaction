@@ -264,7 +264,7 @@ wheels = [
 [[package]]
 name = "asr-engine"
 version = "0.1.0"
-source = { git = "https://github.com/funwithagents/asr-engine?rev=main#3a63c58102cb0549417b100fe9d1dad1e7e6159f" }
+source = { git = "https://github.com/funwithagents/asr-engine?rev=main#8a4fb57e89d9e8d4c0c50a5c6ceb6a567939bba3" }
 dependencies = [
     { name = "numpy" },
     { name = "opentelemetry-api" },

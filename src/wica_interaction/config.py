@@ -16,6 +16,7 @@ that body's extra — and each activated capability's ``config`` to its class.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -33,11 +34,20 @@ from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiment_switch import not_for
 from wica_interaction.extends import chain_text, resolve_extends
 from wica_interaction.external_agent import ExternalAgent
+from wica_interaction.log_context import type_loggers
 from wica_interaction.registry import Registry
 
 # The top-level keys a config may carry.
 SECTIONS = frozenset(
-    {"persona_file", "wica", "agent", "embodiments", "capabilities", "activated"}
+    {
+        "persona_file",
+        "wica",
+        "agent",
+        "embodiments",
+        "capabilities",
+        "activated",
+        "logging",
+    }
 )
 # The persona's keys in WICA's block, before the persona became the app's: refused with where it went.
 _PERSONA_KEYS = ("system_prompt", "system_prompt_file")
@@ -55,11 +65,70 @@ _OLD_SECTIONS = {
 }
 
 # The keys of a definition, a capability's; an embodiment's adds its part of the persona.
-DEFINITION_KEYS = frozenset({"type", "config"})
-EMBODIMENT_KEYS = frozenset({"type", "config", "persona_file", "keep_ready"})
+DEFINITION_KEYS = frozenset({"type", "config", "logs"})
+EMBODIMENT_KEYS = frozenset({"type", "config", "persona_file", "keep_ready", "logs"})
 # A capability definition may name the bodies it is for (specs/embodiment-switch.md, "A definition
 # for some bodies only").
-CAPABILITY_KEYS = frozenset({"type", "config", "embodiments"})
+CAPABILITY_KEYS = frozenset({"type", "config", "embodiments", "logs"})
+
+# Where a component's log lines go, and at which level (specs/logging.md, "The config").
+LOG_DESTINATIONS = ("main", "file")
+LOG_LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40}
+_LOGS_KEYS = frozenset({"to", "level"})
+_LOGGING_KEYS = frozenset({"directory", "to", "keep_runs", "native", "main_file"})
+
+
+@dataclass(frozen=True)
+class ComponentLogs:
+    """One component's ``logs``: where its lines go (``None``: the default) and at which level
+    (``None``: the main log's), and the loggers its type drives."""
+
+    to: tuple[str, ...] | None = None
+    level: int | None = None
+    loggers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class LoggingSettings:
+    """The file's ``logging`` block and each definition's ``logs``, by component (specs/logging.md,
+    "The config"). ``directory`` is absolute once loaded."""
+
+    directory: str = "logs"
+    to: tuple[str, ...] = ("main",)
+    keep_runs: int = 10
+    native: bool = False
+    # The main log written to `main.log` in the run's folder, even with no component in a file.
+    main_file: bool = False
+    components: Mapping[str, ComponentLogs] = field(default_factory=dict)
+    # The default level of each logger the file's types drive, as each type says
+    # (specs/logging.md, "The levels").
+    type_levels: Mapping[str, int] = field(default_factory=dict)
+    # Every component the file defines (its bodies, its capability definitions, the agent): the
+    # width the prefix is padded to at first.
+    names: tuple[str, ...] = ()
+
+    def destinations(self, component: str) -> tuple[str, ...]:
+        """Where *component*'s lines go."""
+        own = self.components.get(component)
+        return own.to if own is not None and own.to is not None else self.to
+
+    def level(self, component: str) -> int | None:
+        """*component*'s own level, or ``None`` for the main log's."""
+        own = self.components.get(component)
+        return own.level if own is not None else None
+
+    @property
+    def writes_files(self) -> bool:
+        """Whether the run has a folder: the main log or any component goes to a file."""
+        return (
+            self.main_file
+            or "file" in self.to
+            or any(
+                c.to is not None and "file" in c.to for c in self.components.values()
+            )
+        )
+
+
 # The keys of `activated`, of its `embodiment` as an object, and of a body's entry in its
 # `embodiments`.
 _ACTIVATED_KEYS = frozenset({"embodiment", "embodiments", "capabilities"})
@@ -158,6 +227,8 @@ class WicaInteractionConfig:
     # Each definition whose config extends, by place ("embodiments.naoqi"): its chain, nearest
     # first (specs/configuration.md, "`extends`").
     extends: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # Where the logs go: the file's `logging` and each definition's `logs` (specs/logging.md).
+    logging: LoggingSettings = field(default_factory=LoggingSettings)
 
     def embodiment(self, name: str | None = None) -> Embodiment:
         """The body *name* (the starting one when ``None``) this config describes, constructed
@@ -299,7 +370,128 @@ def _definition_problems(
     config = definition.get("config")
     if config is not None and not isinstance(config, Mapping):
         problems.append(f"'config' of {kind} {name!r} must be an object")
+    logs = definition.get("logs")
+    if logs is not None:
+        problems += _logs_problems(logs, f"'logs' of {kind} {name!r}")
     return problems
+
+
+def _to_problems(value: Any, where: str) -> list[str]:
+    """What is wrong with a ``to``: a non-empty list of ``main`` and ``file``, each once."""
+    if (
+        not isinstance(value, list)
+        or not value
+        or any(item not in LOG_DESTINATIONS for item in value)
+        or len(set(value)) != len(value)
+    ):
+        return [
+            f"{where}: 'to' must be a non-empty list of 'main' and 'file', each once"
+        ]
+    return []
+
+
+def _logs_problems(logs: Any, where: str) -> list[str]:
+    """What is wrong with a definition's ``logs``: an object with ``to`` and ``level`` only."""
+    if not isinstance(logs, Mapping):
+        return [f"{where} must be an object, with 'to' and 'level'"]
+    problems: list[str] = []
+    unknown = sorted(set(logs) - _LOGS_KEYS)
+    if unknown:
+        problems.append(
+            f"{where} has unknown key(s): {', '.join(repr(k) for k in unknown)} "
+            "(it holds 'to' and 'level')"
+        )
+    if "to" in logs:
+        problems += _to_problems(logs["to"], where)
+    level = logs.get("level")
+    if "level" in logs and (
+        not isinstance(level, str) or level.upper() not in LOG_LEVELS
+    ):
+        problems.append(f"{where}: 'level' must be one of {', '.join(LOG_LEVELS)}")
+    return problems
+
+
+def _logging_problems(block: Any) -> list[str]:
+    """What is wrong with the top-level ``logging`` block."""
+    where = "'logging'"
+    if not isinstance(block, Mapping):
+        return [f"{where} must be an object"]
+    problems: list[str] = []
+    unknown = sorted(set(block) - _LOGGING_KEYS)
+    if unknown:
+        problems.append(
+            f"{where} has unknown key(s): {', '.join(repr(k) for k in unknown)} "
+            "(it holds 'directory', 'to', 'keep_runs', 'native' and 'main_file')"
+        )
+    directory = block.get("directory")
+    if "directory" in block and (not isinstance(directory, str) or not directory):
+        problems.append(f"{where}: 'directory' must be a non-empty string")
+    if "to" in block:
+        problems += _to_problems(block["to"], where)
+    runs = block.get("keep_runs")
+    if "keep_runs" in block and (
+        isinstance(runs, bool) or not isinstance(runs, int) or runs < 1
+    ):
+        problems.append(f"{where}: 'keep_runs' must be an integer of at least 1")
+    for key in ("native", "main_file"):
+        if key in block and not isinstance(block[key], bool):
+            problems.append(f"{where}: {key!r} must be true or false")
+    return problems
+
+
+def _component_logs(logs: Any, loggers: tuple[str, ...]) -> ComponentLogs:
+    level = logs.get("level")
+    return ComponentLogs(
+        to=tuple(logs["to"]) if "to" in logs else None,
+        level=LOG_LEVELS[level.upper()] if isinstance(level, str) else None,
+        loggers=loggers,
+    )
+
+
+def logging_settings(
+    data: Mapping[str, Any],
+    *,
+    base_dir: str,
+    loggers: Mapping[str, Mapping[str, int]] | None = None,
+) -> LoggingSettings:
+    """The file's logging settings: its ``logging`` block, ``directory`` made absolute against
+    *base_dir*, and each definition's ``logs`` by component, with the loggers its type drives
+    and their default levels (*loggers*, by component). Two types that give one logger different
+    levels: the more detailed one. Reads a document whose shape has been checked."""
+    loggers = loggers or {}
+    type_levels: dict[str, int] = {}
+    for levels in loggers.values():
+        for name, level in levels.items():
+            type_levels[name] = min(level, type_levels.get(name, level))
+    block = data.get("logging") or {}
+    components: dict[str, ComponentLogs] = {}
+    for key in ("embodiments", "capabilities"):
+        for name, definition in (data.get(key) or {}).items():
+            if isinstance(definition, Mapping) and definition.get("logs") is not None:
+                components[name] = _component_logs(
+                    definition["logs"], tuple(loggers.get(name, ()))
+                )
+    agent = data.get("agent")
+    if isinstance(agent, Mapping) and agent.get("logs") is not None:
+        components["agent"] = _component_logs(
+            agent["logs"], tuple(loggers.get("agent", ()))
+        )
+    return LoggingSettings(
+        directory=os.path.abspath(
+            os.path.join(base_dir, block.get("directory", "logs"))
+        ),
+        to=tuple(block.get("to", ("main",))),
+        keep_runs=block.get("keep_runs", 10),
+        native=block.get("native", False),
+        main_file=block.get("main_file", False),
+        components=components,
+        type_levels=type_levels,
+        names=(
+            *(data.get("embodiments") or {}),
+            *(data.get("capabilities") or {}),
+            "agent",
+        ),
+    )
 
 
 def _names(value: Any, where: str, problems: list[str]) -> list[str]:
@@ -378,6 +570,9 @@ def _shape(data: Mapping[str, Any], *, registry: Registry | None = None) -> _Tag
     if unknown:
         problems.append(f"unknown key(s): {', '.join(repr(k) for k in unknown)}")
     named_agent = data.get("agent")
+    problems.where = "logging"
+    if data.get("logging") is not None:
+        problems.extend(_logging_problems(data["logging"]))
     problems.where = "wica"
     if data.get("wica") is None and named_agent is None:
         problems.append("'wica' is required")
@@ -1197,6 +1392,19 @@ def _examine(
             definitions=dict(parsed),
             activated_names=tuple(n for n in names if n in parsed),
             extends=dict(exam.chains),
+            logging=logging_settings(
+                data,
+                base_dir=base_dir,
+                loggers={
+                    **{n: type_loggers(b.type) for n, b in bodies.items()},
+                    **{n: type_loggers(d.type) for n, d in parsed.items()},
+                    **(
+                        {"agent": {"wica": logging.INFO, **type_loggers(agent.type)}}
+                        if agent is not None
+                        else {}
+                    ),
+                },
+            ),
         )
         return config, report()
     except _Stop:

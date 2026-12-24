@@ -5,6 +5,7 @@ built in code over two `FakeEmbodiment`s with different slots and catalogues, an
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 from collections.abc import Iterator, Mapping
@@ -504,6 +505,55 @@ def test_a_body_kept_ready_can_be_released_and_made_ready_again(
     assert _body(session, "robot").state == "defined" and setup.robot.exited
     assert session.prepare_embodiment("robot").done
     assert setup.robot.connects == 2
+
+
+def test_a_body_kept_ready_says_what_it_could_not_give_once_it_is_ready(
+    session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Its own lines are the session's, named after it, logged when it is entered: not only when
+    the agent switches to it (specs/session.md, "What the session logs")."""
+    caplog.set_level(logging.WARNING, logger="wica_interaction.session")
+    Setup(session, robot=_robot(missing=["People: no camera"]), keep_ready=True)
+    session.start()
+    assert _wait_until(lambda: _body(session, "robot").state == "ready")
+
+    assert "robot: People: no camera" in session.missing
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings.count("robot: People: no camera") == 1
+    # A switch to it says nothing more; entered again, it is said again.
+    assert session.switch_embodiment("robot").done
+    assert session.missing.count("robot: People: no camera") == 1
+    assert session.switch_embodiment("laptop").done
+    assert session.release_embodiment("robot").done
+    assert session.prepare_embodiment("robot").done
+    assert session.missing.count("robot: People: no camera") == 2
+
+
+def test_a_switch_says_each_of_its_phases_in_order(
+    session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="wica_interaction.session")
+    Setup(session)
+    session.start()
+    caplog.clear()
+
+    assert session.switch_embodiment("robot", by="person").done
+
+    lines = [r.getMessage() for r in caplog.records]
+    phases = [
+        "Switching to robot (asked by the person)",
+        "Getting robot ready",
+        "Switch plan:",
+        "robot started",
+        "Deactivating laptop",
+        "Activating robot",
+        "Your body is now robot.",
+    ]
+    found = [
+        next(i for i, line in enumerate(lines) if line.startswith(phase))
+        for phase in phases
+    ]
+    assert found == sorted(found)
 
 
 # --- The plan ----------------------------------------------------------------------------------
