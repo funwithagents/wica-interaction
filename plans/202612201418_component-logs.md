@@ -55,6 +55,7 @@ Decided with the maintainer, replacing steps 2, 10 and 12 where they differ:
 15. **`loggers` is a mapping**, logger name to default level, on the three base classes; `quiet_loggers` is removed. `LoggingSettings.type_levels` takes each type's levels, the more detailed one when two types disagree.
 16. **A type's own package is found**, not declared: `log_context.type_loggers(cls)`, used by the session's claims and the loader. The core's package is no type's own.
 17. **The computer's audio names are gone** (step 12): neither module logs anything, and a claim on another library's file layout breaks silently.
+18. **`hearing` holds nothing back** (24 December): asr-engine logs transcripts at DEBUG only since its log levels were reviewed, so `asr_engine` is at INFO like the others and the `asr_engine.engine` entry is gone. The pin moves to that commit. A bare `--log-level DEBUG` now shows the transcripts.
 
 ## Verification
 

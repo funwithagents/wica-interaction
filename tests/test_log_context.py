@@ -100,7 +100,6 @@ def test_a_types_own_package_is_found_and_its_libraries_come_at_their_levels() -
     assert type_loggers(HearingCapability) == {
         "wica_interaction.capabilities.hearing": logging.INFO,
         "asr_engine": logging.INFO,
-        "asr_engine.engine": logging.WARNING,
     }
     # Nothing declared: its own package all the same.
     assert type_loggers(SelfSetupCapability) == {

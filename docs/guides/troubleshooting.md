@@ -23,7 +23,7 @@ While the app starts, the terminal says each step with the time it took: the fil
 - `--log-level WARNING` for a quiet terminal: only what failed;
 - `--log-level naoqi_sim=DEBUG` for one part alone, by its logger's name, as each line shows it; items combine with commas, a later one winning.
 
-The recognizer's own transcripts stay out unless asked for (`asr_engine.engine=INFO`): the page shows them.
+What people say is in the recognizer's lines at `DEBUG` only, so `--log-level DEBUG` shows it, and `asr_engine=DEBUG` for it alone. The page shows the transcripts at any level.
 
 **The part in brackets** is the body, capability or agent the line belongs to. A noisy part can go to a file of its own instead of the terminal: `"logs": {"to": ["file"]}` on its definition, `"level": "DEBUG"` for its detail. The files are in `logs/<the run's start time>/`, next to the config file, with `main.log` holding what the terminal showed ([reference](../reference/configuration.md#logs-and-logging-where-the-lines-go)). Lines a native library writes straight to the terminal (GStreamer, NAOqi's `qi`) carry no bracket; `"logging": {"native": true}` brings them in, as `[native]`.
 

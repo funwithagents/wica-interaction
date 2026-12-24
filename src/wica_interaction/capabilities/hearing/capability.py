@@ -115,11 +115,7 @@ class HearingCapability(Capability):
     ``mic`` the mic the engine reads, the person's mute."""
 
     type_name = "hearing"
-    loggers: ClassVar[Mapping[str, int]] = {
-        "asr_engine": logging.INFO,
-        # Every interim and final transcript is an INFO line there; the page shows them.
-        "asr_engine.engine": logging.WARNING,
-    }
+    loggers: ClassVar[Mapping[str, int]] = {"asr_engine": logging.INFO}
     needs: ClassVar[Mapping[str, type[Device]]] = {"microphone": MicrophoneDevice}
     description = "Hear what people say, and take a longer dictated passage on request"
 

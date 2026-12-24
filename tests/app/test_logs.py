@@ -38,8 +38,8 @@ def _level(name: str) -> int:
 
 
 def _typed() -> Any:
-    """The settings of a file with a NAOqi robot and `hearing`: the loggers their types drive,
-    each at its type's level."""
+    """The settings of a file with a NAOqi robot, `hearing`, and a type that finds one of its
+    libraries chatty: the loggers their types drive, each at its type's level."""
     from wica_interaction.capabilities.hearing.capability import HearingCapability
     from wica_interaction.config import logging_settings
     from wica_interaction.log_context import type_loggers
@@ -50,6 +50,7 @@ def _typed() -> Any:
         loggers={
             "naoqi": {"naoqi_bridge": logging.INFO, "naoqi_sim": logging.INFO},
             "hearing": type_loggers(HearingCapability),
+            "acme": {"acme_arm": logging.INFO, "acme_arm.motors": logging.WARNING},
         },
     )
 
@@ -69,8 +70,8 @@ def test_the_files_types_bring_their_loggers_each_at_its_level() -> None:
 
     assert _level("naoqi_sim") == logging.INFO
     assert _level("asr_engine") == logging.INFO
-    # Every interim transcript is an INFO line there: `hearing` says so.
-    assert _level("asr_engine.engine") == logging.WARNING
+    # A type may hold back a chatty part of what it drives.
+    assert _level("acme_arm.motors") == logging.WARNING
     # Everything else falls to the root.
     assert logging.getLogger("httpx").getEffectiveLevel() == logging.WARNING
 
@@ -93,16 +94,16 @@ def test_a_bare_level_moves_what_is_at_info_and_leaves_the_others() -> None:
         _level(name) == logging.DEBUG
         for name in ("wica_interaction", "wica", "naoqi_sim", "asr_engine")
     )
-    assert _level("asr_engine.engine") == logging.WARNING
+    assert _level("acme_arm.motors") == logging.WARNING
     assert logging.getLogger().level == logging.WARNING
 
 
 def test_items_apply_in_order_and_a_later_one_wins() -> None:
-    configure_logging("warning, naoqi_sim=DEBUG, asr_engine.engine=info", _typed())
+    configure_logging("warning, naoqi_sim=DEBUG, acme_arm.motors=info", _typed())
 
     assert _level("wica_interaction") == logging.WARNING
     assert _level("naoqi_sim") == logging.DEBUG
-    assert _level("asr_engine.engine") == logging.INFO
+    assert _level("acme_arm.motors") == logging.INFO
 
     configure_logging("naoqi_sim=DEBUG,WARNING", _typed())
     assert _level("naoqi_sim") == logging.WARNING

@@ -97,7 +97,7 @@ Claims are replaced, never changed in place, so a thread reading them while the 
 |---|---|
 | `reachy` | `reachy_mini_bridge`, `reachy_mini` at INFO |
 | `naoqi` | `naoqi_bridge`, `naoqi_sim`, `naoqi_viewer` at INFO |
-| `hearing` | `asr_engine` at INFO, `asr_engine.engine` at WARNING: it logs every interim and final transcript at INFO, and the page shows them |
+| `hearing` | `asr_engine` at INFO; its transcripts are DEBUG lines |
 | `speech` | `tts_engine` at INFO |
 | `hand_signs` | `vision_modules` at INFO |
 | `computer`, `self_setup`, `realtime` | nothing |
@@ -170,7 +170,7 @@ From the lowest priority to the highest:
 1. **The app's own**: `wica_interaction` and `wica` at INFO; the root, and so every logger nobody names (`httpx`, `gradio`), at WARNING.
 2. **The types'**: each type of the file's own package at INFO, and each library in its `loggers` at the level given there. Two types that disagree on a logger: the more detailed level. A type from another package gets the same treatment as ours, with no list in the app to update.
 3. **A bare level on the command line** (`--log-level DEBUG`) moves every logger of 1 and 2 at INFO; those a type put at another level stay.
-4. **A definition's `logs.level`**: that component's lines, wherever they go. Its loggers are lowered to it so the records are made at all, and so are their children with a level of their own (`hearing` at DEBUG reaches `asr_engine.engine`).
+4. **A definition's `logs.level`**: that component's lines, wherever they go. Its loggers are lowered to it so the records are made at all, and so are their children with a level of their own (one a type holds at WARNING).
 5. **A `<logger>=<level>` item on the command line**: that logger and its children, over any definition's level, for the run. A definition's level does not lower a logger the command line names.
 
 A bare level sits below a definition's level because it changes the default detail (`--log-level WARNING` for a quiet terminal), while a definition asked for its component's detail on purpose. A named item is the person asking for one logger now, so it wins.

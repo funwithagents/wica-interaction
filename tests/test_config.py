@@ -1239,7 +1239,6 @@ def test_logs_and_logging_are_read_by_component(tmp_path: Path) -> None:
     assert logging_settings.main_file
     # The default level of each logger the file's types drive, as each type says.
     assert logging_settings.type_levels["asr_engine"] == logging.INFO
-    assert logging_settings.type_levels["asr_engine.engine"] == logging.WARNING
     assert logging_settings.destinations("laptop") == ("file",)
     assert logging_settings.level("laptop") == 10
     # Its type's loggers come with it, its own package found, for the level to reach them.

@@ -176,19 +176,19 @@ A robot's simulator can take a minute to come up, and the page opens only once t
 
 `%(asctime)s.%(msecs)03d %(levelname)-7s %(component_tag)s %(name)s: %(message)s`, the time as `%H:%M:%S`, on stderr; `component_tag` is the line's component in brackets, padded ([logging.md](logging.md), "The component of a line").
 
-**The default levels**: what we drive at INFO, what is noisy at WARNING, with no list of libraries in the app ([logging.md](logging.md), "The levels").
+**The default levels**: what we drive at INFO, or at the level its type gives it, the rest at WARNING, with no list of libraries in the app ([logging.md](logging.md), "The levels").
 
 | Logger | Level | Why |
 |---|---|---|
 | `wica_interaction`, `wica` | INFO | our own steps, and the agent's |
 | each type of the file's own package, and the libraries it declares (`loggers`): `naoqi_sim`, `reachy_mini_bridge`, `asr_engine`, `tts_engine`, `vision_modules`… | INFO | a robot or a simulator coming up, a model downloaded or loaded: the step it is at. Set once the file is loaded, before anything is built |
-| a library a type declares at another level: `asr_engine.engine`, `hearing`'s | WARNING | it logs every interim and final transcript at INFO; the page shows them |
+| a library a type declares at another level (none of ours today) | the one declared | a chatty one, held at WARNING |
 | everything else (`httpx`, `websockets`, `gradio`, …) | WARNING | the root logger's level |
 
 **`--log-level`**, or the `WICA_INTERACTION_LOG` variable when the option is not given, changes them. Its value is a comma-separated list of items:
 
 - **a level** (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`, case ignored; `WARN` taken as `WARNING`) sets every logger of the table that is at INFO by default, under a definition's own `logs.level`: `--log-level DEBUG` for detail, `--log-level WARNING` for a quiet terminal;
-- **`<logger>=<level>`** sets one logger and its children, over a definition's own `logs.level`: `--log-level naoqi_sim=DEBUG,asr_engine.engine=INFO`.
+- **`<logger>=<level>`** sets one logger and its children, over a definition's own `logs.level`: `--log-level naoqi_sim=DEBUG,asr_engine=WARNING`.
 
 Items apply in order, a later one winning. A logger's name holds no `=`. A value that does not parse stops the command with a usage error naming the item and where the value came from (`--log-level: 'loud' is not a level …`, or `WICA_INTERACTION_LOG: …` when the option was not given), before anything is read. `wica-interaction check` logs nothing and takes no `--log-level`.
 
