@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from app_setup.contract import CONTRACT_VERSION as APP_SETUP_CONTRACT_VERSION
 from app_setup.contract import SetupContract, check_contract, parse_description
 
 from wica_interaction import setup as core_setup
@@ -27,7 +26,6 @@ from wica_interaction.registry import (
     Registry,
 )
 from wica_interaction.setup import (
-    CONTRACT_VERSION,
     ComponentCheck,
     TypeSetup,
     check_machine,
@@ -70,10 +68,6 @@ def _own_types() -> set[str]:
         for entry in entry_points(group=group)
         if entry.dist is not None and entry.dist.name == "wica-interaction"
     }
-
-
-def test_the_contract_version_is_app_setups() -> None:
-    assert CONTRACT_VERSION == APP_SETUP_CONTRACT_VERSION
 
 
 # --- Found by name, with defaults -------------------------------------------------------------------

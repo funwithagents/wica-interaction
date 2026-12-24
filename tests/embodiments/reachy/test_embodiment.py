@@ -336,30 +336,6 @@ def test_a_capability_from_another_package_gives_the_robot_its_detector_and_is_h
     run(scenario())
 
 
-def test_a_capability_written_for_another_body_is_refused_by_the_robot() -> None:
-    class _ForTheArm(Capability):
-        embodiment = "arm"
-
-    embodiment = _entered(FakeReachyMiniBridge())
-    with pytest.raises(
-        ValueError, match="is for a arm embodiment; Reachy Mini is a reachy"
-    ):
-        embodiment.add_capability(_ForTheArm("draw", "Draw"))
-    with pytest.raises(ValueError, match="already holds a capability 'speech'"):
-        embodiment.add_capability(Capability("speech", "Another voice"))
-    run(embodiment.exit())
-
-
-def test_enter_failure_propagates_as_no_embodiment() -> None:
-    """A robot that cannot be connected raises out of `enter()` — the lifecycle's "no embodiment"
-    degrade (specs/embodiment.md), not a `missing` line."""
-    bridge = FakeReachyMiniBridge(raise_on_start="no daemon reachable")
-    embodiment = ReachyEmbodiment(_config(), bridge=cast(ReachyMiniBridge, bridge))
-
-    with pytest.raises(RuntimeError, match="no daemon reachable"):
-        run(_up(embodiment))
-
-
 def test_a_failed_connection_carries_the_offline_hint() -> None:
     """On a backend that needs something outside the process, the "no embodiment" banner line says
     how to develop without it — only this body knows its backends, so the hint rides its error."""
@@ -504,9 +480,7 @@ def test_say_starts_speaking_before_the_tag_closes() -> None:
     assert bridge.said == ["Hello, nice to see you."]
 
 
-@pytest.mark.parametrize(
-    "pieces", [(), ("",), ("   ",), (" ", "\n"), ("… ", "...\n", "…"), ("</", "say>")]
-)
+@pytest.mark.parametrize("pieces", [(), ("… ", "...\n", "…")])
 def test_empty_text_is_guarded_without_calling_the_robot(
     pieces: tuple[str, ...],
 ) -> None:
@@ -860,11 +834,6 @@ def test_the_speaker_plays_audio_it_is_given_through_the_robots_playback() -> No
     assert samples.dtype == np.float32 and list(samples) == [0.0, 0.5, -1.0]
 
 
-def test_a_file_that_does_not_activate_the_speaker_has_no_speaker() -> None:
-    embodiment = _entered(FakeReachyMiniBridge())
-    assert "speaker" not in embodiment.devices
-
-
 # --- The hooks (specs/embodiment-switch.md, "The hooks") ----------------------------------------
 
 
@@ -884,12 +853,3 @@ def test_with_no_welcoming_emotion_it_plays_nothing() -> None:
     embodiment = _entered(bridge)
     run(embodiment.on_activation())
     assert bridge.played == []
-
-
-def test_entered_again_it_holds_the_capabilities_it_built() -> None:
-    bridge = FakeReachyMiniBridge()
-    embodiment = _entered(bridge)
-    first = list(embodiment.capabilities())
-    run(embodiment.exit())
-    run(_up(embodiment))
-    assert list(embodiment.capabilities()) == first

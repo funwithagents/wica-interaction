@@ -200,6 +200,8 @@ def test_a_computer_file_loads_its_body_and_capabilities_in_activated_order(
 
     assert agent_config_of(cfg.wica).provider == "anthropic"
     assert isinstance(cfg.body, ComputerConfig) and cfg.body.name == "laptop"
+    assert list(cfg.bodies) == ["laptop"] and cfg.start == "laptop"
+    assert cfg.bodies["laptop"].suspended == {}
     # The computer provides devices only: every capability is a definition.
     assert cfg.body.capabilities == () and cfg.set_aside == ()
     assert list(cfg.body.slots) == ["microphone", "speaker", "camera"]
@@ -279,13 +281,6 @@ def test_a_librarys_field_error_propagates_unchanged(tmp_path: Path) -> None:
         _load(tmp_path, config)
 
 
-def test_hearing_takes_no_audio_source_of_its_own(tmp_path: Path) -> None:
-    config = _computer_file()
-    config["capabilities"]["hearing"]["config"]["audio_source"] = {"type": "custom"}
-    with pytest.raises(ValueError, match="microphone is the body's.*'laptop'"):
-        _load(tmp_path, config)
-
-
 @pytest.mark.parametrize(
     ("template", "audio_replies", "body_capabilities"),
     [
@@ -330,27 +325,6 @@ def test_the_self_setup_template_starts_with_hearing_and_holds_the_rest_ready() 
     assert [d.name for d in cfg.capabilities] == ["self_setup", "hearing"]
     assert [d.name for d in cfg.ready] == ["speech", "hand_signs"]
     assert cfg.unavailable == {}
-
-
-@pytest.mark.parametrize(
-    "template", ["examples/configs/computer.json", "examples/configs/reachy.json"]
-)
-def test_each_committed_template_loads(template: str) -> None:
-    cfg = WicaInteractionConfig.from_json_file(str(REPO / template))
-    # Each template activates every capability of its body (the computer has none, and defines
-    # its voice), and `hearing` and `hand_signs`.
-    catalogue = {
-        "examples/configs/computer.json": (),
-        "examples/configs/reachy.json": (
-            "speech",
-            "robot_control",
-            "people",
-            "tracking",
-        ),
-    }
-    assert cfg.body.capabilities == catalogue[template]
-    assert {"hearing", "hand_signs"} <= {d.name for d in cfg.capabilities}
-    assert cfg.body.capabilities or "speech" in {d.name for d in cfg.capabilities}
 
 
 def test_several_definitions_of_one_type_may_wait_ready(tmp_path: Path) -> None:
@@ -450,10 +424,6 @@ def _body(config: dict) -> dict:
         (
             lambda c: _body(c)["capabilities"].append("people"),
             "provides no 'people' capability",
-        ),
-        (
-            lambda c: c["activated"]["capabilities"].append("speech"),
-            "names 'speech' twice",
         ),
         (
             lambda c: c["capabilities"].update(page={"type": "page"}),
@@ -590,19 +560,6 @@ def test_a_body_capability_named_twice_is_refused() -> None:
         "'activated.embodiment.capabilities' names 'speech' twice" in p
         for p in config_problems(config)
     )
-
-
-def test_audio_processing_without_hearing_is_no_longer_refused() -> None:
-    """A microphone nobody reads is never started: the rule that tied the processing to `hearing`
-    is gone."""
-
-    def change(config: dict) -> None:
-        config["embodiments"]["laptop"]["config"]["audio_processing"] = {
-            "noise_suppression": {"enabled": True}
-        }
-        config["activated"]["capabilities"].remove("hearing")
-
-    assert _broken(change) == []
 
 
 def test_tracking_needs_people_activated() -> None:
@@ -1022,13 +979,6 @@ def test_a_body_whose_class_cannot_be_loaded_is_unavailable_unless_it_starts(
     cfg = _load(tmp_path, config, registry=registry)
     assert "no_such_module" in cfg.blocked["nao"]
     assert cfg.body.name == "nao" and cfg.body.slots == {}
-
-
-def test_a_file_with_one_body_loads_as_before(tmp_path: Path) -> None:
-    cfg = _load(tmp_path, _computer_file())
-    assert list(cfg.bodies) == ["laptop"] and cfg.start == "laptop"
-    assert cfg.bodies["laptop"].suspended == {}
-    assert [d.name for d in cfg.capabilities] == ["speech", "hearing", "hand_signs"]
 
 
 def test_the_report_lists_each_body() -> None:

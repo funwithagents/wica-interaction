@@ -3067,7 +3067,7 @@ class Session:
         coro: Coroutine[Any, Any, Any],
         *,
         step: str,
-        timeout: float = _SHUTDOWN_TIMEOUT_S,
+        timeout: float | None = None,
     ) -> None:
         """Run one teardown coroutine on the loop, bounded by *timeout* (``_SHUTDOWN_TIMEOUT_S``
         by default; a body's stop and exit have the bound a switch gives them); log and swallow
@@ -3076,7 +3076,7 @@ class Session:
         began = time.monotonic()
         future = asyncio.run_coroutine_threadsafe(coro, self.loop)
         try:
-            future.result(timeout)
+            future.result(_SHUTDOWN_TIMEOUT_S if timeout is None else timeout)
         except (
             Exception
         ):  # one teardown step must not abort the rest (a timeout lands here too)

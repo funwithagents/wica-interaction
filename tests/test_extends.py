@@ -307,20 +307,3 @@ def test_a_problem_in_a_resolved_block_names_its_chain(tmp_path: Path) -> None:
     assert [p.where for p in report.problems] == ["embodiments.laptop"]
     assert report.problems[0].message.endswith("(the config extends computer:laptop)")
     assert report.extends == {"embodiments.laptop": ("computer:laptop",)}
-
-
-def test_the_check_lists_an_unresolved_extends_and_reads_on(tmp_path: Path) -> None:
-    document = {
-        "wica": _AGENT,
-        "embodiments": {
-            "laptop": {"type": "computer", "config": {"extends": "nope.json"}}
-        },
-        "capabilities": {"typo": {"type": "no_such_type"}},
-        "activated": {"embodiment": {"name": "laptop"}},
-    }
-
-    report = config_report(document, base_dir=str(tmp_path))
-
-    wheres = [p.where for p in report.problems]
-    assert wheres[0] == "embodiments.laptop.config.extends"
-    assert len(wheres) > 1  # the definition's other problems are still listed

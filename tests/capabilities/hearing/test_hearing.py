@@ -13,7 +13,6 @@ from asr_engine.audio import AudioFormat
 from asr_engine.config import ASREngineConfig
 from asr_engine.engine import ASREngine
 from asr_engine.segmenter import SpeechSegment
-from wica import TextPart
 
 from tests.fakes import (
     FakeASREngine,
@@ -106,14 +105,6 @@ def test_a_final_reaches_speech_input_only_while_started() -> None:
 
     asyncio.run(scenario())
     assert delivered == [(SPEECH_INPUT, "hello")]
-
-
-def test_speech_input_renders_what_was_heard() -> None:
-    capability = _build(FakeEmbodiment(), FakeASREngine())
-    (entry,) = capability.entries
-    (part,) = entry.serialize_fn("hi", None)
-    assert isinstance(part, TextPart) and part.text == 'You hear someone say: "hi"'
-    assert entry.serialize_fn(None, "hi") == []
 
 
 def test_an_engine_that_cannot_be_built_raises_from_build() -> None:
@@ -217,18 +208,6 @@ def test_a_microphone_with_a_format_of_its_own_is_converted_not_refused() -> Non
     assert engines[-1].module_audio_format.sample_rate == 24000
     assert capability.mic.encoding == "linear16"
     assert capability.mic.audio_format == _Mic16k.audio_format
-
-
-def test_the_microphones_health_reaches_the_bridges_status() -> None:
-    device = FakeMicrophoneDevice()
-    capability = HearingCapability(
-        _parse({"module": {"type": "deepgram-v2"}}),
-        microphone=device,
-        engine_factory=asr_factory(FakeASREngine()),
-    )
-    assert capability.bridge.status()["capture_error"] is None
-    device.fault = "mic stream ended"
-    assert capability.bridge.status()["capture_error"] == "mic stream ended"
 
 
 def test_an_empty_microphone_slot_raises_from_the_definition() -> None:

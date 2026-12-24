@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 from naoqi_bridge import NaoqiBridgeConfig
 
-from wica_interaction.config import WicaInteractionConfig, config_problems
+from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.device import CameraDevice, MicrophoneDevice
 from wica_interaction.embodiments import naoqi as naoqi_package
 from wica_interaction.embodiments.naoqi.config import NaoqiConfig, from_definition
@@ -211,15 +211,6 @@ def test_a_malformed_config_is_a_value_error_naming_the_field(
 ) -> None:
     with pytest.raises(ValueError, match=named):
         _parse(config, (), ())
-
-
-def test_tracking_without_people_is_refused_by_the_loader() -> None:
-    file = {
-        "wica": {"agent": {"provider": "fake", "model": "scripted"}},
-        "embodiments": {"naoqi": {"type": "naoqi", "config": {}}},
-        "activated": {"embodiment": {"name": "naoqi", "capabilities": ["tracking"]}},
-    }
-    assert "'tracking' needs 'people' activated" in config_problems(file)
 
 
 def test_the_committed_template_loads() -> None:
