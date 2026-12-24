@@ -15,6 +15,7 @@ code:
   - src/wica_interaction/embodiments/reachy/config.py
 tests:
   - tests/test_device.py
+  - tests/agents/realtime/test_speaker_cut.py
   - tests/test_embodiment.py
   - tests/test_config.py
   - tests/app/test_system.py
@@ -102,7 +103,7 @@ The three kinds ship with WICA Interaction, in the core, because its capabilitie
 
 ### A speaker plays a stream
 
-`SpeakerDevice.play_stream(chunks, rate)` plays audio already made, 16-bit mono PCM at *rate*, as it arrives, and returns once it has been heard; cancelling the call stops feeding it. By default it goes through the device's sink when there is one (`bind_rate(rate)` first, so the computer's echo canceller hears what is played), else through a player opened on `output_device`, each chunk fed off the loop. A body that plays sound its own way overrides it: the Reachy Mini's speaker hands the audio to its bridge ([reachy-embodiment.md](reachy-embodiment.md), "The speaker"). Its first user is the realtime agent with audio replies ([realtime-agent.md](realtime-agent.md)).
+`SpeakerDevice.play_stream(chunks, rate)` plays audio already made, 16-bit mono PCM at *rate*, as it arrives, and returns once it has been heard; cancelling the call cuts the sound. By default it goes through the device's sink when there is one (`bind_rate(rate)` first, so the computer's echo canceller hears what is played), else through a player opened on `output_device`, fed off the loop in pieces of 20 ms, since a piece being written cannot be taken back. At a cut, a sink with a `discard()` (the echo canceller's) drops what it has queued; what was cut is over before the call ends, so the next one starts on a silent speaker. A body that plays sound its own way overrides it: the Reachy Mini's speaker hands the audio to its bridge ([reachy-embodiment.md](reachy-embodiment.md), "The speaker"). Its first user is the realtime agent with audio replies ([realtime-agent.md](realtime-agent.md)).
 
 ## The embodiment
 

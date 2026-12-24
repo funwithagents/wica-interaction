@@ -31,6 +31,8 @@ from opentelemetry import trace
 from wica import OutputStream
 from wica.text_output import output_signature
 
+from wica_interaction.log_context import outside_component
+
 _logger = logging.getLogger(__name__)
 
 # The OpenAI Realtime protocol's PCM rate: the session's unless the config says otherwise.
@@ -195,6 +197,8 @@ class SpeakerPlayer(ClockPlayer):
         self._idle_grace_s = idle_grace_s
         self._feed: asyncio.Queue[bytes] | None = None
         self._call: asyncio.Task[None] | None = None
+        # The last call that was cut, which may still be letting go of the speaker.
+        self._cut: asyncio.Task[None] | None = None
         # Why the speaker last failed, for the agent's error line; None while it plays.
         self.error: str | None = None
 
@@ -224,16 +228,24 @@ class SpeakerPlayer(ClockPlayer):
             return
         if self._feed is None:
             self._feed = asyncio.Queue()
-            self._call = asyncio.get_running_loop().create_task(self._play(self._feed))
+            self._call = asyncio.get_running_loop().create_task(
+                self._play(self._feed, after=self._cut)
+            )
         self._feed.put_nowait(pcm)
 
     def _stop_call(self) -> None:
         if self._call is not None:
             self._call.cancel()
+            self._cut = self._call
         self._feed = self._call = None
 
-    async def _play(self, feed: asyncio.Queue[bytes]) -> None:
+    async def _play(
+        self, feed: asyncio.Queue[bytes], *, after: asyncio.Task[None] | None
+    ) -> None:
         try:
+            if after is not None and not after.done():
+                # The call that was cut lets go of the speaker first: what it drops is its own.
+                await asyncio.wait({after})
             await self._play_stream(self._run(feed), self.rate)
         except asyncio.CancelledError:
             raise
@@ -470,7 +482,9 @@ class CommandVoice(ClockVoice):
         await super().close()
 
     def _start(self, item_id: str, argument: OutputStream | str) -> None:
-        task = asyncio.get_running_loop().create_task(self._say(item_id, argument))
+        # Outside the agent's component: the voice's lines are its own (specs/logging.md).
+        with outside_component():
+            task = asyncio.get_running_loop().create_task(self._say(item_id, argument))
         self._calls[item_id] = task
 
     async def _say(self, item_id: str, argument: OutputStream | str) -> None:

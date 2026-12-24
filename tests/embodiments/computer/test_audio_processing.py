@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import threading
+import types
 from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any, cast
@@ -77,6 +79,9 @@ class RecordingPlayer:
 
     def drain(self) -> None:
         self.drained += 1
+
+    def discard(self) -> None:
+        self.fed.clear()
 
     def close(self) -> None:
         self.closed += 1
@@ -827,3 +832,68 @@ def test_a_feature_that_is_not_an_object_is_rejected(tmp_path: Path) -> None:
 def test_a_null_feature_keeps_its_defaults(tmp_path: Path) -> None:
     cfg = _load_with(tmp_path, {"echo_cancellation": None})
     assert cfg.audio_processing == AudioProcessingConfig()
+
+
+def _reopening(
+    fails: list[bool],
+) -> tuple[ContinuousPlayer, list[FakeStream]]:
+    """A player whose stream factory raises while *fails* holds ``True`` first."""
+    streams: list[FakeStream] = []
+
+    def factory(_device: Any, _rate: int, callback: Any) -> FakeStream:
+        if fails and fails.pop(0):
+            raise RuntimeError("no such device")
+        streams.append(FakeStream(callback))
+        return streams[-1]
+
+    return ContinuousPlayer(None, 1000, lambda _: None, stream_factory=factory), streams
+
+
+def test_a_stream_that_stopped_on_its_own_is_opened_again_by_the_next_reply() -> None:
+    player, streams = _reopening([])
+    streams[0].active = False  # unplugged
+    chunk = np.arange(1, 51, dtype=np.int16)
+    player.feed(chunk.tobytes())
+    assert len(streams) == 2 and streams[0].closed and streams[1].active
+    assert np.array_equal(streams[1].pull(50), chunk)
+    player.close()
+
+
+def test_a_device_that_cannot_be_opened_again_is_said_and_tried_at_the_next_reply() -> (
+    None
+):
+    player, streams = _reopening([False, True])
+    streams[0].active = False
+    with pytest.raises(RuntimeError, match="no such device"):
+        player.feed(b"\x01\x00")
+    player.feed(b"\x01\x00")
+    assert streams[-1].pull(1).tolist() == [1]
+    player.close()
+
+
+def test_a_discard_silences_the_stream_from_the_next_block() -> None:
+    player, stream, _played = _player()
+    player.feed(np.ones(80, dtype=np.int16).tobytes())
+    assert stream.pull(20).all()
+    player.discard()
+    assert not stream.pull(20).any()
+    player.close()
+
+
+def test_the_devices_stream_asks_for_blocks_of_20_ms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Left to PortAudio they can be under a millisecond, which a Python callback cannot follow."""
+    asked: dict[str, Any] = {}
+
+    class _Stream(FakeStream):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(kwargs["callback"])
+            asked.update(kwargs)
+
+    monkeypatch.setitem(
+        sys.modules, "sounddevice", types.SimpleNamespace(OutputStream=_Stream)
+    )
+    player = ContinuousPlayer(None, 24000, lambda _: None)
+    assert asked["blocksize"] / asked["samplerate"] == pytest.approx(0.02)
+    player.close()
