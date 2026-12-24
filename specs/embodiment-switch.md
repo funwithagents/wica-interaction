@@ -377,12 +377,7 @@ class Session:
     def prepare_embodiment(self, name: str) -> Outcome: ...
     def plan_embodiment_switch(self, name: str) -> EmbodimentSwitchPlan: ...
     def switch_embodiment(
-        self,
-        name: str,
-        *,
-        by: str = "app",
-        force: bool = False,
-        wait_s: float = 10.0
+        self, name: str, *, by: str = "app", force: bool = False, wait_s: float = 10.0
     ) -> Outcome: ...
     def release_embodiment(self, name: str) -> Outcome: ...
 
