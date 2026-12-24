@@ -587,12 +587,15 @@ class Part:
 
 
 def _readable(path: str) -> str | None:
-    """Why the file at *path* cannot be read, or ``None``."""
+    """Why the text file at *path* cannot be read, or ``None``: all of it is, since one byte that
+    is not UTF-8 is enough."""
     try:
         with open(path, encoding="utf-8") as file:
-            file.read(1)
+            file.read()
     except OSError as exc:
         return f"Cannot be read ({exc.strerror or exc}): {path}."
+    except UnicodeDecodeError:
+        return f"Cannot be read (not UTF-8 text): {path}."
     return None
 
 

@@ -85,7 +85,8 @@ def _machine(machine: MachineCheck) -> list[str]:
             if not entry.get("required", True):
                 text += " (optional)"
             lines.append(text)
-        if not part.problems and not part.items:
+        lines += [f"    note       {note}" for note in part.notes]
+        if not part.problems and not part.items and not part.notes:
             lines.append("    nothing to check")
     return lines
 

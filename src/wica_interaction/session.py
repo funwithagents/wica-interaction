@@ -460,6 +460,8 @@ class Session:
         self._definitions: dict[str, CapabilityDefinition] = {}
         self._wanted: set[str] = set()
         self._unbuilt: dict[str, str | None] = {}
+        # The line of each definition that could not be built, until another body builds it.
+        self._not_built: dict[str, str] = {}
         self._base_dir = "."
         self._agent_definition: AgentDefinition | None = None
         self._switching = False
@@ -714,16 +716,7 @@ class Session:
                         definition.settings, body.embodiment
                     )
             except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
-                self.missing.append(
-                    f"{definition.name}: {_why(exc)}",
-                    Problem(
-                        "capability",
-                        definition.name,
-                        _why(exc),
-                        active=definition.name in self._wanted,
-                    ),
-                )
-                self.unavailable[definition.name] = _why(exc)
+                self._could_not_build(definition.name, definition.name, exc)
                 failed.add(definition.name)
         return failed
 
@@ -807,17 +800,7 @@ class Session:
                     embodiment.add_capability(capability)
             except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
                 label = f"{prefix}.{name}" if own else name
-                self.missing.append(
-                    f"{name}: {_why(exc)}",
-                    Problem(
-                        "capability",
-                        label,
-                        _why(exc),
-                        body=prefix if own else None,
-                        active=name in self._wanted,
-                    ),
-                )
-                self.unavailable[label] = _why(exc)
+                self._could_not_build(name, label, exc, body=prefix if own else None)
                 self._unbuilt.pop(name, None)
                 continue
             if own:
@@ -845,6 +828,20 @@ class Session:
                 )
             )
         return built
+
+    def _could_not_build(
+        self, name: str, label: str, exc: Exception, *, body: str | None = None
+    ) -> None:
+        """Definition *name*, which the session names *label*, raised *exc* as it was built: its
+        one line in ``missing``, in place of an earlier one, and why it is unavailable."""
+        why = _why(exc)
+        self.missing.discard(self._not_built.get(label, ""))
+        self._not_built[label] = line = f"{name}: {why}"
+        self.missing.append(
+            line,
+            Problem("capability", label, why, body=body, active=name in self._wanted),
+        )
+        self.unavailable[label] = why
 
     def _context(self, embodiment: Embodiment) -> BuildContext:
         return BuildContext(
@@ -1281,6 +1278,8 @@ class Session:
             if item.definition is not None and item.body is None:
                 self._unbuilt.pop(item.definition.name, None)
                 self.unavailable.pop(item.definition.name, None)
+                # Built at last, with a body it can run with: the earlier failure is over.
+                self.missing.discard(self._not_built.pop(item.definition.name, ""))
         return True
 
     async def aactivate(self, name: str, *, by: By = "app") -> Outcome:
@@ -2930,6 +2929,10 @@ def _read_persona(path: str | None) -> str:
             return file.read()
     except OSError as exc:
         raise ConfigError(f"could not read persona file {path}: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise ConfigError(
+            f"could not read persona file {path}: it is not UTF-8 text"
+        ) from exc
 
 
 @dataclass(frozen=True)

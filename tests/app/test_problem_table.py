@@ -23,6 +23,7 @@ from wica_interaction.app.system import (
     _shutdown,
     _start,
     build_system,
+    loaded_line,
     run_machine_check,
 )
 from wica_interaction.app.ui import (
@@ -31,6 +32,7 @@ from wica_interaction.app.ui import (
     body_rows,
     capability_rows,
     changeable,
+    heading,
     not_on,
     several_bodies,
     switchable,
@@ -784,3 +786,85 @@ def test_a_reason_does_not_blame_a_body_that_was_only_not_checked(
         _load(tmp_path, file, {})
     why = _load(tmp_path, file, {"laptop": "typo"}).unavailable["hearing"]
     assert why.startswith("needs a microphone") and "was not checked for it" in why
+
+
+def test_a_capability_built_with_another_body_has_no_problem_any_more(
+    launch: Callable[..., AppSystem], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recognizer cannot be built with the robot, then is with the laptop: it is on, so the
+    banner stops saying that it is not working."""
+    build = HearingCapability.from_definition.__func__  # type: ignore[attr-defined]
+
+    def on_the_laptop_only(
+        cls: type[HearingCapability], name: str, settings: Any, context: Any
+    ) -> Any:
+        if isinstance(context.embodiment, ReachyEmbodiment):
+            raise RuntimeError("no input device")  # noqa: TRY004 - a fault, not a wrong type
+        return build(cls, name, settings, context)
+
+    monkeypatch.setattr(
+        HearingCapability, "from_definition", classmethod(on_the_laptop_only)
+    )
+    file = _file()
+    file["activated"]["embodiments"]["laptop"]["devices"] = ["microphone"]
+    system = launch(file)
+    session = system.session
+    assert session is not None and "hearing" not in _on(system)
+    (line,) = _groups(system)[NOT_WORKING]
+    assert line.startswith("`hearing`: no input device")
+
+    assert session.switch_embodiment("laptop").done
+    assert "hearing" in _on(system)
+    assert banner(system) == "" and not system.missing
+
+
+LATIN_1 = "Tu es une amie étonnante.".encode("latin-1")
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_a_character_that_is_not_utf_8_costs_the_agent_only(
+    checked: bool, tmp_path: Path, launch: Callable[..., AppSystem]
+) -> None:
+    # The byte that is no UTF-8 comes late: the whole file is read.
+    (tmp_path / "latin.md").write_bytes(b"a" * 100_000 + LATIN_1)
+    file = _changed(_set("persona_file", to="latin.md"))
+    text, code = check(_write(tmp_path, file))
+    assert code == 1 and "machine.agent: " in text and "UTF-8" in text
+
+    system = launch(file, checked=checked)
+    assert system.wica is None
+    assert _on(system) == {"robot.robot_control", "hearing", "self_setup", "page"}
+    ((line,),) = _groups(system).values()
+    assert "UTF-8" in line and "latin.md" in line
+
+
+def test_a_body_s_part_of_the_persona_that_is_not_utf_8_costs_that_part_only(
+    tmp_path: Path, launch: Callable[..., AppSystem]
+) -> None:
+    (tmp_path / "part.md").write_bytes(LATIN_1)
+    file = _changed(_set("embodiments", "robot", "persona_file", to="part.md"))
+    text, code = check(_write(tmp_path, file))
+    assert code == 0 and "UTF-8" in text
+
+    system = launch(file)
+    assert system.wica is not None
+    assert _on(system) == {"robot.robot_control", "hearing", "self_setup", "page"}
+    (line,) = system.missing
+    assert "UTF-8" in line and "part.md" in line
+
+
+def test_a_blocked_starting_body_keeps_its_own_name(
+    launch: Callable[..., AppSystem], tmp_path: Path
+) -> None:
+    file = _changed(_set(*ROBOT, "typo", to=1))
+    system = launch(file)
+    assert heading(system) == "# Talk to a WICA agent embodied in a robot"
+    path = str(tmp_path / "app.json")
+    config = WicaInteractionConfig.from_json_file(path, blocked={"robot": "a typo"})
+    assert loaded_line("app.json", config).startswith(
+        "Loaded app.json: body robot (reachy), which cannot start, "
+    )
+    # The computer that stands in for it is named only once it is really the body.
+    session = system.session
+    assert session is not None and session.switch_embodiment("laptop").done
+    assert heading(system) == "# Talk to a WICA agent embodied in a computer"

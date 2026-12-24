@@ -354,9 +354,14 @@ class WicaInteractionConfig:
     # first ("`extends`").
     extends: Mapping[str, tuple[str, ...]] = {}
     # Where the logs go: `logging` and each definition's `logs`, by component (specs/logging.md).
-    # The file as read, every `extends` resolved: what each type's setup checks (specs/setup.md).
-    document: Mapping[str, Any] = {}
     logging: LoggingSettings = LoggingSettings()
+    # The parts the check at launch found cannot run, with why, and those that follow from them;
+    # those of them the file does not turn on (specs/setup.md).
+    blocked: Mapping[str, str] = {}
+    blocked_off: frozenset[str] = frozenset()
+    # The starting body and its type as the file names them, when it is blocked: `body` is then
+    # what stands in for it.
+    start_blocked: tuple[str, str] | None = None
 
     @classmethod
     def from_dict(

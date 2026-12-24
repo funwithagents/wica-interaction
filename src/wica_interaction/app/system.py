@@ -77,7 +77,8 @@ class AppSystem:
 
     loop: asyncio.AbstractEventLoop | None
     # The launched embodiment's `display_name` — kept even when its `enter()` raised, so the page
-    # still says which body it was launched for; None only when the config never loaded.
+    # still says which body it was launched for; the name the file gives it when the check at
+    # launch blocked it, its class never loaded; None only when the config never loaded.
     display_name: str | None
     # The body: None when `enter()` raised (its message is in `missing`).
     embodiment: Embodiment | None
@@ -166,7 +167,9 @@ def build_system(
     wica = session.wica
     return AppSystem(
         loop=session.loop,
-        display_name=embodiment.display_name,
+        display_name=embodiment.display_name
+        if config.start_blocked is None
+        else config.start_blocked[0],
         embodiment=session.embodiment,
         wica=wica,
         missing=session.missing,
@@ -270,8 +273,13 @@ def loaded_line(path: str, config: WicaInteractionConfig) -> str:
     """What ``run_app`` logs of a file it loaded: the starting body and how many capabilities are
     activated and held ready."""
     body = config.body
+    name = body.name
     kind = config.body_type.type_name if config.body_type is not None else "computer"
-    named = body.name if kind == body.name else f"{body.name} ({kind})"
+    if config.start_blocked is not None:
+        name, kind = config.start_blocked
+    named = name if kind == name else f"{name} ({kind})"
+    if config.start_blocked is not None:
+        named += ", which cannot start"
     activated = len(body.capabilities) + len(config.capabilities)
     return (
         f"Loaded {path}: body {named}, "

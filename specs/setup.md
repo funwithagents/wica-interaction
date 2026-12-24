@@ -176,13 +176,13 @@ def check_machine(
 
 **The block is read before the machine.** `check_config` is asked first, and what it says is the reason even when `check_setup` then raises on a block it cannot read. A missing extra comes before both: the parser may need it.
 
-**What is checked**, on the file read and its `extends` resolved, **before any class is loaded**: every body the file defines, every capability definition, and the agent: the external agent's type, else WICA's setup on the `wica` block, plus the persona file, which must exist and be readable (an item, required). A body's own part of the persona that cannot be read is a note on that body, a warning: the session goes on without it. Each through its type's setup, on its block, `base_dir` the config file's folder. A setup that raises is a blocker for its part, naming the setup.
+**What is checked**, on the file read and its `extends` resolved, **before any class is loaded**: every body the file defines, every capability definition, and the agent: the external agent's type, else WICA's setup on the `wica` block, plus the persona file, which must exist and be readable, as UTF-8 text to its end (an item, required). A body's own part of the persona that cannot be read is a note on that body, a warning: the session goes on without it. Each through its type's setup, on its block, `base_dir` the config file's folder. A setup that raises is a blocker for its part, naming the setup.
 
 **A blocker**, for one part:
 - a problem from `check_config`;
 - a **required** item that is `missing`. The reason is the item's `title` and `detail`; for a preparable one (a simulator's images: the part cannot start until they are built), it adds `run: wica-interaction check --prepare --config <the file>`.
 
-**A warning**: an item not required that is `missing` (a model the first run downloads), an `unknown` one, and a note.
+**A warning**: an item not required that is `missing` (a model the first run downloads), an `unknown` one, and a note. `wica-interaction check` lists them with each part, and still exits 0.
 
 **A class that cannot load is blocked too.** Before reading the file, the loader tries each installed type it names: one whose class fails to import (a broken install the setup did not see, a type with no setup) is blocked like the others, its import error the reason, and `check` lists it as a problem (`load.<name>`). Only an unknown type, or one two packages declare, refuses the file.
 

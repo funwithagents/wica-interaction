@@ -160,7 +160,7 @@ A definition's `type` under `embodiments` names an `Embodiment` subclass that se
 - **`from_config(config)`** constructs the body, with no I/O. `WicaInteractionConfig.embodiment()` calls it for the body a loaded config describes, which is what the app's entry point and `Session.from_config` use ([app.md](app.md), "Wiring and lifecycle"; [session.md](session.md)).
 - **Required of a class that sets `type_name`**, checked where the class is defined, as for a capability class.
 - **The catalogue is `catalogue`**, each capability the body can provide by name with its class. What one gives and which others it needs are its class's own `description` and `requires` (the robot's `TrackingCapability.requires` is `("people",)`), so a capability's facts have one home, read without building it: by the check, by the loader's rule that a capability's requirement is activated with it, and by the agent's catalog once built.
-- **A body whose package cannot be imported** refuses the file, naming the extra to install when its entry gives one (`reachy = "wica_interaction.embodiments.reachy:ReachyEmbodiment [reachy]"`).
+- **A body whose package cannot be imported** is blocked, and the rest of the file runs ([setup.md](setup.md), "The check at launch"); the reason names the extra to install when its entry gives one (`reachy = "wica_interaction.embodiments.reachy:ReachyEmbodiment [reachy]"`).
 - **An unknown type** refuses the file, naming the installed ones. `Body`, `BODIES` and `body_named` leave `config.py`.
 
 ### The computer

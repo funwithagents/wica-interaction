@@ -237,6 +237,9 @@ class WicaInteractionConfig:
     blocked: Mapping[str, str] = field(default_factory=dict)
     # Those of them the file does not turn on: unavailable, with no line on the banner.
     blocked_off: frozenset[str] = frozenset()
+    # The starting body and its type as the file names them, when it is one of them: `body` is
+    # then what stands in for it.
+    start_blocked: tuple[str, str] | None = None
 
     def embodiment(self, name: str | None = None) -> Embodiment:
         """The body *name* (the starting one when ``None``) this config describes, constructed
@@ -1567,6 +1570,7 @@ def _from_document(
         unavailable_bodies={**config.unavailable_bodies, **kept.unavailable_bodies},
         blocked=kept.blocked,
         blocked_off=frozenset(kept.off),
+        start_blocked=kept.start_blocked,
     )
 
 
