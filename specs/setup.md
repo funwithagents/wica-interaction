@@ -20,6 +20,7 @@ tests:
   - tests/test_setup.py
   - tests/app/test_check.py
   - tests/app/test_system.py
+  - tests/app/test_problem_table.py
 ---
 
 # Setup per type, and the check at launch
@@ -40,7 +41,10 @@ This spec gives each body, capability and agent type a **setup**: what its confi
 - **app-setup is a dev dependency**, as it is of every library that implements its contract: the tests run its `check_contract` and `parse_description` on every setup of the app. Nothing under `src/` imports it; `CONTRACT_VERSION` is written here, and a test checks it is app-setup's. `config_schema()` returns app-setup's **description format**, each field with its description, bounds, enum and flags (`x-secret-env`, `x-advanced`), which its Setup page draws as a form. app-setup becomes a run-time dependency of the layer that draws that page, when it exists (its `ui` extra).
 - **The helpers live here, one implementation**: the items, the probe's result, the problems re-rooted, and `compose` (a type's contract built from its own part and the libraries' contracts it embeds). They move to app-setup's base when a second user needs them, a store item's setup for one.
 - **Setups are checked before any class is loaded**, on the resolved file: a class whose extra is missing cannot be imported, and the setup is what says so.
-- **A blocker costs its own part only**, as a failure at run time already does: a missing key for the recognizer leaves the robot and the agent free to start.
+- **One rule, whichever step finds the problem**: a problem turns off the smallest named part that cannot work without the thing at fault, and the rest runs. A part is a body, one of a body's own capabilities (`reachy.speech`), a capability, or the agent. The check, the load, the build and the start follow it alike, so a key unset costs the same whether the check found it or the start did.
+- **What the file turns on is remembered.** What waits for a body that did not start comes on with the first body it can run with. Nothing shows as on while it is not working.
+- **The file is refused only when the app cannot tell what its parts are**: a shape that does not hold, a `type` nothing installed provides. Never because a part was blocked.
+- **`check` is about everything the file defines**: it exits with 1 for a part that is wrong and not turned on, which at launch is only unavailable, with no banner line.
 
 ## The contract
 
@@ -110,6 +114,16 @@ realtime = "wica_interaction.agents.realtime.setup"
 
 **WICA's own agent** is checked through WICA's setup on the `wica` block: its key variable, its provider's extra.
 
+### A body's own capabilities
+
+A body runs without some of its own capabilities, and one block of its config may be about one of them only: the Reachy Mini's `tts` is its voice. Such a body's setup module names them, beside the contract's functions:
+
+```python
+MEMBERS = {"speech": Member(at="tts", library="tts_engine.setup")}
+```
+
+The check takes the block at `at` out of the body's, asks the body's setup about the rest, and asks the library's setup about the block as a part of its own, `<body>.<capability>`, its problems' paths under `at`. While the body's extra is missing the member is not checked: its library comes with it. `--prepare` prepares its items like any other's.
+
 ### Composing a type's contract
 
 A type that wraps a library builds its contract with `compose(title, own=…, embedded=[Embedded(…)])`, as app-setup's contract describes composition:
@@ -158,7 +172,9 @@ def check_machine(
 ) -> MachineCheck: ...  # the resolved file; source named in the hint
 ```
 
-**A setup that cannot be loaded** (its module raises on import, two packages declare its name) blocks its part, the reason naming it; the check goes on with the others.
+**A setup that cannot be loaded** (its module raises on import, two packages declare its name) blocks its part, the reason naming it; the check goes on with the others. So does a `config` that is no object.
+
+**The block is read before the machine.** `check_config` is asked first, and what it says is the reason even when `check_setup` then raises on a block it cannot read. A missing extra comes before both: the parser may need it.
 
 **What is checked**, on the file read and its `extends` resolved, **before any class is loaded**: every body the file defines, every capability definition, and the agent: the external agent's type, else WICA's setup on the `wica` block, plus the persona file, which must exist and be readable (an item, required). A body's own part of the persona that cannot be read is a note on that body, a warning: the session goes on without it. Each through its type's setup, on its block, `base_dir` the config file's folder. A setup that raises is a blocker for its part, naming the setup.
 
@@ -170,18 +186,21 @@ def check_machine(
 
 **A class that cannot load is blocked too.** Before reading the file, the loader tries each installed type it names: one whose class fails to import (a broken install the setup did not see, a type with no setup) is blocked like the others, its import error the reason, and `check` lists it as a problem (`load.<name>`). Only an unknown type, or one two packages declare, refuses the file.
 
+**A blocked part the file does not turn on** is unavailable with its reason, and has no line.
+
 **What follows**: the file is loaded with the blocked parts taken out (`WicaInteractionConfig.from_json_file(..., blocked=…)`, [configuration.md](configuration.md)), so no blocked class is ever looked up; then the session ([session.md](session.md)):
 
 | Part blocked | What happens |
 |---|---|
-| the starting body | stood in for by a computer with no device, under its name, never entered: the session runs with no body, as when entering fails; what needs a device of it, or is written for its type, is unavailable with the body's reason (`needs a device of reachy, which cannot start: …`); an external agent, which takes its microphone, is blocked with it; its line `<body>: <reason>` |
-| another body | unavailable for the run, with the reason; a switch to it is refused with it |
+| the starting body | not held: the session runs with no body, nothing switches to it, and its row gives the reason; what needs nothing of a body (the page, `self_setup`) is on; what the file turns on and needs a body waits, with the reason (`needs a device of reachy, which cannot start: …`), and comes on with another body that can run it; an external agent, which takes its microphone, is blocked with it; its line `<body>: <reason>` |
+| another body | unavailable for the run, with the reason; a switch to it is refused with it. What only it could run is unavailable, naming it |
+| a body's own capability (`reachy.speech`) | its block and its place in the body's list taken out: the body runs without it, the page showing the replies when it was the voice; unavailable, with the reason; its line `<body>.<capability>: <reason>` |
 | a capability definition | not built: unavailable, with the reason; its line `<name>: <reason>` |
-| the agent | not built: `Agent: <reason>`; the page opens with no agent |
+| the agent | not built, its block not read: `Agent: <reason>`; the page opens with no agent |
 
 - **Logged before any slow step**: each blocker at ERROR, each warning at WARNING, under the part's component ([logging.md](logging.md)), then `Machine checked in 0.4 s: 1 part blocked, 2 warnings`.
 - **The banner** carries each blocker line, as it carries a build failure.
-- **What only trying finds** stays where it was: a robot that does not answer, a key set but wrong, a server that refuses.
+- **What only trying finds** stays where it was: a robot that does not answer, a key set but wrong, a server that refuses. A body that did not start this way can be tried again from the page ([embodiment-switch.md](embodiment-switch.md), "The page"); one the check blocked needs its cause fixed and a restart.
 
 ## The command
 
@@ -200,7 +219,7 @@ Machine:
 
 - **The machine first**, on the resolved file, whatever is wrong in it: the report then reads each blocked part as unavailable, so a missing extra is a line saying what to install, not the file refused.
 - A blocker is listed with the problems (`machine.naoqi: …`), and makes the exit code 1.
-- **`--prepare`** runs `prepare` for every preparable item of the parts the file defines, required or not, printing each progress message, then the report again. It exits with 1 when an item could not be prepared.
+- **`--prepare`** runs `prepare` for every preparable item of the parts the file defines, required or not, printing each progress message as it comes, then the report. A part whose block is wrong is not prepared. It exits with 1 when an item could not be prepared.
 - `--resolved` is unchanged.
 
 ## Testing
@@ -216,6 +235,8 @@ Machine:
 - `check_machine`: a required missing item blocks its part only; a missing required one that is preparable blocks with the `--prepare` hint; a non-required one warns; a setup that raises blocks its part; the persona file missing blocks the agent.
 
 `tests/app/test_system.py`: `build_system` with a blocked capability, a blocked body and a blocked agent: each absent with its line, the rest up; the starting body not entered.
+
+`tests/app/test_problem_table.py`: one file per problem (a body's, its voice's, a capability's, the agent's: an unknown field, a wrong value, a block of the wrong shape, an unknown provider, a key unset), each through `check` (one problem, naming the part), the launch (that part off with its reason, everything else on, one line) and a switch to another body; the same faults found at start, with no check, turning off the same part; a body unreachable at launch started from the page, everything the file turns on back and its line gone; each part of each template blocked in turn, no file refused.
 
 `tests/app/test_check.py`: the Machine block, a blocker as a problem and exit code 1; `--prepare` calling `prepare` for each preparable item.
 

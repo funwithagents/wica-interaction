@@ -241,7 +241,7 @@ The page provides a text-only `say` when no capability has a voice ([capability.
 Here `hearing` is on at start, and `speech` and `hand_signs` are ready: the agent answers in text until it is asked to speak.
 
 - **`activated` is the state at start.** Its shape does not change.
-- **Every definition is parsed when the file loads.** A broken `config` refuses the file whether the definition is activated or not, and so does a `type` nothing installed provides. A type whose class cannot be loaded (its extra not installed) refuses the file when activated, and is unavailable otherwise.
+- **Every definition is parsed when the file loads.** A broken `config` refuses the file whether the definition is activated or not, and so does a `type` nothing installed provides. At launch and in `check`, a definition the check found wrong is taken out first and is only unavailable ([setup.md](setup.md), "The check at launch"); so is one whose class cannot be loaded (its extra not installed), activated or not.
 - **A definition that is not activated and cannot run in this file is unavailable, not refused**:
   - it needs a slot the body does not fill, or fills with another kind of device: `needs a camera; embodiment 'laptop' has none activated`;
   - its class is written for another body type: `is for a reachy embodiment`. Its `parse` is not called, since it may read the body's config as that type's;

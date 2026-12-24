@@ -12,7 +12,7 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from wica_interaction.config import (
     ConfigReport,
@@ -134,10 +134,13 @@ def check(
     *,
     resolved: bool = False,
     prepare: bool = False,
+    progress: Callable[[str], None] = lambda line: None,
 ) -> tuple[str, int]:
     """The printed report of the file at *path* (with *activated*, an activation file, in place
     of its block) and the exit code. With *resolved*, the file with every ``extends`` merged, as
-    JSON, instead of the report (specs/activation.md, "The check that reports")."""
+    JSON, instead of the report (specs/activation.md, "The check that reports"). With *prepare*,
+    each line of the preparation goes to *progress* as it comes: building a simulator's images
+    takes minutes."""
     try:
         data = read_config_file(path)
         on = read_config_file(activated) if activated is not None else None
@@ -159,19 +162,24 @@ def check(
     # makes a class fail to load, and the report then reads that part as blocked
     # (specs/setup.md, "The command").
     machine: MachineCheck | None = None
-    prepared: list[str] = []
     failed = False
     result = resolve_extends(document, base_dir=base_dir)
     if not result.problems:
         if prepare:
-            failures = prepare_machine(
-                result.data,
-                base_dir=base_dir,
-                on_progress=lambda part, progress: prepared.append(
-                    f"  {part}: {progress.get('message', '')}"
-                ),
-            )
-            prepared += [f"  failed: {line}" for line in failures]
+            progress("Preparing:")
+            said = False
+
+            def step(part: str, news: Mapping[str, object]) -> None:
+                nonlocal said
+                said = True
+                progress(f"  {part}: {news.get('message', '')}")
+
+            failures = prepare_machine(result.data, base_dir=base_dir, on_progress=step)
+            for line in failures:
+                progress(f"  failed: {line}")
+            if not said and not failures:
+                progress("  nothing to prepare")
+            progress("")
             failed = bool(failures)
         machine = check_machine(result.data, base_dir=base_dir, source=path)
     report = config_report(
@@ -182,10 +190,6 @@ def check(
         blocked=machine.blocked if machine is not None else None,
     )
     text = format_report(report, path=path, machine=machine)
-    if prepare:
-        text = "\n".join(
-            ["Preparing:", *(prepared or ["  nothing to prepare"]), "", text]
-        )
     bad = bool(report.problems) or bool(machine and machine.blocked) or failed
     return text, 1 if bad else 0
 
@@ -213,7 +217,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     text, code = check(
-        args.config, args.activated, resolved=args.resolved, prepare=args.prepare
+        args.config,
+        args.activated,
+        resolved=args.resolved,
+        prepare=args.prepare,
+        progress=lambda line: print(line, flush=True),
     )
     print(text)
     return code

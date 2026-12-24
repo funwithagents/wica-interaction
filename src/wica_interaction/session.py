@@ -90,6 +90,11 @@ class MissingLines(list[str]):
         logger.warning("%s", line)
         super().append(line)
 
+    def discard(self, line: str) -> None:
+        """Take *line* off: what it says is no longer so."""
+        if line in self:
+            self.remove(line)
+
     def extend(self, lines: Iterable[str]) -> None:
         for line in lines:
             self.append(line)
@@ -299,6 +304,8 @@ class _Body:
     lock: asyncio.Lock | None = None
     # Made ready when the session starts, and only stopped, not exited, once switched away from.
     keep_ready: bool = False
+    # The banner line saying it did not start: taken off once it is made ready after all.
+    line: str = ""
 
     def held(self) -> HeldBody:
         return HeldBody(
@@ -353,7 +360,7 @@ class Session:
         # The capability types the external agent does the job of: held, for `requires`.
         self._stands_for: tuple[str, ...] = ()
         self.latency = latency
-        self.missing: list[str] = MissingLines()
+        self.missing: MissingLines = MissingLines()
         # What could not be built, by name, with why: it cannot be activated in this run.
         self.unavailable: dict[str, str] = {}
         self._slots: list[_Slot] = []
@@ -434,8 +441,11 @@ class Session:
         for name, why in blocked.items():
             if name in (start, _AGENT):
                 continue
-            with in_component(name):
-                session.missing.append(f"{name}: {why}")
+            if name not in config.blocked_off:
+                # On the banner only when the file turns it on; its row on the page says why
+                # either way.
+                with in_component(name):
+                    session.missing.append(f"{name}: {why}")
             if name in bodies or name in config.unavailable_bodies:
                 session.unavailable_bodies[name] = why
             else:
@@ -461,7 +471,8 @@ class Session:
         if embodiment is not None:
             given[start] = embodiment
         for name, body_definition in bodies.items():
-            if name in blocked and name != start:
+            if name in blocked:
+                # The starting one too: not held, so that nothing switches to it.
                 session.unavailable_bodies[name] = blocked[name]
                 continue
             try:
@@ -484,23 +495,24 @@ class Session:
             held.definition = body_definition
             held.first_on = tuple(body_definition.config.capabilities)
 
-        first = session._bodies[start]
+        first = session._bodies.get(start)
         # What a definition gives the body before it connects (a face detector handed to the
         # robot's bridge); one that raises is not built (specs/capability.md, "Capabilities a
         # config can define").
-        if start in blocked:
+        failed: set[str] = set()
+        entered = False
+        if first is None:
             # Not started: the session runs with no body, as when entering fails.
             with in_component(start):
                 session.missing.append(f"{start}: {blocked[start]}")
-            first.error = blocked[start]
-            failed: set[str] = set()
-            entered = False
+            no_body = f"needs {start}, which cannot start: {blocked[start]}"
         else:
             failed = session._before_enter(first)
             entered = session.enter(first.embodiment)
+            no_body = f"needs {start}, which could not start: {first.error}"
         built: list[_Built] = []
-        if entered:
-            start_definition = bodies[start]
+        start_definition = bodies[start]
+        if first is not None and entered:
             built = session._build_body(
                 first,
                 wanted={d.name for d in start_definition.capabilities},
@@ -514,6 +526,23 @@ class Session:
                 starting=True,
             )
             first.built = True
+        else:
+            # What needs nothing of a body runs without one: the agent can still change body.
+            built = session._build_body(
+                _Body(start, Embodiment("no body")),
+                wanted={d.name for d in start_definition.capabilities},
+                suspended=start_definition.suspended,
+                skip=failed,
+                allowed={
+                    d.name
+                    for d in (*start_definition.capabilities, *start_definition.ready)
+                    if not d.type.needs
+                    and not d.type.requires
+                    and d.type.embodiment is None
+                    and d.embodiments is None
+                },
+                starting=True,
+            )
         # What was not built with the starting body waits for the first body it can run with.
         for name, definition in definitions.items():
             if (
@@ -525,6 +554,9 @@ class Session:
             if any(b.name == name for b in built):
                 continue
             why = bodies[start].suspended.get(name) or session.unavailable.get(name)
+            if why is None and not entered and name in session._wanted:
+                # Turned on by the file: it comes on with the first body it can run with.
+                why = no_body
             if name in session._wanted and why is not None:
                 session._unbuilt[name] = why
             else:
@@ -614,7 +646,8 @@ class Session:
         embodiment = body.embodiment
         prefix = body.name
         for name, why in embodiment.unavailable.items():
-            self.unavailable[f"{prefix}.{name}"] = why
+            if f"{prefix}.{name}" not in self._blocked:  # the check's reason stays
+                self.unavailable[f"{prefix}.{name}"] = why
         held = {c.name: c for c in embodiment.capabilities()}
         first_on = body.first_on
         on = list(first_on) if first_on is not None else list(held)
@@ -738,7 +771,8 @@ class Session:
         try:
             asyncio.run_coroutine_threadsafe(embodiment.enter(), self.loop).result()
         except Exception as exc:  # noqa: BLE001 - any enter failure degrades, it never crashes
-            self.missing.append(f"{embodiment.display_name}: {exc}")
+            body.line = f"{embodiment.display_name}: {exc}"
+            self.missing.append(body.line)
             body.error = str(exc)
             return False
         logger.info("%s connected (%s)", body.name, _took(began))
@@ -753,7 +787,8 @@ class Session:
             # (specs/session.md, "enter").
             asyncio.run_coroutine_threadsafe(embodiment.start(), self.loop).result()
         except Exception as exc:  # noqa: BLE001 - a body that cannot start is no body
-            self.missing.append(f"{embodiment.display_name}: {exc}")
+            body.line = f"{embodiment.display_name}: {exc}"
+            self.missing.append(body.line)
             body.error = str(exc)
             asyncio.run_coroutine_threadsafe(self._exit_body(body), self.loop).result()
             return False
@@ -773,7 +808,8 @@ class Session:
     def _init_agent(self, config: WicaConfig, *, persona: str = "") -> bool:
         """Build the WICA agent on the session's loop, its persona set to *persona*, and attach the
         latency collector. A key unset, any other WICA config error and a provider whose extra is
-        not installed are each one ``Agent: …`` line; returns whether the agent was built."""
+        not installed, or anything else, are each one ``Agent: …`` line; returns whether the agent was
+        built."""
         if self._character is None:
             # Built in code: the persona given is the character; the body's part joins it.
             self._character = persona
@@ -791,9 +827,11 @@ class Session:
                 f"Agent: environment variable {exc.variable!r} is not set"
             )
             return False
-        except (ConfigError, ImportError) as exc:
-            # ConfigError after its subclass MissingSecretError; ImportError: the provider's extra.
-            self.missing.append(f"Agent: {exc}")
+        except Exception as exc:  # noqa: BLE001 - an agent that cannot be built degrades
+            # Whatever broke it: a config error, the provider's extra, a provider unknown to the
+            # library behind WICA (its message lists every one it knows: the first line says it).
+            line = next((t for t in str(exc).splitlines() if t.strip()), "")
+            self.missing.append(f"Agent: {line or type(exc).__name__}")
             return False
         self.wica = wica
         if self.latency is not None:
@@ -1679,6 +1717,9 @@ class Session:
             return Outcome(False, f"could not start {name}: {exc}")
         body.entry += 1
         body.entered = True
+        # It did not start with the session, and does now.
+        self.missing.discard(body.line)
+        body.line = ""
         # Its own lines, named after it: another body is the agent's (specs/session.md, "What
         # the session logs").
         self.missing.extend(

@@ -613,7 +613,7 @@ def test_a_setup_that_cannot_load_blocks_its_part_and_the_check_goes_on(
     failures = core_setup.prepare_machine(
         document, base_dir=str(tmp_path), registry=registry
     )
-    assert failures == [f"laptop: {machine.blocked['laptop']}"]
+    assert failures == [f"laptop: not prepared: {machine.blocked['laptop']}"]
 
 
 def test_a_missing_extra_is_the_reason_not_the_parser_that_needs_it(

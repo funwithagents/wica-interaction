@@ -21,8 +21,8 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from dataclasses import field as dc_field
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
@@ -58,6 +58,19 @@ def prepare_hint(source: str | None) -> str:
 # --- The contract, with its defaults --------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class Member:
+    """One of a body's own capabilities whose settings are one block of the body's config, checked
+    as a part of its own (specs/setup.md, "A body's own capabilities"): the body runs without it,
+    so what is wrong with it turns off the capability, not the body."""
+
+    # The key of its block in the body's config.
+    at: str
+    # The setup module of the library that reads the block, by name; imported only once what
+    # brings it is installed.
+    library: str
+
+
 class TypeSetup:
     """A type's setup: *module*'s functions, each one it lacks replaced by its default
     (specs/setup.md, "The defaults"). ``TypeSetup(None)`` is a type with no setup."""
@@ -71,6 +84,11 @@ class TypeSetup:
             getattr(self.module, function, None) if self.module is not None else None
         )
         return found if callable(found) else None
+
+    @property
+    def members(self) -> Mapping[str, Member]:
+        """The body's own capabilities that are parts of their own (``MEMBERS``), by name."""
+        return getattr(self.module, "MEMBERS", None) or {}
 
     @property
     def defined(self) -> tuple[str, ...]:
@@ -559,8 +577,13 @@ class Part:
     block: dict[str, Any]
     extra: tuple[dict[str, Any], ...] = ()
     notes: tuple[str, ...] = ()
-    # Why its setup could not be loaded; the part is blocked with it.
+    # Why it cannot be checked (its setup could not be loaded, its block is no object); the part
+    # is blocked with it.
     error: str | None = None
+    # The body's own capabilities that are parts of their own, with their blocks.
+    members: tuple[tuple[str, Member, Any], ...] = ()
+    # For such a part, the key of its block in the body's: where its problems are.
+    at: str | None = None
 
 
 def _readable(path: str) -> str | None:
@@ -584,6 +607,25 @@ def _setup_of(registry: Registry, type_name: str) -> tuple[TypeSetup, str | None
         )
 
 
+def _part(component: str, definition: Mapping[str, Any], registry: Registry) -> Part:
+    """The part *definition* describes. A ``config`` that is no object is its error."""
+    type_name = str(definition.get("type"))
+    setup, error = _setup_of(registry, type_name)
+    config = definition.get("config")
+    if config is not None and not isinstance(config, Mapping):
+        return Part(
+            component, type_name, setup, {}, error=error or "'config' must be an object"
+        )
+    return Part(component, type_name, setup, dict(config or {}), error=error)
+
+
+def _objects(value: Any) -> dict[str, Mapping[str, Any]]:
+    """The definitions of *value* that are objects; the loader refuses any other shape."""
+    if not isinstance(value, Mapping):
+        return {}
+    return {str(k): v for k, v in value.items() if isinstance(v, Mapping)}
+
+
 def parts(
     document: Mapping[str, Any], *, base_dir: str, registry: Registry | None = None
 ) -> list[Part]:
@@ -600,43 +642,30 @@ def parts(
             return None
         return os.path.abspath(os.path.join(base_dir, value))
 
-    bodies: Mapping[str, Any] = document.get("embodiments") or {
-        "computer": {"type": "computer"}
-    }
-    for name, definition in bodies.items():
-        if not isinstance(definition, Mapping):
-            continue
-        type_name = str(definition.get("type"))
+    bodies = document.get("embodiments") or {"computer": {"type": "computer"}}
+    for name, definition in _objects(bodies).items():
         notes: list[str] = []
-        part = path_of(definition.get("persona_file"))
-        if part is not None and (why := _readable(part)) is not None:
+        persona_part = path_of(definition.get("persona_file"))
+        if persona_part is not None and (why := _readable(persona_part)) is not None:
             notes.append(f"{name}'s part of the persona: {why}")
-        setup, error = _setup_of(registry, type_name)
+        body = _part(name, definition, registry)
+        members = body.setup.members if body.error is None else {}
+        own = {member.at for member in members.values()}
         found.append(
-            Part(
-                name,
-                type_name,
-                setup,
-                dict(definition.get("config") or {}),
+            replace(
+                body,
+                block={k: v for k, v in body.block.items() if k not in own},
                 notes=tuple(notes),
-                error=error,
+                members=tuple(
+                    (capability, member, body.block[member.at])
+                    for capability, member in members.items()
+                    if body.block.get(member.at) is not None
+                ),
             )
         )
 
-    for name, definition in (document.get("capabilities") or {}).items():
-        if not isinstance(definition, Mapping):
-            continue
-        type_name = str(definition.get("type"))
-        setup, error = _setup_of(registry, type_name)
-        found.append(
-            Part(
-                name,
-                type_name,
-                setup,
-                dict(definition.get("config") or {}),
-                error=error,
-            )
-        )
+    for name, definition in _objects(document.get("capabilities")).items():
+        found.append(_part(name, definition, registry))
 
     persona: list[dict[str, Any]] = []
     character = path_of(document.get("persona_file"))
@@ -644,18 +673,7 @@ def parts(
         persona.append(item(f"file:{character}", "the persona file", "missing", why))
     agent = document.get("agent")
     if isinstance(agent, Mapping):
-        type_name = str(agent.get("type"))
-        setup, error = _setup_of(registry, type_name)
-        found.append(
-            Part(
-                AGENT,
-                type_name,
-                setup,
-                dict(agent.get("config") or {}),
-                tuple(persona),
-                error=error,
-            )
-        )
+        found.append(replace(_part(AGENT, agent, registry), extra=tuple(persona)))
     elif isinstance(wica_block := document.get("wica"), Mapping):
         found.append(
             Part(
@@ -669,6 +687,40 @@ def parts(
     return found
 
 
+def _member_part(body: Part, capability: str, member: Member, block: Any) -> Part:
+    """The part of *body*'s own *capability*, over its *block*."""
+    component = f"{body.component}.{capability}"
+    empty = Part(component, member.at, TypeSetup(None, member.at), {}, at=member.at)
+    if not isinstance(block, Mapping):
+        return replace(empty, error=f"{member.at!r} must be an object")
+    try:
+        setup = library_setup(member.library)
+    except Exception as exc:  # noqa: BLE001 - a setup that cannot load blocks its part only
+        return replace(
+            empty, error=f"its setup ({member.library}) could not be loaded: {exc}"
+        )
+    return replace(empty, setup=setup, block=dict(block))
+
+
+def _checked(
+    document: Mapping[str, Any],
+    *,
+    base_dir: str,
+    registry: Registry | None,
+    source: str | None = None,
+) -> Iterator[tuple[Part, ComponentCheck]]:
+    """Every part with its check, a body's own capabilities after it. They are left out while what
+    brings the body is missing: their setups come with it."""
+    for part in parts(document, base_dir=base_dir, registry=registry):
+        found = _run(part, base_dir, source)
+        yield part, found
+        if _extra_missing(found.items):
+            continue
+        for capability, member, block in part.members:
+            own = _member_part(part, capability, member, block)
+            yield own, _run(own, base_dir, source)
+
+
 def _extra_missing(items: Sequence[Mapping[str, Any]]) -> bool:
     """Whether what brings a part's library is missing: its parser may need it."""
     return any(
@@ -680,39 +732,40 @@ def _extra_missing(items: Sequence[Mapping[str, Any]]) -> bool:
 
 
 def _run(part: Part, base_dir: str, source: str | None) -> ComponentCheck:
-    """One part through its setup: what the machine has and lacks first, then what is wrong in
-    its block, unless its extra is missing (its parser may need it, and the missing extra is the
-    reason). A setup that cannot be loaded, or raises, blocks its part only."""
-    if part.error is not None:
-        return ComponentCheck(
-            part.component,
-            part.type,
-            ({"path": "", "message": part.error},),
-            source=source,
-        )
-    with in_component(part.component):
-        try:
-            items = tuple(part.setup.check_setup(part.block, base_dir=base_dir))
-            problems = (
-                ()
-                if _extra_missing(items)
-                else tuple(part.setup.check_config(part.block))
-            )
-        except Exception as exc:  # noqa: BLE001 - a setup that fails blocks its part only
-            reason = (
+    """One part through its setup: what is wrong in its block, and what the machine has and lacks
+    for it. The first is asked for first, and kept when the second fails on a block it cannot
+    read. With its extra missing, that is the reason: its parser may need it. A setup that cannot
+    be loaded, or raises, blocks its part only."""
+    failure = part.error
+    problems: list[dict[str, Any]] = []
+    items: tuple[dict[str, Any], ...] = ()
+    if failure is None:
+        with in_component(part.component):
+            raised: Exception | None = None
+            try:
+                problems = part.setup.check_config(part.block)
+            except Exception as exc:  # noqa: BLE001 - a setup that fails blocks its part only
+                raised = exc
+            try:
+                items = tuple(part.setup.check_setup(part.block, base_dir=base_dir))
+            except Exception as exc:  # noqa: BLE001 - as above
+                raised = raised or exc
+        if _extra_missing(items):
+            problems, raised = [], None
+        if raised is not None and not problems:
+            failure = (
                 f"its setup ({part.setup.name or part.type}) failed: "
-                f"{exc or type(exc).__name__}"
+                f"{raised or type(raised).__name__}"
             )
-            return ComponentCheck(
-                part.component,
-                part.type,
-                ({"path": "", "message": reason},),
-                source=source,
-            )
+    if part.at is not None:
+        problems = reroot(problems, part.at)
+    if failure is not None:
+        path = f"/{part.at}" if part.at is not None else ""
+        problems = [{"path": path, "message": failure}]
     return ComponentCheck(
         part.component,
         part.type,
-        problems,
+        tuple(problems),
         (*part.extra, *items),
         part.notes,
         source,
@@ -731,8 +784,10 @@ def check_machine(
     prepare."""
     return MachineCheck(
         tuple(
-            _run(part, base_dir, source)
-            for part in parts(document, base_dir=base_dir, registry=registry)
+            found
+            for _, found in _checked(
+                document, base_dir=base_dir, registry=registry, source=source
+            )
         )
     )
 
@@ -748,24 +803,20 @@ def prepare_machine(
     (specs/setup.md, "The command"). *on_progress* gets the part and each progress message.
     Returns a line per item that could not be prepared."""
     failures: list[str] = []
-    for part in parts(document, base_dir=base_dir, registry=registry):
-        if part.error is not None:
-            failures.append(f"{part.component}: {part.error}")
+    for part, found in _checked(document, base_dir=base_dir, registry=registry):
+        if found.problems:
+            # Nothing is downloaded or built for a block that is wrong.
+            failures.append(f"{part.component}: not prepared: {found.blocker}")
             continue
+        report: Callable[[dict[str, Any]], None] | None = (
+            (lambda progress, c=part.component: on_progress(c, progress))
+            if on_progress is not None
+            else None
+        )
         with in_component(part.component):
-            try:
-                items = part.setup.check_setup(part.block, base_dir=base_dir)
-            except Exception as exc:  # noqa: BLE001 - reported, the next part goes on
-                failures.append(f"{part.component}: its setup failed: {exc}")
-                continue
-            for entry in items:
+            for entry in found.items:
                 if not entry.get("preparable") or entry.get("status") == "ready":
                     continue
-                report: Callable[[dict[str, Any]], None] | None = (
-                    (lambda progress, c=part.component: on_progress(c, progress))
-                    if on_progress is not None
-                    else None
-                )
                 try:
                     part.setup.prepare(
                         part.block, entry["id"], on_progress=report, base_dir=base_dir

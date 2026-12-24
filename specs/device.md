@@ -248,7 +248,7 @@ class BuildContext:
 
 - **Its `config` is tts-engine's `engine` block, verbatim, without `player`**, which is refused there: the speaker is the body's, as the microphone is for `hearing`.
 - **`SpeechCapability(engine_config, *, speaker, name="speech")`** builds the `TTSEngine` over the speaker: with `speaker.sink` when the device has one, then `speaker.bind_rate(engine.sample_rate)`; else on `speaker.output_device`. Its `output` is its `say`, which streams the `<say>` tag's cleaned body to the engine ([embodiment.md](embodiment.md), "The voice is the `speech` capability's `output`", unchanged). Its instructions are "How you speak", saying `speaker.played`. Its effect is its first sound: through the engine's own player, the moment it started the device plus the latency the device reports; through the speaker's sink, the first audio queued there plus `speaker.output_latency`. It keeps the engine as `engine` and takes an `engine_factory`, which a test replaces.
-- **An engine that cannot be built costs `speech` only**, like any definition: one banner line, `speech: <why>`. The page then provides its text-only `say`, so the tag is still taught and the replies are read on the page ([capability.md](capability.md), "`page`"). The rule that a voice that failed to build stays wired now holds for the robot's own `speech` alone.
+- **An engine that cannot be built costs `speech` only**, like any definition: one banner line, `speech: <why>`. The page then provides its text-only `say`, so the tag is still taught and the replies are read on the page ([capability.md](capability.md), "`page`"). The same holds for a robot's own `speech` ([embodiment.md](embodiment.md)).
 - **The robot's `speech` is `RobotSpeechCapability`**, in the `reachy` package, over the bridge's `say`. A NAOqi robot's is its own too, over NAOqi's text-to-speech ([naoqi-embodiment.md](naoqi-embodiment.md), "The voice"). All share `speaking_prompt_section(played)`.
 - **Declared by entry point** next to `hearing` and `hand_signs`.
 
@@ -294,7 +294,7 @@ Each of these is edited with this spec and set to `Updated`; one plan builds the
 
 | Spec | Change |
 |---|---|
-| [embodiment.md](embodiment.md) | The `Protocol` becomes the base class above. `mic`, `mic_error`, `camera` leave the member table; devices, `connect` and `disconnect` enter it. "A voice that failed to build stays wired" narrows to the robot |
+| [embodiment.md](embodiment.md) | The `Protocol` becomes the base class above. `mic`, `mic_error`, `camera` leave the member table; devices, `connect` and `disconnect` enter it. A voice that failed to build is unavailable, on any body |
 | [capability.md](capability.md) | `needs` on the unit; `BuildContext.device`; `ParseContext.body` without `audio_source`; `speech` moves from each body to the app's capabilities; the embodiment's member table |
 | [configuration.md](configuration.md) | Body types by entry point; the computer's config and catalogue; the `speech` type; the rules of "What is active"; the `audio_processing` rule removed; `set_aside` |
 | [computer-embodiment.md](computer-embodiment.md) | Devices only: its config, its three device classes, no `say`, no "Without a voice" |

@@ -404,7 +404,10 @@ class ReachyEmbodiment(Embodiment):
             and not self._injected
             and bridge.synthesizer_error is not None
         ):
+            # No voice, so no `speech`: the replies show on the page, as without one.
             self.missing.append(f"TTS: {bridge.synthesizer_error}")
+            self.unavailable["speech"] = str(bridge.synthesizer_error)
+            listed = self._servable()
         if "robot_control" in listed:
             # One fetch per session, so the model knows the names before its first turn. A failed
             # library load (on the real backend, a HuggingFace dataset read) degrades to a banner

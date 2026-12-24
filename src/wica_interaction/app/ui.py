@@ -547,10 +547,12 @@ _BODY_STATES = {
 
 
 def several_bodies(system: AppSystem) -> bool:
-    """Whether the session holds more than one body: the section shows only then."""
+    """Whether the section on the bodies shows: with more than one, or with one that did not
+    start, which can be tried again there."""
     session = system.session
     return session is not None and (
         len(session.bodies) + len(session.unavailable_bodies) > 1
+        or any(b.state != "activated" for b in session.bodies)
     )
 
 
@@ -610,6 +612,25 @@ def release_body(system: AppSystem, name: str | None) -> str:
         return ""
     outcome = session.release_embodiment(name)
     return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
+
+
+def banner(system: AppSystem) -> str:
+    """What is not working, one line each; empty when everything is."""
+    if not system.missing:
+        return ""
+    items = "\n".join(f"> - {html.escape(m)}" for m in system.missing)
+    again = (
+        "> A body that could not start can be tried again under “The agent's body”.\n"
+        if system.session is not None
+        and any(b.error and b.state == "defined" for b in system.session.bodies)
+        else ""
+    )
+    return (
+        "> ⚠️ **Some parts are not working. Fix what each line says, then restart.**\n"
+        f"{items}\n>\n{again}"
+        "> The rest runs. You can type below to talk with the agent wherever its own key is set; "
+        "without a voice, its replies show on the page."
+    )
 
 
 def heading(system: AppSystem) -> str:
@@ -678,16 +699,7 @@ def build_ui(system: AppSystem) -> gr.Blocks:
         runs = agent_line(session)
         if runs:
             gr.Markdown(runs)
-        if system.missing:
-            items = "\n".join(f"> - {html.escape(m)}" for m in system.missing)
-            gr.Markdown(
-                "> ⚠️ **Some parts could not start — set the missing variables (or connect the body) "
-                "and restart.**\n"
-                f"{items}\n>\n> The app still opens; you can type below to drive the agent wherever its "
-                "own key is set. With no embodiment, the `say` voice and its action commands are not "
-                "wired (the agent reasons but cannot speak or act); with a body whose voice could not be "
-                "built, `say` stays wired and reports a TTS error."
-            )
+        banner_line = gr.Markdown(banner(system))
         # Two tabs (specs/app.md, "The layout"): the interaction and everything live around it,
         # then the latency view's detail — the statistics, one row per reaction, the selected
         # reaction's waterfall — on a tab of its own, read only while it is open.
@@ -890,8 +902,16 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                 body_rows(system),
                 gr.update(choices=switchable(system)),
                 heading(system),
+                banner(system),
             ),
-            outputs=[abilities, ticks, bodies_table, body_choice, heading_line],
+            outputs=[
+                abilities,
+                ticks,
+                bodies_table,
+                body_choice,
+                heading_line,
+                banner_line,
+            ],
         )
 
         latency_reset.click(latency.reset)  # pyright: ignore[reportAttributeAccessIssue]

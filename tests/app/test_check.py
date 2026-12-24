@@ -218,11 +218,22 @@ def test_prepare_prepares_each_item_that_can_be(
     )
     monkeypatch.setattr(check_module, "check_machine", real_check_machine)
 
-    text, _ = check(str(REPO / "examples/configs/computer.json"), prepare=True)
+    said: list[str] = []
+    fetched_when_said: list[int] = []
+
+    def progress(line: str) -> None:
+        said.append(line)
+        fetched_when_said.append(len(fetched))
+
+    text, _ = check(
+        str(REPO / "examples/configs/computer.json"), prepare=True, progress=progress
+    )
 
     assert sorted(fetched) == ["model:gesture-classifier", "model:hand-detector"]
-    assert text.startswith("Preparing:")
-    assert "  hand_signs: Downloading the gesture classifier model" in text
+    # Each line as it comes, not once everything is fetched.
+    assert said[0] == "Preparing:" and fetched_when_said[1] < 2
+    assert any("Downloading the gesture classifier model" in line for line in said)
+    assert "Preparing:" not in text
     # Prepared, they are ready in the report that follows.
     assert "    ready      Gesture classifier model (optional)" in text
 
