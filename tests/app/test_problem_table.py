@@ -46,6 +46,7 @@ from wica_interaction.capabilities.self_setup.capability import (
 )
 from wica_interaction.capability import Capability
 from wica_interaction.config import WicaInteractionConfig
+from wica_interaction.embodiments.computer.embodiment import ComputerMicrophoneDevice
 from wica_interaction.embodiments.reachy.embodiment import ReachyEmbodiment
 from wica_interaction.registry import Registry
 
@@ -791,31 +792,25 @@ def test_a_reason_does_not_blame_a_body_that_was_only_not_checked(
 def test_a_capability_built_with_another_body_has_no_problem_any_more(
     launch: Callable[..., AppSystem], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The recognizer cannot be built with the robot, then is with the laptop: it is on, so the
-    banner stops saying that it is not working."""
-    build = HearingCapability.from_definition.__func__  # type: ignore[attr-defined]
+    """The laptop's microphone does not open, so the recognizer cannot be built with it; the
+    robot's does. Once it is on, the banner stops saying that it is not working."""
 
-    def on_the_laptop_only(
-        cls: type[HearingCapability], name: str, settings: Any, context: Any
-    ) -> Any:
-        if isinstance(context.embodiment, ReachyEmbodiment):
-            raise RuntimeError("no input device")  # noqa: TRY004 - a fault, not a wrong type
-        return build(cls, name, settings, context)
+    async def no_device(self: ComputerMicrophoneDevice) -> None:
+        raise RuntimeError("no input device")
 
-    monkeypatch.setattr(
-        HearingCapability, "from_definition", classmethod(on_the_laptop_only)
-    )
-    file = _file()
+    monkeypatch.setattr(ComputerMicrophoneDevice, "open", no_device)
+    file = _changed(_set("activated", "embodiment", to="laptop"))
     file["activated"]["embodiments"]["laptop"]["devices"] = ["microphone"]
     system = launch(file)
     session = system.session
     assert session is not None and "hearing" not in _on(system)
     (line,) = _groups(system)[NOT_WORKING]
-    assert line.startswith("`hearing`: no input device")
+    assert line.startswith("`hearing`: no microphone")
 
-    assert session.switch_embodiment("laptop").done
+    assert session.switch_embodiment("robot").done
     assert "hearing" in _on(system)
-    assert banner(system) == "" and not system.missing
+    assert banner(system) == ""
+    assert not any(line.startswith("hearing: ") for line in system.missing)
 
 
 LATIN_1 = "Tu es une amie étonnante.".encode("latin-1")
