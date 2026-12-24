@@ -167,6 +167,11 @@ class Capability:
         gains")."""
         return None
 
+    def mute(self, muted: bool) -> None:
+        """The person muted the microphone, or unmuted it: one that listens to them hears silence
+        while *muted*. Called from any thread, and with ``True`` before it starts while the mute is
+        on (specs/asr-bridge.md, "Muting the microphone"). Nothing by default."""
+
     async def rebind(self, context: BuildContext) -> None:
         """Take the devices of the body in *context* in place of the ones it was built over, staying
         the same object under the same name (specs/embodiment-switch.md, "Rebinding a

@@ -29,7 +29,7 @@ When you switch, the new body is connected first, while the agent still has the 
 What each capability does:
 
 - **A body's own** (the robot's voice, its emotions, the people it sees) comes and goes with its body. If you turned one off, it is still off when you come back to that body.
-- **One that reads a device** (hearing, the hand signs, a voice of your own) follows the agent: it reads the new body's microphone, camera or speaker. The recognizer and the hand models are not loaded again.
+- **One that reads a device** (hearing, the hand signs, a voice of your own) follows the agent: it reads the new body's microphone, camera or speaker. The recognizer is kept; the hand models are loaded again, from the disk.
 - **One that cannot run with the new body is suspended**, and comes back by itself with a body where it can: the hand signs on a body with no camera, the computer's voice on a robot whose own voice is on, a definition whose `embodiments` names other bodies. The page shows it as *paused*, with why.
 - **One for some bodies only** (`embodiments` in its definition) is on with those bodies and paused with the others. That is how each body gets its own recognizer or voice ([the config](../reference/configuration.md#several-bodies-switching-the-agents-body)).
 
@@ -48,7 +48,7 @@ With `self_setup` on and several bodies, the agent has one more Command, `switch
 ## What each body does when it becomes the agent's
 
 - **The computer**: nothing.
-- **A Reachy Mini** plays a short welcoming emotion, when its library has one. It goes to sleep when it is stopped.
+- **A Reachy Mini** plays a short welcoming emotion, when its library has one. It goes to sleep when the app lets go of it, not while it is kept ready.
 - **A Nao or a Pepper**: nothing of the app's own. Its state is its bridge's config, the `state` block: what it sets when the robot becomes the agent's body (woken, standing, breathing, how the head follows) and, by default, the state found then put back when it stops being it ([../reference/configuration.md](../reference/configuration.md#naoqi-the-nao-and-the-pepper)). Left out, the robot is left as found, and the agent wakes it when it needs to move.
 
 ## Things to know

@@ -12,7 +12,7 @@ WICA Interaction itself is the part that assembles. It runs any embodiment, devi
 | Element | What it is | Shipped here | Its page |
 |---|---|---|---|
 | **Agent** | What decides. It reads the World, the state of what is happening now, and acts by calling Commands. One per run | WICA's own, on any language model; `realtime`, a speech-to-speech session | [agents](architecture/agents.md) |
-| **Embodiment** | The agent's body: where it lives. It holds the devices and brings the capabilities only it can provide. One per run | `computer`, `reachy` (a Reachy Mini), `naoqi` (a Nao or a Pepper) | [embodiments](architecture/embodiments.md) |
+| **Embodiment** | The agent's body: where it lives. It holds the devices and brings the capabilities only it can provide. One at a time | `computer`, `reachy` (a Reachy Mini), `naoqi` (a Nao or a Pepper) | [embodiments](architecture/embodiments.md) |
 | **Device** | One piece of hardware of the embodiment, of a known kind, in a named slot | `microphone`, `camera`, `speaker` | [devices](architecture/devices.md) |
 | **Capability** | One thing the agent can perceive or do, as one package: its World entries, its Commands, its instructions, and what feeds the entries | `hearing`, `speech`, `hand_signs`, `page`; a robot's `robot_control`, `people`, `tracking`, `touch` | [capabilities](architecture/capabilities.md) |
 
@@ -43,9 +43,9 @@ The package is laid out as the elements are. The core imports none of the other 
 
 | | Today |
 |---|---|
-| The embodiment | one per config file, entered at start and left at close |
+| The embodiment | one at a time, among those the file defines: the one it activates at start, another when the person, the agent or your code switches ([guide](guides/switching-bodies.md)) |
 | The agent | one, chosen by the file |
 | The capabilities | every one the file lists, built at start: those it activates on, the others ready; turned on and off while the agent runs, from the page, from code, or by the agent itself with `self_setup` ([guide](guides/turning-capabilities-on-and-off.md)) |
-| Not offered yet | changing the embodiment's devices while it runs, moving the agent to another embodiment |
+| Not offered yet | changing an embodiment's devices while it is in use |
 
 The design, with every guarantee and its rationale, is in the [specs](../specs/_index.md).

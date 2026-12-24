@@ -530,10 +530,10 @@ def test_muting_feeds_the_engine_silence_and_unmuting_restores_the_mic() -> None
     try:
         assert system.mic is not None and not system.mic.muted  # the app starts unmuted
         queue = _engine_side(system, fake_asr)
-        system.mic.muted = True
+        system.set_muted(True)
         _feed_on(system, mic, b"\x01\x02\x03\x04")
         assert _read_on(system, queue) == b"\x00\x00\x00\x00"
-        system.mic.muted = False
+        system.set_muted(False)
         _feed_on(system, mic, b"\x05\x06")
         assert _read_on(system, queue) == b"\x05\x06"
     finally:
@@ -551,7 +551,7 @@ def test_an_utterance_closed_while_muted_is_still_delivered() -> None:
         _wire(system)
         _start(system)
         assert system.mic is not None
-        system.mic.muted = True
+        system.set_muted(True)
         _emit_segment(system, fake_asr, _final_segment("before the mute"))
         assert _wait_until(lambda: embodiment.said == ["heard you"])
     finally:

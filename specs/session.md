@@ -84,8 +84,8 @@ class Session:
     def close(self) -> None: ...
 
     # The activated capabilities, in order; the one output Command and the name of the capability
-    # that carries it; how a transcript labels the entries (key → display_fn); the first capability
-    # held of a class.
+    # that carries it; how a transcript labels the entries (key → display_fn); the capability
+    # of a class, the one that is on first.
     @property
     def capabilities(self) -> tuple[Added, ...]: ...
     @property
@@ -95,6 +95,11 @@ class Session:
     @property
     def entry_labels(self) -> Mapping[str, Callable[[Any], str]]: ...
     def find(self, kind: type[C]) -> C | None: ...
+
+    # The person's mute of the microphone: specs/asr-bridge.md, "Muting the microphone".
+    muted: bool
+
+    def mute(self, muted: bool) -> None: ...  # from any thread
 
 
 @dataclass(frozen=True)
@@ -122,7 +127,7 @@ class Added:
 - **What is not working**: `problems()` gives each problem as a `Problem`: the kind of part (`agent`, `body`, `capability`, `app`), its name, why, the body it belongs to, whether the part runs with something missing (`partial`), whether it can be tried again while the session runs (`retry`: never a pinned capability, which nothing turns on), whether it is a body that did not start with the session and was made ready since, used by nothing (`ready`), and whether it is `active`: turned on, and of the body in use when it is a body's. A line of `missing` the session did not add is about the app. Parts the file does not turn on have no line, and are there with `active` false. `waiting()` is what comes on with a body, while there is none. **A line goes when what it says is no longer so**: a body's, once a body is in use or, with another in use, once it is ready, never because it merely connected; what a body could not give, when it is entered again; a capability's, when it is turned on again or removed, or, for one that could not be built with a body, once it is built with another; the agent's, when a later try fails for another reason or works. An error with no text (a `TimeoutError()`) is said by its type.
 - **`close()`** tears down, each step isolated and bounded: first a body's preparation or a switch in progress is let end ([embodiment-switch.md](embodiment-switch.md), "Closing during a switch"), then `wica.close()`, then each running producer's `stop()` in reverse order (5 s each), then `embodiment.stop()` and `embodiment.exit()` (30 s each, the bound a switch gives them), then the loop stops. A second call does nothing. It runs from any thread but the loop's.
 - **`Added.deliver`** is `None` for a capability held without an agent.
-- **`find(kind)`** returns the first capability held, activated or ready, that is an instance of `kind`, else `None`. It is how a UI that did not build a capability reaches its parts: `session.find(HearingCapability).bridge`.
+- **`find(kind)`** returns the activated capability that is an instance of `kind`, else the first held that is, else `None`. With one of a kind per body it is the one in use, so a UI asks again at each use rather than keeping it. It is how a UI that did not build a capability reaches its parts: `session.find(HearingCapability).bridge`.
 
 ### An app on the session
 

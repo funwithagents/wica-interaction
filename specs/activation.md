@@ -193,8 +193,9 @@ The page provides a text-only `say` when no capability has a voice ([capability.
 
 - **A capability may carry a fallback**: an output Command for when no activated capability carries one, with its own instructions.
 - **The session keeps one output**: the activated capability's that carries one; without one, the fallback of the first activated capability that has a fallback.
+- **No fallback while an external agent says the replies itself** (`current_reply_mode` is `"audio"`): neither its Command nor its instructions are given to the agent. Settled again at each switch of body, once the agent has changed body.
 - **When the voice is deactivated**, the fallback's output is set and its instructions are added as a section named `<name>.fallback`. **When a voice is activated**, the section is removed and the voice's output set.
-- **`PageCapability(fallback=True)`** replaces `PageCapability(has_output=…)`: it always carries the text-only `say` as its fallback, "Your replies are shown as text" as the fallback's instructions, and "Typed text" as its own. The app passes `fallback=False` when an external agent plays its replies itself.
+- **`PageCapability(fallback=True)`** replaces `PageCapability(has_output=…)`: it always carries the text-only `say` as its fallback, "Your replies are shown as text" as the fallback's instructions, and "Typed text" as its own. The session leaves it out while an external agent plays its replies itself.
 - **A second output is still not used**: activating a capability that carries an output while another does leaves its output unused, with its line, as `add` does today. In practice the kind rule refuses a second `speech` first.
 
 ### With several bodies
@@ -250,7 +251,7 @@ Here `hearing` is on at start, and `speech` and `hand_signs` are ready: the agen
 
   The same definition, activated, refuses the file, as today. The difference is deliberate: a file may hold definitions for several bodies or agents, and only what it turns on must be able to run.
 - **A definition of the type of a capability the body's own list activates** is no longer set aside for the run: it is not activated at start, and is ready. It can be activated once the body's own is off. `set_aside` keeps their names, for the log.
-- **At most one activated definition of a type**, at start, as today.
+- **At most one activated definition of a type for each body**, at start: two of a type, each for bodies of its own, may both be activated ([embodiment-switch.md](embodiment-switch.md), "A definition for some bodies only").
 - **A required capability must be activated**: an activated definition whose class requires a capability the file does not activate refuses the file, `'faces' needs 'people' activated`. This closes open question 3 of [capability.md](capability.md).
 - **`WicaInteractionConfig`** keeps `capabilities`, the activated definitions in order, and gains `ready`, the other definitions that can run, in the file's order, and `unavailable`, a name and its reason for each that cannot.
 

@@ -131,12 +131,11 @@ def muted(e2e: E2E) -> None:
     recognizer, fed silence meanwhile, hears the same sentence and the app answers it. The mute is
     set as the page's button sets it."""
     since = begin(e2e, "muted")
-    mic = e2e.system.mic
-    assert mic is not None, "the engine reads no microphone"
+    assert e2e.system.mic is not None, "the engine reads no microphone"
     voice = e2e.run.probe.output_command_name
     assert voice is not None
 
-    mic.muted = True
+    e2e.system.set_muted(True)
     try:
         t = time.monotonic()
         e2e.person.say("Hello, what is your name?")
@@ -148,7 +147,7 @@ def muted(e2e: E2E) -> None:
         ]
         assert not heard, f"heard while muted: {heard}"
     finally:
-        mic.muted = False
+        e2e.system.set_muted(False)
 
     question_t = time.monotonic()
     e2e.person.say("Hello, what is your name?")

@@ -123,10 +123,10 @@ def entry_display(system: AppSystem) -> Callable[[WorldEntry], EntryDisplay | No
     """The hook both presenters get: a capability's entry labelled by its ``display_fn``
     (``system.input_displays``), any other by ``display_entry``. A ``None`` value — an entry cleared
     by its TTL, still labelling a reaction whose prompt carried it — falls through to the default."""
-    displays = system.input_displays
 
     def display(entry: WorldEntry) -> EntryDisplay | None:
-        label = displays.get(entry.key)
+        # Read at each use: a body made ready brings entries of its own.
+        label = system.input_displays.get(entry.key)
         value = entry.current.value
         if label is not None and value is not None:
             return EntryDisplay(label(value))
@@ -164,8 +164,9 @@ def mute_label(system: AppSystem) -> str:
 def toggle_mute(system: AppSystem) -> tuple[str, str]:
     """Flip the mute, and return the button's new label and the ASR status line. Nothing to flip
     when the engine reads no microphone."""
-    if system.mic is not None:
-        system.mic.muted = not system.mic.muted
+    mic = system.mic
+    if mic is not None:
+        system.set_muted(not mic.muted)
     return mute_label(system), tick_asr(system)[1]
 
 
@@ -871,7 +872,8 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                         # What the body knows of what it sees: on the robot, whom the head follows and
                         # the people present.
                         camera_status = gr.Markdown("_No camera frame yet._")
-                        if system.gesture is not None:
+                        # Shown while hand signs are there, which a switch of body can change.
+                        with gr.Column(visible=system.gesture is not None) as snapshots:
                             # As in the vision-modules hand demo: save what each stage last consumed.
                             snapshot_folder = gr.Textbox(
                                 value=str(_SNAPSHOT_DIR), label="Snapshot folder"
@@ -1041,7 +1043,12 @@ def build_ui(system: AppSystem) -> gr.Blocks:
         # delays the live text (the contrib panels above each own theirs).
         asr_timer = gr.Timer(0.2)
         asr_timer.tick(
-            lambda: (*tick_asr(system), mute_label(system), tick_vision(system)),
+            lambda: (
+                *tick_asr(system),
+                gr.update(value=mute_label(system), visible=system.mic is not None),
+                tick_vision(system),
+                gr.update(visible=system.gesture is not None),
+            ),
             outputs=[
                 asr_live,
                 asr_status,
@@ -1049,6 +1056,7 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                 asr_vad,
                 mute,
                 vision_status,
+                snapshots,
             ],
         )  # pyright: ignore[reportAttributeAccessIssue]
         view_timer = gr.Timer(0.2)

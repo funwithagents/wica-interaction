@@ -61,7 +61,8 @@ class CapabilityRecord:
     *activated* is whether it is on the agent, *suspended* why it is suspended (``None``: it is
     not). *misfit* is why it cannot run with the target body (a slot it needs, another body
     type), *rebind* whether it needs the target's devices before it can be on there. *commands* are the Commands it registered,
-    *voice* whether it carries an output, *refusal* why it cannot be turned off right now."""
+    *voice* whether it carries an output, *refusal* why it cannot be turned off right now,
+    *embodiments* the bodies its definition is for (``None``: every body)."""
 
     name: str
     own_name: str
@@ -76,6 +77,7 @@ class CapabilityRecord:
     commands: tuple[str, ...] = ()
     voice: bool = False
     refusal: str | None = None
+    embodiments: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -172,6 +174,25 @@ def plan_switch(
             suspended[record.name] = why
         else:
             still[record.name] = why
+    # Two of a kind that would both be on, turned on with different bodies: one is kept, the most
+    # specific, then the one that is on (specs/embodiment-switch.md, "The plan").
+    for kind in dict.fromkeys(r.kind for r in staying):
+        rivals = [r for r in staying if r.kind == kind]
+        if len(rivals) < 2:
+            continue
+        kept_one = max(
+            rivals, key=lambda r: (r.pinned, r.embodiments is not None, r.activated)
+        )
+        for record in rivals:
+            if record is kept_one:
+                continue
+            staying.remove(record)
+            why = (
+                f"{kept_one.name} is for {name}"
+                if kept_one.embodiments is not None and record.embodiments is None
+                else f"{kept_one.name} is on"
+            )
+            (suspended if record.activated else still)[record.name] = why
     on_names |= {r.own_name for r in staying}
     # What requires a capability that goes is suspended with it, until nothing more goes.
     changed = True

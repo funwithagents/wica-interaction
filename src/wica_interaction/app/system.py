@@ -30,7 +30,7 @@ import logging
 import os
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -66,9 +66,10 @@ class Mutable(Protocol):
 
 @dataclass(frozen=True)
 class AppSystem:
-    """A frozen snapshot of the built system: the resolved components on one app-owned loop.
+    """The built system: the resolved components on one app-owned loop.
 
-    Every field is final at construction. ``embodiment`` / ``wica`` are ``None`` when that
+    Every field is final at construction; what a switch of body can change (``bridge``, ``mic``,
+    ``gesture``, ``input_displays``, ``body_in_use``) is a property, read from the session. ``embodiment`` / ``wica`` are ``None`` when that
     component failed to build (its reason is captured in ``missing``); the UI still opens and the
     surviving paths still work — notably typed text, which reaches the agent whenever ``wica`` is
     running. ``build_system`` *enters* the embodiment and wires each capability as it adds it to the
@@ -87,16 +88,8 @@ class AppSystem:
     # The capabilities added: the body's, then the app's, each in the order `activated` gives; the
     # page last.
     capabilities: tuple[Added, ...] = ()
-    # How the transcript labels the capabilities' entries: key → the entry's `display_fn`.
-    input_displays: Mapping[str, Callable[[Any], str]] = field(default_factory=dict)
     # The latency view's collector (specs/latency-view.md); None without an agent.
     latency: LatencyCollector | None = None
-    # What the page reads of the app's own capabilities: the `hearing` bridge and the mic the
-    # person can mute (None without `hearing`, the mic also when the engine reads a file), and the
-    # `hand_signs` gesture input.
-    bridge: AsrBridge | None = None
-    mic: Mutable | None = None
-    gesture: GestureInput | None = None
     # The typed-text box's producer (the `page` capability's state).
     typed: TypedText | None = None
     # The session the system runs on (specs/session.md); None only for a degraded system.
@@ -107,6 +100,47 @@ class AppSystem:
         line is dropped while the agent is not running."""
         if self.typed is not None:
             self.typed.submit(text)
+
+    @property
+    def _hearing(self) -> HearingCapability | None:
+        return (
+            self.session.find(HearingCapability) if self.session is not None else None
+        )
+
+    @property
+    def bridge(self) -> AsrBridge | None:
+        """The recognizer in use: the `hearing` that is on now, else the first held."""
+        hearing = self._hearing
+        return hearing.bridge if hearing is not None else None
+
+    @property
+    def mic(self) -> Mutable | None:
+        """The microphone the person can mute: the `hearing` in use's, else the external agent's
+        when it hears by itself."""
+        hearing = self._hearing
+        if hearing is not None:
+            return hearing.mic
+        agent = self.session.external_agent if self.session is not None else None
+        return getattr(agent, "mic", None)
+
+    @property
+    def gesture(self) -> GestureInput | None:
+        """The hand signs in use: the `hand_signs` that is on now, else the first held."""
+        session = self.session
+        found = session.find(HandSignsCapability) if session is not None else None
+        return found.gesture if found is not None else None
+
+    @property
+    def input_displays(self) -> Mapping[str, Callable[[Any], str]]:
+        """How the transcript labels the capabilities' entries: key → the entry's
+        `display_fn`."""
+        return self.session.entry_labels if self.session is not None else {}
+
+    def set_muted(self, muted: bool) -> None:
+        """Mute the microphone or unmute it, for the whole app (specs/app.md, "The mute
+        button")."""
+        if self.session is not None:
+            self.session.mute(muted)
 
     @property
     def body_in_use(self) -> Embodiment | None:
@@ -154,16 +188,10 @@ def build_system(
         config, embodiment=embodiment, latency=latency, blocked=blocked
     )
     session.missing.extend(tracing)
-    # The page's text-only output Command is the fallback while no capability has a voice: not when
-    # an external agent plays its replies itself (specs/realtime-agent.md, "The reply mode").
-    agent = session.external_agent
-    page = PageCapability(
-        fallback=not (agent is not None and agent.current_reply_mode == "audio")
-    )
+    # Its text-only output Command is the fallback while nothing else has a voice.
+    page = PageCapability()
     session.add(page, section="page")
 
-    hearing = session.find(HearingCapability)
-    hand_signs = session.find(HandSignsCapability)
     wica = session.wica
     return AppSystem(
         loop=session.loop,
@@ -174,14 +202,7 @@ def build_system(
         wica=wica,
         missing=session.missing,
         capabilities=session.capabilities,
-        input_displays=session.entry_labels,
         latency=latency if wica is not None else None,
-        bridge=hearing.bridge if hearing is not None else None,
-        # The mute button drives `hearing`'s microphone, or the external agent's when it hears.
-        mic=hearing.mic
-        if hearing is not None
-        else getattr(session.external_agent, "mic", None),
-        gesture=hand_signs.gesture if hand_signs is not None else None,
         # Never started when the session refused it, so a line typed then is dropped.
         typed=page.typed,
         session=session,

@@ -15,6 +15,7 @@ the app's code are not bound by it.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -72,6 +73,10 @@ def _worded(change: Change) -> str:
 
 def _switched(switch: EmbodimentSwitch) -> str:
     """What the agent is told of a switch it did not make."""
+    if switch.by == "agent":
+        # Its Command was cancelled, and says so: too late (specs/embodiment-switch.md,
+        # "Cancelling a switch").
+        return f"The switch you cancelled was already being made. {switch.message}"
     who = "The person" if switch.by == "person" else "The app"
     return f"{who} switched your body to {switch.target}. {switch.message}".strip()
 
@@ -104,7 +109,8 @@ class _Watcher:
     def _on_switch(self, switch: EmbodimentSwitch) -> None:
         self._owner.refresh()
         deliver = self._deliver
-        if deliver is not None and switch.by != "agent" and self._owner.switches:
+        told = switch.by == "agent" and not self._owner.switch_cancelled
+        if deliver is not None and not told and self._owner.switches:
             deliver(EMBODIMENT_CHANGE, _switched(switch))
 
     def _on_change(self, change: Change) -> None:
@@ -131,6 +137,8 @@ class SelfSetupCapability(Capability):
     ) -> None:
         self.session = session
         self.locked = tuple(locked)
+        # Whether the agent's last `switch_embodiment` was cancelled.
+        self.switch_cancelled = False
 
         async def activate_capability(name: str) -> str:
             """Turn on one of your abilities, by its name in the list "Off, ready to turn on".
@@ -217,7 +225,15 @@ class SelfSetupCapability(Capability):
             return (
                 f"{current} is not yours to switch from; the person does it on the page"
             )
-        return (await self.session.aswitch_embodiment(name, by="agent")).message
+        self.switch_cancelled = False
+        try:
+            outcome = await self.session.aswitch_embodiment(
+                name, by="agent", command="switch_embodiment"
+            )
+        except asyncio.CancelledError:
+            self.switch_cancelled = True
+            raise
+        return outcome.message
 
     def _description(self, name: str) -> str:
         held = next((h for h in self.session.held if h.name == name), None)

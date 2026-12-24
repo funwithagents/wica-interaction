@@ -46,4 +46,4 @@ The page has the same layout for every body. What a body adds is its camera pict
 
 ## Fixed for a run
 
-The body, the agent and the capabilities are the ones the config file activates, all at start. A capability cannot be taken away while the agent runs, the agent cannot turn one on by itself, and it cannot move to another body ([../architecture.md](../architecture.md#what-is-fixed-for-a-run)).
+The agent, and what the config file defines: another body, capability or model needs an edit of the file and a restart. Among what the file defines, capabilities are turned on and off ([turning-capabilities-on-and-off.md](turning-capabilities-on-and-off.md)) and the agent changes body ([switching-bodies.md](switching-bodies.md)) while it runs. A body's devices do not change while it is in use ([../architecture.md](../architecture.md#what-is-fixed-for-a-run)).

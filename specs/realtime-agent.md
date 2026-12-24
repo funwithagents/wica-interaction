@@ -139,7 +139,7 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 
 - **An output Command wins in `"auto"`.** A file that activates a `speech` capability asked for that one to speak; the speaker alone says nothing of who should use it.
 - **`"auto"` lets one `agent` block serve several bodies**: the server's audio where a speaker is activated and no `speech` is, the body's own output Command elsewhere.
-- **The mode is settled at `start()`**, when every capability has been added and so every output Command given, and is fixed for the run. Before that, `current_reply_mode` answers from what the agent has been given so far.
+- **The mode is settled at `start()`**, when every capability has been added and so every output Command given, and settled again when a switch changes the body ([embodiment-switch.md](embodiment-switch.md)). Before the start, `current_reply_mode` answers from what the agent has been given so far.
 - **Where a wrong file is refused:**
 
 | What is wrong | Where | What is said |
@@ -151,7 +151,7 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
 | An output Command given after `start()` | `set_output_command`, raising | The same |
 | `"text"`, or `"auto"` with no speaker, and no output Command at `start()` | Not refused: the session runs | One line, `Agent: replies are text and no capability gives an output Command: nobody will hear them` |
 
-- **The app asks the agent, not the config**: the page adds its own text-only output Command when no capability gives one, unless the agent's `current_reply_mode` is `"audio"` ([app.md](app.md)). In `"auto"` with a speaker and no `speech`, the page therefore adds none, and the mode stays audio.
+- **The session asks the agent, not the config**: it gives the agent the page's text-only output Command when no capability gives one, unless the agent's `current_reply_mode` is `"audio"` ([activation.md](activation.md), "The fallback output"). In `"auto"` with a speaker and no `speech`, it therefore gives none, and the mode stays audio. It asks again at each switch of body.
 
 ### Text replies: the session's output Command
 

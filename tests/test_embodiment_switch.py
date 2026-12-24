@@ -470,15 +470,29 @@ def test_a_body_kept_ready_that_cannot_connect_stays_defined_and_says_why(
 
 
 def test_a_refused_switch_leaves_a_body_kept_ready_ready(session: Session) -> None:
+    setup = Setup(session, keep_ready=True)
+    setup.ears.refuses_deactivation = lambda: "a dictation is in progress"  # type: ignore[method-assign]
+
+    outcome = session.switch_embodiment("robot")
+    assert outcome.message == (
+        "cannot switch to robot: hearing: a dictation is in progress"
+    )
+    # The switch made it ready itself, and it stays ready: it is kept ready.
+    assert _body(session, "robot").state == "ready"
+    assert "exit" not in setup.robot.hooks
+
+
+def test_a_body_kept_ready_that_does_not_start_is_not_left_ready(
+    session: Session,
+) -> None:
     robot = _robot()
     robot.start_fault = "motors jammed"
     Setup(session, robot=robot, keep_ready=True)
 
     outcome = session.switch_embodiment("robot")
     assert outcome.message == "could not start robot: motors jammed"
-    # The switch made it ready itself, and it stays ready: it is kept ready.
-    assert _body(session, "robot").state == "ready"
-    assert "exit" not in robot.hooks
+    held = _body(session, "robot")
+    assert (held.state, held.error) == ("defined", "motors jammed")
 
 
 def test_close_cancels_a_body_still_getting_ready_and_takes_it_down(
