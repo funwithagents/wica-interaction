@@ -33,7 +33,7 @@ from wica_interaction.capabilities.page.capability import PageCapability
 from wica_interaction.capability import Capability, InputEntry
 from wica_interaction.device import MicrophoneDevice
 from wica_interaction.log_context import owners_of
-from wica_interaction.session import Session
+from wica_interaction.session import Change, Session
 
 
 def _wait_until(predicate: Any, timeout: float = 2.0) -> bool:
@@ -671,7 +671,62 @@ def test_a_capability_added_to_a_started_session_has_its_producer_started(
     wica = session.wica
     assert wica is not None
     assert _wait_until(lambda: wica.world.get("late") == "hello")
-    assert [a.capability.name for a in session.capabilities][-1] == "broken"
+    # The one that could not start is held, off, and says why.
+    held = {h.name: h for h in session.held}
+    assert held["late"].activated and not held["late"].error
+    assert not held["broken"].activated and held["broken"].error == "no"
+    assert session.missing == ["broken: could not start: no"]
+
+
+def test_a_capability_that_cannot_start_is_off_with_what_needs_it_until_turned_on_again(
+    session: Session,
+) -> None:
+    _with_body(session, [{"text": "<noop/>"}])
+    camera = ScriptedInput(
+        entries=(InputEntry("camera", str, serialize_fn=_text),),
+        raise_on_start="unplugged\nand a long trace",
+    )
+    watcher = ScriptedInput(entries=(InputEntry("watcher", str, serialize_fn=_text),))
+    fine = ScriptedInput(entries=(InputEntry("fine", str, serialize_fn=_text),))
+    # The one that needs it is started first: it is taken back off.
+    session.add(Capability("camera", "Sees", entries=camera.entries, producer=camera))
+    session.add(
+        Capability(
+            "watcher",
+            "Watches",
+            entries=watcher.entries,
+            producer=watcher,
+            instructions="Watch well.",
+            requires=("camera",),
+        )
+    )
+    session.add(Capability("fine", "Fine", entries=fine.entries, producer=fine))
+    changes: list[Change] = []
+    session.on_change(changes.append)
+
+    session.start()
+
+    held = {h.name: h for h in session.held}
+    assert held["fine"].activated and fine.started == 1
+    assert not held["camera"].activated and held["camera"].error == "unplugged"
+    assert not held["watcher"].activated
+    assert held["watcher"].error == "needs camera, which could not start"
+    assert camera.stopped == 1  # what a half-done start opened is released
+    assert session.missing == ["camera: could not start: unplugged"]  # one problem
+    assert {(c.name, c.activated, c.at_start) for c in changes} == {
+        ("camera", False, True),
+        ("watcher", False, True),
+    }
+
+    again = session.activate("camera", by="person")
+    assert not again.done and "unplugged" in again.message
+    assert session.missing == ["camera: could not start: unplugged"]  # not twice
+
+    camera._raise_on_start = None
+    assert session.activate("camera", by="person").done
+    assert session.activate("watcher", by="person").done
+    assert not session.missing
+    assert all(h.activated and not h.error for h in session.held if h.name != "speech")
 
 
 # --- What a config holds ready (specs/activation.md, "A session from a config") ------------------

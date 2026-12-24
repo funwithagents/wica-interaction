@@ -29,7 +29,7 @@ What people say is in the recognizer's lines at `DEBUG` only, so `--log-level DE
 
 ## The banner
 
-The page opens even when something could not be built, with one line per failure. What each prefix means, and what to do:
+The page opens even when something could not be built, with one line per failure. A missing agent comes first, as **There is no agent: nothing will answer**, with the reason: the rest may run, but there is nobody to talk to. The `Agent: …` rows below say what to do. What each prefix means, and what to do:
 
 | Line | Cause | Fix |
 |---|---|---|
@@ -38,6 +38,7 @@ The page opens even when something could not be built, with one line per failure
 | `hearing: …` | the speech recognizer could not be built: its key variable unset, a bad `module`, or an extra absent (the recognizer's, or `asr-silero` for the `vad` gate) | export the key, check `hearing.module`, `uv sync --extra asr-deepgram --extra asr-silero`; meanwhile the text box drives the agent ([../reference/configuration.md](../reference/configuration.md#hearing-speech-in)) |
 | `speech: …` | the voice could not be built: its key unset, its `tts-<type>` extra absent, a local model that failed to load | fix the `speech` definition or install the extra. Meanwhile the replies show as text on the page |
 | `TTS: …` | the robot's own voice could not be built, for the same reasons | fix the `tts` block of the robot's config or install the extra. The body is up without `speech`, and the replies show as text on the page ([embodiments/computer.md](embodiments/computer.md), [embodiments/reachy-mini.md](embodiments/reachy-mini.md#the-voice)) |
+| `<capability>: could not start: …` | it was built, and its start failed (a model that did not load, a device refused). It is off, and what needs it too | fix the cause, then tick it again under "What the agent can do": no restart is needed |
 | `Audio processing: …` | the computer's echo canceller could not be built: `aec-audio-processing` or `samplerate` absent (`uv sync --extra audio-processing`, a C++ toolchain on Linux), or the computer's `microphone` is not an `input-device` left at its default format (the echo canceller opens the microphone itself, at 16 kHz) | the mic goes straight to the recognizer, so the agent may hear itself until it is fixed ([embodiments/computer.md](embodiments/computer.md#echo-cancellation)) |
 | `Reachy Mini: …` | the robot could not be connected: no daemon reachable, a simulator that did not come up in time, the robot not on USB, a bridge or upstream error | the line carries the original message plus the offline hint: `reachy.backend` `"fake"` with no `daemon` block, or `"sim"`. See [The robot does not start](#the-robot-does-not-start). With no body the agent still answers typed text, on the page. Once the robot is there, press **Use this body** under "The agent's body": no restart is needed |
 | `Robot: emotions unavailable: …` | the robot is up, but the recorded-moves library could not be read (no network on first run) | the prompt carries no emotion names and `play_emotion` keeps its plain description; connect once so the library downloads ([../reference/install.md](../reference/install.md#first-run-downloads)) |

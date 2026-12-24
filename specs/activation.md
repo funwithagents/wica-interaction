@@ -145,6 +145,7 @@ class Session:
   5. its effects leave the latency view. Its entries' labels stay, since the transcript still shows what was observed.
 - **`remove(name)`** deactivates a capability, with `force`, and forgets it. A pinned one can be removed: it is the app's own decision. It returns whether the session held it.
 - **`unavailable`** is filled by whoever builds: `Session.from_config` records there each definition and each capability of the body's catalogue that was not built. An app in code may record its own.
+- **A capability whose producer cannot start** is not turned on: the refusal says why, its state on the page is "off, could not start: <why>", and it can be tried again ([session.md](session.md), "`start()`").
 - **`on_change(callback)`** is called on the loop after each activation and deactivation, with who asked. It returns the call that unsubscribes. `by` is `"agent"` for the agent's Commands, `"person"` for the page, `"app"` for code.
 - **`update_instructions(name, text)`**, on the loop, replaces a held capability's instructions and, when it is activated, its section in place: how `self_setup` rewrites its catalog.
 - **Before `start()`**, `activate` and `deactivate` work the same way, the producer aside: it starts with the session.

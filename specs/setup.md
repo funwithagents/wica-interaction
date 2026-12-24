@@ -200,7 +200,7 @@ def check_machine(
 
 - **Logged before any slow step**: each blocker at ERROR, each warning at WARNING, under the part's component ([logging.md](logging.md)), then `Machine checked in 0.4 s: 1 part blocked, 2 warnings`.
 - **The banner** carries each blocker line, as it carries a build failure.
-- **What only trying finds** stays where it was: a robot that does not answer, a key set but wrong, a server that refuses. A body that did not start this way can be tried again from the page ([embodiment-switch.md](embodiment-switch.md), "The page"); one the check blocked needs its cause fixed and a restart.
+- **What only trying finds** stays where it was: a robot that does not answer, a key set but wrong, a server that refuses. A capability whose start fails is turned off with its reason ([session.md](session.md)). A recognizer that retries its server in the background reports no failure to the app, and still shows as on. A body or a capability that did not start this way can be tried again from the page ([embodiment-switch.md](embodiment-switch.md), "The page"); one the check blocked needs its cause fixed and a restart.
 
 ## The command
 

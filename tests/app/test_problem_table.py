@@ -24,7 +24,20 @@ from wica_interaction.app.system import (
     build_system,
     run_machine_check,
 )
-from wica_interaction.app.ui import banner, several_bodies, switchable
+from wica_interaction.app.ui import (
+    apply_ticks,
+    banner,
+    capability_rows,
+    changeable,
+    several_bodies,
+    switchable,
+    turned_on,
+)
+from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
+from wica_interaction.capabilities.self_setup.capability import (
+    CAPABILITY_CHANGE,
+    SelfSetupCapability,
+)
 from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiments.reachy.embodiment import ReachyEmbodiment
 
@@ -279,6 +292,48 @@ def test_the_same_fault_found_at_start_turns_off_the_same_part(
     assert _on(checked) == _on(unchecked)
     assert len(checked.missing) == len(unchecked.missing) == 1
     _can_talk(unchecked)
+
+
+def test_no_agent_is_what_the_banner_says_first(
+    launch: Callable[..., AppSystem],
+) -> None:
+    file = _changed(_set("wica", "agent", "api_key_env", to=UNSET))
+    _set(*HEARING, "typo", to=1)(file)
+    text = banner(launch(file))
+    first, _, rest = text.partition("\n")
+    assert "There is no agent: nothing will answer" in first and UNSET in first
+    assert "Some other parts" in rest and "hearing: " in rest
+    assert UNSET not in rest  # said once
+    assert "talk with the agent" not in rest  # there is none to talk with
+
+    working = banner(launch(_changed(_set(*HEARING, "typo", to=1))))
+    assert "There is no agent" not in working and "talk with the agent" in working
+
+
+def test_a_recognizer_that_cannot_start_shows_as_off_and_can_be_turned_on_again(
+    launch: Callable[..., AppSystem], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = AsrBridge.start
+
+    async def refused(self: AsrBridge) -> None:
+        raise RuntimeError("no such model")
+
+    monkeypatch.setattr(AsrBridge, "start", refused)
+    system = launch(_file())
+    session = system.session
+    assert session is not None and session.wica is not None
+    assert _on(system) == {"robot.robot_control", "self_setup", "page"}
+    assert "hearing: could not start: no such model" in banner(system)
+    assert "| off, could not start: no such model |" in capability_rows(system)
+    assert "hearing" in [name for _, name in changeable(system)]
+    # The agent reads it in its catalog, and is not woken for it.
+    catalog = session.find(SelfSetupCapability)
+    assert catalog is not None and "no such model" in catalog.catalog()
+    assert session.wica.world.get(CAPABILITY_CHANGE) is None
+
+    monkeypatch.setattr(AsrBridge, "start", start)
+    apply_ticks(system, [*turned_on(system), "hearing"])
+    assert "hearing" in _on(system) and banner(system) == ""
 
 
 def test_an_agent_provider_nothing_knows_costs_the_agent_only(

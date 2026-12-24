@@ -110,7 +110,7 @@ class _Watcher:
     def _on_change(self, change: Change) -> None:
         self._owner.refresh()
         deliver = self._deliver
-        if deliver is not None and change.by != "agent":
+        if deliver is not None and change.by != "agent" and not change.at_start:
             deliver(CAPABILITY_CHANGE, _worded(change))
 
 
@@ -239,6 +239,8 @@ class SelfSetupCapability(Capability):
             line = f"- {held.name}: {held.capability.description}"
             if held.suspended is not None:
                 suspended.append(f"{line} ({held.suspended})")
+            elif held.error:
+                off.append(f"{line} (could not start: {held.error})")
             else:
                 (on if held.activated else off).append(line)
         parts = [_RULE]

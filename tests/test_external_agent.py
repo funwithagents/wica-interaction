@@ -368,6 +368,7 @@ def test_an_agent_that_fails_to_start_is_one_line_and_nothing_runs() -> None:
         session.start()
 
         assert session.missing == ["Agent: the server refused the session"]
+        assert session.agent_down == "the server refused the session"
         assert not producer.started
         assert session.wica is not None and not session.wica.is_running
     finally:

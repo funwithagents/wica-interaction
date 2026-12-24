@@ -181,6 +181,8 @@ class Held:
     # Off, and cannot be turned on with the activated body, which it is not for: why (None: it
     # can, or it is on or suspended).
     unavailable: str | None = None
+    # Off because it could not start: why. It can be turned on again.
+    error: str = ""
 
 
 @dataclass(frozen=True)
@@ -225,6 +227,9 @@ class Change:
     name: str
     activated: bool
     by: By
+    # Whether it came with the session's start, a capability that could not start: a state to
+    # show, not news to tell the agent, which has said nothing yet.
+    at_start: bool = False
 
 
 @dataclass
@@ -251,6 +256,9 @@ class _Slot:
     definition: CapabilityDefinition | None = None
     # The bodies it is for (None: every body).
     embodiments: tuple[str, ...] | None = None
+    # Why its last start failed, and the banner line saying so.
+    error: str = ""
+    line: str = ""
 
     def held(self, current: str | None = None) -> Held:
         """Its record, with the body named *current* activated."""
@@ -269,6 +277,7 @@ class _Slot:
             self.suspended,
             self.embodiments,
             self.not_for(current) if off_here and current is not None else None,
+            self.error if not self.activated and self.suspended is None else "",
         )
 
     def not_for(self, body: str) -> str | None:
@@ -323,6 +332,17 @@ class _Refused(Exception):
         self.sentence = sentence if sentence is not None else line
 
 
+class _StartFailed(_Refused):
+    """A capability that could not start: turned off again, held, its line already in
+    ``missing``."""
+
+
+def _reason(exc: BaseException) -> str:
+    """What *exc* says, as one line: its first, else its type."""
+    line = next((t.strip() for t in str(exc).splitlines() if t.strip()), "")
+    return line or type(exc).__name__
+
+
 def _component(slot: _Slot) -> str:
     """The component *slot* logs as: its name, after its body's for a body's own capability."""
     if slot.body is None or slot.name.startswith(f"{slot.body}."):
@@ -361,6 +381,9 @@ class Session:
         self._stands_for: tuple[str, ...] = ()
         self.latency = latency
         self.missing: MissingLines = MissingLines()
+        # Why no agent runs (empty: one does, or none was asked for yet). Its line is in
+        # `missing` too.
+        self.agent_down = ""
         # What could not be built, by name, with why: it cannot be activated in this run.
         self.unavailable: dict[str, str] = {}
         self._slots: list[_Slot] = []
@@ -568,13 +591,13 @@ class Session:
         # agent's own capabilities come first, pinned (specs/external-agent.md, "The session").
         if _AGENT in blocked:
             with in_component(_AGENT):
-                session.missing.append(f"Agent: {blocked[_AGENT]}")
+                session._no_agent(blocked[_AGENT])
             character = None
         else:
             try:
                 character = _read_persona(config.persona_file)
             except ConfigError as exc:
-                session.missing.append(f"Agent: {exc}")
+                session._no_agent(str(exc))
                 character = None
         if character is not None:
             session._character = character
@@ -823,15 +846,12 @@ class Session:
             wica = Wica.init(config, loop=self.loop)
             wica.set_persona_prompt(persona)
         except MissingSecretError as exc:
-            self.missing.append(
-                f"Agent: environment variable {exc.variable!r} is not set"
-            )
+            self._no_agent(f"environment variable {exc.variable!r} is not set")
             return False
         except Exception as exc:  # noqa: BLE001 - an agent that cannot be built degrades
             # Whatever broke it: a config error, the provider's extra, a provider unknown to the
             # library behind WICA (its message lists every one it knows: the first line says it).
-            line = next((t for t in str(exc).splitlines() if t.strip()), "")
-            self.missing.append(f"Agent: {line or type(exc).__name__}")
+            self._no_agent(_reason(exc))
             return False
         self.wica = wica
         if self.latency is not None:
@@ -864,7 +884,7 @@ class Session:
         try:
             wica = Wica.init(WicaConfig(), loop=self.loop)
         except (ConfigError, ImportError) as exc:
-            self.missing.append(f"Agent: {exc}")
+            self._no_agent(str(exc))
             return False
         context = ExternalAgentContext(
             wica=wica,
@@ -881,7 +901,7 @@ class Session:
                 agent.set_persona_prompt(persona)
         except Exception as exc:  # noqa: BLE001 - an agent that cannot be built degrades
             wica.close()
-            self.missing.append(f"Agent: {exc}")
+            self._no_agent(str(exc))
             return False
         self.wica = wica
         self.external_agent = agent
@@ -1136,6 +1156,8 @@ class Session:
             elif activate and item.suspended is None:
                 try:
                     await self._activate(slot)
+                except _StartFailed:
+                    pass  # held all the same, off: it can be turned on again
                 except _Refused as refused:
                     self.missing.append(refused.line)
                     return False
@@ -1152,6 +1174,8 @@ class Session:
                 state = f"activated with {item.body}"
             elif item.suspended is not None:
                 state = f"suspended: {item.suspended}"
+            elif slot.error:
+                state = f"off: could not start: {slot.error}"
             else:
                 state = "ready"
             with in_component(component):
@@ -1313,6 +1337,9 @@ class Session:
         ``_Refused``, everything registered undone."""
         capability = slot.capability
         name = slot.name
+        # What an earlier start failed on is tried again: said again if it still fails.
+        self.missing.discard(slot.line)
+        slot.error = slot.line = ""
         # A banner line names the capability by its own name; a sentence by its name in the session.
         own = capability.name
         absent = [r for r in capability.requires if r not in self._active_names()]
@@ -2079,7 +2106,10 @@ class Session:
                 lines.append(f"{name}: could not change body: {exc}")
                 continue
             if self._started and slot.activated and not slot.producing:
-                await self._start_producer(slot)
+                try:
+                    await self._start_producer(slot)
+                except _StartFailed as failed:
+                    lines.append(failed.sentence)
         for name in (*plan.activated, *plan.resumed):
             slot = slots[name]
             if self._needs_rebind(slot, target):
@@ -2094,7 +2124,9 @@ class Session:
                 await self._activate(slot)
             except _Refused as refused:
                 lines.append(refused.sentence)
-                if slot.body is None:
+                if isinstance(refused, _StartFailed):
+                    slot.suspended = None  # off, not waiting for a body
+                elif slot.body is None:
                     slot.suspended = refused.sentence
                 continue
             slot.suspended = None
@@ -2216,7 +2248,7 @@ class Session:
             agent = definition.type.from_definition(definition.settings, context)
         except Exception as exc:
             logger.exception("building the agent again failed")
-            self.missing.append(f"Agent: could not change body: {exc}")
+            self._no_agent(f"could not change body: {exc}")
             return
         self.external_agent = agent
         self._stands_for = definition.type.stands_for(definition.settings)
@@ -2236,6 +2268,8 @@ class Session:
                     self._labels[entry.key] = entry.display_fn
             try:
                 await self._activate(slot)
+            except _StartFailed:
+                pass  # its line is there
             except _Refused as refused:
                 self.missing.append(refused.line)
         if self._started:
@@ -2243,8 +2277,11 @@ class Session:
                 await agent.start()
             except Exception as exc:
                 logger.exception("starting the agent again failed")
-                self.missing.append(f"Agent: could not change body: {exc}")
+                self._no_agent(f"could not change body: {exc}")
                 return
+        if self.agent_down:
+            self.missing.discard(f"Agent: {self.agent_down}")
+            self.agent_down = ""
         now = agent.stands_for_now()
         if now is not None:
             self._stands_for = tuple(now)
@@ -2400,8 +2437,8 @@ class Session:
     def start(self) -> None:
         """Start the agent, then each activated capability's producer with its ``deliver``, in the
         order added, on the loop. Without an agent nothing starts, there being nothing to consume
-        what the producers deliver. A producer that raises is logged and stays silent; the next
-        still starts. The bodies kept ready are made ready in the background all the same, with an
+        what the producers deliver. A producer that raises turns its capability off, with its line;
+        the next still starts. The bodies kept ready are made ready in the background all the same, with an
         agent or without one, or one that failed to start: the session runs, and can switch."""
         if self._closed:
             return
@@ -2426,7 +2463,7 @@ class Session:
                 with in_component(_AGENT):
                     asyncio.run_coroutine_threadsafe(agent.start(), self.loop).result()
             except Exception as exc:  # noqa: BLE001 - the session runs on, without an agent
-                self.missing.append(f"Agent: {exc}")
+                self._no_agent(str(exc))
                 self.wica.stop()
                 return
             notice = agent.notice()
@@ -2453,26 +2490,63 @@ class Session:
             logger.warning("%s is not kept ready: %s", name, outcome.message)
         return outcome
 
+    def _no_agent(self, why: str) -> None:
+        """No agent runs, for *why*: its banner line, and what the page says first."""
+        self.agent_down = why
+        self.missing.append(f"Agent: {why}")
+
     async def _start_producers(self) -> None:
         async with self._locked():
             self._started = True
-            for slot in self._slots:
-                if slot.activated:
-                    await self._start_producer(slot)
+            on = [slot for slot in self._slots if slot.activated]
+            for slot in on:
+                if slot.activated:  # not turned off with one it requires
+                    with contextlib.suppress(_StartFailed):
+                        await self._start_producer(slot)
+            off = [slot.name for slot in on if not slot.activated]
+        for name in off:
+            self._changed(Change(name, False, "app", at_start=True))
 
     async def _start_producer(self, slot: _Slot) -> None:
-        """Start *slot*'s producer with its ``deliver``; one that raises is logged and stays
-        silent."""
+        """Start *slot*'s producer with its ``deliver``. One that raises turns its capability off,
+        with what requires it, and raises ``_StartFailed``: nothing shows as on while it is not
+        working. It can be turned on again."""
         producer = slot.capability.producer
         if producer is None or slot.deliver is None:
             return
         try:
             with in_component(_component(slot)):
                 await producer.start(slot.deliver)
-        except Exception:
+        except Exception as exc:
             logger.exception("capability %r failed to start", slot.name)
-        # Stopped at a deactivation or at close all the same: a half-started one releases there.
+            # Stopped all the same: a half-started one releases there.
+            slot.producing = True
+            why = _reason(exc)
+            await self._turn_off_failed(slot, why)
+            sentence = f"{slot.name} could not start: {why}"
+            raise _StartFailed(slot.line, sentence) from exc
         slot.producing = True
+        slot.error = ""
+
+    async def _turn_off_failed(self, slot: _Slot, why: str) -> None:
+        """Turn *slot* off, whose start failed for *why*, and each capability that requires it,
+        until nothing more does. One banner line: the first's."""
+        slot.error = why
+        slot.line = f"{_component(slot)}: could not start: {why}"
+        with in_component(_component(slot)):
+            self.missing.append(slot.line)
+        await self._deactivate(slot)
+        dropped = True
+        while dropped:
+            dropped = False
+            names = self._active_names()
+            for other in self._slots:
+                absent = [r for r in other.capability.requires if r not in names]
+                if other.activated and absent:
+                    other.error = f"needs {', '.join(absent)}, which could not start"
+                    await self._deactivate(other)
+                    dropped = True
+                    break
 
     def close(self) -> None:
         """Tear down in dependency order: the agent, each running producer in reverse order, the

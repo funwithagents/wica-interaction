@@ -474,6 +474,8 @@ def capability_rows(system: AppSystem) -> str:
             state = f"paused: {held.suspended}"
         elif held.unavailable is not None:
             state = f"not available: {held.unavailable}"
+        elif held.error:
+            state = f"off, could not start: {held.error}"
         elif held.pinned:
             state = "always on"
         else:
@@ -615,22 +617,47 @@ def release_body(system: AppSystem, name: str | None) -> str:
 
 
 def banner(system: AppSystem) -> str:
-    """What is not working, one line each; empty when everything is."""
-    if not system.missing:
-        return ""
-    items = "\n".join(f"> - {html.escape(m)}" for m in system.missing)
-    again = (
-        "> A body that could not start can be tried again under “The agent's body”.\n"
-        if system.session is not None
-        and any(b.error and b.state == "defined" for b in system.session.bodies)
-        else ""
-    )
-    return (
-        "> ⚠️ **Some parts are not working. Fix what each line says, then restart.**\n"
-        f"{items}\n>\n{again}"
-        "> The rest runs. You can type below to talk with the agent wherever its own key is set; "
-        "without a voice, its replies show on the page."
-    )
+    """What is not working (specs/app.md, "The banner"): that there is no agent first, since then
+    nothing answers, then one line for each other part, then what can be done from the page.
+    Empty when everything works."""
+    session = system.session
+    if session is None:
+        if not system.missing:
+            return ""
+        why = "\n".join(f"> - {html.escape(m)}" for m in system.missing)
+        return f"> ⛔ **Nothing is running. Fix what this says, then restart.**\n{why}"
+    blocks: list[str] = []
+    down = session.agent_down
+    if down:
+        blocks.append(
+            "> ⛔ **There is no agent: nothing will answer.** "
+            f"{html.escape(down.rstrip('.'))}. Fix it, then restart."
+        )
+    others = [m for m in system.missing if not down or m != f"Agent: {down}"]
+    if others:
+        lines = "\n".join(f"> - {html.escape(m)}" for m in others)
+        title = "Some other parts" if down else "Some parts"
+        blocks.append(
+            f"> ⚠️ **{title} are not working. Fix what each line says, then restart.**\n{lines}"
+        )
+    again: list[str] = []
+    if any(b.error and b.state == "defined" for b in session.bodies):
+        again.append(
+            "A body that could not start can be tried again under “The agent's body”."
+        )
+    if any(h.error for h in session.held):
+        again.append(
+            "A capability that could not start can be turned on again under "
+            "“What the agent can do”."
+        )
+    if others and not down:
+        again.append(
+            "The rest runs: you can type below to talk with the agent; without a voice, its "
+            "replies show on the page."
+        )
+    if again:
+        blocks.append("> " + " ".join(again))
+    return "\n>\n".join(blocks)
 
 
 def heading(system: AppSystem) -> str:
