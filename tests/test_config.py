@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -701,15 +702,19 @@ def test_a_type_raising_something_else_is_a_value_error_naming_it(
 # --- A body's package is imported only for its own file ----------------------------------------------
 
 
-def test_a_body_whose_extra_is_missing_is_a_value_error_naming_it(
+def test_a_starting_body_whose_extra_is_missing_is_blocked_naming_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Its class cannot load: the body is blocked with the extra to install, stood in for by a
+    computer with no device, and the rest of the file loads (specs/setup.md)."""
     monkeypatch.setitem(sys.modules, "wica_interaction.embodiments.reachy", None)
-    with pytest.raises(
-        ValueError,
-        match=r"the reachy embodiment needs the 'reachy' extra \(install wica-interaction\[reachy\]\)",
-    ):
-        _load(tmp_path, _robot_file())
+    config = _load(tmp_path, _robot_file())
+    assert re.search(
+        r"the reachy embodiment needs the 'reachy' extra \(install wica-interaction\[reachy\]\)",
+        config.blocked["reachy"],
+    )
+    assert config.body.name == "reachy" and config.body.slots == {}
+    assert "hearing" in config.unavailable
     # A computer file never touches it.
     assert isinstance(_load(tmp_path, _computer_file()).body, ComputerConfig)
 
@@ -902,8 +907,9 @@ def test_the_report_names_a_missing_extra_as_a_problem(
     monkeypatch.setitem(sys.modules, "wica_interaction.embodiments.reachy", None)
     report = config_report(_robot_file())
     (problem,) = report.problems
-    assert problem.where == "embodiments.reachy"
+    assert problem.where == "load.reachy"
     assert "'reachy' extra" in problem.message
+    assert report.body is not None and "not started" in report.body
 
 
 # --- Several bodies (specs/embodiment-switch.md, "The config") ---------------------------------
@@ -1011,9 +1017,11 @@ def test_a_body_whose_class_cannot_be_loaded_is_unavailable_unless_it_starts(
     config["embodiments"]["nao"] = {"type": "nao"}
     cfg = _load(tmp_path, config, registry=registry)
     assert "nao" in cfg.unavailable_bodies and "nao" not in cfg.bodies
+    # Starting in it: blocked, stood in for, the file loads all the same.
     config["activated"]["embodiment"] = "nao"
-    with pytest.raises(ValueError):
-        _load(tmp_path, config, registry=registry)
+    cfg = _load(tmp_path, config, registry=registry)
+    assert "no_such_module" in cfg.blocked["nao"]
+    assert cfg.body.name == "nao" and cfg.body.slots == {}
 
 
 def test_a_file_with_one_body_loads_as_before(tmp_path: Path) -> None:
@@ -1320,5 +1328,28 @@ def test_a_file_without_logging_writes_no_file(tmp_path: Path) -> None:
     ],
 )
 def test_a_wrong_logs_or_logging_is_refused(change: Any, expected: str) -> None:
+    problems = _broken(change)
+    assert any(expected in problem for problem in problems), problems
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (
+            lambda c: c["capabilities"].update(laptop={"type": "self_setup"}),
+            "capability 'laptop' has the name of a body",
+        ),
+        (
+            lambda c: c["capabilities"].update(agent={"type": "self_setup"}),
+            "capability 'agent': the name is the agent's",
+        ),
+        (
+            lambda c: c["embodiments"].update(agent={"type": "computer"}),
+            "embodiment 'agent': the name is the agent's",
+        ),
+    ],
+)
+def test_a_parts_name_is_its_own(change: Any, expected: str) -> None:
+    """The check at launch, the logs and the page name parts by it (specs/setup.md)."""
     problems = _broken(change)
     assert any(expected in problem for problem in problems), problems

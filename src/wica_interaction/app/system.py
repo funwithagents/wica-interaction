@@ -42,10 +42,13 @@ from wica_interaction.capabilities.hand_signs.capability import HandSignsCapabil
 from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
 from wica_interaction.capabilities.hearing.capability import HearingCapability
 from wica_interaction.capabilities.page.capability import PageCapability, TypedText
-from wica_interaction.config import WicaInteractionConfig
+from wica_interaction.config import WicaInteractionConfig, read_config_file
 from wica_interaction.embodiment import Embodiment
+from wica_interaction.extends import resolve_extends
 from wica_interaction.latency import LatencyCollector, install_tracing
+from wica_interaction.log_context import in_component
 from wica_interaction.session import Added, Session
+from wica_interaction.setup import check_machine
 
 if TYPE_CHECKING:
     from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
@@ -74,7 +77,8 @@ class AppSystem:
 
     loop: asyncio.AbstractEventLoop | None
     # The launched embodiment's `display_name` — kept even when its `enter()` raised, so the page
-    # still says which body it was launched for; None only when the config never loaded.
+    # still says which body it was launched for; the name the file gives it when the check at
+    # launch blocked it, its class never loaded; None only when the config never loaded.
     display_name: str | None
     # The body: None when `enter()` raised (its message is in `missing`).
     embodiment: Embodiment | None
@@ -125,7 +129,12 @@ class AppSystem:
         return self.session.output if self.session is not None else None
 
 
-def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSystem:
+def build_system(
+    config: WicaInteractionConfig,
+    embodiment: Embodiment,
+    *,
+    blocked: Mapping[str, str] | None = None,
+) -> AppSystem:
     """Stand up the whole system from *config* and *embodiment* on a ``Session`` — the build step
     of ``run_app``, minus the UI and starting.
 
@@ -140,7 +149,10 @@ def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSy
     # The latency view's collection, installed before the agent exists so its first spans are
     # seen.
     tracing = install_tracing(latency)
-    session = Session.from_config(config, embodiment=embodiment, latency=latency)
+    # *blocked*: the parts the check at launch found cannot run (specs/setup.md).
+    session = Session.from_config(
+        config, embodiment=embodiment, latency=latency, blocked=blocked
+    )
     session.missing.extend(tracing)
     # The page's text-only output Command is the fallback while no capability has a voice: not when
     # an external agent plays its replies itself (specs/realtime-agent.md, "The reply mode").
@@ -155,7 +167,9 @@ def build_system(config: WicaInteractionConfig, embodiment: Embodiment) -> AppSy
     wica = session.wica
     return AppSystem(
         loop=session.loop,
-        display_name=embodiment.display_name,
+        display_name=embodiment.display_name
+        if config.start_blocked is None
+        else config.start_blocked[0],
         embodiment=session.embodiment,
         wica=wica,
         missing=session.missing,
@@ -216,12 +230,56 @@ def _serve(system: AppSystem) -> None:
         _shutdown(system)
 
 
+def run_machine_check(path: str, activated: str | None = None) -> dict[str, str]:
+    """The check at launch (specs/setup.md): the file at *path* read and its ``extends``
+    resolved, then every part through its type's setup, before any class is loaded and before any
+    slow step. Each blocker is logged at ERROR and each warning at WARNING, under its part; returns
+    the blocked parts, with why. A file that cannot be read checks nothing (the load says why), and
+    a check that fails blocks nothing: the build finds what it finds."""
+    began = time.monotonic()
+    try:
+        data = read_config_file(path)
+        if activated is not None:
+            data = {**data, "activated": read_config_file(activated)}
+        base_dir = os.path.dirname(path)
+        resolved = resolve_extends(data, base_dir=base_dir)
+    except ValueError:
+        return {}
+    try:
+        machine = check_machine(resolved.data, base_dir=base_dir, source=path)
+    except Exception:
+        app_logger.exception("The machine check failed; starting without it")
+        return {}
+    for part in machine.components:
+        with in_component(part.component):
+            if part.blocker is not None:
+                app_logger.error("%s cannot start: %s", part.component, part.blocker)
+            for warning in part.warnings:
+                app_logger.warning("%s", warning)
+    blocked = machine.blocked
+    warnings = sum(len(part.warnings) for part in machine.components)
+    app_logger.info(
+        "Machine checked in %.1f s: %d %s blocked, %d %s",
+        time.monotonic() - began,
+        len(blocked),
+        "part" if len(blocked) == 1 else "parts",
+        warnings,
+        "warning" if warnings == 1 else "warnings",
+    )
+    return blocked
+
+
 def loaded_line(path: str, config: WicaInteractionConfig) -> str:
     """What ``run_app`` logs of a file it loaded: the starting body and how many capabilities are
     activated and held ready."""
     body = config.body
+    name = body.name
     kind = config.body_type.type_name if config.body_type is not None else "computer"
-    named = body.name if kind == body.name else f"{body.name} ({kind})"
+    if config.start_blocked is not None:
+        name, kind = config.start_blocked
+    named = name if kind == name else f"{name} ({kind})"
+    if config.start_blocked is not None:
+        named += ", which cannot start"
     activated = len(body.capabilities) + len(config.capabilities)
     return (
         f"Loaded {path}: body {named}, "
@@ -275,12 +333,18 @@ def run_app(
     except ValueError as exc:
         parser.error(f"{source}: {exc}")
 
+    # Every part through its type's setup before the file's classes are loaded: a part this
+    # machine cannot run is taken out of the load, and never started (specs/setup.md).
+    blocked = run_machine_check(args.config, args.activated)
     try:
-        app_config, embodiment = (
-            load(args.config)
-            if args.activated is None
-            else load(args.config, args.activated)
-        )
+        if blocked:
+            app_config, embodiment = load(args.config, args.activated, blocked=blocked)
+        else:
+            app_config, embodiment = (
+                load(args.config)
+                if args.activated is None
+                else load(args.config, args.activated)
+            )
     except ValueError as exc:
         # A malformed/missing config still opens the UI with an explanation rather than a traceback.
         app_logger.error("%s", exc)
@@ -295,7 +359,7 @@ def run_app(
         for place, chain in app_config.extends.items():
             app_logger.info("%s extends %s", place, ", then ".join(chain))
         began = time.monotonic()
-        system = build_system(app_config, embodiment)
+        system = build_system(app_config, embodiment, blocked=blocked)
         app_logger.info("Built in %.1f s", time.monotonic() - began)
     # build → UI → wire → start → launch → close; everything after the build is `_serve`'s, under
     # the one `finally` that tears the entered body down.

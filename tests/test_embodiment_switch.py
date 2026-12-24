@@ -520,13 +520,15 @@ def test_a_body_kept_ready_says_what_it_could_not_give_once_it_is_ready(
     assert "robot: People: no camera" in session.missing
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert warnings.count("robot: People: no camera") == 1
-    # A switch to it says nothing more; entered again, it is said again.
+    # A switch to it says nothing more; entered again, it is logged again, and shown once.
     assert session.switch_embodiment("robot").done
     assert session.missing.count("robot: People: no camera") == 1
     assert session.switch_embodiment("laptop").done
     assert session.release_embodiment("robot").done
     assert session.prepare_embodiment("robot").done
-    assert session.missing.count("robot: People: no camera") == 2
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings.count("robot: People: no camera") == 2
+    assert session.missing.count("robot: People: no camera") == 1
 
 
 def test_a_switch_says_each_of_its_phases_in_order(

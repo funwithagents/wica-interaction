@@ -195,7 +195,9 @@ def _run(
 
     monkeypatch.setattr(system_module, "configure_logging", _configure)
     monkeypatch.setattr(
-        system_module, "build_system", lambda *_: system_module._degraded_system("x")
+        system_module,
+        "build_system",
+        lambda *_, **__: system_module._degraded_system("x"),
     )
     served: list[AppSystem] = []
     monkeypatch.setattr(system_module, "_serve", served.append)
@@ -215,16 +217,28 @@ def test_the_loaded_line_names_the_body_and_counts_what_is_on_and_ready() -> Non
     )
 
 
-def test_run_app_logs_the_file_it_loaded_and_the_build(
+def test_run_app_checks_the_machine_before_it_loads_and_logs_the_file_and_the_build(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO, logger="wica_interaction.app")
+    order: list[str] = []
 
-    _run(monkeypatch, [], _load)
+    def machine(path: str, activated: str | None = None) -> dict[str, str]:
+        order.append("machine")
+        return {}
 
+    def load(path: str) -> tuple[WicaInteractionConfig, Embodiment]:
+        order.append("load")
+        return _load(path)
+
+    monkeypatch.setattr(system_module, "run_machine_check", machine)
+    _run(monkeypatch, [], load)
+
+    # The machine checked before the file's classes are loaded (specs/setup.md).
+    assert order == ["machine", "load"]
     lines = [r.getMessage() for r in caplog.records if r.name == "wica_interaction.app"]
     assert lines[0] == loaded_line("my.json", _config())
-    assert re.fullmatch(r"Built in \d+\.\d s", lines[1])
+    assert re.fullmatch(r"Built in \d+\.\d s", lines[-1])
 
 
 def test_a_file_that_fails_to_load_is_in_the_terminal_too(

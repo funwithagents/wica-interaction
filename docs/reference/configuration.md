@@ -707,10 +707,14 @@ A `<logger>=<level>` item of `--log-level` wins over a definition's `level`; a b
 ## Checking a file
 
 ```
-uv run wica-interaction check --config my.local.json [--activated on.local.json] [--resolved]
+uv run wica-interaction check --config my.local.json [--activated on.local.json] [--prepare] [--resolved]
 ```
 
-Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready, suspended or unavailable and why, its kind, what it gives, the device it needs, what it requires), a block like it for each other body the file defines, then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A body or capability whose extra is not installed is a problem naming the extra. A block that extends shows its chain under it (`Extends: presets/my-mac.json, then naoqi:sim-desktop`). `--resolved` prints the file with every `extends` merged, as JSON, instead of the report.
+Reads the file as the app does, starts nothing, and prints the body with its devices, one line per capability (activated, ready, suspended or unavailable and why, its kind, what it gives, the device it needs, what it requires), a block like it for each other body the file defines, then **every** problem, each with the part of the file it comes from. The app stops at the first; the check lists them all. It exits with `1` when there is a problem. A part that cannot run is a problem even when the file does not turn it on, and only that part is blocked: the rest of the file is read. A block that extends shows its chain under it (`Extends: presets/my-mac.json, then naoqi:sim-desktop`). `--resolved` prints the file with every `extends` merged, as JSON, instead of the report.
+
+A **Machine** block follows, checked first on the file itself, so it is there even when the file has a problem: each part (each body, capability and the agent) with what this machine has and lacks to run it, one line each, `ready`, `missing` or `unknown`, and `(optional)` for what the part runs without. The extras, the key variables, Docker and a simulator's images, the models. The Reachy Mini's voice is a part of its own, `<body>.speech`. A required one that is not ready is one more problem, and the exit code is `1`. `--prepare` first prepares what can be: it downloads the hand-sign models, builds a simulator's images, showing the progress, and then prints the report.
+
+**The same check runs when the app starts**, before anything slow: a part whose config is wrong, or that this machine cannot run, is not started (the body not entered, the capability not built, no agent), its reason in the terminal at once and on the banner, and the rest comes up ([specs/setup.md](../../specs/setup.md)).
 
 ## What the terminal shows: `--log-level`
 
@@ -729,7 +733,7 @@ A value that does not parse stops the command at once, naming the item and wheth
 
 Every block references its key by **environment variable name** (`api_key_env`), never by value, so the templates are safe to commit. The templates need one, `WICA_HF_TOKEN`, a Hugging Face token for the agent; their speech recognizer and voice run locally and need none. A hosted recognizer or voice adds its own variable, named in its `api_key_env` (the e2e tier's configs, for instance, use `WICA_ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY`).
 
-A variable that is unset does not fail the load: it fails that capability's build, and the app opens with a banner naming what to set ([guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). Export the variables in the shell that runs the command; a non-interactive shell does not read your `~/.zshrc`.
+A variable that is unset does not fail the load: the part that needs it is not started, and the app opens with a banner naming what to set ([guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). Export the variables in the shell that runs the command; a non-interactive shell does not read your `~/.zshrc`.
 
 ## What a loader rejects
 
@@ -738,7 +742,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - a file that is missing, unreadable, not JSON, or not a JSON object;
 - an `extends` that names neither a preset of the definition's type nor a `.json` file holding an object, a preset that extends a file, a chain that loops ([above](#extends-presets-and-shared-files));
 - a missing `wica` (it may be left out only with an `agent`); `wica.agent` and `agent` both there; an `agent` type that is not installed, a device it needs that is not activated, an activated capability whose job it does; a `persona_file` that is not a non-empty string; a persona in `wica`'s block (`system_prompt`, `system_prompt_file`), the message pointing to `persona_file`; a top-level key that is not one of the seven (anything misspelt), or a file in the old flat shape, the message saying where each part now goes;
-- a definition whose `config` is wrong, whether it is activated or not: every definition is checked;
+- in a file loaded from code without the check at launch, a definition whose `config` is wrong, whether it is activated or not (the app and `check` turn off that part only);
 - an activated definition whose type requires a capability that is not activated, the message naming it;
 - a shape that does not hold: no body under `embodiments`, a definition without a `type` or with a key beside `type`, `config` and `logs` (and, for a body, `persona_file` and `keep_ready`, true or false; for a capability, `embodiments`, a non-empty list of defined bodies), a `logs` or a `logging` holding another key or a value of another shape, an `activated` missing or naming a body that is not defined, a body given in both `activated.embodiment` and `activated.embodiments`, a definition activated that can run with no defined body, a body capability its type does not provide, a name activated that is not defined, a name used twice, two definitions of one type activated that can be on with the same body, `page` defined (the app builds it);
 - capabilities that do not go together: `tracking` without `people`;
@@ -747,8 +751,7 @@ Everything a loader can raise for a bad file is one `ValueError`, so the app ope
 - an activated capability written for another type of body than the activated one, the message naming both types;
 - an activated body capability its config cannot serve: the Reachy Mini's `speech` with no `tts`, its `people` with no detector or with detection off; a NAOqi robot's `microphone`, `camera` or `people` with the bridge's stream or perception off;
 - a `type` no installed body or capability type provides, the message naming the installed ones;
-- a body whose extra is not installed: a `reachy` body without the `reachy` extra, a `naoqi` body without the `naoqi` extra, the message naming it;
-- a block its owner rejects, with the owner's own message: an unknown `agent` key, a `daemon.spawn` on the `fake` backend, a `face_detection` enabled with no detector; `hearing` holding an `audio_source`, `speech` holding a `player`;
-- in the parts the app owns, an unknown key, a wrong type, or an out-of-range value, naming the file and the field: a `hand_signs` `threshold` outside `[0, 1]`, `max_hands` below 1 or not an integer, a negative `hold_s` or `release_hold_s`, a `camera.device` that is neither an int nor a string, a `noise_suppression.level` outside `0` to `3`.
+- from code, as above, a block its owner rejects, with the owner's own message: an unknown `agent` key, a `daemon.spawn` on the `fake` backend, a `face_detection` enabled with no detector; `hearing` holding an `audio_source`, `speech` holding a `player`;
+- from code, as above, in the parts the app owns, an unknown key, a wrong type, or an out-of-range value, naming the file and the field: a `hand_signs` `threshold` outside `[0, 1]`, `max_hands` below 1 or not an integer, a negative `hold_s` or `release_hold_s`, a `camera.device` that is neither an int nor a string, a `noise_suppression.level` outside `0` to `3`.
 
-A key that is unset, or a provider extra that is not installed, is **not** a load error: the file loads, and the failure lands on that capability's banner line at build time.
+**What is wrong with one part is not a load error in the app**: an extra not installed, a key unset, an unknown field, a provider nothing knows. The check at launch turns that part off, with the reason, and the rest starts.

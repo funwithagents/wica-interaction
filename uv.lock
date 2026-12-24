@@ -262,6 +262,14 @@ wheels = [
 ]
 
 [[package]]
+name = "app-setup"
+version = "0.1.0"
+source = { git = "https://github.com/funwithagents/app-setup?rev=main#97299e3be015324bf3336e45a6f366f31801f233" }
+dependencies = [
+    { name = "packaging" },
+]
+
+[[package]]
 name = "asr-engine"
 version = "0.1.0"
 source = { git = "https://github.com/funwithagents/asr-engine?rev=main#8a4fb57e89d9e8d4c0c50a5c6ceb6a567939bba3" }
@@ -5281,6 +5289,7 @@ wica-openai-compatible = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "app-setup" },
     { name = "naoqi-bridge", extra = ["test"] },
     { name = "pyright" },
     { name = "pytest" },
@@ -5342,6 +5351,7 @@ provides-extras = ["audio-processing", "reachy", "reachy-sim", "naoqi", "naoqi-s
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "app-setup", git = "https://github.com/funwithagents/app-setup?rev=main" },
     { name = "naoqi-bridge", extras = ["test"], git = "https://github.com/funwithagents/naoqi-bridge?rev=main" },
     { name = "pyright", specifier = ">=1.1.411" },
     { name = "pytest", specifier = ">=9.1.1" },

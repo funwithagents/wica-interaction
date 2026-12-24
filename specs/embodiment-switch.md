@@ -171,7 +171,7 @@ Here the laptop is activated at start, and the agent speaks with the defined `sp
 - **A definition gains `persona_file`**, beside `type` and `config`: the body's part of the persona ("The persona"). Optional.
 - **And `keep_ready`**, `true` or `false` (the default): the body is made ready at start and kept ready once switched away from ("A body kept ready"). Any other key is still refused.
 - **Each body is parsed by its class**, as today, with its own activated devices and capabilities.
-- **A body whose class cannot be loaded** (its extra is not installed) refuses the file when it is the starting body, as today. Another one is **unavailable**, with the reason: it cannot be switched to in this run.
+- **A body that cannot start** (its extra not installed, its block wrong) is **unavailable**, with the reason, the starting one too: it cannot be switched to in this run ([setup.md](setup.md), "The check at launch"). A starting body that was tried and failed stays defined, and can be tried again.
 
 ### `activated`
 
@@ -245,7 +245,7 @@ Each body is checked as the one body is today ([configuration.md](configuration.
 | is written for another body type | suspended: `is for a reachy embodiment` |
 | is for other bodies (its `embodiments`) | suspended: `is for laptop` |
 
-- **With one body defined** a definition that cannot run with it refuses the file, as today.
+- **With one body defined** a definition that cannot run with it refuses the file, as today; not when a body was taken out by the check, which is then the reason it waits.
 - **A definition that is not activated** is, per body, ready or unavailable, as today.
 - **An external agent's needs** are checked against the starting body, as today. For another body they are part of the plan of a switch ("With an external agent").
 
@@ -496,7 +496,7 @@ class EmbodimentSwitchPlan:
    - the persona is set: the character and the target's part;
    - `session.embodiment` and `embodiment_name` become the target;
    - the external agent changes body ("With an external agent");
-   - what is rebound is rebound, or built again without `rebind` ("Without `rebind`: built again"), and its producer started;
+   - what is rebound is rebound, or built again without `rebind` ("Without `rebind`: built again"), and its producer started. One whose start fails is off, not suspended, with only what requires it;
    - what is activated and what is resumed is put on the agent, in order: the body's own, then the others. One the agent or the World refuses is left off, with its line;
    - the output is settled once: the capability that carries one, else a fallback ([activation.md](activation.md), "The fallback output").
 5. **The bodies' own ends**, side by side: the old body's `on_deactivation()`, then `stop()`, then its exit (devices closed, `disconnect()`); the new body's `on_activation()` ("The hooks").
@@ -577,7 +577,7 @@ class ExternalAgent:
   2. its definition's class builds it again through `from_definition`, with the context of the new body, over the same `Wica`: the World and its values, the agent Events and the latency collector are kept;
   3. the persona is set on it, and every capability that is on is wired into it again: its Commands, guards and section, and the output Command;
   4. its own capabilities are replaced by those of the new object, under the same names, and put on again;
-  5. it is started (`start()`) when the session was.
+  5. it is started (`start()`) when the session was. When the first one had failed to start with the session, nothing ran: this one's start is the agent's first, and the producers of every capability left on start with it.
 
   What the agent held itself is lost: a server's session and its history, for one that has one. One that fails to build or to start is the `Agent: could not change body: <why>` line, and the session runs on without an agent, as when one stops by itself. An agent whose `needs` is empty reads no device: without `change_embodiment` nothing is done for it.
 - **`stands_for_now()`** is what the agent does the job of at this moment, where `stands_for(settings)` is what the file is checked against at start. The kind rule and `requires` read it after `change_embodiment`. `None`, the default, keeps what `stands_for` said at start.
@@ -594,10 +594,11 @@ class ExternalAgent:
 
 ## The page
 
-A section **"The agent's body"** on the Interaction tab, above "What the agent can do", when the session holds more than one body.
+A section **"The agent's body"** on the Interaction tab, above "What the agent can do", when the session holds more than one body, or one that did not start.
 
 - **One row per body**: its name, what it is (its description), and its state in plain words: "in use", "ready", "not ready", "getting ready…", "could not start: <reason>", "not available: <reason>".
 - **A choice of the bodies that can be switched to and one button**, "Use this body" (`switch_embodiment`, `by="person"`). The switch runs in the button's own worker: while the body gets ready the row says so and the page stays usable.
+- **A body that did not start with the session is tried again by the same button.** There is no body to leave, so nothing is turned off: what belongs to no body (the page, `self_setup`) stays on. What the file turns on with that body comes on, and its line leaves the banner. A body the check blocked is not a choice: its row says why.
 - **Two more buttons on the body chosen**: "Get ready" (`prepare_embodiment`), so that the switch to it is quick, and "Release" (`release_embodiment`), which disconnects it, a simulator stopped. The body in use cannot be released, nor a body while a switch is in progress or while it is getting ready: each with its sentence. A body kept ready reads "ready, kept ready".
 - **A refusal is shown under the list**, as the session's sentence.
 - **The page shows the activated body**: its heading names it, the camera view and its status are `session.embodiment.view()`, read at each tick; the browser tab's title stays the launched body's. The speech and vision panels read the same capabilities as before the switch: they are the same objects.
@@ -679,7 +680,7 @@ Fast tier, over two `FakeEmbodiment`s with different slots and catalogues, and W
 
 `tests/capabilities/hearing/test_hearing.py`, `hand_signs/test_hand_signs.py`, `speech/test_speech.py`: each capability rebound to a second device reads or plays there and no longer on the first; `hearing` keeps its mute and its bridge, and has its engine built again only for another format; `hand_signs` keeps its models; `speech` says the new place in its section.
 
-`tests/test_config.py`: several bodies loaded, each parsed with its own lists; `activated` in both forms, and a body given both ways refused; a name in `activated.embodiments` that is not defined; an activated definition suspended with a body, with its reason, one that runs with no body refused; a body whose class cannot be loaded unavailable when it is not the starting one, refusing the file when it is; a body's `persona_file` resolved against the file's directory; a file with one body loading as before, the old fields the starting body's; the report listing each body.
+`tests/test_config.py`: several bodies loaded, each parsed with its own lists; `activated` in both forms, and a body given both ways refused; a name in `activated.embodiments` that is not defined; an activated definition suspended with a body, with its reason, one that runs with no body refused; a body whose class cannot be loaded unavailable, the starting one too; a body's `persona_file` resolved against the file's directory; a file with one body loading as before, the old fields the starting body's; the report listing each body.
 
 `tests/test_session.py`, `from_config`: a file with two bodies gives a session holding both, the starting one activated and the other defined and not entered; a switch on it rebinds the definitions that read a device and builds none of them twice; the first prompt of a file with one body is unchanged.
 

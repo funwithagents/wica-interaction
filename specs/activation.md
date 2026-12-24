@@ -6,6 +6,7 @@ code:
   - src/wica_interaction/config.py
   - src/wica_interaction/external_agent.py
   - src/wica_interaction/capabilities/self_setup/capability.py
+  - src/wica_interaction/capabilities/self_setup/config.py
   - src/wica_interaction/capabilities/page/capability.py
   - src/wica_interaction/agents/realtime/agent.py
   - src/wica_interaction/agents/realtime/engine.py
@@ -144,6 +145,7 @@ class Session:
   5. its effects leave the latency view. Its entries' labels stay, since the transcript still shows what was observed.
 - **`remove(name)`** deactivates a capability, with `force`, and forgets it. A pinned one can be removed: it is the app's own decision. It returns whether the session held it.
 - **`unavailable`** is filled by whoever builds: `Session.from_config` records there each definition and each capability of the body's catalogue that was not built. An app in code may record its own.
+- **A capability whose producer cannot start** is not turned on: the refusal says why, its state on the page is "off, could not start: <why>", and it can be tried again ([session.md](session.md), "`start()`").
 - **`on_change(callback)`** is called on the loop after each activation and deactivation, with who asked. It returns the call that unsubscribes. `by` is `"agent"` for the agent's Commands, `"person"` for the page, `"app"` for code.
 - **`update_instructions(name, text)`**, on the loop, replaces a held capability's instructions and, when it is activated, its section in place: how `self_setup` rewrites its catalog.
 - **Before `start()`**, `activate` and `deactivate` work the same way, the producer aside: it starts with the session.
@@ -240,7 +242,7 @@ The page provides a text-only `say` when no capability has a voice ([capability.
 Here `hearing` is on at start, and `speech` and `hand_signs` are ready: the agent answers in text until it is asked to speak.
 
 - **`activated` is the state at start.** Its shape does not change.
-- **Every definition is parsed when the file loads.** A broken `config` refuses the file whether the definition is activated or not, and so does a `type` nothing installed provides. A type whose class cannot be loaded (its extra not installed) refuses the file when activated, and is unavailable otherwise.
+- **Every definition is parsed when the file loads.** A broken `config` refuses the file whether the definition is activated or not, and so does a `type` nothing installed provides. At launch and in `check`, a definition the check found wrong is taken out first and is only unavailable ([setup.md](setup.md), "The check at launch"); so is one whose class cannot be loaded (its extra not installed), activated or not.
 - **A definition that is not activated and cannot run in this file is unavailable, not refused**:
   - it needs a slot the body does not fill, or fills with another kind of device: `needs a camera; embodiment 'laptop' has none activated`;
   - its class is written for another body type: `is for a reachy embodiment`. Its `parse` is not called, since it may read the body's config as that type's;
@@ -308,6 +310,7 @@ def config_report(
 - **It reads the resolved file** ([configuration.md](configuration.md), "`extends`"): an `extends` that cannot be resolved is a problem at `<place>.config.extends`, and the definition is read as written without it, so its other problems are still listed.
 - **The command**: `wica-interaction check --config my.json [--activated on.json]` prints the body with its devices, then one line per capability (its state, its kind, its description, what it needs, why it is unavailable), then the problems. It exits with 1 when there is a problem, else 0. `wica-interaction --config my.json` keeps running the app.
   - **A block that extends says so**: `Extends: presets/my-mac.json, then naoqi:sim-desktop` under its body, an indented `extends …` under a capability's line, `Agent extends: …` for the agent.
+  - **The Machine block**, run first on the resolved file whatever is wrong in it, lists each part's setup items (the extras, the keys, Docker, the images, the models), one line each with its status; a blocker is one more problem ([setup.md](setup.md), "The command"). **`--prepare`** prepares every preparable item first.
   - **`--resolved`** prints the file with every `extends` merged and removed, as indented JSON, instead of the report: what the app will read. It exits with 1, printing the problems instead, when an `extends` cannot be resolved.
 
 ## `self_setup`

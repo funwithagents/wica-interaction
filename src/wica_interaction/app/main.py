@@ -9,6 +9,7 @@ the extra of the body its config describes.
 from __future__ import annotations
 
 import sys
+from collections.abc import Mapping
 
 from wica_interaction.app import check
 from wica_interaction.app.system import run_app
@@ -17,12 +18,19 @@ from wica_interaction.embodiment import Embodiment
 
 
 def load(
-    path: str, activated: str | None = None
+    path: str,
+    activated: str | None = None,
+    *,
+    blocked: Mapping[str, str] | None = None,
 ) -> tuple[WicaInteractionConfig, Embodiment]:
     """What ``run_app`` builds the system from: the config and the body it describes, constructed
     through its class (no I/O: the lifecycle enters it). *activated*, an activation file, replaces
-    the config's block (specs/activation.md, "Activation in a file of its own")."""
-    config = WicaInteractionConfig.from_json_file(path, activated=activated)
+    the config's block (specs/activation.md, "Activation in a file of its own"). *blocked*, the
+    parts the check at launch found this machine cannot run, are taken out of the load
+    (specs/setup.md)."""
+    config = WicaInteractionConfig.from_json_file(
+        path, activated=activated, blocked=blocked
+    )
     return config, config.embodiment()
 
 

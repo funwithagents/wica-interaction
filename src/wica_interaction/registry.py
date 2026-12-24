@@ -18,16 +18,21 @@ import inspect
 from collections.abc import Iterable
 from importlib.metadata import EntryPoint
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from wica_interaction.capability import Capability
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.external_agent import ExternalAgent
 
+if TYPE_CHECKING:
+    from wica_interaction.setup import TypeSetup
+
 # The entry point groups a package declares its classes under.
 EMBODIMENTS_GROUP = "wica_interaction.embodiments"
 CAPABILITIES_GROUP = "wica_interaction.capabilities"
 AGENTS_GROUP = "wica_interaction.agents"
+# Each type's setup module, by type name (specs/setup.md, "Found by name").
+SETUP_GROUP = "wica_interaction.setup"
 # A config's kind of definition, to its group.
 _GROUPS = {
     "embodiment": EMBODIMENTS_GROUP,
@@ -55,6 +60,7 @@ class Registry:
         embodiments: Iterable[EntryPoint] = (),
         capabilities: Iterable[EntryPoint] = (),
         agents: Iterable[EntryPoint] = (),
+        setups: Iterable[EntryPoint] = (),
     ) -> None:
         self._declared: dict[str, dict[str, list[EntryPoint]]] = {
             EMBODIMENTS_GROUP: _by_name(embodiments),
@@ -64,6 +70,8 @@ class Registry:
         groups = (EMBODIMENTS_GROUP, CAPABILITIES_GROUP, AGENTS_GROUP)
         self._added: dict[str, dict[str, Any]] = {group: {} for group in groups}
         self._loaded: dict[str, dict[str, Any]] = {group: {} for group in groups}
+        self._setups: dict[str, list[EntryPoint]] = _by_name(setups)
+        self._setup_modules: dict[str, Any] = {}
 
     @classmethod
     def installed(cls) -> Registry:
@@ -72,6 +80,7 @@ class Registry:
             embodiments=importlib.metadata.entry_points(group=EMBODIMENTS_GROUP),
             capabilities=importlib.metadata.entry_points(group=CAPABILITIES_GROUP),
             agents=importlib.metadata.entry_points(group=AGENTS_GROUP),
+            setups=importlib.metadata.entry_points(group=SETUP_GROUP),
         )
 
     # --- Names -----------------------------------------------------------------------------------
@@ -186,6 +195,61 @@ class Registry:
             return ()
         return tuple(sorted(path.stem for path in folder.glob("*.json")))
 
+    # --- Classes that cannot load --------------------------------------------------------------
+
+    def unloadable(self, kind: str, name: str) -> str | None:
+        """Why type *name* of *kind* (``"embodiment"``, ``"capability"`` or ``"agent"``) is
+        declared once but its class cannot be loaded: its extra not installed, a broken install.
+        ``None`` when it loads, and for a name that is unknown, added from code or declared twice,
+        which stay the loader's own refusals (specs/setup.md, "The check at launch")."""
+        group = _GROUPS[kind]
+        if name in self._added[group] or name in self._loaded[group]:
+            return None
+        entries = list(
+            {
+                entry.value: entry for entry in self._declared[group].get(name, ())
+            }.values()
+        )
+        if len(entries) != 1:
+            return None
+        try:
+            entries[0].load()
+        except Exception as exc:  # noqa: BLE001 - any failure to load is the reason
+            return _load_failure(entries[0], kind, exc)
+        return None
+
+    # --- Setups ----------------------------------------------------------------------------------
+
+    def setup(self, name: str) -> TypeSetup:
+        """Type *name*'s setup, its module loaded now: the entry point's, else, for a class
+        added from code, a ``setup`` module next to the class's package, else the defaults
+        (specs/setup.md, "Found by name"). Loading it imports nothing of the type's class.
+        ``ValueError`` for a name two packages declare."""
+        from wica_interaction.setup import TypeSetup
+
+        if name in self._setup_modules:
+            return TypeSetup(self._setup_modules[name], name)
+        entries = list({e.value: e for e in self._setups.get(name, ())}.values())
+        if len(entries) > 1:
+            declared = " and ".join(f"{_package(e)} ({e.value})" for e in entries)
+            raise ValueError(
+                f"the setup of type {name!r} is declared by two installed packages: {declared}"
+            )
+        module: Any = None
+        if entries:
+            module = importlib.import_module(entries[0].value)
+        else:
+            added = next(
+                (group[name] for group in self._added.values() if name in group), None
+            )
+            if added is not None:
+                package = added.__module__.rpartition(".")[0]
+                candidate = f"{package}.setup" if package else ""
+                if candidate and _findable(candidate):
+                    module = importlib.import_module(candidate)
+        self._setup_modules[name] = module
+        return TypeSetup(module, name)
+
     # --- From code -------------------------------------------------------------------------------
 
     def add_embodiment(
@@ -203,6 +267,13 @@ class Registry:
     def add_agent(self, kind: type[ExternalAgent], *, name: str | None = None) -> None:
         """Make *kind* the external agent type *name* (its ``type_name`` by default) stands for."""
         self._added[AGENTS_GROUP][_name_of(kind, name, "agent")] = kind
+
+
+def _findable(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
 
 
 def _by_name(entries: Iterable[EntryPoint]) -> dict[str, list[EntryPoint]]:

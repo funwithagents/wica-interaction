@@ -33,7 +33,7 @@ import asyncio
 import html
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 
     from wica_interaction.app.system import AppSystem
     from wica_interaction.latency import LatencyCollector, ReactionRecord
-    from wica_interaction.session import Session
+    from wica_interaction.session import Problem, Session
 
 logger = logging.getLogger(__name__)
 
@@ -471,9 +471,11 @@ def capability_rows(system: AppSystem) -> str:
         if held.body is not None and held.body != body:
             state = f"comes with {held.body}"
         elif held.suspended is not None:
-            state = f"paused: {held.suspended}"
+            state = f"paused: {_one_line(held.suspended)}"
         elif held.unavailable is not None:
-            state = f"not available: {held.unavailable}"
+            state = f"not available: {_one_line(held.unavailable)}"
+        elif held.error:
+            state = f"off, could not start: {_one_line(held.error)}"
         elif held.pinned:
             state = "always on"
         else:
@@ -481,7 +483,7 @@ def capability_rows(system: AppSystem) -> str:
         rows.append(f"| {held.name} | {held.capability.description} | {state} |")
     for name, why in session.unavailable.items():
         if not any(h.name == name for h in session.held):
-            rows.append(f"| {name} | | not available: {why} |")
+            rows.append(f"| {name} | | not available: {_one_line(why)} |")
     return "\n".join(rows)
 
 
@@ -547,10 +549,12 @@ _BODY_STATES = {
 
 
 def several_bodies(system: AppSystem) -> bool:
-    """Whether the session holds more than one body: the section shows only then."""
+    """Whether the section on the bodies shows: with more than one, or with one that did not
+    start, which can be tried again there."""
     session = system.session
     return session is not None and (
         len(session.bodies) + len(session.unavailable_bodies) > 1
+        or any(b.state != "activated" for b in session.bodies)
     )
 
 
@@ -564,13 +568,13 @@ def body_rows(system: AppSystem) -> str:
     for held in session.bodies:
         state = _BODY_STATES.get(held.state, held.state)
         if held.state == "defined" and held.error:
-            state = f"could not start: {held.error}"
+            state = f"could not start: {_one_line(held.error)}"
         elif held.keep_ready and held.state == "ready":
             state = "ready, kept ready"
         what = held.embodiment.description or held.embodiment.display_name
         rows.append(f"| {held.name} | {what} | {state} |")
     for name, why in session.unavailable_bodies.items():
-        rows.append(f"| {name} | | not available: {why} |")
+        rows.append(f"| {name} | | not available: {_one_line(why)} |")
     return "\n".join(rows)
 
 
@@ -610,6 +614,118 @@ def release_body(system: AppSystem, name: str | None) -> str:
         return ""
     outcome = session.release_embodiment(name)
     return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
+
+
+# What Markdown would read as formatting: a heading or a list at the start; a code span, emphasis,
+# a link or a table cell anywhere. An underscore inside a word (a variable's name) is only itself.
+_MARKS = re.compile(r"^[#+-]|[\\`*\[\]|]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])")
+
+
+def _one_line(text: str) -> str:
+    """*text* as one line of the page: no HTML, and no line break, heading, list or table cell of
+    its own, so an error on several lines stays in its place, and reads as it was written."""
+    line = _MARKS.sub(r"\\\g<0>", " ".join(text.split()))
+    return html.escape(line, quote=False)
+
+
+_RESTART = "Fix it, then restart."
+_BODY_AGAIN = "Fix it, then try again under “The agent's body”."
+_USE_BODY = "Use it under “The agent's body”."
+_CAPABILITY_AGAIN = "Fix it, then tick it again under “What the agent can do”."
+
+
+def _said(problem: Problem, *, named: bool) -> str:
+    """One line of the banner: the part when *named*, why, and what to do."""
+    reason = _one_line(problem.reason).rstrip(".")
+    name = f"`{problem.part}`: " if named else ""
+    if problem.ready:
+        action = _USE_BODY
+    elif problem.retry:
+        action = _BODY_AGAIN if problem.kind == "body" else _CAPABILITY_AGAIN
+    else:
+        action = _RESTART
+    return f"{name}{reason}. *{action}*"
+
+
+def _group(title: str, lines: Sequence[str]) -> str:
+    return "\n".join((f"> {title}", *(f"> - {line}" for line in lines)))
+
+
+def banner(system: AppSystem) -> str:
+    """What is on and not working, by kind of part (specs/app.md, "The banner"): the agent, the
+    body in use, the capabilities, the app; each with why and what to do. A group with nothing in
+    it is left out; empty when everything works. What is not on is ``not_on``'s."""
+    session = system.session
+    if session is None:
+        if not system.missing:
+            return ""
+        return _group(
+            "⛔ **Nothing is running. Fix what this says, then restart.**",
+            [_one_line(m) for m in system.missing],
+        )
+    on = [p for p in session.problems() if p.active]
+    groups: list[str] = []
+
+    agent = [p for p in on if p.kind == "agent"]
+    if agent:
+        title = (
+            "⛔ **There is no agent: nothing will answer**"
+            if session.agent_down
+            else "⚠️ **The agent runs, with something to know**"
+        )
+        groups.append(
+            _group(
+                title,
+                [
+                    _one_line(p.reason) if p.partial else _said(p, named=False)
+                    for p in agent
+                ],
+            )
+        )
+
+    body = [p for p in on if p.kind == "body"]
+    if body:
+        name = html.escape(body[0].part)
+        down = session.embodiment_name is None
+        title = (
+            f"⚠️ **The body, {name}, {'is not in use' if any(p.ready for p in body) else 'could not start'}**"
+            if down
+            else f"⚠️ **The body in use, {name}, runs with something missing**"
+        )
+        lines = [_said(p, named=False) for p in body]
+        waiting = session.waiting() if down else ()
+        if waiting:
+            lines.append("Waiting for a body: " + ", ".join(f"`{n}`" for n in waiting))
+        groups.append(_group(title, lines))
+
+    capabilities = [p for p in on if p.kind == "capability"]
+    if capabilities:
+        groups.append(
+            _group(
+                "⚠️ **Capabilities turned on, but not working**",
+                [_said(p, named=True) for p in capabilities],
+            )
+        )
+
+    app = [p for p in on if p.kind == "app"]
+    if app:
+        groups.append(
+            _group("⚠️ **The app itself**", [_one_line(p.reason) for p in app])
+        )
+    return "\n>\n".join(groups)
+
+
+def not_on(system: AppSystem) -> tuple[str, str]:
+    """What is wrong with the parts that are not on, the bodies then the capabilities: the folded
+    part's title and its lines; both empty with nothing to say."""
+    session = system.session
+    off = [p for p in session.problems() if not p.active] if session else []
+    if not off:
+        return "", ""
+    kinds = {"body": "Body", "capability": "Capability"}
+    off.sort(key=lambda p: p.kind)
+    lines = [f"- {kinds.get(p.kind, 'Part')} {_said(p, named=True)}" for p in off]
+    return f"Not turned on, with a problem ({len(off)})", "\n".join(lines)
 
 
 def heading(system: AppSystem) -> str:
@@ -678,16 +794,10 @@ def build_ui(system: AppSystem) -> gr.Blocks:
         runs = agent_line(session)
         if runs:
             gr.Markdown(runs)
-        if system.missing:
-            items = "\n".join(f"> - {html.escape(m)}" for m in system.missing)
-            gr.Markdown(
-                "> ⚠️ **Some parts could not start — set the missing variables (or connect the body) "
-                "and restart.**\n"
-                f"{items}\n>\n> The app still opens; you can type below to drive the agent wherever its "
-                "own key is set. With no embodiment, the `say` voice and its action commands are not "
-                "wired (the agent reasons but cannot speak or act); with a body whose voice could not be "
-                "built, `say` stays wired and reports a TTS error."
-            )
+        banner_line = gr.Markdown(banner(system))
+        off_title, off_lines = not_on(system)
+        with gr.Accordion(off_title, open=False, visible=bool(off_title)) as off_fold:
+            off_list = gr.Markdown(off_lines)
         # Two tabs (specs/app.md, "The layout"): the interaction and everything live around it,
         # then the latency view's detail — the statistics, one row per reaction, the selected
         # reaction's waterfall — on a tab of its own, read only while it is open.
@@ -882,6 +992,11 @@ def build_ui(system: AppSystem) -> gr.Blocks:
             inputs=body_choice,
             outputs=body_refused,
         )
+
+        def off_now() -> tuple[Any, str]:
+            title, lines = not_on(system)
+            return gr.update(label=title, visible=bool(title)), lines
+
         abilities_timer = gr.Timer(0.5)
         abilities_timer.tick(  # pyright: ignore[reportAttributeAccessIssue]
             lambda: (
@@ -890,8 +1005,19 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                 body_rows(system),
                 gr.update(choices=switchable(system)),
                 heading(system),
+                banner(system),
+                *off_now(),
             ),
-            outputs=[abilities, ticks, bodies_table, body_choice, heading_line],
+            outputs=[
+                abilities,
+                ticks,
+                bodies_table,
+                body_choice,
+                heading_line,
+                banner_line,
+                off_fold,
+                off_list,
+            ],
         )
 
         latency_reset.click(latency.reset)  # pyright: ignore[reportAttributeAccessIssue]

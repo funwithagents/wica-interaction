@@ -142,8 +142,12 @@ def plan_switch(
             source, name, problems=(f"{name} is already the activated body",)
         )
     by_name = {c.name: c for c in capabilities}
+    # With no body activated (the starting one did not start), nothing goes with it: what belongs
+    # to no body is not a body's own.
     deactivated = tuple(
-        c.name for c in capabilities if c.body == source and c.activated
+        c.name
+        for c in capabilities
+        if source is not None and c.body == source and c.activated
     )
     activated = tuple(
         n for n in target.own_on if n in by_name and by_name[n].body == name

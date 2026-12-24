@@ -5,9 +5,10 @@ over one. The agent is `FakeExternalAgent`, which records what it is given."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from importlib.metadata import EntryPoint
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from wica import WicaConfig
@@ -15,6 +16,7 @@ from wica import WicaConfig
 from tests.fakes import (
     FakeEmbodiment,
     FakeExternalAgent,
+    ScriptedInput,
     app_config,
     fake_agent,
 )
@@ -368,6 +370,7 @@ def test_an_agent_that_fails_to_start_is_one_line_and_nothing_runs() -> None:
         session.start()
 
         assert session.missing == ["Agent: the server refused the session"]
+        assert session.agent_down == "the server refused the session"
         assert not producer.started
         assert session.wica is not None and not session.wica.is_running
     finally:
@@ -387,6 +390,127 @@ def test_an_agent_that_fails_to_build_is_one_line_and_no_agent() -> None:
         assert [a.capability.name for a in session.capabilities] == [
             "speech",
             "actions",
+        ]
+    finally:
+        session.close()
+
+
+# --- An agent that failed, and a change of body ------------------------------------------------
+
+
+class _BuiltAgain(FakeExternalAgent):
+    """An agent with no `change_embodiment` of its own, so built again at a switch; `starts` and
+    `builds` say how each try goes: an error to raise, or ``None``."""
+
+    type_name = "built_again"
+    change_embodiment = ExternalAgent.change_embodiment
+    starts: ClassVar[list[Exception | None]] = []
+    builds: ClassVar[list[Exception | None]] = []
+
+    @classmethod
+    def from_definition(cls, settings: Any, context: Any) -> Any:
+        if cls.builds and (error := cls.builds.pop(0)) is not None:
+            raise error
+        return cls(settings, context)
+
+    async def start(self) -> None:
+        if type(self).starts and (error := type(self).starts.pop(0)) is not None:
+            raise error
+        await super().start()
+
+
+def _built_again(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    starts: list[Exception | None],
+    builds: list[Exception | None],
+) -> tuple[Session, ScriptedInput]:
+    monkeypatch.setattr(_BuiltAgain, "starts", starts)
+    monkeypatch.setattr(_BuiltAgain, "builds", builds)
+    body = FakeEmbodiment()
+    agent = replace(fake_agent(needs=["microphone"]), type=_BuiltAgain)
+    session = Session.from_config(
+        app_config(WicaConfig(), body=body, agent=agent), embodiment=body
+    )
+    # What belongs to no body stays on through a switch.
+    source = ScriptedInput()
+    session.add(Capability("clock", "Clock", entries=source.entries, producer=source))
+    for name in ("b", "c", "d"):
+        session.add_embodiment(name, FakeEmbodiment())
+    return session, source
+
+
+def test_an_agent_that_failed_to_start_runs_after_a_switch_or_still_says_it_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    down: list[Exception | None] = [RuntimeError("server down"), TimeoutError(), None]
+    session, clock = _built_again(monkeypatch, starts=down, builds=[])
+    try:
+        session.start()
+        assert session.agent_down == "server down" and clock.deliver is None
+
+        # Still down: its last reason, once, and nothing started without it.
+        assert session.switch_embodiment("b").done
+        assert session.agent_down == "could not change body: TimeoutError"
+        assert list(session.missing) == [f"Agent: {session.agent_down}"]
+        assert clock.deliver is None
+
+        # It answers: it runs, with what was on, and nothing says it is down.
+        assert session.switch_embodiment("c").done
+        agent = session.external_agent
+        assert isinstance(agent, _BuiltAgain) and agent._running
+        assert session.agent_down == "" and not session.missing
+        assert clock.deliver is not None
+        clock.deliver("seen", "a cat")
+        assert session.wica is not None
+        assert session.wica.world.get("seen") == "a cat"
+    finally:
+        session.close()
+
+
+def test_an_agent_built_again_after_two_failures_leaves_no_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    faults: list[Exception | None] = [
+        None,
+        RuntimeError("fault one"),
+        RuntimeError("fault two"),
+    ]
+    session, _ = _built_again(monkeypatch, starts=[], builds=faults)
+    try:
+        session.start()
+        for name, why in (("b", "fault one"), ("c", "fault two")):
+            assert session.switch_embodiment(name).done
+            assert list(session.missing) == [f"Agent: could not change body: {why}"]
+        assert session.switch_embodiment("d").done
+        assert session.agent_down == "" and not session.missing
+        assert session.external_agent._running  # type: ignore[union-attr]
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize("first", [None, RuntimeError("server down")])
+def test_an_agent_built_again_is_started_at_every_switch(
+    first: Exception | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session, _ = _built_again(monkeypatch, starts=[first], builds=[])
+    try:
+        session.start()
+        seen = [session.external_agent]
+        for name in ("b", "c", "d", "b"):
+            assert session.switch_embodiment(name).done
+            agent = session.external_agent
+            assert isinstance(agent, _BuiltAgain) and agent not in seen
+            assert agent._running and agent.log.count("start") == 1
+            assert not session.missing
+            seen.append(agent)
+        # One at a time: each one replaced was stopped.
+        assert [a._running for a in seen if isinstance(a, _BuiltAgain)] == [
+            False,
+            False,
+            False,
+            False,
+            True,
         ]
     finally:
         session.close()

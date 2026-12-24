@@ -426,7 +426,7 @@ def test_without_speech_the_real_bridge_has_no_voice_and_nothing_is_missing() ->
 
 def test_failed_synthesizer_build_is_reported_on_the_tts_axis() -> None:
     """A `tts` block naming an unknown module leaves the bridge's `synthesizer_error` set rather
-    than raising: one `TTS:` line, the robot up, the voice still wired."""
+    than raising: one `TTS:` line, the robot up, and no `speech`, so the page gives the replies."""
     # An unknown module type fails inside the bridge with no key and no model download, whichever
     # provider extras happen to be installed — the degrade contract is about *any* failed build.
     embodiment = ReachyEmbodiment(
@@ -438,9 +438,8 @@ def test_failed_synthesizer_build_is_reported_on_the_tts_axis() -> None:
             m.startswith("TTS:") and "no_such_tts" in m for m in embodiment.missing
         )
         assert not any(m.startswith("Robot:") for m in embodiment.missing)
-        assert _capability(embodiment, "speech").output == embodiment.say
-        # And it degrades to a readable string rather than raising.
-        assert run(embodiment.say(utterance("hi"))).startswith("TTS error:")
+        assert "speech" not in [c.name for c in embodiment.capabilities()]
+        assert "no_such_tts" in embodiment.unavailable["speech"]
     finally:
         run(embodiment.exit())
 
