@@ -197,8 +197,8 @@ class SpeakerPlayer(ClockPlayer):
         self._idle_grace_s = idle_grace_s
         self._feed: asyncio.Queue[bytes] | None = None
         self._call: asyncio.Task[None] | None = None
-        # The last call that was cut, which may still be letting go of the speaker.
-        self._cut: asyncio.Task[None] | None = None
+        # The calls that were cut and are still letting go of the speaker.
+        self._cut: set[asyncio.Task[None]] = set()
         # Why the speaker last failed, for the agent's error line; None while it plays.
         self.error: str | None = None
 
@@ -229,23 +229,24 @@ class SpeakerPlayer(ClockPlayer):
         if self._feed is None:
             self._feed = asyncio.Queue()
             self._call = asyncio.get_running_loop().create_task(
-                self._play(self._feed, after=self._cut)
+                self._play(self._feed, after=frozenset(self._cut))
             )
         self._feed.put_nowait(pcm)
 
     def _stop_call(self) -> None:
         if self._call is not None:
             self._call.cancel()
-            self._cut = self._call
+            self._cut.add(self._call)
+            self._call.add_done_callback(self._cut.discard)
         self._feed = self._call = None
 
     async def _play(
-        self, feed: asyncio.Queue[bytes], *, after: asyncio.Task[None] | None
+        self, feed: asyncio.Queue[bytes], *, after: frozenset[asyncio.Task[None]]
     ) -> None:
         try:
-            if after is not None and not after.done():
-                # The call that was cut lets go of the speaker first: what it drops is its own.
-                await asyncio.wait({after})
+            if after:
+                # The calls that were cut let go of the speaker first: what they drop is their own.
+                await asyncio.wait(after)
             await self._play_stream(self._run(feed), self.rate)
         except asyncio.CancelledError:
             raise
@@ -260,10 +261,14 @@ class SpeakerPlayer(ClockPlayer):
     async def _run(self, feed: asyncio.Queue[bytes]) -> AsyncIterator[bytes]:
         """The audio of one run of speech: it ends once everything has been played and nothing
         more has come for the grace period."""
+        playing = False
         while True:
             wait = max(self._end() - self._clock(), 0.0) + self._idle_grace_s
+            if playing:
+                self.error = None  # the speaker took some and asks for more: it works
             try:
                 yield await asyncio.wait_for(feed.get(), wait)
+                playing = True
             except TimeoutError:
                 if self._feed is feed:
                     self._feed = self._call = None

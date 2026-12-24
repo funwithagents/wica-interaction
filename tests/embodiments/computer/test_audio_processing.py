@@ -897,3 +897,26 @@ def test_the_devices_stream_asks_for_blocks_of_20_ms(
     player = ContinuousPlayer(None, 24000, lambda _: None)
     assert asked["blocksize"] / asked["samplerate"] == pytest.approx(0.02)
     player.close()
+
+
+def test_a_stream_opened_again_while_the_app_closes_does_not_outlive_it() -> None:
+    streams: list[FakeStream] = []
+    opening, go = threading.Event(), threading.Event()
+
+    def factory(_device: Any, _rate: int, callback: Any) -> FakeStream:
+        if streams:
+            opening.set()
+            go.wait(5)
+        streams.append(FakeStream(callback))
+        return streams[-1]
+
+    player = ContinuousPlayer(None, 1000, lambda _: None, stream_factory=factory)
+    streams[0].active = False
+    feeding = threading.Thread(target=player.feed, args=(b"\x01\x00",))
+    feeding.start()
+    assert opening.wait(3)
+    player.close()
+    go.set()
+    feeding.join(3)
+    assert not feeding.is_alive()
+    assert [(s.active, s.closed) for s in streams] == [(False, True)] * 2

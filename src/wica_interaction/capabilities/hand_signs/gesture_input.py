@@ -283,15 +283,18 @@ class _StageHealth:
 
 class _RunFeed:
     """The camera's feed as one run samples it: without the frame that was there before the run,
-    which a feed keeps once closed (it would show the hand of the run before)."""
+    which a feed keeps once closed (it would show the hand of the run before), and with nothing
+    more once the run has ended, though a robot's camera goes on and a stage may still wait for
+    another that loads its model."""
 
     def __init__(self, feed: CameraFeed) -> None:
         self._feed = feed
         old = feed.latest()
         self._old_ts = None if old is None else old.ts
+        self.ended = False
 
     def latest(self) -> FrameLike | None:
-        frame = self._feed.latest()
+        frame = None if self.ended else self._feed.latest()
         return None if frame is None or frame.ts == self._old_ts else frame
 
 
@@ -366,8 +369,9 @@ class GestureInput:
     def _new_run(self) -> None:
         """What belongs to one run: the stages, and what was read of them. Nothing of the run
         before it is kept: a sign on its way, an error, a rate."""
+        feed = _RunFeed(self._feed)
         hands = HandStage(
-            _RunFeed(self._feed),
+            feed,
             target_fps=self._target_fps,
             max_hands=self._max_hands,
             detector=self._models.detector,
@@ -379,6 +383,7 @@ class GestureInput:
             classifier=self._models.classifier,
         )
         with self._lock:
+            self._run_feed = feed
             self._hands, self._gestures = hands, gestures
             self._pipeline = Pipeline([hands, gestures])
             # The classifier's first: a failed model load lands there too.
@@ -425,6 +430,7 @@ class GestureInput:
         Idempotent."""
         if self._thread is None:
             return
+        self._run_feed.ended = True
         self._stop_event.set()
         self._thread.join()
         self._thread = None

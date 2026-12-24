@@ -220,8 +220,8 @@ class ContinuousPlayer:
         return stream
 
     def _reopen(self) -> None:
-        """Open a stream in place of the one that stopped on its own (an unplugged device, the
-        system's audio restarted)."""
+        """Open a stream in place of the one that stopped on its own (the system's audio
+        restarted, a device gone). Raises when the device cannot be opened."""
         with self._cond:
             if self._closed or self._stream.active:
                 return
@@ -229,7 +229,15 @@ class ContinuousPlayer:
             self._stream.close()
         except Exception:
             logger.debug("closing the stopped output stream failed", exc_info=True)
-        self._stream = self._opened()
+        stream = self._opened()
+        with self._cond:
+            closed = self._closed
+            if not closed:
+                self._stream = stream
+        if closed:  # while it opened: nobody else would stop it
+            stream.stop()
+            stream.close()
+            return
         logger.warning("the audio output had stopped: opened again")
 
     def _callback(
@@ -476,13 +484,13 @@ class AudioProcessingCoordinator:
     def _drain(self) -> None:
         if self._player is not None:
             self._player.drain()
+        # The far buffer is left to empty as the pump consumes it: at drain time it still holds the
+        # reference for audio the mic has not finished hearing (output-buffer + acoustic latency), so
+        # clearing it would leak the echo tail. The same goes for a discard.
 
     def _discard(self) -> None:
         if self._player is not None:
             self._player.discard()
-        # The far buffer is left to empty as the pump consumes it: at drain time it still holds the
-        # reference for audio the mic has not finished hearing (output-buffer + acoustic latency), so
-        # clearing it would leak the echo tail.
 
     def _pop_far(self, n: int) -> np.ndarray:
         """Take the next *n* reference samples, zero-padded when the buffer is short (no playback)."""

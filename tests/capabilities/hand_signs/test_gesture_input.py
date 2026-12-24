@@ -1068,3 +1068,46 @@ def test_without_the_models_packages_the_start_says_so_once(
         gesture.start()
     assert not gesture.running
     assert camera.published_count == 0  # the camera was not opened
+
+
+def test_off_while_the_classifier_loads_the_hand_stage_works_no_more() -> None:
+    """The feed of a robot goes on after `close()`: the run stops looking at it all the same."""
+    loading, go = threading.Event(), threading.Event()
+
+    class Loading(ScriptedClassifier):
+        def classify(self, image_bgr: np.ndarray) -> dict[str, float]:
+            loading.set()
+            go.wait(10)
+            return super().classify(image_bgr)
+
+    class Counting(ScriptedDetector):
+        seen = 0
+
+        def detect(self, image_bgr: np.ndarray, ts: float) -> tuple[DetectedHand, ...]:
+            self.seen += 1
+            return super().detect(image_bgr, ts)
+
+    class RobotFeed(ScriptedCameraFeed):
+        def close(self) -> None:  # the bridge's: alive for the whole session
+            self.closes += 1
+
+    camera, detector = RobotFeed(_HAND_FRAME, fps=_FPS), Counting()
+    gesture = GestureInput(
+        camera,
+        on_gesture=lambda hand, sign: None,
+        fps=_FPS,
+        models=GestureModels(
+            detector=detector, classifier=Loading(_scores("like", 0.9))
+        ),
+        stop_wait_s=0.05,
+    )
+    gesture.start()
+    try:
+        assert loading.wait(3)
+        gesture.stop()
+        seen, published = detector.seen, camera.published_count
+        assert _wait_until(lambda: camera.published_count >= published + 20)
+        assert detector.seen <= seen + 1  # the frame it was on
+    finally:
+        go.set()
+        ScriptedCameraFeed.close(camera)

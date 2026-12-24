@@ -70,6 +70,8 @@ class CameraDevice(Device):
 
 # How much audio is handed to a sink at a time: what a cut cannot take back.
 _PIECE_S = 0.02
+# How often a cut drops the queue again while a feed under way ends.
+_DISCARD_AGAIN_S = 0.005
 
 
 class SpeakerDevice(Device):
@@ -104,9 +106,9 @@ class SpeakerDevice(Device):
         cuts the sound: what is queued is dropped.
 
         By default through the sink when there is one (so a body's echo canceller hears it), else
-        on ``output_device``. Audio is fed off the loop, in short pieces: a sink paces itself in
-        real time, and a piece being written cannot be taken back. A sink with a ``discard()``
-        drops its queue at a cut. A body that plays sound its own way overrides this."""
+        on ``output_device``. Audio is fed off the loop. A sink with a ``discard()`` is given each
+        chunk whole and drops its queue at a cut; another is fed in short pieces, since what is
+        being written to it cannot be taken back. A body that plays sound its own way overrides this."""
         sink = self.sink
         if sink is not None:
             self.bind_rate(rate)
@@ -118,25 +120,31 @@ class SpeakerDevice(Device):
         loop = asyncio.get_running_loop()
         discard = getattr(sink, "discard", None)
         piece = max(int(rate * _PIECE_S), 1) * 2
-        feeding: asyncio.Future[None] | None = None
+        working: asyncio.Future[None] | None = None
+        draining = False
         try:
             async for chunk in chunks:
-                for start in range(0, len(chunk), piece):
-                    feeding = loop.run_in_executor(
-                        None, sink.feed, chunk[start : start + piece]
+                size = piece if discard is None else max(len(chunk), 1)
+                for start in range(0, len(chunk), size):
+                    working = loop.run_in_executor(
+                        None, sink.feed, chunk[start : start + size]
                     )
-                    await asyncio.shield(feeding)
-        except asyncio.CancelledError:
-            if discard is not None:
-                discard()
-            if feeding is not None:
-                # The piece on its way ends first: it may be queued after what was just dropped.
-                await asyncio.wait({feeding})
+                    await asyncio.shield(working)
+            draining = True
+            working = loop.run_in_executor(None, sink.drain)
+            await asyncio.shield(working)
+        except BaseException as exc:
+            if isinstance(exc, asyncio.CancelledError):
                 if discard is not None:
                     discard()
+                while working is not None and not working.done():
+                    # What is on its way ends first: it may be queued after what was dropped.
+                    await asyncio.wait({working}, timeout=_DISCARD_AGAIN_S)
+                    if discard is not None:
+                        discard()
+            if not draining:
+                await asyncio.shield(loop.run_in_executor(None, sink.drain))
             raise
-        finally:
-            await asyncio.shield(loop.run_in_executor(None, sink.drain))
 
 
 class CameraFeed(Protocol):

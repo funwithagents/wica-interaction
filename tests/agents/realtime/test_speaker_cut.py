@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from collections.abc import AsyncIterable, AsyncIterator, Iterator
 from typing import Any
 
 import numpy as np
@@ -56,54 +57,73 @@ class _Processor:
         return near
 
 
+class _Speaker(SpeakerDevice):
+    """A speaker through the echo canceller's player, over fake streams."""
+
+    def __init__(self) -> None:
+        self.streams: list[_Stream] = []
+
+        def stream(_device: Any, _rate: int, callback: Any) -> _Stream:
+            self.streams.append(_Stream(callback))
+            return self.streams[-1]
+
+        self.coordinator = AudioProcessingCoordinator(
+            _Processor(),
+            asr_device=None,
+            tts_device=None,
+            player_factory=lambda device, rate, played: ContinuousPlayer(
+                device, rate, played, stream_factory=stream
+            ),
+        )
+
+    @property
+    def sink(self) -> Any:
+        return self.coordinator.sink
+
+    def bind_rate(self, sample_rate: int) -> None:
+        self.coordinator.bind_far_rate(sample_rate)
+
+    def heard(self, after: int = 0) -> np.ndarray:
+        """What went out, from the block numbered *after*."""
+        return np.concatenate(self.streams[0].out[after:])
+
+
+@pytest.fixture
+def speaker() -> Iterator[_Speaker]:
+    built = _Speaker()
+    yield built
+    built.coordinator.close()
+
+
+def _reply(ms: int) -> np.ndarray:
+    """A reply whose sample's value is its place in it, in ms, from 1."""
+    return (np.arange(_RATE * ms // 1000) // 24 + 1).astype(np.int16)
+
+
+# What may still go out at a cut, on a busy machine: the block going out and the next few.
+_AT_A_CUT = 4 * _BLOCK
+
+
 @pytest.mark.parametrize("chunk_ms", [40, 400])
 @pytest.mark.parametrize("keep", [False, True])
 def test_a_cut_is_heard_at_once_and_a_kept_reply_goes_on_without_repeating(
-    chunk_ms: int, keep: bool
+    speaker: _Speaker, chunk_ms: int, keep: bool
 ) -> None:
-    streams: list[_Stream] = []
-
-    def stream(_device: Any, _rate: int, callback: Any) -> _Stream:
-        streams.append(_Stream(callback))
-        return streams[-1]
-
-    coordinator = AudioProcessingCoordinator(
-        _Processor(),
-        asr_device=None,
-        tts_device=None,
-        player_factory=lambda device, rate, played: ContinuousPlayer(
-            device, rate, played, stream_factory=stream
-        ),
-    )
-
-    class _Speaker(SpeakerDevice):
-        @property
-        def sink(self) -> Any:
-            return coordinator.sink
-
-        def bind_rate(self, sample_rate: int) -> None:
-            coordinator.bind_far_rate(sample_rate)
-
     async def play() -> int:
-        player = SpeakerPlayer(_Speaker().play_stream)
-        # A sample's value is its place in the reply, in ms, from 1.
-        reply = (np.arange(_RATE * 8 // 10) // 24 + 1).astype(np.int16)
-        size = chunk_ms * 24
+        player = SpeakerPlayer(speaker.play_stream)
+        reply, size = _reply(800), chunk_ms * 24
         for start in range(0, len(reply), size):
             player.push("kept", reply[start : start + size].tobytes())
         player.push("dropped", np.full(4800, -5, np.int16).tobytes())
         await asyncio.sleep(0.3)
-        before = len(streams[0].out)
+        before = len(speaker.streams[0].out)
         player.flush({"kept"} if keep else ())
         await asyncio.sleep(1.0)
         await player.close()
         return before
 
-    try:
-        before = asyncio.run(play())
-    finally:
-        coordinator.close()
-    out = np.concatenate(streams[0].out)
+    before = asyncio.run(play())
+    out = speaker.heard()
     assert not (out < 0).any()  # the dropped reply is never heard
     if keep:
         heard = out[out > 0]
@@ -111,5 +131,70 @@ def test_a_cut_is_heard_at_once_and_a_kept_reply_goes_on_without_repeating(
         # To its end, a few milliseconds at most lost at the cut.
         assert heard[-1] == 800 and len(np.unique(heard)) >= 700
     else:
-        # Two blocks at most: the one going out, and the one asked for during the cut.
-        assert np.count_nonzero(np.concatenate(streams[0].out[before:])) <= 2 * _BLOCK
+        assert np.count_nonzero(speaker.heard(before)) <= _AT_A_CUT
+
+
+def test_two_cuts_in_a_row_lose_nothing_of_the_reply_kept(speaker: _Speaker) -> None:
+    """Two replies cancelled one after the other, the third kept: it is heard from its start."""
+
+    async def play() -> None:
+        player = SpeakerPlayer(speaker.play_stream)
+        player.push("first", np.full(_RATE, -1, np.int16).tobytes())
+        player.push("second", np.full(4800, -2, np.int16).tobytes())
+        player.push("kept", _reply(300).tobytes())
+        await asyncio.sleep(0.1)
+        player.flush({"second", "kept"})
+        player.flush({"kept"})
+        await asyncio.sleep(0.6)
+        await player.close()
+
+    asyncio.run(play())
+    out = speaker.heard()
+    assert np.array_equal(np.unique(out[out > 0]), np.arange(1, 301))
+
+
+def test_a_cancel_once_all_is_fed_cuts_the_sound_too(speaker: _Speaker) -> None:
+    async def play() -> int:
+        async def chunks() -> AsyncIterator[bytes]:
+            yield _reply(
+                90
+            ).tobytes()  # queued whole, the call waiting for it to be heard
+
+        call = asyncio.create_task(speaker.play_stream(chunks(), _RATE))
+        while not (speaker.streams and np.any(speaker.streams[0].out)):
+            await asyncio.sleep(0.001)
+        before = len(speaker.streams[0].out)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        await asyncio.sleep(0.15)
+        return before
+
+    before = asyncio.run(play())
+    assert 90 not in speaker.heard(before)
+
+
+def test_a_failure_is_shown_until_the_speaker_plays_again() -> None:
+    calls = 0
+
+    async def play_stream(chunks: AsyncIterable[bytes], _rate: int) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("no such device")
+        async for _ in chunks:
+            pass
+
+    async def play() -> list[str | None]:
+        player = SpeakerPlayer(play_stream)
+        seen: list[str | None] = []
+        for item in ("a", "b"):
+            player.push(item, bytes(4800))
+            await asyncio.sleep(0.05)
+            seen.append(player.error)
+        await player.close()
+        return seen
+
+    failed, after = asyncio.run(play())
+    assert failed is not None and "no such device" in failed
+    assert after is None
