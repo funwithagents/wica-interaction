@@ -29,7 +29,7 @@ What people say is in the recognizer's lines at `DEBUG` only, so `--log-level DE
 
 ## The banner
 
-The page opens even when something could not be built, with one line per failure. A missing agent comes first, as **There is no agent: nothing will answer**, with the reason: the rest may run, but there is nobody to talk to. The `Agent: …` rows below say what to do. What each prefix means, and what to do:
+The page opens even when something could not be built, saying what is on and not working, by kind of part: the agent first (without one, nothing answers), then the body, then the capabilities. Each line ends with what to do: fix it and restart, or try again from the page. Problems of parts that are not turned on, and of bodies not in use, are folded under it: they change nothing for this session. The terminal shows the same problems, one line each, as below; on the page the group's title stands for `Agent:` and for the body's name. What each line means, and what to do:
 
 | Line | Cause | Fix |
 |---|---|---|

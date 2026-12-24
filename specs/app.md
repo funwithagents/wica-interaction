@@ -104,7 +104,19 @@ Debug surface (behind the toggle, at the bottom):
 
 **Refresh cost.** Each contrib panel owns its own `gr.Timer` (0.2 s) and pushes only what changed (the transcript on a change signature, the Reaction panel on a new step, the World table whole each tick). The app owns three timers: the latency view's (it sends a part only when it changed, and reads its tab's parts only while that tab is open), the ASR panel's (it reads the bridge and the gesture input) and the camera's (`view()`, a frame encoded per tick — kept apart so an image never delays the live text). The debug toggle is **visibility only** — a hidden World panel keeps ticking; a shared/injectable timer is the contrib's deferral, not this app's.
 
-**The banner.** When `system.missing` is non-empty the page opens with a banner. **No agent comes first**, on its own: "There is no agent: nothing will answer", with why, since every other part can be missing and the agent still answers. Then the other lines, then what can be done from the page; that you can type to the agent is said only when there is one. A file that could not be used says that nothing is running. The app still opens in every case: the page is where the reason is read, and the other parts can be checked. What each line means for the embodiment at hand (no body ⇒ nothing to speak or move through; a body with no voice ⇒ the replies show on the page — [embodiment.md](embodiment.md)). The shared page carries no body-specific wording: an offline-development hint is part of the embodiment's own error message (the robot appends `reachy.backend = "fake"` / `"sim"` to a failed connection — [reachy-embodiment.md](reachy-embodiment.md)), which the banner shows verbatim. It follows the session: read at each tick, a line goes when what it says is no longer so (a body started from the page after all, a capability turned on again). While a body or a capability that failed to start can be tried again, the banner says where.
+**The banner.** What is on and not working, at the top of the page, read from `session.problems()` ([session.md](session.md), "What is not working") at each tick, so a line goes when what it says is no longer so. The app still opens in every case: the page is where the reason is read, and the other parts can be checked. One group per kind of part, in this order, a group with nothing in it left out:
+
+| Group | What is in it |
+|---|---|
+| **There is no agent: nothing will answer** | why. First, since every other part can be missing and the agent still answers. An agent that runs with something to know has a milder title |
+| **The body, `<name>`, could not start** | why, then what waits for a body. When the body runs with a part of it missing (a robot whose emotions cannot be read), the title says so |
+| **Capabilities turned on, but not working** | each by name, with why |
+| **The app itself** | what is about none of them (an exporter that cannot be had) |
+
+- **Each line ends with what to do**: fix it then restart, or try again from the page, for a body or a capability whose start failed.
+- **What is not on is folded** under the banner, "Not turned on, with a problem (2)": the bodies then the capabilities the file defines and does not turn on, and what belongs to a body that is not the one in use. It costs this session nothing, so alone it shows no banner.
+- **A file that could not be used** says that nothing is running, with why.
+- **No body-specific wording**: an offline-development hint is part of the body's own error message (the robot appends `reachy.backend = "fake"` / `"sim"` to a failed connection, [reachy-embodiment.md](reachy-embodiment.md)), which the banner shows as it is.
 
 ### The mute button
 

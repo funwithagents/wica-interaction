@@ -29,6 +29,7 @@ from wica_interaction.app.ui import (
     banner,
     capability_rows,
     changeable,
+    not_on,
     several_bodies,
     switchable,
     turned_on,
@@ -294,20 +295,100 @@ def test_the_same_fault_found_at_start_turns_off_the_same_part(
     _can_talk(unchecked)
 
 
-def test_no_agent_is_what_the_banner_says_first(
+def _groups(system: AppSystem) -> dict[str, list[str]]:
+    """The banner as the page shows it: each group's title, and its lines."""
+    found: dict[str, list[str]] = {}
+    title = ""
+    for line in banner(system).splitlines():
+        text = line.removeprefix(">").strip()
+        if text.startswith("- "):
+            found[title].append(text[2:])
+        elif text:
+            title = text
+            found[title] = []
+    return found
+
+
+NO_AGENT = "⛔ **There is no agent: nothing will answer**"
+NOT_WORKING = "⚠️ **Capabilities turned on, but not working**"
+
+
+def test_the_banner_groups_what_fails_by_kind_of_part_the_agent_first(
     launch: Callable[..., AppSystem],
 ) -> None:
     file = _changed(_set("wica", "agent", "api_key_env", to=UNSET))
     _set(*HEARING, "typo", to=1)(file)
-    text = banner(launch(file))
-    first, _, rest = text.partition("\n")
-    assert "There is no agent: nothing will answer" in first and UNSET in first
-    assert "Some other parts" in rest and "hearing: " in rest
-    assert UNSET not in rest  # said once
-    assert "talk with the agent" not in rest  # there is none to talk with
+    _voice(UNSET_VOICE)(file)
+    # Not turned on, and wrong all the same: another body, and a capability.
+    _set("embodiments", "laptop", "config", to={"typo": 1})(file)
+    file["capabilities"]["other_ears"] = {"type": "hearing", "config": {"typo": 1}}
+    system = launch(file)
 
-    working = banner(launch(_changed(_set(*HEARING, "typo", to=1))))
-    assert "There is no agent" not in working and "talk with the agent" in working
+    groups = _groups(system)
+    assert list(groups) == [NO_AGENT, NOT_WORKING]
+    assert len(groups[NO_AGENT]) == 1 and UNSET in groups[NO_AGENT][0]
+    assert groups[NO_AGENT][0].endswith("*Fix it, then restart.*")
+    named = {line.split("`")[1] for line in groups[NOT_WORKING]}
+    assert named == {"hearing", "robot.speech"}
+
+    title, lines = not_on(system)
+    assert title == "Not turned on, with a problem (2)"
+    first, second = lines.splitlines()
+    assert first.startswith("- Body `laptop`: ")
+    assert second.startswith("- Capability `other_ears`: ")
+
+
+def test_a_problem_of_a_part_that_is_not_on_is_folded_with_no_banner(
+    launch: Callable[..., AppSystem],
+) -> None:
+    system = launch(_changed(_voice(UNSET_VOICE, on=False)))
+    assert banner(system) == ""
+    title, lines = not_on(system)
+    assert title.endswith("(1)") and "`robot.speech`" in lines and UNSET in lines
+    assert not_on(launch(_file())) == ("", "")
+
+
+def test_a_body_that_did_not_start_says_what_waits_and_is_folded_once_another_is_used(
+    launch: Callable[..., AppSystem], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unreachable(self: ReachyEmbodiment) -> None:
+        raise RuntimeError("nobody answers")
+
+    monkeypatch.setattr(ReachyEmbodiment, "connect", unreachable)
+    system = launch(_file())
+    session = system.session
+    assert session is not None
+    groups = _groups(system)
+    assert list(groups) == ["⚠️ **The body, robot, could not start**"]
+    why, waiting = groups["⚠️ **The body, robot, could not start**"]
+    assert "nobody answers" in why and "try again under" in why
+    assert waiting == "Waiting for a body: `robot_control`, `hearing`"
+
+    assert session.switch_embodiment("laptop", by="person").done
+    assert banner(system) == ""
+    title, lines = not_on(system)
+    assert title.endswith("(1)")
+    assert "Body `robot`" in lines and "nobody answers" in lines
+
+
+def test_what_the_body_in_use_lacks_is_under_the_body(
+    launch: Callable[..., AppSystem], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect = ReachyEmbodiment.connect
+
+    async def lacking(self: ReachyEmbodiment) -> None:
+        await connect(self)
+        self.missing.append("Robot: emotions unavailable: no network")
+
+    monkeypatch.setattr(ReachyEmbodiment, "connect", lacking)
+    system = launch(_file())
+    title = "⚠️ **The body in use, robot, runs with something missing**"
+    groups = _groups(system)
+    assert list(groups) == [title]
+    assert "emotions unavailable: no network" in groups[title][0]
+    session = system.session
+    assert session is not None and session.switch_embodiment("laptop").done
+    assert banner(system) == "" and "emotions unavailable" in not_on(system)[1]
 
 
 def test_a_recognizer_that_cannot_start_shows_as_off_and_can_be_turned_on_again(
@@ -323,7 +404,8 @@ def test_a_recognizer_that_cannot_start_shows_as_off_and_can_be_turned_on_again(
     session = system.session
     assert session is not None and session.wica is not None
     assert _on(system) == {"robot.robot_control", "self_setup", "page"}
-    assert "hearing: could not start: no such model" in banner(system)
+    (line,) = _groups(system)[NOT_WORKING]
+    assert line.startswith("`hearing`: no such model.") and "tick it again" in line
     assert "| off, could not start: no such model |" in capability_rows(system)
     assert "hearing" in [name for _, name in changeable(system)]
     # The agent reads it in its catalog, and is not woken for it.
@@ -378,7 +460,7 @@ def test_a_body_unreachable_at_launch_is_tried_again_from_the_page(
     assert switchable(system) == ["robot"]
     assert "nobody answers" in session.unavailable["hearing"]
     assert _on(system) == {"self_setup", "page"}
-    assert "nobody answers" in banner(system) and "tried again" in banner(system)
+    assert "nobody answers" in banner(system) and "try again under" in banner(system)
     _can_talk(system)
 
     refused = session.switch_embodiment("robot", by="person")

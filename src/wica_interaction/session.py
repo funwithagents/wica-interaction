@@ -37,7 +37,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from wica import Wica
@@ -81,13 +81,38 @@ logger = logging.getLogger(__name__)
 C = TypeVar("C", bound="Capability")
 
 
+@dataclass(frozen=True)
+class Problem:
+    """One thing that is not working, as the page groups it (specs/session.md, "What is not
+    working"): the kind of part it is about, the part's name, and why."""
+
+    kind: Literal["agent", "body", "capability", "app"]
+    part: str
+    reason: str
+    # The body a capability belongs to (None: none).
+    body: str | None = None
+    # The part runs, with something missing in it (a robot whose emotions cannot be read).
+    partial: bool = False
+    # It can be tried again while the session runs; else a restart is needed.
+    retry: bool = False
+    # Whether the session has it on: false for what the file does not turn on, and for what
+    # belongs to a body that is not the one in use.
+    active: bool = True
+
+
 class MissingLines(list[str]):
     """The session's ``missing``: a list of banner lines that logs each line, at WARNING, as it is
     added, so a degraded part is in the terminal when it degrades (specs/session.md, "What the
-    session logs")."""
+    session logs"). ``about`` is what a line says, as a ``Problem``, for those the session adds."""
 
-    def append(self, line: str) -> None:
+    def __init__(self) -> None:
+        super().__init__()
+        self.about: dict[str, Problem] = {}
+
+    def append(self, line: str, about: Problem | None = None) -> None:
         logger.warning("%s", line)
+        if about is not None:
+            self.about[line] = about
         super().append(line)
 
     def discard(self, line: str) -> None:
@@ -384,6 +409,10 @@ class Session:
         # Why no agent runs (empty: one does, or none was asked for yet). Its line is in
         # `missing` too.
         self.agent_down = ""
+        # The body the session starts with, by name, and the problems with no line: those of
+        # parts the file does not turn on.
+        self._start_name = ""
+        self._quiet: list[Problem] = []
         # What could not be built, by name, with why: it cannot be activated in this run.
         self.unavailable: dict[str, str] = {}
         self._slots: list[_Slot] = []
@@ -456,6 +485,7 @@ class Session:
         session.unavailable.update(config.unavailable)
         bodies = config.bodies or {config.body.name: _single_body(config)}
         start = config.start or next(iter(bodies))
+        session._start_name = start
         session.unavailable_bodies.update(config.unavailable_bodies)
         definitions = _all_definitions(config)
         session._definitions = definitions
@@ -464,11 +494,19 @@ class Session:
         for name, why in blocked.items():
             if name in (start, _AGENT):
                 continue
-            if name not in config.blocked_off:
-                # On the banner only when the file turns it on; its row on the page says why
-                # either way.
+            owner = name.partition(".")[0]
+            if name in bodies or name in config.unavailable_bodies:
+                about = Problem("body", name, why)
+            else:
+                about = Problem(
+                    "capability", name, why, body=owner if owner != name else None
+                )
+            if name in config.blocked_off:
+                # No line: the file does not turn it on. The page says why all the same.
+                session._quiet.append(replace(about, active=False))
+            else:
                 with in_component(name):
-                    session.missing.append(f"{name}: {why}")
+                    session.missing.append(f"{name}: {why}", about)
             if name in bodies or name in config.unavailable_bodies:
                 session.unavailable_bodies[name] = why
             else:
@@ -504,13 +542,16 @@ class Session:
                 if name == start:
                     raise
                 session.unavailable_bodies[name] = str(exc)
+                session._quiet.append(Problem("body", name, str(exc), active=False))
                 continue
             part = ""
             if body_definition.persona_file is not None:
                 try:
                     part = _read_persona(body_definition.persona_file)
                 except ConfigError as exc:
-                    session.missing.append(f"{name}: {exc}")
+                    session.missing.append(
+                        f"{name}: {exc}", Problem("body", name, str(exc), partial=True)
+                    )
             session.add_embodiment(
                 name, body, persona=part, keep_ready=body_definition.keep_ready
             )
@@ -527,7 +568,9 @@ class Session:
         if first is None:
             # Not started: the session runs with no body, as when entering fails.
             with in_component(start):
-                session.missing.append(f"{start}: {blocked[start]}")
+                session.missing.append(
+                    f"{start}: {blocked[start]}", Problem("body", start, blocked[start])
+                )
             no_body = f"needs {start}, which cannot start: {blocked[start]}"
         else:
             failed = session._before_enter(first)
@@ -643,7 +686,15 @@ class Session:
                         definition.settings, body.embodiment
                     )
             except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
-                self.missing.append(f"{definition.name}: {exc}")
+                self.missing.append(
+                    f"{definition.name}: {exc}",
+                    Problem(
+                        "capability",
+                        definition.name,
+                        str(exc),
+                        active=definition.name in self._wanted,
+                    ),
+                )
                 self.unavailable[definition.name] = str(exc)
                 failed.add(definition.name)
         return failed
@@ -728,7 +779,16 @@ class Session:
                     embodiment.add_capability(capability)
             except Exception as exc:  # noqa: BLE001 - a capability degrades alone, whatever broke it
                 label = f"{prefix}.{name}" if own else name
-                self.missing.append(f"{name}: {exc}")
+                self.missing.append(
+                    f"{name}: {exc}",
+                    Problem(
+                        "capability",
+                        label,
+                        str(exc),
+                        body=prefix if own else None,
+                        active=name in self._wanted,
+                    ),
+                )
                 self.unavailable[label] = str(exc)
                 self._unbuilt.pop(name, None)
                 continue
@@ -788,6 +848,7 @@ class Session:
         """``enter``, working for *body*."""
         embodiment = body.embodiment
         label = _label(body.name, embodiment)
+        self._start_name = self._start_name or body.name
         logger.info("Entering %s", label)
         began = time.monotonic()
         before = len(embodiment.missing)
@@ -795,13 +856,16 @@ class Session:
             asyncio.run_coroutine_threadsafe(embodiment.enter(), self.loop).result()
         except Exception as exc:  # noqa: BLE001 - any enter failure degrades, it never crashes
             body.line = f"{embodiment.display_name}: {exc}"
-            self.missing.append(body.line)
+            self.missing.append(
+                body.line, Problem("body", body.name, str(exc), retry=True)
+            )
             body.error = str(exc)
             return False
         logger.info("%s connected (%s)", body.name, _took(began))
         # What the body could not give is known once it is entered: said now, not after the start
         # (a minute later on a simulator).
-        self.missing.extend(embodiment.missing[before:])
+        for line in embodiment.missing[before:]:
+            self.missing.append(line, Problem("body", body.name, line, partial=True))
         began = time.monotonic()
         body.entry += 1
         body.entered = True
@@ -811,7 +875,9 @@ class Session:
             asyncio.run_coroutine_threadsafe(embodiment.start(), self.loop).result()
         except Exception as exc:  # noqa: BLE001 - a body that cannot start is no body
             body.line = f"{embodiment.display_name}: {exc}"
-            self.missing.append(body.line)
+            self.missing.append(
+                body.line, Problem("body", body.name, str(exc), retry=True)
+            )
             body.error = str(exc)
             asyncio.run_coroutine_threadsafe(self._exit_body(body), self.loop).result()
             return False
@@ -1159,7 +1225,7 @@ class Session:
                 except _StartFailed:
                     pass  # held all the same, off: it can be turned on again
                 except _Refused as refused:
-                    self.missing.append(refused.line)
+                    self._refused_line(slot, refused.line)
                     return False
             self._slots.append(slot)
             if item.body is None:
@@ -1374,9 +1440,11 @@ class Session:
         voice: Voice | None = None
         if capability.output is not None:
             if self._output_holder is not None and not self._output_is_fallback:
-                self.missing.append(
+                self._refused_line(
+                    slot,
                     f"{own}: a second output; {self._output_holder!r} is the voice, "
-                    f"{own!r}'s output is not used"
+                    f"{own!r}'s output is not used",
+                    partial=True,
                 )
             else:
                 voice = capability.output
@@ -1749,9 +1817,10 @@ class Session:
         body.line = ""
         # Its own lines, named after it: another body is the agent's (specs/session.md, "What
         # the session logs").
-        self.missing.extend(
-            f"{name}: {line}" for line in body.embodiment.missing[before:]
-        )
+        for line in body.embodiment.missing[before:]:
+            self.missing.append(
+                f"{name}: {line}", Problem("body", name, line, partial=True)
+            )
         if self._closed:
             body.state, body.entered = "defined", False
             await _bounded(body.embodiment.exit(), "exit", timeout=_EXIT_TIMEOUT_S)
@@ -2164,7 +2233,9 @@ class Session:
                 await agent.change_embodiment(context)
             except Exception as exc:
                 logger.exception("the agent could not change body")
-                self.missing.append(f"Agent: {exc}")
+                self.missing.append(
+                    f"Agent: {exc}", Problem("agent", _AGENT, str(exc), partial=True)
+                )
         elif definition is not None and definition.type.needs(definition.settings):
             # Without code of its own, an agent that reads a device is built again over the new
             # body (specs/embodiment-switch.md, "With an external agent").
@@ -2271,7 +2342,7 @@ class Session:
             except _StartFailed:
                 pass  # its line is there
             except _Refused as refused:
-                self.missing.append(refused.line)
+                self._refused_line(slot, refused.line)
         if self._started:
             try:
                 await agent.start()
@@ -2298,7 +2369,7 @@ class Session:
             if slot.section:
                 setup.add_prompt_section(slot.name, capability.instructions)
         except ValueError as exc:
-            self.missing.append(f"{capability.name}: {exc}")
+            self._refused_line(slot, f"{capability.name}: {exc}")
             slot.activated = False
             slot.deliver = None
             assert self.wica is not None
@@ -2319,7 +2390,9 @@ class Session:
                     f"{self._output_holder}.fallback", fallback.instructions
                 )
         except ValueError as exc:
-            self.missing.append(f"Agent: {exc}")
+            self.missing.append(
+                f"Agent: {exc}", Problem("agent", _AGENT, str(exc), partial=True)
+            )
 
     async def _ends(self, source: _Body | None, target: _Body) -> None:
         """The bodies' own ends, side by side: the old body's ``on_deactivation``, its stop and its
@@ -2468,7 +2541,9 @@ class Session:
                 return
             notice = agent.notice()
             if notice:
-                self.missing.append(f"Agent: {notice}")
+                self.missing.append(
+                    f"Agent: {notice}", Problem("agent", _AGENT, notice, partial=True)
+                )
         asyncio.run_coroutine_threadsafe(self._start_producers(), self.loop).result()
         if self.embodiment is not None:
             # The starting body is the agent's now (specs/embodiment-switch.md, "The hooks").
@@ -2493,7 +2568,50 @@ class Session:
     def _no_agent(self, why: str) -> None:
         """No agent runs, for *why*: its banner line, and what the page says first."""
         self.agent_down = why
-        self.missing.append(f"Agent: {why}")
+        self.missing.append(f"Agent: {why}", Problem("agent", _AGENT, why))
+
+    def _refused_line(self, slot: _Slot, line: str, *, partial: bool = False) -> None:
+        """The banner line of *slot*, refused by the agent or used in part."""
+        reason = line.removeprefix(f"{slot.capability.name}: ")
+        self.missing.append(
+            line,
+            Problem("capability", slot.name, reason, body=slot.body, partial=partial),
+        )
+
+    def problems(self) -> tuple[Problem, ...]:
+        """What is not working now, by part: each line of ``missing``, a line the session did not
+        add being about the app, then what is wrong with the parts that are not on. A problem of
+        a body, or of a body's own capability, is active while that body is the one in use, or
+        the one the session tried to start with while there is none."""
+        current = self.embodiment_name or self._start_name
+        found: list[Problem] = []
+        for line in list(self.missing):
+            about = self.missing.about.get(line) or Problem("app", "", line)
+            of = about.part if about.kind == "body" else about.body
+            held = self._bodies.get(about.part) if about.kind == "body" else None
+            if held is not None and not about.partial and held.error:
+                about = replace(about, reason=held.error)  # the last try's
+            found.append(
+                replace(about, active=about.active and (of is None or of == current))
+            )
+        found.extend(self._quiet)
+        said = {p.part for p in found if p.kind == "body" and not p.partial}
+        found.extend(
+            Problem("body", b.name, b.error, retry=True, active=False)
+            for b in list(self._bodies.values())
+            if b.error and b.name not in said
+        )
+        return tuple(dict.fromkeys(found))
+
+    def waiting(self) -> tuple[str, ...]:
+        """With no body in use, what the file turns on and comes on with one: the capabilities of
+        the body that did not start, then those that need a body."""
+        if self.embodiment_name is not None:
+            return ()
+        first = self._bodies.get(self._start_name)
+        own = first.first_on or () if first is not None else ()
+        needy = (n for n, why in self._unbuilt.items() if why and n in self._wanted)
+        return tuple(dict.fromkeys((*own, *needy)))
 
     async def _start_producers(self) -> None:
         async with self._locked():
@@ -2534,7 +2652,10 @@ class Session:
         slot.error = why
         slot.line = f"{_component(slot)}: could not start: {why}"
         with in_component(_component(slot)):
-            self.missing.append(slot.line)
+            self.missing.append(
+                slot.line,
+                Problem("capability", slot.name, why, body=slot.body, retry=True),
+            )
         await self._deactivate(slot)
         dropped = True
         while dropped:

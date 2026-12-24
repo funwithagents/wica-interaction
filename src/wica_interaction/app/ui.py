@@ -33,7 +33,7 @@ import asyncio
 import html
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 
     from wica_interaction.app.system import AppSystem
     from wica_interaction.latency import LatencyCollector, ReactionRecord
-    from wica_interaction.session import Session
+    from wica_interaction.session import Problem, Session
 
 logger = logging.getLogger(__name__)
 
@@ -616,48 +616,101 @@ def release_body(system: AppSystem, name: str | None) -> str:
     return "" if outcome.done else f"⚠️ {html.escape(outcome.message)}"
 
 
+_RESTART = "Fix it, then restart."
+_BODY_AGAIN = "Fix it, then try again under “The agent's body”."
+_CAPABILITY_AGAIN = "Fix it, then tick it again under “What the agent can do”."
+
+
+def _said(problem: Problem, *, named: bool) -> str:
+    """One line of the banner: the part when *named*, why, and what to do."""
+    reason = html.escape(problem.reason).rstrip(".")
+    name = f"`{problem.part}`: " if named else ""
+    if problem.retry:
+        action = _BODY_AGAIN if problem.kind == "body" else _CAPABILITY_AGAIN
+    else:
+        action = _RESTART
+    return f"{name}{reason}. *{action}*"
+
+
+def _group(title: str, lines: Sequence[str]) -> str:
+    return "\n".join((f"> {title}", *(f"> - {line}" for line in lines)))
+
+
 def banner(system: AppSystem) -> str:
-    """What is not working (specs/app.md, "The banner"): that there is no agent first, since then
-    nothing answers, then one line for each other part, then what can be done from the page.
-    Empty when everything works."""
+    """What is on and not working, by kind of part (specs/app.md, "The banner"): the agent, the
+    body in use, the capabilities, the app; each with why and what to do. A group with nothing in
+    it is left out; empty when everything works. What is not on is ``not_on``'s."""
     session = system.session
     if session is None:
         if not system.missing:
             return ""
-        why = "\n".join(f"> - {html.escape(m)}" for m in system.missing)
-        return f"> ⛔ **Nothing is running. Fix what this says, then restart.**\n{why}"
-    blocks: list[str] = []
-    down = session.agent_down
-    if down:
-        blocks.append(
-            "> ⛔ **There is no agent: nothing will answer.** "
-            f"{html.escape(down.rstrip('.'))}. Fix it, then restart."
+        return _group(
+            "⛔ **Nothing is running. Fix what this says, then restart.**",
+            [html.escape(m) for m in system.missing],
         )
-    others = [m for m in system.missing if not down or m != f"Agent: {down}"]
-    if others:
-        lines = "\n".join(f"> - {html.escape(m)}" for m in others)
-        title = "Some other parts" if down else "Some parts"
-        blocks.append(
-            f"> ⚠️ **{title} are not working. Fix what each line says, then restart.**\n{lines}"
+    on = [p for p in session.problems() if p.active]
+    groups: list[str] = []
+
+    agent = [p for p in on if p.kind == "agent"]
+    if agent:
+        title = (
+            "⛔ **There is no agent: nothing will answer**"
+            if session.agent_down
+            else "⚠️ **The agent runs, with something to know**"
         )
-    again: list[str] = []
-    if any(b.error and b.state == "defined" for b in session.bodies):
-        again.append(
-            "A body that could not start can be tried again under “The agent's body”."
+        groups.append(
+            _group(
+                title,
+                [
+                    html.escape(p.reason) if p.partial else _said(p, named=False)
+                    for p in agent
+                ],
+            )
         )
-    if any(h.error for h in session.held):
-        again.append(
-            "A capability that could not start can be turned on again under "
-            "“What the agent can do”."
+
+    body = [p for p in on if p.kind == "body"]
+    if body:
+        name = html.escape(body[0].part)
+        down = session.embodiment_name is None
+        title = (
+            f"⚠️ **The body, {name}, could not start**"
+            if down
+            else f"⚠️ **The body in use, {name}, runs with something missing**"
         )
-    if others and not down:
-        again.append(
-            "The rest runs: you can type below to talk with the agent; without a voice, its "
-            "replies show on the page."
+        lines = [_said(p, named=False) for p in body]
+        waiting = session.waiting() if down else ()
+        if waiting:
+            lines.append("Waiting for a body: " + ", ".join(f"`{n}`" for n in waiting))
+        groups.append(_group(title, lines))
+
+    capabilities = [p for p in on if p.kind == "capability"]
+    if capabilities:
+        groups.append(
+            _group(
+                "⚠️ **Capabilities turned on, but not working**",
+                [_said(p, named=True) for p in capabilities],
+            )
         )
-    if again:
-        blocks.append("> " + " ".join(again))
-    return "\n>\n".join(blocks)
+
+    app = [p for p in on if p.kind == "app"]
+    if app:
+        groups.append(
+            _group("⚠️ **The app itself**", [html.escape(p.reason) for p in app])
+        )
+    return "\n>\n".join(groups)
+
+
+def not_on(system: AppSystem) -> tuple[str, str]:
+    """What is wrong with the parts that are not on, the bodies then the capabilities: the folded
+    part's title and its lines; both empty with nothing to say."""
+    session = system.session
+    off = [p for p in session.problems() if not p.active] if session else []
+    if not off:
+        return "", ""
+    kinds = {"body": "Body", "capability": "Capability"}
+    off.sort(key=lambda p: p.kind)
+    lines = [f"- {kinds.get(p.kind, 'Part')} {_said(p, named=True)}" for p in off]
+    return f"Not turned on, with a problem ({len(off)})", "\n".join(lines)
 
 
 def heading(system: AppSystem) -> str:
@@ -727,6 +780,9 @@ def build_ui(system: AppSystem) -> gr.Blocks:
         if runs:
             gr.Markdown(runs)
         banner_line = gr.Markdown(banner(system))
+        off_title, off_lines = not_on(system)
+        with gr.Accordion(off_title, open=False, visible=bool(off_title)) as off_fold:
+            off_list = gr.Markdown(off_lines)
         # Two tabs (specs/app.md, "The layout"): the interaction and everything live around it,
         # then the latency view's detail — the statistics, one row per reaction, the selected
         # reaction's waterfall — on a tab of its own, read only while it is open.
@@ -921,6 +977,11 @@ def build_ui(system: AppSystem) -> gr.Blocks:
             inputs=body_choice,
             outputs=body_refused,
         )
+
+        def off_now() -> tuple[Any, str]:
+            title, lines = not_on(system)
+            return gr.update(label=title, visible=bool(title)), lines
+
         abilities_timer = gr.Timer(0.5)
         abilities_timer.tick(  # pyright: ignore[reportAttributeAccessIssue]
             lambda: (
@@ -930,6 +991,7 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                 gr.update(choices=switchable(system)),
                 heading(system),
                 banner(system),
+                *off_now(),
             ),
             outputs=[
                 abilities,
@@ -938,6 +1000,8 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                 body_choice,
                 heading_line,
                 banner_line,
+                off_fold,
+                off_list,
             ],
         )
 

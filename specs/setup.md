@@ -186,7 +186,7 @@ def check_machine(
 
 **A class that cannot load is blocked too.** Before reading the file, the loader tries each installed type it names: one whose class fails to import (a broken install the setup did not see, a type with no setup) is blocked like the others, its import error the reason, and `check` lists it as a problem (`load.<name>`). Only an unknown type, or one two packages declare, refuses the file.
 
-**A blocked part the file does not turn on** is unavailable with its reason, and has no line.
+**A blocked part the file does not turn on** is unavailable with its reason, and has no line: the page lists it folded under the banner ([app.md](app.md), "The banner").
 
 **What follows**: the file is loaded with the blocked parts taken out (`WicaInteractionConfig.from_json_file(..., blocked=…)`, [configuration.md](configuration.md)), so no blocked class is ever looked up; then the session ([session.md](session.md)):
 
