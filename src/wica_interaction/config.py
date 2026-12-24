@@ -140,6 +140,8 @@ _ACTIVATED_LISTS_KEYS = frozenset({"devices", "capabilities"})
 PAGE = "page"
 # The agent's part, in what the check at launch blocks (specs/setup.md).
 AGENT_KEY = "agent"
+# The main log's name in a run's folder, which no part's own file may take (specs/logging.md).
+MAIN_LOG = "main"
 
 
 # The body of a file with `wica` alone: the computer, at its defaults, with nothing activated.
@@ -604,6 +606,8 @@ def _shape(data: Mapping[str, Any], *, registry: Registry | None = None) -> _Tag
         named = bodies_named if key == "embodiments" else capabilities_named
         if AGENT_KEY in named:
             problems.append(f"{label} {AGENT_KEY!r}: the name is the agent's")
+        if MAIN_LOG in named:
+            problems.append(f"{label} {MAIN_LOG!r}: the name is the main log's")
     problems.where = "logging"
     if data.get("logging") is not None:
         problems.extend(_logging_problems(data["logging"]))
@@ -1596,15 +1600,27 @@ def config_report(
     exam = _Examination(path=path, stop_at_first=False, chains=resolved.chains)
     for where, message in resolved.problems.items():
         exam.problem(where, message)
+    unread: dict[str, str] = {}
     unloadable = {
         name: why
         for name, why in _unloadable(resolved.data, registry).items()
         if name not in (blocked or {})
     }
+    # A config whose preset or file could not be read lacks what it was to supply: that is its one
+    # problem, and it is not read further.
+    for where in resolved.problems:
+        section, _, rest = where.partition(".")
+        name = rest.removesuffix(".config.extends") if section in data else ""
+        part = AGENT_KEY if section == AGENT_KEY else name
+        unread.setdefault(
+            part, f"its config could not be read: {resolved.problems[where]}"
+        )
     for name, why in unloadable.items():
         # Its class cannot load, and no setup said why: one more problem, its part blocked.
         exam.problems.append(Problem(f"load.{name}", why))
-    kept = _without_blocked(resolved.data, {**unloadable, **(blocked or {})}, registry)
+    kept = _without_blocked(
+        resolved.data, {**unread, **unloadable, **(blocked or {})}, registry
+    )
     kept.tell(exam)
     _, report = _examine(
         kept.data,

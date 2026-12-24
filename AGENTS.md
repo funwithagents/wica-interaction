@@ -171,6 +171,7 @@ What each file needs (the full account is [specs/e2e.md](specs/e2e.md)):
 | `test_reachy.py` | both, except its two realtime tests | the cable; the Reachy sim with a camera |
 | `test_naoqi.py` | both, except its realtime test | Docker and the naoqi-sim images; `NAOQI_E2E_SIM_VERSION` picks 2.1 (the default), 2.5 or 2.8, and the realtime test skips when it is set to anything but 2.8 |
 | `test_realtime.py` | none: the fake server, or the server at `WICA_E2E_REALTIME_URL` | the cable |
+| `test_switch.py` | both | the cable; the Reachy sim |
 | `test_front_door.py` | `WICA_ANTHROPIC_API_KEY` | none |
 
 On macOS:

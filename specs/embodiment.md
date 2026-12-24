@@ -153,4 +153,4 @@ Each embodiment's own tests ([computer-embodiment.md](computer-embodiment.md), [
 ## Open questions
 
 1. ~~**Per-embodiment UI.**~~ Answered on 2026-11-18 by `view()`: the camera and the body's state as data the shared page places. Motor state, the computer's audio-processing state, would be more lines in its `status`.
-2. **A timeout on `enter`.** The robot's enter can block for the bridge's `daemon.startup_timeout` (45 s) before failing; the app adds no timeout of its own ([reachy-embodiment.md](reachy-embodiment.md)). Whether the class should carry one, or leave it to each body, is deferred.
+2. **A timeout on `enter`.** The robot's enter can block for the bridge's `daemon.startup_timeout` (120 s) before failing; the app adds no timeout of its own ([reachy-embodiment.md](reachy-embodiment.md)). Whether the class should carry one, or leave it to each body, is deferred.

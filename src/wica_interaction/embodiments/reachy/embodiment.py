@@ -79,8 +79,8 @@ _STREAM_ENDED = "mic stream ended"
 # Appended to a failed connection's message (the "no embodiment" banner line) on a backend that
 # needs something outside this process — a robot, a daemon, a simulator.
 _OFFLINE_HINT = (
-    '(to develop with no robot, set reachy.backend to "fake" and remove the reachy.daemon '
-    'block, or to "sim" for the simulator)'
+    '(to develop with no robot, set "backend" to "fake" and "daemon" to '
+    '{"spawn": "never"} in the body\'s config, or "backend" to "sim" for the simulator)'
 )
 
 

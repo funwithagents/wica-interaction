@@ -29,11 +29,11 @@ Tests split into two directories, and the split is structural — a directory bo
 
 ## Layout mirrors the package
 
-The `tests/` tier mirrors `src/wica_interaction/`: `test_<module>.py` for each shared module (`test_config.py`, `test_device.py`, `test_embodiment.py`, `test_asr_bridge.py`, `test_gesture_input.py`, `test_system.py`, `test_app_ui.py`), plus `test_project_map.py` (the drift guard) and `fakes.py` (below); `tests/embodiments/computer/` and `tests/embodiments/reachy/` mirror the embodiment subpackages (`test_embodiment.py`, `test_config.py`, and the embodiment's own modules — `test_audio_processing.py`, `test_robot_control.py`). The subfolders are packages (`__init__.py`) so same-named files in two folders do not collide under pytest's default import mode. `tests-e2e/` is organized around live scenarios rather than modules.
+The `tests/` tier mirrors `src/wica_interaction/`: `test_<module>.py` for each core module (`test_config.py`, `test_device.py`, `test_embodiment.py`), plus the guards (`test_project_map.py`, `test_docs.py`, `test_layout.py`) and `fakes.py` (below); `tests/app/`, `tests/capabilities/<name>/`, `tests/agents/<name>/` and `tests/embodiments/<name>/` mirror the subpackages, and `tests/examples/` runs the examples. The subfolders are packages (`__init__.py`) so same-named files in two folders do not collide under pytest's default import mode. `tests-e2e/` is organized around live scenarios rather than modules.
 
 **Fakes are shared, not duplicated.** `tests/fakes.py` holds the doubles more than one test module needs: `FakeASREngine` (the slice of `ASREngine` the bridge and the lifecycle touch) with `asr_factory(engine)`, the `engine_factory` that hands it to `HearingCapability` and records the `audio_source` it was built over, `fake_hearing`, `fake_hand_signs` and `fake_speech` (the app's capability types with only their recognizer, their hand models or their TTS engine faked, what `app_config` activates), `FakeEmbodiment` (an [Embodiment](embodiment.md) subclass with fake devices in its slots, recording what the lifecycle asked of it — [embodiment.md](embodiment.md), "Testing"), the fake devices themselves (`FakeMicrophoneDevice`, `FakeCameraDevice`, `FakeSpeakerDevice`), `FakeTTSEngine`, and a scripted-provider `WicaConfig` builder. Embodiment-specific doubles (`FakeReachyMiniBridge`, a fake `OpenCVSource`) live next to the tests that use them, under their subfolder.
 
-**The lifecycle is tested once, over the fake embodiment.** `tests/app/test_system.py` drives `build_system` / `_start` / `_shutdown` with a `FakeEmbodiment` and WICA's scripted `fake` provider, so it knows nothing about either real body; each embodiment's `tests/<embodiment>/test_embodiment.py` pins that the real body honours each member against its own fakes, and `tests/test_embodiment.py` and `tests/test_device.py` pin the base class and the devices. No test builds a real body.
+**The lifecycle is tested once, over the fake embodiment.** `tests/app/test_system.py` drives `build_system` / `_start` / `_shutdown` with a `FakeEmbodiment` and WICA's scripted `fake` provider, so it knows nothing about either real body; each embodiment's `tests/embodiments/<embodiment>/test_embodiment.py` pins that the real body honours each member against its own fakes, and `tests/test_embodiment.py` and `tests/test_device.py` pin the base class and the devices. No test builds a real body.
 
 ## What a good test asserts
 
@@ -68,4 +68,4 @@ A live test needs real credentials, and it must **skip — never fail** — when
 
 ## Open questions
 
-1. **The live tier in CI.** The static gate and the fast tier run on GitHub's hosted runners ([ci.md](ci.md)); the live tier's jobs come with the end-to-end work ([e2e.md](e2e.md)).
+None. The static gate, the fast tier and the end-to-end jobs run on GitHub's hosted runners ([ci.md](ci.md)).

@@ -257,9 +257,9 @@ The robot's `config` is a reachy-mini-bridge config, **whole and untouched**: th
 
 | Block | What it does here |
 |---|---|
-| `backend` | `real` for the robot, `sim` for the MuJoCo simulator, `fake` for an offline stand-in (no daemon: delete the `daemon` block with it) |
+| `backend` | `real` for the robot, `sim` for the MuJoCo simulator, `fake` for an offline stand-in (no daemon: set `"daemon": {"spawn": "never"}` with it) |
 | `robot` | how to reach the robot: empty for a daemon on this machine; `host` for a wireless robot running its own daemon |
-| `daemon` | whether the bridge starts a daemon (`spawn`), with or without the viewer window (`headless`), what the simulated camera shows (`camera.source`: your `webcam`, or the rendered `sim` scene, the default), what the viewer draws over the scene (`sim_displays`: the camera picture, where the robot looks, where it places each face), how long to wait for it (`startup_timeout`, 45 s by default) |
+| `daemon` | whether the bridge starts a daemon (`spawn`), with or without the viewer window (`headless`), what the simulated camera shows (`camera.source`: your `webcam`, or the rendered `sim` scene, the default), what the viewer draws over the scene (`sim_displays`: the camera picture, where the robot looks, where it places each face), how long to wait for it (`startup_timeout`, 120 s by default) |
 | `tts` | the robot's own voice, for its `speech`: a tts-engine engine block the bridge builds its synthesizer from, plus `gain_db` ([below](#speech-the-voice)) |
 | `audio` | the XVF3800 profile; absent or `null` keeps the firmware defaults. Echo cancellation is the robot's, in hardware |
 | `face_detection` | the face detector, for `people`: `detector` (`yunet`, shipped, its weights downloaded on first use), `enabled` (detection runs from the session's start), `score_threshold` (the confidence a face is kept from, strictly between 0 and 1), `max_distance_m` (how far a face may be to count, in metres; `null` for no limit), and the cost knobs `width` and `target_fps` |
@@ -359,7 +359,7 @@ Three blocks. `bridge` is a [naoqi-bridge](https://github.com/funwithagents/naoq
 | `bridge.streams.cameras.top` | the robot's top camera: `enabled` must be `true` for the `camera` device to be activated; `resolution` and `fps` are yours (`qvga` unless the robot is wired) |
 | `bridge.perception.people.enabled` | whether the robot sees people: must be `true` for `people` to be activated ([../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md#the-people-in-front-of-the-robot)) |
 | `bridge.state.awareness` | how the head follows when the agent starts tracking: `engagement_mode` for "whoever draws your attention", `tracking_mode` for both. `enabled: true` starts it with the session, `false` stops it then, leaving it to the agent. Left out, the session leaves awareness as it finds it and tracking uses `Unengaged` and `Head` |
-| `bridge.state.restore_at_stop` | `false` in the templates: when the robot stops being the agent's body, or the session ends, it stays as it was left (awake, its posture); the app itself never wakes or rests the robot. `true`, the bridge's default, puts back the state it found, which can take longer than the app allows a stop, leaving the robot's microphone taken for the next start |
+| `bridge.state.restore_at_stop` | `false` in the templates: when the robot stops being the agent's body, or the session ends, it stays as it was left (awake, its posture); the app itself never wakes or rests the robot. Autonomous Life, which the bridge turns off while it runs, then stays off too. `true`, the bridge's default, puts back the state it found, which can take longer than the app allows a stop, leaving the robot's microphone taken for the next start |
 
 The other two are the body's own:
 

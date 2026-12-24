@@ -74,13 +74,13 @@ Plug the robot in over USB and change one field of your copy, in the reachy defi
 }
 ```
 
-The `daemon` block then spawns the hardware daemon for the robot on USB; the bridge wakes the robot, and puts it to sleep when you close the app. Keep the robot's `speech`, or it comes up without a voice, and keep `people` with `tracking` for a robot that follows you. macOS asks for camera and microphone permission for the process, once. The daemon can take a while to come up; the bridge waits `daemon.startup_timeout`, 45 seconds by default, before giving up.
+The `daemon` block then spawns the hardware daemon for the robot on USB; the bridge wakes the robot, and puts it to sleep when you close the app. Keep the robot's `speech`, or it comes up without a voice, and keep `people` with `tracking` for a robot that follows you. macOS asks for camera and microphone permission for the process, once. The daemon can take a while to come up; the bridge waits `daemon.startup_timeout`, 120 seconds by default, before giving up.
 
 A wireless Reachy Mini runs its own daemon: `daemon.spawn` becomes `"never"` and `robot.host` names the robot. Neither this app nor the bridge has been run against one ([reference/install.md](reference/install.md#platforms)).
 
 ## With no robot and no simulator
 
-For development with nothing attached, the `fake` backend stands in: set `backend` to `"fake"` **and delete the `daemon` block** (the fake has no daemon to spawn). The agent runs with the robot's persona and Commands; `play_emotion` records the move and takes its real duration, `say` takes the time the utterance would, nothing is heard.
+For development with nothing attached, the `fake` backend stands in: in the body's `config`, set `"backend": "fake"` **and** `"daemon": {"spawn": "never"}` (the fake has no daemon to spawn). The agent runs with the robot's persona and Commands; `play_emotion` records the move and takes its real duration, `say` takes the time the utterance would, nothing is heard.
 
 ## Another body, another agent
 

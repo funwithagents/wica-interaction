@@ -17,6 +17,7 @@ from wica_interaction.agents.realtime.engine import (
     SessionError,
 )
 from wica_interaction.agents.realtime.judge import InterruptQuestion
+from wica_interaction.log_context import current_component, in_component
 from wica_interaction.speech_input import SPEECH_INPUT
 
 # --- The instructions ----------------------------------------------------------------------------
@@ -97,6 +98,33 @@ def _wave(direction: str = "left") -> str:
 def _fall() -> str:
     """Fall over."""
     raise RuntimeError("the floor is gone")
+
+
+def test_a_command_runs_outside_the_agents_component() -> None:
+    """So that a line its library logs is found by its logger (specs/logging.md)."""
+    seen: list[str | None] = []
+
+    def _look() -> str:
+        """Look around."""
+        seen.append(current_component())
+        return "seen"
+
+    async def main() -> None:
+        with in_component("agent"):  # as the session starts it
+            h = Harness()
+            h.engine.register_command(Command(_look))
+            await h.start()
+        try:
+            with in_component("agent"):
+                h.server.start_response()
+                call = h.server.call("_look", {})
+                h.server.finish_response()
+            await until(lambda: call in h.server.outputs())
+        finally:
+            await h.close()
+
+    asyncio.run(main())
+    assert seen == [None]
 
 
 def test_a_tool_call_runs_the_command_and_gets_exactly_one_output() -> None:

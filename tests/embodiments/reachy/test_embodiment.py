@@ -374,7 +374,8 @@ def test_a_failed_connection_carries_the_offline_hint() -> None:
     with pytest.raises(RuntimeError, match="no daemon reachable") as raised:
         run(_up(embodiment))
 
-    assert 'reachy.backend to "fake"' in str(raised.value)
+    assert 'set "backend" to "fake"' in str(raised.value)
+    assert '"daemon" to {"spawn": "never"}' in str(raised.value)
 
 
 def test_the_fake_backend_gets_no_offline_hint() -> None:

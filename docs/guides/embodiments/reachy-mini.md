@@ -18,7 +18,7 @@ For a simulator with no window, extend `reachy:sim-headless` instead: `headless:
 
 ## A Reachy Mini Lite over USB
 
-Extend `reachy:robot` instead of `reachy:sim-desktop`: `backend` `"real"` and `daemon.spawn: "auto"`, so the bridge spawns the hardware daemon of the robot plugged in over USB, wakes the robot, and puts it to sleep when the app closes. On macOS the process needs camera and microphone permission. The daemon's bring-up is bounded by `daemon.startup_timeout` (45 s in the template); the app adds no timeout of its own, so a daemon that never becomes ready fails after that long, and the page opens with the robot missing ([troubleshooting.md](../troubleshooting.md#the-robot-does-not-start)). The recorded-moves library the emotions play from is downloaded into the Hugging Face cache on first use, preloaded at daemon start with `daemon.preload_datasets` ([first-run downloads](../../reference/install.md#first-run-downloads)). This is the setup the app has been run on, with the simulator ([platforms](../../reference/install.md#platforms)).
+Extend `reachy:robot` instead of `reachy:sim-desktop`: `backend` `"real"` and `daemon.spawn: "auto"`, so the bridge spawns the hardware daemon of the robot plugged in over USB, wakes the robot, and puts it to sleep when the app closes. On macOS the process needs camera and microphone permission. The daemon's bring-up is bounded by `daemon.startup_timeout` (120 s by default); the app adds no timeout of its own, so a daemon that never becomes ready fails after that long, and the page opens with the robot missing ([troubleshooting.md](../troubleshooting.md#the-robot-does-not-start)). The recorded-moves library the emotions play from is downloaded into the Hugging Face cache on first use, preloaded at daemon start with `daemon.preload_datasets` ([first-run downloads](../../reference/install.md#first-run-downloads)). This is the setup the app has been run on, with the simulator ([platforms](../../reference/install.md#platforms)).
 
 ## A wireless Reachy Mini
 
@@ -26,9 +26,18 @@ A wireless robot runs its own daemon: over `reachy:robot`, set `robot.host` to t
 
 ## Offline: the fake backend
 
-To develop with no robot and no simulator, set `backend` to `"fake"` **and delete the `daemon` block**: the fake has no daemon, and the loader rejects a `spawn` other than `"never"` there. The fake records every command and returns synthetic audio and frames, so the whole app runs, the agent reasons, `say` takes the time the speech would take, and nothing is heard or moves.
+To develop with no robot and no simulator, change two things in the body's `config`:
 
-When a `real` or `sim` connection fails, the banner's `Reachy Mini:` line carries the error and this hint, appended by the embodiment: `(to develop with no robot, set reachy.backend to "fake" and remove the reachy.daemon block, or to "sim" for the simulator)`. The agent still runs on typed text with nothing to speak or move through.
+```json
+"backend": "fake",
+"daemon": {
+  "spawn": "never"
+}
+```
+
+The fake has no daemon, and the loader rejects a `spawn` other than `"never"` there, which the presets set. The fake records every command and returns synthetic audio and frames, so the whole app runs, the agent reasons, `say` takes the time the speech would take, and nothing is heard or moves.
+
+When a `real` or `sim` connection fails, the banner's `Reachy Mini:` line carries the error and this hint, appended by the embodiment: `(to develop with no robot, set "backend" to "fake" and "daemon" to {"spawn": "never"} in the body's config, or "backend" to "sim" for the simulator)`. The agent still runs on typed text with nothing to speak or move through.
 
 ## The voice
 

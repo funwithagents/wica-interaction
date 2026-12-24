@@ -32,7 +32,7 @@ Over Wi-Fi a Nao's camera delivers a few frames a second at `qvga`; hand signs t
 
 ## The simulator
 
-[naoqi-sim](https://github.com/funwithagents/naoqi-sim) runs Aldebaran's own NAOqi in a Docker container (a Nao on 2.1 or 2.8, a Pepper on 2.5), with a window showing the robot and your machine's loudspeaker, microphone and webcam as its devices. It needs Docker, the `naoqi-sim` extra, and its images built once:
+[naoqi-sim](https://github.com/funwithagents/naoqi-sim) runs Aldebaran's own NAOqi in a Docker container (a Nao on 2.1 or 2.8, a Pepper on 2.5), with a window showing the robot and your machine's loudspeaker, microphone and webcam as its devices. It needs Docker, the `naoqi-sim` extra, and its images built, once and again when an update of this app moves naoqi-sim:
 
 ```
 uv sync --no-dev --extra naoqi --extra naoqi-sim --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra vision

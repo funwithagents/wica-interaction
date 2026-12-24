@@ -214,7 +214,7 @@ A file breaking one is refused by the loader, with a message naming what is wron
 |---|---|
 | a definition is an object with a `type` (a string) and an optional `config` (an object), nothing else; a capability's may add `embodiments`, a non-empty list of defined bodies, each once, or `null` for every body; any definition may add `logs` ([logging.md](logging.md), "The config") | The app reads `type`; the rest is the type's |
 | `logging` and each `logs` hold only their keys, with values of their shape ([logging.md](logging.md), "The config") | A misspelt key never loads as the default |
-| a capability definition is not named like a body, and neither is named `agent` | A part's name is its own: the check at launch, the logs and the page name parts by it ([setup.md](setup.md)) |
+| a capability definition is not named like a body, and neither is named `agent` or `main` | A part's name is its own: the check at launch, the logs and the page name parts by it ([setup.md](setup.md)); `main` is the main log's ([logging.md](logging.md)) |
 | no key appears twice in one object | `json` would keep the last silently |
 | `embodiments` holds at least one definition; a body's definition may add its `persona_file`, and `keep_ready` (true or false) | Several bodies, one activated at a time ([embodiment-switch.md](embodiment-switch.md)) |
 | `activated` is present with `embodiments`; its `embodiment` names the starting body, as a string or as an object holding that body's lists | What runs is said in one place |
