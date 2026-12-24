@@ -32,7 +32,7 @@ Define `hand_signs` under `capabilities` and name it in `activated.capabilities`
 
 The first run downloads the models, two hand models and a gesture classifier, about 53 MB in all, into `~/.cache/vision-modules` ([first-run downloads](../reference/install.md#first-run-downloads)); until they are loaded the Vision line shows no label. The models load on the first frame, so a download that fails, with no network, is reported on the Vision line rather than crashing the app.
 
-Which camera is the body's: the computer's webcam, named by `camera.device` ([embodiments/computer.md](embodiments/computer.md#the-webcam)); on the robot, its own camera, the same feed the bridge's face detector samples ([embodiments/reachy-mini.md](embodiments/reachy-mini.md#the-people-in-front-of-the-robot)). Hand signs are not available on Linux arm64 or an Intel Mac, where MediaPipe ships no wheel ([platforms](../reference/install.md#platforms)).
+Which camera is the body's: the computer's webcam, named by `camera.device` ([embodiments/computer.md](embodiments/computer.md#the-webcam)); on the robot, its own camera, the same feed the bridge's face detector samples ([embodiments/reachy-mini.md](embodiments/reachy-mini.md#the-people-in-front-of-the-robot)). Hand signs are not available on an Intel Mac ([platforms](../reference/install.md#platforms)).
 
 ## Tuning
 

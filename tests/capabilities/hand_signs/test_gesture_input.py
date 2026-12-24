@@ -11,6 +11,8 @@ with them. See specs/gesture-input.md ("Testing").
 from __future__ import annotations
 
 import itertools
+import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -964,3 +966,105 @@ def test_a_delivered_sign_is_written_inside_a_span_from_its_first_frame() -> Non
         "hand detection",
         "classification",
     ]
+
+
+# --- From one run to the next ---------------------------------------------------------------------
+
+
+class SlowDetector(ScriptedDetector):
+    """A detector whose first frame takes until `go`, as one downloading its model does."""
+
+    def __init__(self) -> None:
+        self.loading = threading.Event()
+        self.go = threading.Event()
+        self.at_once = 0
+        self.most = 0
+
+    def detect(self, image_bgr: np.ndarray, ts: float) -> tuple[DetectedHand, ...]:
+        self.at_once += 1
+        self.most = max(self.most, self.at_once)
+        self.loading.set()
+        self.go.wait(10)
+        self.at_once -= 1
+        return super().detect(image_bgr, ts)
+
+
+def test_stopped_while_a_model_loads_it_starts_again_and_sees_signs() -> None:
+    camera = _camera()
+    detector = SlowDetector()
+    deliveries: list[Delivery] = []
+    gesture = GestureInput(
+        camera,
+        on_gesture=lambda hand, sign: deliveries.append((hand, sign)),
+        fps=_FPS,
+        hold_s=0.0,
+        release_hold_s=0.0,
+        models=GestureModels(
+            detector=detector, classifier=ScriptedClassifier(_scores("like", 0.9))
+        ),
+        stop_wait_s=0.1,
+    )
+    gesture.start()
+    try:
+        assert detector.loading.wait(2)
+        began = time.monotonic()
+        gesture.stop()
+        assert time.monotonic() - began < 2.0  # not until the model is loaded
+        gesture.start()
+        gesture.stop()  # off again while it still waits for that load
+        gesture.start()
+        assert gesture.status()["running"]
+        detector.go.set()
+        assert _wait_until(lambda: deliveries == [(1, "like")])
+        assert detector.most == 1  # never two loads at once
+    finally:
+        detector.go.set()
+        gesture.stop()
+
+
+def test_a_run_starts_with_nothing_of_the_one_before() -> None:
+    camera = _camera()
+    classifier = ScriptedClassifier(_scores("like", 0.9))
+    deliveries: list[Delivery] = []
+    gesture = _input(camera, classifier, deliveries)
+    gesture.start()
+    assert _wait_until(lambda: deliveries == [(1, "like")])
+    gesture.stop()
+    camera.frame = _EMPTY_FRAME
+    gesture.start()
+    try:
+        assert gesture.status()["signs"] == [None, None]
+        reads = camera.published_count
+        assert _wait_until(lambda: camera.published_count >= reads + 10)
+        assert deliveries == [(1, "like")]  # nobody shows it: nothing said again
+        camera.frame = _HAND_FRAME
+        # Shown anew, it is a new sign, though the last run delivered the same.
+        assert _wait_until(lambda: deliveries == [(1, "like"), (1, "like")])
+    finally:
+        gesture.stop()
+
+
+def test_an_error_goes_once_a_frame_goes_through() -> None:
+    camera = _camera()
+    classifier = ScriptedClassifier(_scores("like", 0.9))
+    classifier.raise_with = "no network"
+    gesture = _input(camera, classifier, [])
+    gesture.start()
+    try:
+        assert _wait_until(lambda: gesture.status()["error"] == "no network")
+        classifier.raise_with = None  # the download went through
+        assert _wait_until(lambda: gesture.status()["error"] is None)
+    finally:
+        gesture.stop()
+
+
+def test_without_the_models_packages_the_start_says_so_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, "onnxruntime", None)
+    camera = _camera()
+    gesture = GestureInput(camera, on_gesture=lambda hand, sign: None)
+    with pytest.raises(ImportError, match="hand signs needs onnxruntime"):
+        gesture.start()
+    assert not gesture.running
+    assert camera.published_count == 0  # the camera was not opened

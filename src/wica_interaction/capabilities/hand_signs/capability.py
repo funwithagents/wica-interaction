@@ -34,7 +34,7 @@ from wica_interaction.capability import (
 from wica_interaction.device import CameraDevice, CameraFeed, Device
 
 # One-shot (specs/app.md, "Inputs are transient"): a sign is what the person *did*, not ambient
-# state, so the World clears it a second after it lands.
+# state, so the World clears it a few seconds after it lands.
 # Long enough for a sign shown while the agent is in a step to still hold when that step ends,
 # so it is answered (specs/gesture-input.md).
 HAND_GESTURE_TTL = timedelta(seconds=3)
@@ -83,7 +83,7 @@ class _HandSigns:
 
 class _SwitchableFeed:
     """A camera feed whose source changes between a stop and a start: what the gesture input is
-    built over, so the hand models stay loaded when the capability changes body."""
+    built over, so that it stays one object when the capability changes body."""
 
     def __init__(self, feed: CameraFeed) -> None:
         self.feed = feed
@@ -168,7 +168,7 @@ class HandSignsCapability(Capability):
 
     async def rebind(self, context: BuildContext) -> None:
         """Read the camera of the body in *context*: the gesture input, stopped, given that camera's
-        feed; the hand models, the settings and the entries kept (specs/embodiment-switch.md,
+        feed; the settings and the entries kept (specs/embodiment-switch.md,
         "Rebinding a capability")."""
         camera = context.device("camera", CameraDevice)
         self._feed.feed = camera.feed(fps=self._settings.fps)
