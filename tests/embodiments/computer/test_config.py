@@ -9,22 +9,27 @@ feature, in ``test_audio_processing.py``.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
-from asr_engine.config import AudioSourceConfig
 
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.config import WicaInteractionConfig
-from wica_interaction.device import CameraDevice, MicrophoneDevice, SpeakerDevice
 from wica_interaction.embodiments.computer.config import (
+    AskedFormat,
     CameraConfig,
     ComputerConfig,
+    MicrophoneConfig,
     SpeakerConfig,
     from_definition,
 )
+from wica_interaction.microphone_device import AudioFormat, MicrophoneDevice
+from wica_interaction.speaker_device import SpeakerDevice
 
 PATH = "app.json"
+REPO = Path(__file__).resolve().parents[3]
 
 
 ALL = ("microphone", "speaker", "camera")
@@ -41,7 +46,7 @@ def test_an_empty_config_is_the_three_devices_at_their_defaults() -> None:
 
     assert cfg.name == "laptop" and cfg.capabilities == ()
     # Absent `microphone`: the default input device.
-    assert cfg.microphone == AudioSourceConfig()
+    assert cfg.microphone == MicrophoneConfig()
     assert cfg.speaker == SpeakerConfig(device=None)
     assert cfg.camera == CameraConfig(device=0)
     assert not cfg.audio_processing.any_enabled  # absent ⇒ every feature off
@@ -52,7 +57,7 @@ def test_an_empty_config_is_the_three_devices_at_their_defaults() -> None:
     }
 
 
-def test_the_microphone_is_asr_engines_audio_source_document() -> None:
+def test_the_microphone_is_an_input_device_or_a_file() -> None:
     cfg = _parse({"microphone": {"type": "input-device", "device": "BlackHole 2ch"}})
     assert cfg.microphone is not None
     assert cfg.microphone.type == "input-device"
@@ -60,24 +65,6 @@ def test_the_microphone_is_asr_engines_audio_source_document() -> None:
 
     file = _parse({"microphone": {"type": "file", "audio_file": "speech.wav"}})
     assert file.microphone is not None and file.microphone.audio_file == "speech.wav"
-
-
-def test_a_microphone_that_is_not_an_object_raises() -> None:
-    with pytest.raises(
-        ValueError, match="'microphone' of embodiment 'laptop' must be an object"
-    ):
-        _parse({"microphone": "BlackHole"})
-
-
-def test_a_microphone_field_error_is_asr_engines_own() -> None:
-    with pytest.raises(ValueError, match="audio_file does not apply"):
-        _parse({"microphone": {"type": "input-device", "audio_file": "x.wav"}})
-
-
-def test_a_custom_microphone_is_refused() -> None:
-    """The body has to open something: `custom` names nothing to open."""
-    with pytest.raises(ValueError, match="cannot be of type 'custom'"):
-        _parse({"microphone": {"type": "custom"}})
 
 
 @pytest.mark.parametrize("devices", [(), ("microphone",)])
@@ -130,6 +117,100 @@ def test_echo_cancellation_needs_the_microphone_and_the_speaker() -> None:
 
     cfg = _parse({"audio_processing": processing}, ("speaker", "camera"))
     assert not cfg.echo_cancellation_on and not cfg.processing_on
+
+
+# --- The `microphone` block -----------------------------------------------------------------------
+
+
+def _microphone(block: Any) -> MicrophoneConfig:
+    return MicrophoneConfig.from_dict(block, path="app.json")
+
+
+def test_an_empty_block_is_the_systems_input_at_the_listeners_format() -> None:
+    config = _microphone({})
+    assert config == MicrophoneConfig()
+    preferred = AudioFormat(24000, 1, "mulaw")
+    assert config.audio_format.over(preferred) == preferred
+
+
+def test_each_field_of_the_asked_format_replaces_the_listeners() -> None:
+    config = _microphone({"audio_format": {"sample_rate": 48000, "encoding": None}})
+    assert config.audio_format == AskedFormat(sample_rate=48000)
+    assert config.audio_format.over(AudioFormat(24000, 2, "mulaw")) == AudioFormat(
+        48000, 2, "mulaw"
+    )
+
+
+def test_a_file_keeps_its_silence() -> None:
+    block = {"type": "file", "audio_file": "a.wav", "trailing_silence_s": 2}
+    config = _microphone(block)
+    assert (config.type, config.audio_file, config.trailing_silence_s) == (
+        "file",
+        "a.wav",
+        2.0,
+    )
+
+
+@pytest.mark.parametrize(
+    ("block", "message"),
+    [
+        ("BlackHole", "'microphone' must be an object"),
+        ({"type": "custom"}, "cannot be 'custom'"),
+        ({"type": ["file"]}, "microphone.type cannot be"),
+        ({"device": True}, "microphone.device must be"),
+        ({"audio_file": "x.wav"}, "'input-device' does not take 'audio_file'"),
+        ({"type": "file"}, "needs 'audio_file'"),
+        (
+            {"type": "file", "audio_file": "x", "device": 1},
+            "'file' does not take 'device'",
+        ),
+        (
+            {"type": "file", "audio_file": "x", "trailing_silence_s": -1},
+            "trailing_silence_s must be",
+        ),
+        ({"audio_format": {"sample_rate": 0}}, "audio_format.sample_rate must be"),
+        ({"audio_format": {"channels": True}}, "audio_format.channels must be"),
+        ({"audio_format": {"encoding": "opus"}}, "audio_format.encoding must be"),
+        ({"audio_format": {"rate": 1}}, "unknown key.*'rate'"),
+    ],
+)
+def test_a_wrong_microphone_is_refused_naming_the_file_and_the_field(
+    block: Any, message: str
+) -> None:
+    with pytest.raises(ValueError, match=f"app.json.*{message}"):
+        _microphone(block)
+
+
+def test_a_block_written_for_asr_engine_reads_as_asr_engine_read_it() -> None:
+    """The block was asr-engine's `audio_source`: a file written then means the same microphone."""
+    from asr_engine.config import ASREngineConfig
+
+    presets = REPO / "src/wica_interaction/embodiments/computer/presets"
+    blocks: list[dict[str, Any]] = [
+        *(json.loads(p.read_text())["microphone"] for p in presets.glob("*.json")),
+        {},
+        {"type": "input-device", "device": "BlackHole 2ch"},
+        {"device": "USB", "audio_format": {"sample_rate": 48000, "channels": 2}},
+        {"audio_format": {"encoding": "mulaw"}},
+        {"type": "file", "audio_file": "speech.wav", "trailing_silence_s": 1.5},
+    ]
+    for block in blocks:
+        theirs = ASREngineConfig.from_dict(
+            {"module": {"type": "fake"}, "audio_source": block}
+        ).audio_source
+        ours = _microphone(block)
+        assert (ours.type, ours.device, ours.audio_file) == (
+            theirs.type,
+            theirs.device,
+            theirs.audio_file,
+        )
+        assert ours.trailing_silence_s == (theirs.trailing_silence_s or 0.0)
+        asked = theirs.audio_format
+        assert (
+            ours.audio_format.sample_rate,
+            ours.audio_format.channels,
+            ours.audio_format.encoding,
+        ) == (asked.sample_rate, asked.channels, asked.encoding)
 
 
 # --- The `speaker` block --------------------------------------------------------------------------

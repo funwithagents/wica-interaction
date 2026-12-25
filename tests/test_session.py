@@ -31,8 +31,8 @@ from tests.fakes import (
 from wica_interaction.capabilities.hearing.capability import HearingCapability
 from wica_interaction.capabilities.page.capability import PageCapability
 from wica_interaction.capability import Capability, InputEntry
-from wica_interaction.device import MicrophoneDevice
 from wica_interaction.log_context import owners_of
+from wica_interaction.microphone_device import MicrophoneDevice
 from wica_interaction.session import Change, Session
 
 
@@ -815,7 +815,8 @@ def test_a_config_with_two_bodies_holds_both_and_switches_without_building_twice
         CapabilityDefinition,
         WicaInteractionConfig,
     )
-    from wica_interaction.device import MicrophoneDevice, SpeakerDevice
+    from wica_interaction.microphone_device import MicrophoneDevice
+    from wica_interaction.speaker_device import SpeakerDevice
 
     calls: list[Any] = []
     hearing = CapabilityDefinition(

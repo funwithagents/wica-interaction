@@ -15,7 +15,6 @@ from typing import Any, cast
 
 import numpy as np
 import pytest
-from asr_engine.audio import AudioFormat
 from reachy_mini_bridge import ReachyMiniBridge, tracing
 from reachy_mini_bridge.config import FaceDetectionSettings, ReachyMiniConfig
 from wica import Command
@@ -32,12 +31,12 @@ from tests.embodiments.reachy.fakes import (
     seeing_config,
 )
 from tests.fakes import utterance
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.capabilities.hand_signs.gesture_input import (
     GestureInput,
     GestureModels,
 )
 from wica_interaction.capability import BuildContext, Capability
-from wica_interaction.device import CameraDevice, MicrophoneDevice, SpeakerDevice
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiments.reachy.config import ReachyConfig
 from wica_interaction.embodiments.reachy.embodiment import (
@@ -46,6 +45,8 @@ from wica_interaction.embodiments.reachy.embodiment import (
     RobotMicSource,
 )
 from wica_interaction.embodiments.reachy.people import PeopleCapability, PeopleInput
+from wica_interaction.microphone_device import AudioFormat, MicrophoneDevice
+from wica_interaction.speaker_device import SpeakerDevice
 
 
 async def _up(embodiment: Embodiment) -> None:

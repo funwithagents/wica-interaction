@@ -25,7 +25,7 @@ A coarse map: where things live and which spec governs them. The detail is in ea
 
 ### `src/wica_interaction/` modules
 
-Five areas ([specs/project.md](specs/project.md), "Layout"): the core at the top level, one package per embodiment under `embodiments/`, one per capability under `capabilities/`, one per external agent under `agents/`, the reference app under `app/`. The core imports none of the others, and a body, a capability or an external agent imports only the core.
+Five areas ([specs/project.md](specs/project.md), "Layout"): the core at the top level, one package per embodiment under `embodiments/`, one per capability under `capabilities/`, one per external agent under `agents/`, the reference app under `app/`. The core imports none of the others, and a body, a capability or an external agent imports only the core. A recognizer, voice, vision or hardware library is imported by one area only.
 
 The Spec column names files under `specs/`, without `.md`.
 
@@ -36,7 +36,10 @@ The Spec column names files under `specs/`, without `.md`.
 | [config.py](src/wica_interaction/config.py) | The one config file: its shape, the rules across its sections, the loader (`WicaInteractionConfig`) | configuration, device |
 | [embodiment.py](src/wica_interaction/embodiment.py) | `Embodiment`, the body: devices by slot, `enter`/`exit`, `start`/`stop`, the capabilities bound to it, its page `view()` | embodiment, device |
 | [capability.py](src/wica_interaction/capability.py) | `Capability`: the entries, Commands, output, instructions, guards, effects and producer for one thing | capability, device |
-| [device.py](src/wica_interaction/device.py) | `Device` and its kinds (microphone, camera, speaker); `CameraFeed` and `StreamFeed` | device, gesture-input |
+| [device.py](src/wica_interaction/device.py) | `Device`, the base of every kind of device; each kind below imports it and no other | device |
+| [microphone_device.py](src/wica_interaction/microphone_device.py) | `MicrophoneDevice` with its mute; `AudioFormat`, `AudioSource` | device |
+| [camera_device.py](src/wica_interaction/camera_device.py) | `CameraDevice`; `Frame`, `CameraFeed`; `StreamFeed`, a camera that is read as a feed | device, gesture-input |
+| [speaker_device.py](src/wica_interaction/speaker_device.py) | `SpeakerDevice`, playing a stream and its cut; `AudioSink` | device |
 | [embodiment_switch.py](src/wica_interaction/embodiment_switch.py) | The plan of a body switch, changing nothing: `plan_switch`, `EmbodimentSwitchPlan`; `misfit`, why a capability cannot run with a body | embodiment-switch |
 | [external_agent.py](src/wica_interaction/external_agent.py) | The session's agent when it is not WICA's own: `AgentSetup`, `ExternalAgent`, `ExternalAgentContext` | external-agent |
 | [extends.py](src/wica_interaction/extends.py) | `extends`: a definition's `config` merged over a preset its type ships or a file of its own | configuration |
@@ -81,7 +84,8 @@ The Spec column names files under `specs/`, without `.md`.
 | [hearing/capability.py](src/wica_interaction/capabilities/hearing/capability.py) | `HearingCapability`: `speech_input` and the dictation Commands over a microphone | asr-bridge, capability, session |
 | [hearing/asr_bridge.py](src/wica_interaction/capabilities/hearing/asr_bridge.py) | `AsrBridge`: the `ASREngine`'s final segments and live partial view | asr-bridge |
 | [hearing/mic.py](src/wica_interaction/capabilities/hearing/mic.py) | `MicRelay`: the source the engine is built over, given to it after | asr-bridge |
-| [hearing/setup.py](src/wica_interaction/capabilities/hearing/setup.py) | Its setup: asr-engine's, forwarded | setup |
+| [hearing/timing.py](src/wica_interaction/capabilities/hearing/timing.py) | What a spoken input took, from the recognizer's timing: its perception's origin and steps | asr-bridge, latency-view |
+| [hearing/setup.py](src/wica_interaction/capabilities/hearing/setup.py) | Its setup: asr-engine installed, then asr-engine's, forwarded | setup |
 | [hand_signs/capability.py](src/wica_interaction/capabilities/hand_signs/capability.py) | `HandSignsCapability`: one `hand_gesture_<n>` entry per hand, over a camera | gesture-input, capability, session |
 | [hand_signs/config.py](src/wica_interaction/capabilities/hand_signs/config.py) | `HandSignsConfig`: its settings, read and checked apart from the pipeline | gesture-input, setup |
 | [hand_signs/setup.py](src/wica_interaction/capabilities/hand_signs/setup.py) | Its setup: the `vision` extra, the two models, preparable | setup |
@@ -99,8 +103,11 @@ The Spec column names files under `specs/`, without `.md`.
 |---|---|
 | [config.py](src/wica_interaction/embodiments/computer/config.py) | Its config: `microphone`, `speaker`, `camera`, `audio_processing` |
 | [embodiment.py](src/wica_interaction/embodiments/computer/embodiment.py) | `ComputerEmbodiment`, a body of devices only |
+| [microphone.py](src/wica_interaction/embodiments/computer/microphone.py) | `ComputerMicrophoneDevice`: an input device, or a sound file played as one, processed or not |
+| [speaker.py](src/wica_interaction/embodiments/computer/speaker.py) | `ComputerSpeakerDevice`, and `ContinuousPlayer`, an output stream kept open |
+| [camera.py](src/wica_interaction/embodiments/computer/camera.py) | `ComputerCameraDevice`: the webcam (`WebcamSource`) behind a `StreamFeed` |
 | [audio_processing.py](src/wica_interaction/embodiments/computer/audio_processing.py) | Echo cancellation and noise suppression on the mic (spec: audio-processing) |
-| [setup.py](src/wica_interaction/embodiments/computer/setup.py) | Its setup: its schema, its parser as `check_config`, a camera probe (spec: setup) |
+| [setup.py](src/wica_interaction/embodiments/computer/setup.py) | Its setup: the `computer` extra, its schema, its parser as `check_config`, a camera probe (spec: setup) |
 
 **`embodiments/reachy/`** (spec: reachy-embodiment)
 

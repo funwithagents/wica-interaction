@@ -14,11 +14,11 @@ import numpy as np
 import pytest
 
 from wica_interaction.agents.realtime.playback import SpeakerPlayer
-from wica_interaction.device import SpeakerDevice
 from wica_interaction.embodiments.computer.audio_processing import (
     AudioProcessingCoordinator,
-    ContinuousPlayer,
 )
+from wica_interaction.embodiments.computer.speaker import ContinuousPlayer
+from wica_interaction.speaker_device import SpeakerDevice
 
 _RATE = 24000
 _BLOCK = 480

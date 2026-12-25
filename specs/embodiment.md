@@ -2,6 +2,7 @@
 code:
   - src/wica_interaction/embodiment.py
   - src/wica_interaction/device.py
+  - src/wica_interaction/camera_device.py
   - src/wica_interaction/voice.py
   - src/wica_interaction/app/system.py
   - src/wica_interaction/capability.py
@@ -146,7 +147,7 @@ It streams: a piece is passed on as soon as nothing that follows can change how 
 
 `tests/test_voice.py` pins the cleaning through `speakable` over `OutputStream`s, each case fed whole, one character at a time and in pieces of four, and always cleaned to the same text: the examples above (ellipsis runs over blank lines, tag fragments) come out as one sayable sentence; a single ellipsis in any form is kept; Markdown links, tags, emphasis, emoji and invisible characters are removed, `°` and accented letters kept; a tag of only punctuation, markup or emoji is `None`; the first words are passed on before the tag closes, and a held `<` or ellipsis run is not.
 
-`tests/test_embodiment.py` and `tests/test_device.py` pin the base class: the devices, their opening and closing around `connect` and `disconnect`, the capabilities added to it and listed, the default `view()` ([device.md](device.md), "Testing").
+`tests/test_embodiment.py` pins the base class: the devices, their opening and closing around `connect` and `disconnect`, the capabilities added to it and listed, the default `view()` ([device.md](device.md), "Testing").
 
 Each embodiment's own tests ([computer-embodiment.md](computer-embodiment.md), [reachy-embodiment.md](reachy-embodiment.md), [naoqi-embodiment.md](naoqi-embodiment.md)) pin that it satisfies each member's contract against its own fakes; no test builds a real body.
 

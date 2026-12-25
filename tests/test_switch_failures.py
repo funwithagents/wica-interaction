@@ -332,7 +332,8 @@ def test_a_definition_waiting_for_that_device_is_built_at_the_next_entry(
         CapabilityDefinition,
         WicaInteractionConfig,
     )
-    from wica_interaction.device import Device, MicrophoneDevice
+    from wica_interaction.device import Device
+    from wica_interaction.microphone_device import MicrophoneDevice
 
     class Robo(FakeEmbodiment):
         """A body of a type of its own."""

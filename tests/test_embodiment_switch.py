@@ -28,14 +28,16 @@ from wica_interaction.capabilities.page.capability import (
 )
 from wica_interaction.capability import BuildContext, Capability, InputEntry
 from wica_interaction.config import AgentDefinition
-from wica_interaction.device import Device, MicrophoneDevice, SpeakerDevice
+from wica_interaction.device import Device
 from wica_interaction.embodiment_switch import (
     BodyRecord,
     CapabilityRecord,
     plan_switch,
 )
 from wica_interaction.external_agent import ExternalAgent
+from wica_interaction.microphone_device import MicrophoneDevice
 from wica_interaction.session import Change, EmbodimentSwitch, Session
+from wica_interaction.speaker_device import SpeakerDevice
 
 CHARACTER = "You are Wica."
 LAPTOP_PART = "Your body is a laptop."

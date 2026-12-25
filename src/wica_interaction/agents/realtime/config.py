@@ -14,7 +14,9 @@ from typing import Any, Literal
 
 from wica.config import AgentConfig, ConfigError
 
-from wica_interaction.device import Device, MicrophoneDevice, SpeakerDevice
+from wica_interaction.device import Device
+from wica_interaction.microphone_device import MicrophoneDevice
+from wica_interaction.speaker_device import SpeakerDevice
 
 _KEYS = frozenset(
     {

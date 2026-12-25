@@ -43,9 +43,9 @@ from wica_interaction.app.ui import (
 )
 from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
 from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
-from wica_interaction.device import MicrophoneDevice
 from wica_interaction.embodiment import EmbodimentView
 from wica_interaction.latency import LatencyCollector
+from wica_interaction.microphone_device import MicrophoneDevice
 from wica_interaction.session import Session
 
 

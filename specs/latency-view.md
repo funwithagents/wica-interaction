@@ -6,6 +6,7 @@ code:
   - src/wica_interaction/app/system.py
   - src/wica_interaction/embodiment.py
   - src/wica_interaction/capabilities/hearing/asr_bridge.py
+  - src/wica_interaction/capabilities/hearing/timing.py
   - src/wica_interaction/capabilities/hand_signs/gesture_input.py
   - src/wica_interaction/embodiments/computer/embodiment.py
   - src/wica_interaction/embodiments/computer/audio_processing.py
@@ -17,6 +18,7 @@ tests:
   - tests/app/test_app_ui.py
   - tests/app/test_system.py
   - tests/capabilities/hearing/test_asr_bridge.py
+  - tests/capabilities/hearing/test_timing.py
   - tests/capabilities/hand_signs/test_gesture_input.py
   - tests/embodiments/computer/test_embodiment.py
   - tests/embodiments/reachy/test_embodiment.py
@@ -49,8 +51,8 @@ Before this spec only the agent's own share was measured (WICA's `ReactionTrace`
 
 | Trigger kind | How it is recognised | Origin | When the origin is unknown |
 |---|---|---|---|
-| `speech` | an `asr_engine.segment` span among the reaction span's ancestors | the end of the last speech frame: the segment span's start, when its `asr_engine.speech_end_source` is `vad` | no VAD, a gate that failed open, no speech detected: the span starts at `finalized`, the measure starts there, flagged `origin unknown` |
-| `hand sign` | a `wica_interaction.perception` span among the ancestors, trigger `hand sign` | the first frame of the unbroken run that showed the sign | a `hand_gesture_<n>` write with no perception span: the measure starts at the write, flagged |
+| `speech` | a `wica_interaction.perception` span among the reaction span's ancestors, trigger `speech`: `hearing`'s, or the realtime agent's | the end of the last speech frame, as the voice detector placed it | no voice detector, a gate that failed open, no speech detected: the span is marked `wica_interaction.origin_measured` false and starts when the transcript was final; the measure starts there, flagged `origin unknown` |
+| `hand sign` | a perception span, trigger `hand sign` | the first frame of the unbroken run that showed the sign | a `hand_gesture_<n>` write with no perception span: the measure starts at the write, flagged |
 | `person event` (robot) | a perception span, trigger `person event` | for an arrival, the first sighting of the arriving person's track; otherwise the report's frame | a `person_event` or `personal_space` write with no perception span: from the write, flagged |
 | `follow-up` | the parent trigger is a Command's completion (`agent:command:<call_id>`) or the `agent:next` note | the trigger's World write | — |
 | `typed` | a `typed_input` write (the page's typed text) | the World write | — |
@@ -88,12 +90,12 @@ A reaction has a head (what led to the World write), a middle (the agent) and a 
 
 | Trigger kind | Lane | Steps, in order |
 |---|---|---|
-| `speech` | `You`, `Hearing` | **you speaking** (`You`): the voice detector's start of speech (`asr_engine.speech_started_unix_ns`) → its end, when both are known. **transcribing as you speak** (context, below): the recognizer's first partial transcript → `finalized`. **waiting for end of turn** (*wait*): end of speech → `end_decided`, when both are known; its detail names who decided: `silence <min_silence_duration_ms> ms` (`asr_engine.end_decided_by` is `vad_gate`) or `the recognizer's end of turn` (`module`). **final transcript** (*work*): → `finalized`; its detail: `arrives with the recognizer's end of turn` when the recognizer decided (its final and its decision are one message, so this step is about zero and the recognizer's own work sits in the wait before it), `the whole transcription: no partial came before` when no partial preceded it (a batch recognizer), `what was left to transcribe after the end of turn` otherwise. When the span carries `asr_engine.segmentation.end_of_speech_timeout_s`, the last part of the final transcript, as long as that timer and no longer than the step, is a separate **dictation silence timer** step (*wait*). **handed to the agent** (*work*): `finalized` → the World write. With the end of speech unknown, a zero-length **before the final transcript** step (*not measured*) comes first |
+| `speech` | `You`, `Hearing` | **you speaking** (`You`): the voice detector's start of speech → its end, when both are known. **transcribing as you speak** (context, below): the recognizer's first partial transcript → `finalized`. **waiting for end of turn** (*wait*): end of speech → `end_decided`, when both are known; its detail names who decided: `silence <min_silence_duration_ms> ms` when the voice gate decided, `the recognizer's end of turn` when the recognizer did. **final transcript** (*work*): → `finalized`; its detail: `arrives with the recognizer's end of turn` when the recognizer decided (its final and its decision are one message, so this step is about zero and the recognizer's own work sits in the wait before it), `the whole transcription: no partial came before` when no partial preceded it (a batch recognizer), `what was left to transcribe after the end of turn` otherwise. When the passage was closed by dictation's silence timer, the last part of the final transcript, as long as that timer and no longer than the step, is a separate **dictation silence timer** step (*wait*). **handed to the agent** (*work*): `finalized` → the World write. With the end of speech unknown, a zero-length **before the final transcript** step (*not measured*) comes first. These are `hearing`'s steps on its perception span, built from the timing the recognizer gives each segment (below) |
 | `hand sign` | `Seeing` | the perception span's steps (below), then **handed to the agent** (*work*): → the World write |
 | `person event` | `Seeing` | **confirming the person** (*wait*, arrivals only): first sighting → the report's frame; then **handed to the agent** |
 | `typed`, `follow-up` | — | none |
 
-**Transcribing as you speak** is a context step: a streaming recognizer starts as the voice detector opens and sends partial transcripts while the person speaks, so recognition overlaps the speech. The ASR bridge reports when each stretch of speech's first partial was emitted (`on_speech`, [asr-bridge.md](asr-bridge.md)), and the collector joins it to the segment by its exact start of speech, the integer nanoseconds `asr-engine` puts in `asr_engine.speech_started_unix_ns`. It is drawn thinner and lighter, under the steps it overlaps, and counts in no share. A recognizer that sends no partial before the end of turn has none.
+**Transcribing as you speak** is a context step: a streaming recognizer starts as the voice detector opens and sends partial transcripts while the person speaks, so recognition overlaps the speech. The ASR bridge keeps when each stretch of speech's first partial was emitted, by its exact start of speech, and adds the step when the final segment of that speech is delivered ([asr-bridge.md](asr-bridge.md), "The person's speech, for the latency view"). It is drawn thinner and lighter, under the steps it overlaps, and counts in no share. A recognizer that sends no partial before the end of turn has none.
 
 **Middle, from the `ReactionTrace`.** Lane `Agent`, all *work* but the gathering of inputs. The wait for the reaction before is *work*: the agent was busy, nobody configured it.
 
@@ -176,8 +178,7 @@ Two sources, joined per reaction.
 **2. OpenTelemetry spans.** The chain for one reaction is:
 
 ```
-asr_engine.segment               (the recognizer: a root span)
-or wica_interaction.perception   (this app: a root span)
+wica_interaction.perception      (what was perceived: a capability's, a body's or an agent's)
 └─ wica.world.update
    └─ wica.agent.reaction        (attribute wica.reaction_id)
       ├─ wica.agent.model
@@ -185,23 +186,27 @@ or wica_interaction.perception   (this app: a root span)
          └─ tts_engine.utterance, reachy_mini_bridge.<verb>, …
 ```
 
-- **The join is by span parentage**, never by time or order. A reaction's head is the nearest `asr_engine.segment` or `wica_interaction.perception` ancestor of its `wica.agent.reaction` span, and none past an earlier `wica.agent.reaction` or `wica.agent.command`: a Command's completion is written from inside that Command's span, so the reaction it wakes descends from the one before, whose input is not its own. A Command's steps come from the descendants of its `wica.agent.command` span, and the Commands of a reaction are its `command_call_ids` plus any command span started under its reaction span.
+- **The join is by span parentage**, never by time or order. A reaction's head is the nearest `wica_interaction.perception` ancestor of its `wica.agent.reaction` span, and none past an earlier `wica.agent.reaction` or `wica.agent.command`: a Command's completion is written from inside that Command's span, so the reaction it wakes descends from the one before, whose input is not its own. A Command's steps come from the descendants of its `wica.agent.command` span, and the Commands of a reaction are its `command_call_ids` plus any command span started under its reaction span.
 - The collector keeps every span from its start, so a running span's events are read while it runs, and the span it becomes at its end replaces it.
 
-### The perception span: this app's own inputs
+### The perception span: the one convention for an input
 
-The recognizer opens its own span. For what this app perceives itself, it opens one with `perception(trigger, origin_ns, steps)`:
+**Whatever perceives something opens one span, under one name, and the collector reads no other for a reaction's head** (2026-12-25). A capability, a body or an external agent opens it with `perception(trigger, origin_ns, steps)`. Until that day the collector also read the recognizer's own span, `asr_engine.segment`, by the names asr-engine publishes, so the core imported a recognizer library and a second recognizer would have needed a second reader. Each library keeps its own spans for a tracing backend; the collector does not name them.
 
 | Kind | Name | Meaning |
 |---|---|---|
 | Tracer | `wica_interaction` | every span this app opens |
-| Span | `wica_interaction.perception` | one delivered perception, from its origin to the end of its World write. Always a root span, whatever is current |
+| Span | `wica_interaction.perception` | one delivered perception, from its origin to the end of its World write. A root span, whatever is current, unless its opener asks for it under the current span (`under_current=True`) |
 | Attribute | `wica_interaction.trigger` | the trigger kind: `hand sign`, `person event`, `speech` (the realtime agent's) |
 | Span | `wica_interaction.step` | one step of the head, a child of the perception span, with explicit start and end times |
 | Attribute | `wica_interaction.step.name`, `wica_interaction.step.kind` | the step's name; its kind |
 | Attribute | `wica_interaction.step.lane`, `wica_interaction.step.detail` | optional: the step's lane, else the perception's own (`Hearing` for `speech`, `Seeing` otherwise); a line saying how it was measured, shown on hover |
+| Attribute | `wica_interaction.step.context` | optional, true for a step that overlaps the others and counts in no share ("transcribing as you speak") |
+| Attribute | `wica_interaction.origin_measured` | optional, on the perception span: false when its start is not the true origin, which flags the reaction `origin unknown` |
 
 - The producer opens it when it delivers, **backdated to the origin**, current during the World write, so the reaction descends from it.
+- **`PerceptionStep`** carries a step's name, kind, start and end, and optionally its lane, its detail and whether it is context.
+- **Speech, by `hearing`.** The recognizer gives each final segment its timing: the start and the end of the speech, when the end of the turn was decided and by whom, when the transcript was final. `capabilities/hearing/timing.py` turns it into the steps of "The steps of a reaction", and the ASR bridge opens the span around the `speech_input` write, from the end of the speech, or from the final transcript with `origin_measured` false when no voice detector stamped that end. It is opened under the recognizer's own span, which is current when a segment is delivered, so a tracing backend still shows the recognizer above it. This is the only place that reads the recognizer's timing: another recognizer library would need another `timing.py`, and nothing in the core.
 - **Hand signs.** `HoldFilter` keeps with a candidate the `FrameStamp` of its first observation: the frame's `ts`, the result's `StageTiming`s, and when the watcher read it ([gesture-input.md](gesture-input.md)). When the hold elapses on a sign, `GestureInput` opens the span with, per stage, **waiting for \<stage\>** (*wait*, the stage's pacing) and the stage's work (`hand detection`, `classification`; another stage under its own name), then **read by the app** (*work*, the watcher reading the result) and **holding the sign** (*wait*, to the delivery). A stage's start a few microseconds before the previous stamp is the clock's resolution, floored at it. A release (`None`) wakes nobody and opens no span.
 - **The robot's people.** `PeopleInput` opens it around each `person_event` write ([reachy-embodiment.md](reachy-embodiment.md)).
 - **The realtime agent's hearing.** The agent opens it for each turn the server heard, from the end of the speech as the server placed it, with *you speaking*, *waiting for end of turn* and *the server transcribing* ([realtime-agent.md](realtime-agent.md), "What the page shows").
@@ -321,11 +326,11 @@ Under the stage rates, the Vision panel shows, for the newest classifier result,
 
 ### Where the code lives
 
-- **`latency.py`**: `EffectStart`, `Step`, `ReactionRecord`, `Shares`, `LatencySnapshot`; `wall_clock_ns` and `perception`; `install_tracing`; `LatencyCollector` (a span processor's target, subscribed to WICA's events, building records on `snapshot()`); `Statistics`. It imports WICA, OpenTelemetry and the recognizer's published names, and nothing else of this app.
+- **`latency.py`**: `EffectStart`, `Step`, `ReactionRecord`, `Shares`, `LatencySnapshot`; `wall_clock_ns`, `PerceptionStep` and `perception`; `install_tracing`; `LatencyCollector` (a span processor's target, subscribed to WICA's events, building records on `snapshot()`); `Statistics`. It imports WICA and OpenTelemetry, and nothing else: no library's span names but tts-engine's utterance span, written as text for the `queued` flag.
 - **`app/latency_view.py`**: the pure functions from snapshots to markup and table rows. No Gradio, no clock.
 - **`app/ui.py`**: `LatencyPanel`, the components, the timer, the row selection and the reset button; the collector's labels from the page's display hook.
 - **`app/system.py`**: the collector and `install_tracing` before `Wica.init`, `attach` after it; each capability's `effects` handed over as the session adds it ([session.md](session.md)); `AppSystem.latency`.
-- **`capabilities/hearing/asr_bridge.py`**: `on_speech`, the person's speech for the `You` row ([asr-bridge.md](asr-bridge.md)).
+- **`capabilities/hearing/timing.py`**: the steps of a spoken input, from the recognizer's timing of a segment. **`capabilities/hearing/asr_bridge.py`**: the perception span around the `speech_input` write, and `on_speech`, the person's speech for the `You` row ([asr-bridge.md](asr-bridge.md)).
 - **`capabilities/hand_signs/gesture_input.py`**, **`embodiments/reachy/people.py`**: the perception span when they deliver.
 - **`capabilities/speech/capability.py`**, **`embodiments/reachy/embodiment.py`**: each capability's `effects`; **`embodiments/computer/audio_processing.py`**: the stream's output latency, which the computer's speaker device reports.
 

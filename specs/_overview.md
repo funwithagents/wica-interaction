@@ -57,7 +57,10 @@ The package is laid out in five areas ([project.md](project.md), "Layout"): the 
 | `config.py` | The one config file: its shape (`wica`, `embodiments`, `capabilities`, `activated`), the rules across it, and the one loader, which hands the body's definition to its package and each capability's settings to its type | [configuration.md](configuration.md) |
 | `capability.py` | The capability: `Capability`, the package of entries, Commands, output, instructions and producer, a class each capability with parts of its own subclasses; one a config can define implements `parse` and `from_definition` and is found by entry point | [capability.md](capability.md) |
 | `embodiment.py` | `Embodiment`, the body: its devices by slot, `enter`/`exit`, its page view, and the capabilities only it provides; usable as an empty body or subclassed | [embodiment.md](embodiment.md), [device.md](device.md) |
-| `device.py` | Devices: `Device` and its kinds (`MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`), and the camera feed's shape | [device.md](device.md) |
+| `device.py` | `Device`, the base of every kind of device | [device.md](device.md) |
+| `microphone_device.py` | `MicrophoneDevice`, with its mute, and what it gives: the audio format and source | [device.md](device.md) |
+| `camera_device.py` | `CameraDevice`, and what it gives: the frame, the camera feed, and `StreamFeed` for a camera that is read | [device.md](device.md), [gesture-input.md](gesture-input.md) |
+| `speaker_device.py` | `SpeakerDevice`, playing a stream, and the sink it plays through | [device.md](device.md) |
 | `registry.py` | The registry: what is installed, by name; a config's `type` to its class, from the entry points (bodies, capabilities, external agents) | [session.md](session.md) |
 | `external_agent.py` | The session's agent when it is not WICA's own: the calls the session makes on either agent, and `ExternalAgent`, the base class a config's `agent` block names by type, with the devices it needs and the capability types it stands for | [external-agent.md](external-agent.md) |
 | `speech_input.py` | What was heard, as one World entry: its key, time-to-live and label, shared by `hearing` and the realtime agent | [asr-bridge.md](asr-bridge.md), [realtime-agent.md](realtime-agent.md) |

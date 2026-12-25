@@ -2,12 +2,20 @@
 code:
   - src/wica_interaction/embodiments/computer/embodiment.py
   - src/wica_interaction/embodiments/computer/config.py
-  - src/wica_interaction/device.py
+  - src/wica_interaction/embodiments/computer/microphone.py
+  - src/wica_interaction/embodiments/computer/speaker.py
+  - src/wica_interaction/embodiments/computer/camera.py
+  - src/wica_interaction/microphone_device.py
+  - src/wica_interaction/camera_device.py
+  - src/wica_interaction/speaker_device.py
   - prompts/computer.md
   - src/wica_interaction/embodiments/computer/presets/laptop.json
 tests:
   - tests/embodiments/computer/test_embodiment.py
   - tests/embodiments/computer/test_config.py
+  - tests/embodiments/computer/test_microphone.py
+  - tests/embodiments/computer/test_speaker.py
+  - tests/embodiments/computer/test_camera.py
 ---
 
 # Computer embodiment
@@ -66,7 +74,7 @@ class ComputerConfig:
     name: str  # the definition's name
     devices: tuple[str, ...]  # the activated ones, in the order the file lists them
     capabilities: tuple[str, ...]  # always empty: its catalogue is
-    microphone: AudioSourceConfig  # asr-engine's `audio_source` block
+    microphone: MicrophoneConfig
     speaker: SpeakerConfig
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
@@ -78,13 +86,32 @@ class ComputerConfig:
 ```
 
 - **A block describes a device; the file activates it.** The computer has three, `microphone`, `speaker` and `camera` (`ComputerEmbodiment.fills`). Which are on is not said here but under `activated.embodiment.devices`, like the body's capabilities ([configuration.md](configuration.md), "`activated`"): `parse` is given the activated ones, and `slots` is them. None listed is none filled. A block is checked whether or not its device is activated, and an absent block is the device at its defaults.
-- **`microphone` (optional)**: where the microphone is, as asr-engine's `audio_source` document, verbatim (`{"type": "input-device", "device": …}`, or a file for a test), checked by asr-engine's own rules. Absent: the default input device. It is here, not in the recognizer's settings, because it changes with the body. A `custom` source is refused: this body has to open something.
+- **`microphone` (optional)**: where the microphone is, an input device or a sound file ("The `microphone` block" below). Absent: the default input device. It is here, not in the recognizer's settings, because it changes with the body.
 - **`speaker` (optional)**: `device`, the output device a voice plays on (what `sounddevice` takes; `null`, the default one).
 - **`camera` (optional)**: the webcam; `device` is what `cv2.VideoCapture` takes (an index, default `0`, or a path or URL).
 - **`audio_processing` (optional)**: absent ⇒ every feature off; the schema and semantics are in [audio-processing.md](audio-processing.md). It is this body's, since it couples its microphone and its speaker.
 - A section that is not an object, an unknown key in one (`enabled` among them: a device is turned on in `activated`), a `device` of the wrong type: each raises `ValueError`, naming the file and the field.
 - **`mic` and `tts` are refused**, each with a message naming the new place: `microphone`; a `speech` definition under `capabilities` ([device.md](device.md), "`speech`"). Any other key of the config is refused as unknown.
 - **The catalogue is empty**, so a name under `activated.embodiment.capabilities` is refused.
+
+### The `microphone` block
+
+```json
+"microphone": {
+  "type": "input-device",
+  "device": null,
+  "audio_format": {
+    "sample_rate": null,
+    "channels": null,
+    "encoding": null
+  }
+}
+```
+
+- **`type`** is `input-device` (the default) or `file`. Any other value is refused.
+- **`input-device`**: `device` is the input device, by index or name; `null` is the system's default. `capture(preferred)` opens it at each `start()`, at each field of `audio_format` the block sets, else `preferred`'s: with nothing set, the listener gets its own format and converts nothing. The capture is always 16-bit; `mulaw` is encoded from it. Chunks are about 100 ms.
+- **`file`**: `audio_file` is a sound file played as the microphone, at its own rate and channels, at the pace of real time, followed by `trailing_silence_s` of silence (so that a recognizer hears the end of the last sentence), then nothing more. A relative path is read from the working directory, as it was. `audio_format` is refused with a file.
+- **The fields are those of asr-engine's `audio_source` document**, which the block was until 2026-12-25. asr-engine's `custom` type is refused: this body has to open something.
 
 ### Presets
 
@@ -144,15 +171,19 @@ Construction does no I/O and opens no device. It fills a slot with each of the t
 
 ### The devices
 
-- **`ComputerMicrophoneDevice`** (`MicrophoneDevice`), in the `microphone` slot. `capture(preferred)` is the coordinator's `source` when one was built (the processed microphone, whatever features are on, in its own 16 kHz format); otherwise an `AudioCapture` of the configured device, opened at each start, at each field of the document's `audio_format` the config sets, else `preferred`'s. A document that is not an input device (a file) gives asr-engine's own source for it. `error` is the coordinator's `capture_error` when one was built: why the processed microphone went silent (its pump failed — [audio-processing.md](audio-processing.md), "Near-end path"); `None` otherwise.
-- **`ComputerSpeakerDevice`** (`SpeakerDevice`), in the `speaker` slot. `played` is "through the computer's speakers" and `output_device` the configured one. With echo cancellation on and a coordinator built, `sink` is the coordinator's (the far-end tap) and `bind_rate` its `bind_far_rate`; otherwise `sink` is `None` and a voice plays through its own player. `output_latency` is that coordinator stream's reported latency (`coordinator.output_latency`, [audio-processing.md](audio-processing.md)), `None` without the sink: what the voice adds to its first audio there, since the engine does not stamp a stream it did not open.
-- **`ComputerCameraDevice`** (`CameraDevice`), in the `camera` slot. `feed(fps=…)` is a `StreamFeed(WebcamSource(config.camera.device, fps=fps))`: the paced webcam source below, behind the gesture module's own `StreamProvider` adapter ([gesture-input.md](gesture-input.md), "`StreamFeed`"), so the hand stage samples a latest-value slot here as it does on the robot. The feed's `open()` starts the provider (which opens the webcam), its `close()` stops it: the webcam is opened when `hand_signs` starts, never by the body. `latest()` is the newest frame of the feed it built, `None` before; `error` the source's `capture_error`.
+Three classes over the operating system's audio devices and OpenCV, one module each (`microphone.py`, `speaker.py`, `camera.py`), behind the `computer` extra (`sounddevice`, `soundfile`, `opencv-python`), whose libraries are imported when a device is used. They import no recognizer, voice or vision library. The blocks they are built from are parsed in `config.py`, which imports nothing of the extra, so a file is checked on an install without it.
+
+- **`ComputerMicrophoneDevice`**, in the `microphone` slot. `capture(preferred)` is the coordinator's `source` when one was built (the processed microphone, whatever features are on, in its own 16 kHz format). Otherwise it is the configured device, opened at each start, or the sound file ("The `microphone` block" above). `error` is the coordinator's `capture_error` when one was built: why the processed microphone went silent (its pump failed — [audio-processing.md](audio-processing.md), "Near-end path"). `None` otherwise: a plain capture that fails raises in what reads it, which reports it its own way.
+- **`ComputerSpeakerDevice`**, in the `speaker` slot. `played` is "through the computer's speakers" and `output_device` the configured one.
+  - **With echo cancellation on and a coordinator built**, `sink` is the coordinator's (the far-end tap) and `bind_rate` its `bind_far_rate`, so a voice and a stream both play through it. `output_latency` is that coordinator stream's reported latency (`coordinator.output_latency`, [audio-processing.md](audio-processing.md)), `None` without the sink: what the voice adds to its first audio there, since the engine does not stamp a stream it did not open.
+  - **Otherwise** `sink` is `None` and a voice plays through its own player on the output device. `stream_sink(rate)` is a `ContinuousPlayer` on it, one output stream that plays what is queued and silence otherwise, in blocks of 20 ms ([audio-processing.md](audio-processing.md), "Blocks of 20 ms"). It is opened at the first stream at that rate and kept until the device closes; a stream at another rate opens another. It has a `discard()`, so a cut is heard at the next block.
+- **`ComputerCameraDevice`**, in the `camera` slot. `feed(fps=…)` is a `StreamFeed` ([device.md](device.md), "A camera that is read, as a feed") over the paced `WebcamSource` below, so the hand stage samples a latest-value slot here as it does on the robot. The feed's `open()` opens the webcam and its `close()` releases it: it is opened when `hand_signs` starts, never by the body. `latest()` is the newest image of the feed it built, `error` the source's `capture_error`.
 
 The devices read the coordinator at use, not at construction: it exists only once the body is connected.
 
 ### `WebcamSource`
 
-The `CameraSource` ([gesture-input.md](gesture-input.md), "`StreamFeed`") over `vision-modules`' own `OpenCVSource` (`cv2.VideoCapture` behind the `FrameSource` protocol; OpenCV is the library's `opencv` extra, pulled by the app's `vision` extra — [project.md](project.md) — and imported only when the device is opened):
+The source `StreamFeed` reads, in `camera.py`, over OpenCV's `cv2.VideoCapture` directly, imported only when the device is opened. Until 2026-12-25 it went through vision-modules' `OpenCVSource`:
 
 ```python
 class WebcamSource:
@@ -169,15 +200,15 @@ class WebcamSource:
     def capture_error(self) -> str | None: ...
 ```
 
-- **It paces itself** to `fps`: the `StreamProvider` calls `read()` back-to-back, and a webcam delivering 30 fps into a 10 fps hand stage would be wasted captures. It **waits before it reads**: `read()` waits until the next poll is due, then reads the device and returns the frame at once, so the frame is fresh (the first read after `open()` is not delayed). Reading first and waiting after, as it did until 2026-11-18, aged every frame by a whole interval before the hand stage could see it. (The robot's camera is a feed at the daemon's own rate and paces nothing — [reachy-embodiment.md](reachy-embodiment.md).)
-- **A device that cannot be opened is visible, not fatal.** `OpenCVSource.open()` raises when the device is missing; `WebcamSource` catches it into `capture_error` (`"camera open failed: …"`) and `read()` keeps retrying the open at the poll rate, so an unplugged webcam shows on the Vision line and heals when plugged in. A failed `read()` (the device went away) is recorded the same way and retried; only `close()` makes `read()` return `None`. The provider never `ended`s on its own.
+- **It paces itself** to `fps`: the feed's thread calls `read()` back-to-back, and a webcam delivering 30 fps into a 10 fps hand stage would be wasted captures. It **waits before it reads**: `read()` waits until the next poll is due, then reads the device and returns the frame at once, so the frame is fresh (the first read after `open()` is not delayed). Reading first and waiting after, as it did until 2026-11-18, aged every frame by a whole interval before the hand stage could see it. (The robot's camera is a feed at the daemon's own rate and paces nothing — [reachy-embodiment.md](reachy-embodiment.md).)
+- **A device that cannot be opened is visible, not fatal.** Opening a device that is missing raises; `WebcamSource` catches it into `capture_error` (`"camera open failed: …"`) and `read()` keeps retrying the open at the poll rate, so an unplugged webcam shows on the Vision line and heals when plugged in. A failed `read()` (the device went away) is recorded the same way and retried; only `close()` makes `read()` return `None`. The provider never `ended`s on its own.
 - **A stream that ended is reopened in the same poll.** OpenCV signals the end of a stream by returning no frame, not by raising: an image file after its one frame, a video file played through, a webcam unplugged mid-stream. So a device that has delivered a frame since it was opened and then yields none is released and reopened at once, and read again: a file loops with no gap and no error (the end-to-end tier uses an image file as the webcam — [e2e.md](e2e.md)), and a webcam that went away shows its open failure on the Vision line. A device that has delivered nothing yet is a webcam still warming up, and is polled again as is.
 - **An open never outlives the source.** The retry-open runs on the capture thread while `close()` runs on the main one; the opened flag flips under the source's lock, and an open that completes after `close()` is closed again rather than kept.
 - No mirroring: the classifier sees the frame as captured. (The hand demo mirrors only for display.)
 
 ## Entry point
 
-The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecycle"), builds it with `ComputerEmbodiment.from_config(config)`. The class is declared under the `wica_interaction.embodiments` entry point as `computer` ([device.md](device.md), "Bodies a config can define"). This package imports neither `tts_engine` nor `reachy_mini_bridge`: the body runs on the base install, and the `computer` extra is gone ([project.md](project.md), "Extras").
+The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecycle"), builds it with `ComputerEmbodiment.from_config(config)`. The class is declared under the `wica_interaction.embodiments` entry point as `computer` ([device.md](device.md), "Bodies a config can define"). It needs the `computer` extra, which its entry point names: `computer = "wica_interaction.embodiments.computer:ComputerEmbodiment [computer]"`. This package imports no recognizer, voice or vision library ([project.md](project.md), "Layout").
 
 ## Persona
 
@@ -189,7 +220,9 @@ The app's one command, `wica-interaction` ([app.md](app.md), "Wiring and lifecyc
 
 - **Config:** `ComputerEmbodiment.parse` and `WicaInteractionConfig.from_json_file` on a file with a `computer` definition yield its `ComputerConfig`: `microphone`, `speaker`, `audio_processing`, `camera`; absent sections are the devices at their defaults; `slots` names the devices the file activates, none when it lists none; `enabled` in a device's block is refused; `mic` and `tts` are refused, each naming the new place; a section that is not an object, an unknown key in one, an unknown key in the config: each raises `ValueError` naming the file; a capability named under the body is refused; the `audio_processing` cases are in [audio-processing.md](audio-processing.md); `computer:laptop` resolves and parses to the canceller on at 50 ms and every other field at its default, and a file activating the three devices over it loads.
 - **Devices:** the body is constructed with the devices the file activates, and no other; with processing off the microphone's source is a capture of the configured device at the preferred format, a field the config sets winning, and its `error` is `None`; a `coordinator_factory` returning a fake coordinator makes the source its `source` and `error` its `capture_error`; with echo cancellation on the speaker's `sink` is the coordinator's, `bind_rate` reaches `bind_far_rate` and `output_latency` is the coordinator's, and with it off the speaker has no sink and no latency to report; a factory raising `ImportError`, or an exception nobody foresaw, degrades to `Audio processing: …` in `missing` with the plain microphone and a speaker without a sink; `disconnect` closes the coordinator.
-- **Webcam:** `WebcamSource` over an injected fake `OpenCVSource`-like object: `read()` paces to `fps`, the first read returning at once and a later one returning what the device holds when its interval ends (not a frame held back from its start); an `open()` that raises sets `capture_error` and a later success clears it; `close()` makes `read()` return `None` promptly; an open that completes after `close()` is released; a device whose stream ends after each frame (as an image file's does) is reopened in the same poll, delivering every poll with no `capture_error`, while a device that has delivered nothing yet is not reopened; a stream that ends and whose reopen fails sets `capture_error` (`camera open failed`), and the source heals once the device opens again. The camera device's `feed(fps=…)` returns a `StreamFeed` whose `capture_error` is that webcam's (an unopenable device shows through it, and through the device's `error`) and whose `open()` / `close()` open and close the device.
+- **The plain microphone:** its stream opened at `preferred`, a field the block sets winning, `mulaw` encoded from the 16-bit capture, a named device that is absent refused with those present; a file played at its own rate and followed by its silence.
+- **The plain speaker:** one player per rate, opened at the first stream, fed in order, emptied by `discard`, closed with the device; `ContinuousPlayer`'s own cases ([audio-processing.md](audio-processing.md), "Testing").
+- **Webcam:** `WebcamSource` over an injected fake capture object: `read()` paces to `fps`, the first read returning at once and a later one returning what the device holds when its interval ends (not a frame held back from its start); an `open()` that raises sets `capture_error` and a later success clears it; `close()` makes `read()` return `None` promptly; an open that completes after `close()` is released; a device whose stream ends after each frame (as an image file's does) is reopened in the same poll, delivering every poll with no `capture_error`, while a device that has delivered nothing yet is not reopened; a stream that ends and whose reopen fails sets `capture_error` (`camera open failed`), and the source heals once the device opens again. The camera device's `feed(fps=…)` returns a `StreamFeed` whose `capture_error` is that webcam's (an unopenable device shows through it, and through the device's `error`) and whose `open()` / `close()` open and close the device.
 
 - **View:** with the camera off, or before a feed was built, `view()` has no frame; once the camera device built a feed over the fake device and it opened, `view()`'s frame is the device's frame, RGB and mirrored.
 

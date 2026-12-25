@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 from tts_engine.config import TTSEngineConfig
 from tts_engine.engine import TTSEngine
@@ -26,16 +26,14 @@ from tts_engine.utterance import SPAN_NAME as UTTERANCE_SPAN
 from wica import OutputStream
 
 from wica_interaction.capability import BuildContext, Capability, ParseContext
-from wica_interaction.device import Device, SpeakerDevice
+from wica_interaction.device import Device
 from wica_interaction.latency import EffectStart
+from wica_interaction.speaker_device import AudioSink, SpeakerDevice
 from wica_interaction.voice import EMPTY_UTTERANCE, speakable, speaking_prompt_section
-
-if TYPE_CHECKING:
-    from tts_engine.audio import AudioSink
 
 # Builds the TTS engine, over the speaker's sink when it has one. A seam so a test hands in a
 # fake and sees what it was built with.
-TtsEngineFactory = Callable[[TTSEngineConfig, "AudioSink | None"], TTSEngine]
+TtsEngineFactory = Callable[[TTSEngineConfig, AudioSink | None], TTSEngine]
 
 
 def build_tts_engine(config: TTSEngineConfig, sink: AudioSink | None) -> TTSEngine:

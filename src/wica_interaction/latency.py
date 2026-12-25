@@ -1,6 +1,6 @@
 """How long the person waited, reaction by reaction (specs/latency-view.md).
 
-The agent (WICA) and the libraries the bodies run (``asr-engine``, ``tts-engine``,
+The agent (WICA) and the libraries that run its Commands (``tts-engine``,
 ``reachy-mini-bridge``) open OpenTelemetry spans with an event at each step they know of. This
 module installs the SDK once per process, collects those spans in memory together with WICA's own
 records, and joins them per reaction — by span parentage only — into a ``ReactionRecord``: an origin
@@ -8,11 +8,11 @@ records, and joins them per reaction — by span parentage only — into a ``Rea
 moment the reaction could first be perceived). The page draws records (latency_view.py); this module
 draws nothing.
 
-It also opens the app's own span for what it perceives itself (a hand sign, the people the robot sees):
-``perception``, a root span backdated to the input's origin and current while the input is written
-to the World, so the reaction joins it like a speech reaction joins the recognizer's span.
+Whatever perceives something (speech, a hand sign, the people the robot sees) opens one span for it,
+``perception``, backdated to the input's origin and current while the input is written to the
+World, so the reaction joins it. It is the only span read for where a reaction comes from.
 
-It imports WICA, OpenTelemetry and the recognizer's published names, and nothing else of this app.
+It imports WICA and OpenTelemetry, and nothing else of this app.
 """
 
 from __future__ import annotations
@@ -30,7 +30,6 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
-from asr_engine import segment_timing as asr_names
 from opentelemetry import context as otel_context
 from opentelemetry import trace
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
@@ -66,6 +65,10 @@ ATTR_STEP_KIND = "wica_interaction.step.kind"
 # and a line saying how it was measured.
 ATTR_STEP_LANE = "wica_interaction.step.lane"
 ATTR_STEP_DETAIL = "wica_interaction.step.detail"
+# Optional on a step: it overlaps the others and counts in no share.
+ATTR_STEP_CONTEXT = "wica_interaction.step.context"
+# Optional on a perception: false when it does not start at the input's true origin.
+ATTR_ORIGIN_MEASURED = "wica_interaction.origin_measured"
 
 # Adds an exporter on top of the in-process collection: `console` or `otlp`.
 TRACES_ENV = "WICA_INTERACTION_TRACES"
@@ -281,28 +284,54 @@ class PerceptionStep:
     kind: StepKind
     started_ns: int
     ended_ns: int
+    lane: Lane | None = None  # None: the perception's own
+    detail: str = ""  # what decided it, or what it leaves out, shown on hover
+    context: bool = False  # it overlaps the others and counts in no share
 
 
 @contextmanager
 def perception(
-    trigger: str, origin_ns: int, steps: Sequence[PerceptionStep] = ()
+    trigger: str,
+    origin_ns: int,
+    steps: Sequence[PerceptionStep] = (),
+    *,
+    origin_measured: bool = True,
+    under_current: bool = False,
 ) -> Iterator[None]:
-    """A root ``wica_interaction.perception`` span from *origin_ns*, one ``wica_interaction.step``
-    child per step, current for the ``with`` block: write the perception to the World inside it."""
+    """A ``wica_interaction.perception`` span from *origin_ns*, one ``wica_interaction.step``
+    child per step, current for the ``with`` block: write the perception to the World inside it.
+
+    With *origin_measured* false, *origin_ns* is not when the person finished giving the input,
+    and the reaction is flagged. The span is a root, unless *under_current* asks for it under the
+    span that is current: that of the library that perceived it."""
     tracer = trace.get_tracer(TRACER_NAME)
+    base = otel_context.get_current() if under_current else otel_context.Context()
+    marks: dict[str, str | bool] = {ATTR_TRIGGER: trigger}
+    if not origin_measured:
+        marks[ATTR_ORIGIN_MEASURED] = False
     span = tracer.start_span(
         SPAN_PERCEPTION,
-        context=otel_context.Context(),  # always a root: whatever was current is not its cause
+        context=base,
         start_time=origin_ns,
-        attributes={ATTR_TRIGGER: trigger},
+        attributes=marks,
     )
-    parent = trace.set_span_in_context(span, otel_context.Context())
+    parent = trace.set_span_in_context(span, base)
     for step in steps:
+        attributes: dict[str, str | bool] = {
+            ATTR_STEP_NAME: step.name,
+            ATTR_STEP_KIND: step.kind,
+        }
+        if step.lane is not None:
+            attributes[ATTR_STEP_LANE] = step.lane
+        if step.detail:
+            attributes[ATTR_STEP_DETAIL] = step.detail
+        if step.context:
+            attributes[ATTR_STEP_CONTEXT] = True
         child = tracer.start_span(
             SPAN_STEP,
             context=parent,
             start_time=step.started_ns,
-            attributes={ATTR_STEP_NAME: step.name, ATTR_STEP_KIND: step.kind},
+            attributes=attributes,
         )
         child.end(end_time=max(step.started_ns, step.ended_ns))
     with trace.use_span(span, end_on_exit=True):
@@ -436,9 +465,6 @@ class LatencyCollector:
         self._commands: OrderedDict[str, CommandTrace] = OrderedDict()
         self._labels: OrderedDict[tuple[str, int], str] = OrderedDict()
         self._speech: OrderedDict[datetime, datetime | None] = OrderedDict()
-        # The first partial transcript of each stretch of speech, by its start (as the recognizer's
-        # span carries it: integer nanoseconds), for the "transcribing as you speak" bar.
-        self._partials: OrderedDict[int, datetime] = OrderedDict()
         self._dropped: list[datetime] = []
         # The reaction that ended last, and how many triggers lapsed right after each: a trigger
         # kept while a reaction ran is reported lapsed when that reaction ends.
@@ -517,20 +543,12 @@ class LatencyCollector:
         except Exception:
             logger.exception("latency: a span end could not be collected")
 
-    def speech(
-        self,
-        started_at: datetime,
-        ended_at: datetime | None,
-        partial_at: datetime | None = None,
-    ) -> None:
-        """The person speaking, for the timeline's You row: an interim opens it (*partial_at*,
-        when its partial transcript arrived), a final ends it."""
+    def speech(self, started_at: datetime, ended_at: datetime | None) -> None:
+        """The person speaking, for the timeline's You row: an interim opens it, a final ends
+        it."""
         with self._lock:
             self._speech[started_at] = ended_at or self._speech.get(started_at)
-            if partial_at is not None:
-                self._partials.setdefault(asr_names.to_ns(started_at), partial_at)
             _trim(self._speech, _MAX_SPEECH)
-            _trim(self._partials, _MAX_SPEECH)
 
     def _on_reaction_ended(self, reaction: ReactionTrace) -> None:
         with self._lock:
@@ -625,8 +643,7 @@ class LatencyCollector:
         return out
 
     def _head_span(self, reaction_span: int | None) -> _Node | None:
-        """The nearest ancestor that is a recognizer segment or a perception of this app — and
-        none past an earlier reaction or Command: a Command's completion is written from inside
+        """The nearest ancestor that is a perception — and none past an earlier reaction or Command: a Command's completion is written from inside
         that Command's span, so the reaction it wakes descends from the one before, whose input
         is not its own."""
         node = self._node(reaction_span)
@@ -636,7 +653,7 @@ class LatencyCollector:
             node = self._node(node.parent_id)
             if node is None or node.name in (WICA_REACTION_SPAN, WICA_COMMAND_SPAN):
                 return None
-            if node.name in (asr_names.SPAN_NAME, SPAN_PERCEPTION):
+            if node.name == SPAN_PERCEPTION:
                 return node
         return None
 
@@ -740,32 +757,11 @@ class LatencyCollector:
                 command = self._commands.get(call_id)
                 parent = command.reaction_id if command is not None else None
             return "follow-up", written, True, [], parent
-        if head is not None and head.name == asr_names.SPAN_NAME:
-            return ("speech", *self._speech_head(head, written), None)
         if head is not None:
             kind = str(head.attr(ATTR_TRIGGER) or "perception")
-            origin = _dt(head.start_ns)
-            own: Lane = "Hearing" if kind == "speech" else "Seeing"
-            steps = [
-                Step(
-                    name=str(child.attr(ATTR_STEP_NAME) or "step"),
-                    lane=_lane(child.attr(ATTR_STEP_LANE), own),
-                    started_at=_dt(child.start_ns),
-                    ended_at=_dt(child.end_ns or child.start_ns),
-                    kind=_kind(child.attr(ATTR_STEP_KIND)),
-                    detail=str(child.attr(ATTR_STEP_DETAIL) or ""),
-                )
-                for child in sorted(
-                    (self._spans[c] for c in head.children if c in self._spans),
-                    key=lambda n: n.start_ns,
-                )
-                if child.name == SPAN_STEP
-            ]
-            last = steps[-1].ended_at if steps and steps[-1].ended_at else origin
-            steps.append(
-                Step("handed to the agent", own, last, max(last, written), "work")
-            )
-            return kind, origin, True, steps, None
+            measured = head.attr(ATTR_ORIGIN_MEASURED) is not False
+            steps = self._perceived(head, written)
+            return kind, _dt(head.start_ns), measured, steps, None
         kind = _KIND_OF_KEY.get(trigger.key)
         if kind is None:
             kind = (
@@ -774,129 +770,31 @@ class LatencyCollector:
         # No span of its own: typed text is measured from its write; anything else lacks its origin.
         return kind, written, kind == "typed", [], None
 
-    def _speech_head(
-        self, head: _Node, written: datetime
-    ) -> tuple[datetime, bool, list[Step]]:
-        """The steps of a spoken input, from the recognizer's segment span: the person speaking,
-        the recognizer transcribing as they speak (context), the wait for the end of their turn,
-        the final transcript, its hand-over to the agent."""
-        start = _dt(head.start_ns)
-        measured = head.attr(asr_names.ATTR_SPEECH_END_SOURCE) == "vad"
-        finalized_event = head.event_ns(asr_names.EVENT_FINALIZED)
-        finalized = _dt(finalized_event[0]) if finalized_event else start
-        decided_event = head.event_ns(asr_names.EVENT_END_DECIDED)
-        decided = _dt(decided_event[0]) if decided_event else None
-        decided_by = head.attr(asr_names.ATTR_END_DECIDED_BY)
-        steps: list[Step] = []
-        spoke = head.attr(asr_names.ATTR_SPEECH_STARTED_UNIX_NS)
-        partial = self._partials.get(spoke) if isinstance(spoke, int) else None
-        if measured and isinstance(spoke, int):
-            steps.append(
-                Step(
-                    "you speaking",
-                    "You",
-                    _dt(spoke),
-                    start,
-                    "work",
-                    detail="the voice detector heard speech",
-                )
-            )
-        if partial is not None and partial < finalized:
-            steps.append(
-                Step(
-                    "transcribing as you speak",
-                    "Hearing",
-                    partial,
-                    finalized,
-                    "work",
-                    detail="from the recognizer's first partial transcript; context, not part of the total",
-                    context=True,
-                )
-            )
-        if not measured:
-            steps.append(
-                Step(
-                    "before the final transcript",
-                    "Hearing",
-                    start,
-                    start,
-                    "not_measured",
-                    detail="no voice detector stamped the end of speech",
-                )
-            )
-        final_from = start
-        if measured and decided is not None:
-            if decided_by == "vad_gate":
-                silence = head.attr(asr_names.ATTR_VAD_MIN_SILENCE_DURATION_MS)
-                who = (
-                    f"silence {silence} ms"
-                    if isinstance(silence, int | float)
-                    else "silence"
-                )
-            else:
-                who = "the recognizer's end of turn"
-            steps.append(
-                Step(
-                    "waiting for end of turn",
-                    "Hearing",
-                    start,
-                    decided,
-                    "wait",
-                    detail=who,
-                )
-            )
-            final_from = decided
-        if decided_by == "module":
-            final_detail = "arrives with the recognizer's end of turn"
-        elif partial is None:
-            final_detail = "the whole transcription: no partial came before"
-        else:
-            final_detail = "what was left to transcribe after the end of turn"
-        timer = head.attr(asr_names.ATTR_END_OF_SPEECH_TIMEOUT_S)
-        if isinstance(timer, int | float) and timer > 0:
-            timer_from = max(final_from, finalized - timedelta(seconds=timer))
-            if timer_from > final_from:
-                steps.append(
-                    Step(
-                        "final transcript",
-                        "Hearing",
-                        final_from,
-                        timer_from,
-                        "work",
-                        detail=final_detail,
-                    )
-                )
-            steps.append(
-                Step(
-                    "dictation silence timer",
-                    "Hearing",
-                    timer_from,
-                    finalized,
-                    "wait",
-                    detail=f"{timer:g} s of silence closes the passage",
-                )
-            )
-        else:
-            steps.append(
-                Step(
-                    "final transcript",
-                    "Hearing",
-                    final_from,
-                    finalized,
-                    "work",
-                    detail=final_detail,
-                )
-            )
-        steps.append(
+    def _perceived(self, head: _Node, written: datetime) -> list[Step]:
+        """The steps of the perception span *head*, then its hand-over to the agent."""
+        own: Lane = "Hearing" if head.attr(ATTR_TRIGGER) == "speech" else "Seeing"
+        steps = [
             Step(
-                "handed to the agent",
-                "Hearing",
-                finalized,
-                max(finalized, written),
-                "work",
+                name=str(child.attr(ATTR_STEP_NAME) or "step"),
+                lane=_lane(child.attr(ATTR_STEP_LANE), own),
+                started_at=_dt(child.start_ns),
+                ended_at=_dt(child.end_ns or child.start_ns),
+                kind=_kind(child.attr(ATTR_STEP_KIND)),
+                detail=str(child.attr(ATTR_STEP_DETAIL) or ""),
+                context=child.attr(ATTR_STEP_CONTEXT) is True,
             )
-        )
-        return start, measured, steps
+            for child in sorted(
+                (self._spans[c] for c in head.children if c in self._spans),
+                key=lambda n: n.start_ns,
+            )
+            if child.name == SPAN_STEP
+        ]
+        last = _dt(head.start_ns)
+        for step in steps:
+            if not step.context and step.ended_at is not None:
+                last = step.ended_at
+        steps.append(Step("handed to the agent", own, last, max(last, written), "work"))
+        return steps
 
     @staticmethod
     def _middle(
@@ -1121,8 +1019,8 @@ class LatencyCollector:
             if node is None or node.end_ns is not None:
                 continue
             head = self._head_span(span_id)
-            if head is not None and head.name == asr_names.SPAN_NAME:
-                steps.extend(self._speech_head(head, _dt(node.start_ns))[2])
+            if head is not None:
+                steps.extend(self._perceived(head, _dt(node.start_ns)))
             steps.append(
                 Step("the agent so far", "Agent", _dt(node.start_ns), None, "work")
             )

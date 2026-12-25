@@ -17,7 +17,6 @@ from typing import Any
 
 import numpy as np
 import wica.agent as wica_agent
-from asr_engine.audio import AudioFormat, AudioSource
 from asr_engine.config import ASREngineConfig
 from asr_engine.vad.gate import VadState
 from tts_engine.config import TTSEngineConfig
@@ -25,6 +24,7 @@ from tts_engine.modules.base import TTSError
 from vision_modules import Frame
 from wica import AgentConfig, Command, Content, OutputStream, TextPart, Wica, WicaConfig
 
+from wica_interaction.camera_device import CameraDevice, CameraFeed
 from wica_interaction.capabilities.hand_signs.capability import (
     HandSignsCapability,
     HandSignsConfig,
@@ -38,16 +38,16 @@ from wica_interaction.config import (
     CapabilityDefinition,
     WicaInteractionConfig,
 )
-from wica_interaction.device import (
-    CameraDevice,
-    CameraFeed,
-    Device,
-    MicrophoneDevice,
-    SpeakerDevice,
-)
+from wica_interaction.device import Device
 from wica_interaction.embodiment import Deliver, Embodiment, EmbodimentView, InputEntry
 from wica_interaction.external_agent import ExternalAgent, ExternalAgentContext
 from wica_interaction.latency import EffectStart
+from wica_interaction.microphone_device import (
+    AudioFormat,
+    AudioSource,
+    MicrophoneDevice,
+)
+from wica_interaction.speaker_device import SpeakerDevice
 
 
 def scripted_wica_config(script: list[dict]) -> WicaConfig:
@@ -120,7 +120,7 @@ class FakeASREngine:
 
 
 class FakeAudioSource:
-    """An asr-engine ``AudioSource`` a test feeds chunk by chunk: ``feed`` puts a chunk on the queue
+    """An ``AudioSource`` a test feeds chunk by chunk: ``feed`` puts a chunk on the queue
     ``start()`` returned. ``audio_format`` is what it declares (``None``: nothing); ``starts`` and
     ``stops`` count the lifecycle calls."""
 
@@ -326,7 +326,7 @@ class ScriptedCameraSource:
         self.reads = 0
         self._interval = 1.0 / fps
         self._closed = threading.Event()
-        self._closed.set()  # not readable until the provider opens it
+        self._closed.set()  # not readable until the feed opens it
 
     def open(self) -> None:
         self.opens += 1
@@ -346,9 +346,6 @@ class ScriptedCameraSource:
     def close(self) -> None:
         self.closes += 1
         self._closed.set()
-
-    def fps(self) -> float:
-        return 1.0 / self._interval
 
 
 def _rendered(value: Any, previous: Any) -> Content:

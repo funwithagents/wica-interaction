@@ -9,7 +9,6 @@ import time
 from typing import Any
 
 import pytest
-from asr_engine.audio import AudioFormat
 from wica import WicaConfig
 
 from tests.agents.realtime.harness import until
@@ -23,6 +22,7 @@ from tests.fakes import (
 from wica_interaction.agents.realtime import RealtimeAgent
 from wica_interaction.agents.realtime.fake_server import FakeServer, serve, tone
 from wica_interaction.config import AgentDefinition
+from wica_interaction.microphone_device import AudioFormat
 from wica_interaction.session import Session
 from wica_interaction.speech_input import SPEECH_INPUT
 

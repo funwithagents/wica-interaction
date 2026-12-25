@@ -2,42 +2,44 @@
 
 Deterministic: no audio device, no camera, no provider. The body is devices only: its
 audio-processing wiring runs over a fake coordinator injected through the `coordinator_factory`
-seam, and its webcam over a fake `OpenCVSource`. The voice is the `speech` capability's, tested
+seam, and its webcam over a fake capture. The voice is the `speech` capability's, tested
 with it over these same devices' contract.
 """
 
 from __future__ import annotations
 
 import asyncio
-import threading
 import time
 from collections.abc import Coroutine
 from typing import Any, cast
 
 import numpy as np
 import pytest
-from asr_engine.audio import AudioFormat, FileAudioSource
-from asr_engine.config import AudioFormatConfig, AudioSourceConfig
-from vision_modules import FrameSource
 
 import wica_interaction.embodiments.computer.embodiment as embodiment_module
-from tests.embodiments.computer.fakes import FakeCoordinator, FakeOpenCVSource
-from wica_interaction.device import CameraDevice, MicrophoneDevice, SpeakerDevice
+import wica_interaction.embodiments.computer.microphone as microphone_module
+from tests.embodiments.computer.fakes import FakeCapture, FakeCoordinator
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.embodiments.computer.audio_processing import (
     AudioProcessingCoordinator,
 )
+from wica_interaction.embodiments.computer.camera import ComputerCameraDevice
 from wica_interaction.embodiments.computer.config import (
+    AskedFormat,
     AudioProcessingConfig,
     CameraConfig,
     ComputerConfig,
     EchoCancellationConfig,
+    MicrophoneConfig,
     NoiseSuppressionConfig,
     SpeakerConfig,
 )
 from wica_interaction.embodiments.computer.embodiment import (
     ComputerEmbodiment,
-    WebcamSource,
 )
+from wica_interaction.embodiments.computer.microphone import FileSource
+from wica_interaction.microphone_device import AudioFormat, MicrophoneDevice
+from wica_interaction.speaker_device import SpeakerDevice
 
 _FRAME = np.full((4, 4, 3), 200, dtype=np.uint8)
 _MODULE_FORMAT = AudioFormat(sample_rate=24000, channels=1, encoding="linear16")
@@ -55,7 +57,7 @@ def _config(
     aec: bool = False,
     ns: bool = False,
     camera: int | str = 0,
-    microphone: AudioSourceConfig | None = None,
+    microphone: MicrophoneConfig | None = None,
     devices: tuple[str, ...] = ALL,
 ) -> ComputerConfig:
     """A ComputerConfig whose microphone is an input device, the one the processor opens, with
@@ -64,7 +66,7 @@ def _config(
         name="computer",
         devices=devices,
         capabilities=(),
-        microphone=microphone if microphone is not None else AudioSourceConfig(),
+        microphone=microphone if microphone is not None else MicrophoneConfig(),
         speaker=SpeakerConfig(device="Desk Speakers"),
         audio_processing=AudioProcessingConfig(
             echo_cancellation=EchoCancellationConfig(enabled=aec),
@@ -127,7 +129,7 @@ def test_with_processing_off_the_microphone_is_a_capture_at_the_preferred_format
     declared at its own format, so nothing is converted; the speaker has no sink, so a voice plays
     through its own player on the configured output device."""
     embodiment = _entered(
-        _config(microphone=AudioSourceConfig(device="Desk Microphone"))
+        _config(microphone=MicrophoneConfig(device="Desk Microphone"))
     )
 
     source = _microphone(embodiment).capture(_MODULE_FORMAT)
@@ -142,7 +144,7 @@ def test_with_processing_off_the_microphone_is_a_capture_at_the_preferred_format
 def test_a_format_the_config_sets_for_the_microphone_wins_over_the_preferred_one() -> (
     None
 ):
-    asked = AudioSourceConfig(audio_format=AudioFormatConfig(sample_rate=16000))
+    asked = MicrophoneConfig(audio_format=AskedFormat(sample_rate=16000))
     source = _microphone(_entered(_config(microphone=asked))).capture(_MODULE_FORMAT)
 
     assert getattr(source, "audio_format", None) == AudioFormat(
@@ -153,15 +155,15 @@ def test_a_format_the_config_sets_for_the_microphone_wins_over_the_preferred_one
 def test_a_file_as_the_microphone_is_read_at_its_own_rate(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A file a test reads in place of a microphone: asr-engine's own source for it, at the
+    """A file a test reads in place of a microphone: the local microphone's source for it, at the
     file's rate and channels and the recognizer's encoding."""
     wav = str(tmp_path / "speech.wav")
-    monkeypatch.setattr(embodiment_module, "read_file_format", lambda _path: (8000, 2))
-    config = _config(microphone=AudioSourceConfig(type="file", audio_file=wav))
+    monkeypatch.setattr(microphone_module, "read_file_format", lambda _path: (8000, 2))
+    config = _config(microphone=MicrophoneConfig(type="file", audio_file=wav))
 
     source = _microphone(_entered(config)).capture(_MODULE_FORMAT)
 
-    assert isinstance(source, FileAudioSource)
+    assert isinstance(source, FileSource)
     assert source.audio_format == AudioFormat(
         sample_rate=8000, channels=2, encoding="linear16"
     )
@@ -277,7 +279,7 @@ def test_a_device_format_the_processor_cannot_capture_degrades_the_processing() 
     """The processor opens the microphone itself, at its own 16 kHz. A format asked for the device
     is one the real `build_coordinator` refuses rather than ignores; that `RuntimeError` is a
     `missing` line, not a failed body, and the device is then captured as configured."""
-    asked = AudioSourceConfig(audio_format=AudioFormatConfig(sample_rate=48000))
+    asked = MicrophoneConfig(audio_format=AskedFormat(sample_rate=48000))
     embodiment = _entered(_config(aec=True, microphone=asked))  # the real build
 
     assert any(
@@ -292,7 +294,7 @@ def test_a_source_that_is_not_a_device_degrades_the_processing() -> None:
     """Audio processing cleans a microphone it opens. With a file as the body's microphone there
     is none: the processing is reported missing, and the file is read, not silently a mic."""
     config = _config(
-        aec=True, microphone=AudioSourceConfig(type="file", audio_file="speech.wav")
+        aec=True, microphone=MicrophoneConfig(type="file", audio_file="speech.wav")
     )
     embodiment = _entered(config)
 
@@ -326,8 +328,12 @@ def test_the_camera_device_is_the_webcam_behind_a_stream_feed(
     module's provider), frames then publish at the paced rate, `close()` releases the device, and
     the feed's `capture_error`, like the device's `error`, is the webcam's own (an unopenable
     device shows through it). Entering the body opens nothing."""
-    inner = FakeOpenCVSource(_FRAME)
-    monkeypatch.setattr(embodiment_module, "OpenCVSource", lambda _device: inner)
+    inner = FakeCapture(_FRAME)
+    monkeypatch.setattr(
+        embodiment_module,
+        "ComputerCameraDevice",
+        lambda config: ComputerCameraDevice(config, opener=lambda _device: inner),
+    )
     embodiment = _entered(_config(camera=2))
     camera = embodiment.device("camera", CameraDevice)
     assert camera.latest() is None and camera.error is None
@@ -372,8 +378,12 @@ def test_the_page_sees_the_webcam_the_gesture_input_opened(
     image = np.zeros((4, 6, 3), dtype=np.uint8)
     image[:, :, 0] = np.arange(6) * 40  # B, by column
     image[:, :, 2] = 7  # R
-    inner = FakeOpenCVSource(image)
-    monkeypatch.setattr(embodiment_module, "OpenCVSource", lambda _device: inner)
+    inner = FakeCapture(image)
+    monkeypatch.setattr(
+        embodiment_module,
+        "ComputerCameraDevice",
+        lambda config: ComputerCameraDevice(config, opener=lambda _device: inner),
+    )
     embodiment = _entered(_config())
     assert embodiment.view().frame is None  # no feed built: no webcam at all
     feed = embodiment.device("camera", CameraDevice).feed(fps=100.0)
@@ -397,182 +407,3 @@ def test_the_page_sees_the_webcam_the_gesture_input_opened(
 
 def test_without_the_camera_the_page_shows_nothing() -> None:
     assert _entered(_config(devices=("microphone", "speaker"))).view().frame is None
-
-
-# --- WebcamSource ---------------------------------------------------------------------------------
-
-
-def _webcam(inner: FakeOpenCVSource, *, fps: float = 100.0) -> WebcamSource:
-    return WebcamSource(0, fps=fps, opener=lambda _device: cast(FrameSource, inner))
-
-
-def test_webcam_reads_frames_and_paces_them_to_fps() -> None:
-    inner = FakeOpenCVSource(_FRAME)
-    source = _webcam(inner, fps=50.0)
-    source.open()
-    try:
-        assert source.fps() == 50.0  # the protocol's nominal rate is the poll rate
-        t0 = time.monotonic()
-        for _ in range(6):
-            assert source.read() is _FRAME
-        elapsed = time.monotonic() - t0
-        assert (
-            elapsed >= 5 * 0.02 * 0.9
-        )  # 6 reads span at least 5 intervals (with slack)
-        assert inner.opens == 1  # opened once, not per read
-    finally:
-        source.close()
-
-
-def test_webcam_waits_before_it_reads_so_the_frame_is_fresh() -> None:
-    """The interval is waited out before the device is polled, not after: the first read returns
-    at once, and the second returns what the device holds when the interval ends, not a frame
-    captured at its start and held back."""
-    inner = FakeOpenCVSource(_FRAME)
-    source = _webcam(inner, fps=2.0)  # a 0.5 s interval
-    later = np.full_like(_FRAME, 7)
-    source.open()
-    try:
-        t0 = time.monotonic()
-        assert source.read() is _FRAME
-        assert time.monotonic() - t0 < 0.25  # the first frame is not paced
-        threading.Timer(0.1, lambda: setattr(inner, "frame", later)).start()
-        assert source.read() is later  # captured at the end of the interval
-        assert time.monotonic() - t0 >= 0.5 * 0.9
-    finally:
-        source.close()
-
-
-def test_a_device_that_cannot_be_opened_is_visible_and_heals() -> None:
-    """An unplugged webcam shows on the Vision line and keeps retrying at the poll rate; `open()`
-    never raises, and a later success clears the error."""
-    inner = FakeOpenCVSource(_FRAME)
-    inner.raise_on_open = "device 0 not found"
-    source = _webcam(inner)
-
-    source.open()  # must not raise
-    assert source.capture_error is not None
-    assert "camera open failed" in source.capture_error
-    assert "device 0 not found" in source.capture_error
-
-    threading.Timer(0.05, lambda: setattr(inner, "raise_on_open", None)).start()
-    try:
-        frame = source.read()  # blocks through the failed opens, returns once it works
-        assert frame is _FRAME
-        assert source.capture_error is None  # cleared by the success
-        assert inner.opens > 1  # it kept retrying the open
-    finally:
-        source.close()
-
-
-def test_a_failing_read_is_recorded_and_retried() -> None:
-    inner = FakeOpenCVSource(_FRAME)
-    source = _webcam(inner)
-    source.open()
-    try:
-        inner.raise_on_read = "device disappeared"
-        threading.Timer(0.05, lambda: setattr(inner, "raise_on_read", None)).start()
-        assert source.read() is _FRAME  # it polled through the failure
-        assert source.capture_error is None
-    finally:
-        source.close()
-
-
-def test_a_missing_frame_is_not_the_end_of_the_stream() -> None:
-    """The provider ends for good on a `None`, so "nothing yet" must wait and poll again."""
-    inner = FakeOpenCVSource(_FRAME)
-    inner.frame = None
-    source = _webcam(inner)
-    source.open()
-    threading.Timer(0.05, lambda: setattr(inner, "frame", _FRAME)).start()
-    try:
-        assert source.read() is _FRAME
-        assert inner.reads >= 2
-        assert inner.opens == 1  # a device warming up is polled, not reopened
-    finally:
-        source.close()
-
-
-def test_a_stream_that_ended_is_reopened_in_the_same_poll() -> None:
-    """OpenCV reads an image file once and then returns no frame without raising: the source
-    reopens it within the poll, so the file loops with no gap and no error."""
-    inner = FakeOpenCVSource(_FRAME)
-    inner.frames_per_open = 1
-    source = _webcam(inner)
-    source.open()
-    try:
-        for _ in range(4):
-            assert source.read() is _FRAME
-        assert source.capture_error is None
-        assert inner.opens == 4  # one per frame
-        assert inner.closes == 3  # each ended stream released before its reopen
-    finally:
-        source.close()
-
-
-def test_a_stream_that_ended_and_cannot_be_reopened_is_visible() -> None:
-    """A webcam unplugged mid-stream: OpenCV stops returning frames and the reopen fails, so the
-    Vision line says so instead of going silent with a clean status."""
-    inner = FakeOpenCVSource(_FRAME)
-    inner.frames_per_open = 1
-    source = _webcam(inner)
-    source.open()
-    try:
-        assert source.read() is _FRAME
-        inner.raise_on_open = "device 0 not found"
-        frames: list[np.ndarray | None] = []
-        reader = threading.Thread(target=lambda: frames.append(source.read()))
-        reader.start()  # the stream has ended: the reopen fails, and the poll keeps retrying
-        # Waited for, not slept on: the capture thread records the failure when it gets there,
-        # later on a slow machine.
-        deadline = time.monotonic() + 2.0
-        while source.capture_error is None and time.monotonic() < deadline:
-            time.sleep(0.01)
-        error = source.capture_error
-        assert error is not None and "camera open failed" in error
-        inner.raise_on_open = None
-        reader.join(2.0)
-        assert len(frames) == 1 and frames[0] is _FRAME
-        assert source.capture_error is None  # healed once the device came back
-    finally:
-        source.close()
-
-
-def test_close_unblocks_read_and_releases_the_device() -> None:
-    inner = FakeOpenCVSource(_FRAME)
-    inner.frame = None
-    source = _webcam(inner, fps=1.0)
-    source.open()
-    threading.Timer(0.05, source.close).start()
-
-    t0 = time.monotonic()
-    assert source.read() is None  # only close() makes read() return None
-    assert time.monotonic() - t0 < 0.5  # did not wait out the 1 s interval
-    assert inner.closes == 1
-
-
-def test_an_open_that_completes_after_close_is_closed_again() -> None:
-    """The retry-open runs on the capture thread while `close()` runs on the main one. When the
-    close lands *during* the open it finds nothing to close — so the device the open then yields
-    must be released, not kept past the source's life."""
-    inner = FakeOpenCVSource()
-    source = _webcam(inner)
-    real_open = inner.open
-
-    def open_while_closing() -> None:
-        real_open()
-        source.close()  # teardown arrives while the device is still opening
-
-    inner.open = open_while_closing  # type: ignore[method-assign]
-    source.open()
-
-    assert inner.opens == 1
-    assert inner.closes == 1  # released, even though close() itself saw it unopened
-    assert source.read() is None
-
-
-def test_a_non_positive_fps_is_rejected() -> None:
-    with pytest.raises(ValueError, match="fps must be > 0"):
-        WebcamSource(
-            0, fps=0.0, opener=lambda _d: cast(FrameSource, FakeOpenCVSource())
-        )

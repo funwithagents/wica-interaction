@@ -17,12 +17,10 @@ from typing import Any, ClassVar, Literal
 
 from reachy_mini_bridge.config import ReachyMiniConfig
 
-from wica_interaction.device import (
-    CameraDevice,
-    Device,
-    MicrophoneDevice,
-    SpeakerDevice,
-)
+from wica_interaction.camera_device import CameraDevice
+from wica_interaction.device import Device
+from wica_interaction.microphone_device import MicrophoneDevice
+from wica_interaction.speaker_device import SpeakerDevice
 
 # The devices a Reachy Mini has, by slot: its own microphone, camera and speaker. Its voice is its
 # own capability (specs/device.md, "``speech``"); the speaker slot is for what plays audio it

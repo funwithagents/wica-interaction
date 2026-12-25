@@ -16,22 +16,18 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
-import threading
-import types
 from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
 import pytest
-from asr_engine.audio import AudioFormat
 
+from tests.embodiments.computer.fakes import FakeStream
 from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.embodiments.computer.audio_processing import (
     FRAME_SAMPLES,
     AudioProcessingCoordinator,
-    ContinuousPlayer,
 )
 from wica_interaction.embodiments.computer.config import (
     AudioProcessingConfig,
@@ -39,6 +35,8 @@ from wica_interaction.embodiments.computer.config import (
     EchoCancellationConfig,
     NoiseSuppressionConfig,
 )
+from wica_interaction.embodiments.computer.speaker import ContinuousPlayer
+from wica_interaction.microphone_device import AudioFormat
 
 
 def run[T](coro: Coroutine[Any, Any, T]) -> T:
@@ -131,7 +129,7 @@ def _make_coordinator() -> tuple[
         tts_device=None,
         resampler_factory=lambda _src_rate: _IdentityResampler(),
         player_factory=make_player,
-        capture_factory=lambda _dev, _loop, _fmt: capture,
+        capture_factory=lambda _dev, _fmt: capture,
     )
     coordinator.bind_far_rate(44100)
     return coordinator, processor, player, capture
@@ -160,14 +158,6 @@ def test_the_reference_is_what_the_player_played() -> None:
 
     player.on_played(np.arange(800, dtype=np.int16))
     assert np.array_equal(coordinator._far, np.arange(800, dtype=np.int16))
-
-
-def test_close_closes_the_player() -> None:
-    coordinator, _processor, player, _capture = _make_coordinator()
-    coordinator.close()
-    assert player.closed == 1
-    coordinator.close()  # once closed, a no-op
-    assert player.closed == 1
 
 
 def _rebinding_coordinator() -> tuple[
@@ -232,127 +222,6 @@ def test_a_bind_after_close_opens_a_new_stream() -> None:
     assert len(built) == 2
     assert built[0][1].closed == 1
     assert built[1][1].closed == 0
-
-
-# --- ContinuousPlayer, over a fake stream ---------------------------------------------------------
-
-
-class FakeStream:
-    """An output stream a test drives by hand: `pull(frames)` runs the callback as the device would
-    and returns what it wrote."""
-
-    def __init__(self, callback: Any) -> None:
-        self.callback = callback
-        self.active = False
-        self.closed = False
-
-    def start(self) -> None:
-        self.active = True
-
-    def stop(self) -> None:
-        self.active = False
-
-    def close(self) -> None:
-        self.closed = True
-
-    def pull(self, frames: int) -> np.ndarray:
-        out = np.zeros((frames, 1), dtype=np.int16)
-        self.callback(out, frames, None, None)
-        return out[:, 0].copy()
-
-
-def _player(rate: int = 1000) -> tuple[ContinuousPlayer, FakeStream, list[np.ndarray]]:
-    played: list[np.ndarray] = []
-    streams: list[FakeStream] = []
-
-    def factory(_device: Any, _rate: int, callback: Any) -> FakeStream:
-        streams.append(FakeStream(callback))
-        return streams[-1]
-
-    player = ContinuousPlayer(None, rate, played.append, stream_factory=factory)
-    return player, streams[0], played
-
-
-def test_the_player_plays_what_is_fed_and_silence_between() -> None:
-    """One stream, started at once: a fed chunk goes out block by block, each block handed to
-    `on_played`; with nothing queued between utterances it plays silence and reports nothing."""
-    player, stream, played = _player()
-    assert stream.active
-
-    assert not stream.pull(10).any()  # silence before anything is fed
-    assert played == []
-
-    player.feed(
-        np.arange(1, 51, dtype=np.int16).tobytes()
-    )  # 50 ms at 1 kHz: within the ahead
-    first = stream.pull(30)
-    assert np.array_equal(first, np.arange(1, 31))
-    last = stream.pull(30)
-    assert np.array_equal(last[:20], np.arange(31, 51)) and not last[20:].any()
-    assert [len(b) for b in played] == [30, 30]
-    player.drain()  # the utterance is over
-    assert not stream.pull(10).any()  # silence again
-    assert len(played) == 2
-
-
-def test_a_gap_inside_an_utterance_is_reported_the_silence_between_is_not() -> None:
-    """The TTS stream running late mid-utterance leaves the queue empty: the silence played then is
-    reported, so the reference keeps its place against the mic. Once `drain` has returned the
-    utterance is over, and the silence until the next one is not reported."""
-    player, stream, played = _player()
-    player.feed(np.full(20, 3, dtype=np.int16).tobytes())
-    stream.pull(20)
-    stream.pull(10)  # the stream late: silence, inside the utterance
-    player.feed(np.full(20, 4, dtype=np.int16).tobytes())
-    stream.pull(20)
-    assert [b.tolist() for b in played] == [[3] * 20, [0] * 10, [4] * 20]
-
-    player.drain()
-    played.clear()
-    stream.pull(10)  # between utterances
-    assert played == []
-
-
-def test_feed_blocks_until_the_queue_is_within_its_lead() -> None:
-    """Feeding more than the lead (100 ms) blocks until the device has played the excess, as a
-    blocking write would — so a cancelled utterance stops within that much audio."""
-    player, stream, _played = _player()
-    done = threading.Event()
-    worker = threading.Thread(
-        target=lambda: (player.feed(np.ones(300, dtype=np.int16).tobytes()), done.set())
-    )
-    worker.start()
-    assert not done.wait(0.2)  # 300 ms queued, 100 ms allowed
-    stream.pull(250)
-    assert done.wait(2.0)
-    worker.join()
-
-
-def test_drain_waits_for_the_queue_and_keeps_the_stream_open() -> None:
-    player, stream, _played = _player()
-    player.feed(np.ones(50, dtype=np.int16).tobytes())
-    done = threading.Event()
-    worker = threading.Thread(target=lambda: (player.drain(), done.set()))
-    worker.start()
-    assert not done.wait(0.2)
-    stream.pull(50)
-    assert done.wait(2.0)
-    worker.join()
-    assert (
-        stream.active and not stream.closed
-    )  # the next utterance plays on the same stream
-
-    player.close()
-    assert not stream.active and stream.closed
-
-
-def test_a_stream_that_stopped_does_not_hang_the_tts_worker() -> None:
-    """A device gone mid-utterance stops the stream on its own: `drain` returns, dropping what was
-    queued, instead of waiting forever."""
-    player, stream, _played = _player()
-    player.feed(np.ones(50, dtype=np.int16).tobytes())
-    stream.active = False
-    player.drain()  # returns
 
 
 def test_feed_before_bind_is_dropped_not_raised() -> None:
@@ -490,7 +359,7 @@ def test_a_stalled_engine_loses_the_oldest_audio_not_memory() -> None:
         processor,
         asr_device=None,
         tts_device=None,
-        capture_factory=lambda _dev, _loop, _fmt: capture,
+        capture_factory=lambda _dev, _fmt: capture,
         out_maxsize=3,
     )
 
@@ -553,92 +422,6 @@ def test_webrtc_reduces_echo() -> None:
     w = sr
     erle = 20.0 * np.log10(_rms(near[-w:]) / max(_rms(out[-w:]), 1e-9))
     assert erle > 6.0, f"expected meaningful echo reduction, got {erle:.1f} dB"
-
-
-def test_the_echo_stays_cancelled_after_the_voice_runs_dry() -> None:
-    """The whole path over the real canceller: the TTS stream runs late twice mid-answer, so the
-    player plays silence; the mic hears the room's delayed echo of what actually went out. With the
-    gaps in the reference the canceller keeps its alignment, and the echo after them is removed as
-    well as before (left out, everything after a gap paired early and the echo came through)."""
-    pytest.importorskip("aec_audio_processing")
-    from wica_interaction.embodiments.computer.audio_processing import (
-        WebRtcAudioProcessor,
-    )
-
-    sr = 16000
-    rng = np.random.default_rng(0)
-    t = np.arange(sr * 6) / sr
-    # A voice-like signal: noise shaped by a slow syllable envelope.
-    envelope = 0.5 + 0.5 * np.sin(2 * np.pi * 3 * t) ** 2
-    voice = (rng.standard_normal(len(t)) * envelope * 6000).astype(np.int16)
-
-    streams: list[FakeStream] = []
-    capture = ScriptedCapture()
-
-    def make_player(_dev: Any, rate: int, on_played: Any) -> ContinuousPlayer:
-        return ContinuousPlayer(
-            None,
-            rate,
-            on_played,
-            stream_factory=lambda _d, _r, cb: (
-                streams.append(FakeStream(cb)) or streams[-1]
-            ),
-        )
-
-    coordinator = AudioProcessingCoordinator(
-        WebRtcAudioProcessor(echo_cancellation=True),
-        asr_device=None,
-        tts_device=None,
-        resampler_factory=lambda _src_rate: _IdentityResampler(),
-        player_factory=make_player,
-        capture_factory=lambda _dev, _loop, _fmt: capture,
-    )
-    coordinator.bind_far_rate(sr)
-    player = cast(Any, coordinator)._player
-
-    # The voice in 100 ms chunks, the stream late five times (20 to 60 ms of silence).
-    block, delay = 160, int(0.09 * sr)
-    late_after = {8: 320, 16: 480, 24: 640, 32: 800, 40: 960}
-    room = np.zeros(
-        delay, dtype=np.float32
-    )  # what the mic hears: the echo, 90 ms behind
-    cleaned: list[np.ndarray] = []
-    heard: list[np.ndarray] = []
-    pending: list[np.ndarray] = []
-
-    async def scenario() -> None:
-        out_queue = coordinator.source.start()
-        nonlocal room
-        for i, start in enumerate(range(0, len(voice), sr // 10)):
-            player.feed(voice[start : start + sr // 10].tobytes())
-            gap = late_after.get(i, 0)
-            pulled = [streams[0].pull(block) for _ in range((sr // 10 + gap) // block)]
-            played = np.concatenate(pulled).astype(np.float32)
-            room = np.concatenate([room, played * 0.3])
-            near = room[: len(played)]
-            room = room[len(played) :]
-            # The mic's own buffering: it delivers each chunk a round late, so the reference
-            # (taken as it plays) is ahead of the mic, as on a real device.
-            pending.append(near.astype(np.int16))
-            if len(pending) > 1:
-                chunk = pending.pop(0)
-                heard.append(chunk)
-                await capture.push(chunk.tobytes())
-                cleaned.append(np.frombuffer(await out_queue.get(), dtype=np.int16))
-        coordinator.source.stop()
-
-    run(scenario())
-    out, mic = np.concatenate(cleaned), np.concatenate(heard)
-    # Every half second from the first gap on: the echo is removed throughout, the worst moment
-    # included (left out of the reference, the gaps let it through at 12 to 16 dB).
-    half = sr // 2
-    removed = [
-        20.0 * np.log10(_rms(mic[i : i + half]) / max(_rms(out[i : i + half]), 1e-9))
-        for i in range(sr, len(out) - half + 1, half)
-    ]
-    assert min(removed) > 17.0, (
-        f"echo came through after a gap: {min(removed):.1f} dB removed"
-    )
 
 
 def test_webrtc_preserves_near_speech_with_silent_far() -> None:
@@ -834,89 +617,95 @@ def test_a_null_feature_keeps_its_defaults(tmp_path: Path) -> None:
     assert cfg.audio_processing == AudioProcessingConfig()
 
 
-def _reopening(
-    fails: list[bool],
-) -> tuple[ContinuousPlayer, list[FakeStream]]:
-    """A player whose stream factory raises while *fails* holds ``True`` first."""
-    streams: list[FakeStream] = []
-
-    def factory(_device: Any, _rate: int, callback: Any) -> FakeStream:
-        if fails and fails.pop(0):
-            raise RuntimeError("no such device")
-        streams.append(FakeStream(callback))
-        return streams[-1]
-
-    return ContinuousPlayer(None, 1000, lambda _: None, stream_factory=factory), streams
+def test_close_closes_the_player() -> None:
+    coordinator, _processor, player, _capture = _make_coordinator()
+    coordinator.close()
+    assert player.closed == 1
+    coordinator.close()  # once closed, a no-op
+    assert player.closed == 1
 
 
-def test_a_stream_that_stopped_on_its_own_is_opened_again_by_the_next_reply() -> None:
-    player, streams = _reopening([])
-    streams[0].active = False  # unplugged
-    chunk = np.arange(1, 51, dtype=np.int16)
-    player.feed(chunk.tobytes())
-    assert len(streams) == 2 and streams[0].closed and streams[1].active
-    assert np.array_equal(streams[1].pull(50), chunk)
-    player.close()
-
-
-def test_a_device_that_cannot_be_opened_again_is_said_and_tried_at_the_next_reply() -> (
-    None
-):
-    player, streams = _reopening([False, True])
-    streams[0].active = False
-    with pytest.raises(RuntimeError, match="no such device"):
-        player.feed(b"\x01\x00")
-    player.feed(b"\x01\x00")
-    assert streams[-1].pull(1).tolist() == [1]
-    player.close()
-
-
-def test_a_discard_silences_the_stream_from_the_next_block() -> None:
-    player, stream, _played = _player()
-    player.feed(np.ones(80, dtype=np.int16).tobytes())
-    assert stream.pull(20).all()
-    player.discard()
-    assert not stream.pull(20).any()
-    player.close()
-
-
-def test_the_devices_stream_asks_for_blocks_of_20_ms(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Left to PortAudio they can be under a millisecond, which a Python callback cannot follow."""
-    asked: dict[str, Any] = {}
-
-    class _Stream(FakeStream):
-        def __init__(self, **kwargs: Any) -> None:
-            super().__init__(kwargs["callback"])
-            asked.update(kwargs)
-
-    monkeypatch.setitem(
-        sys.modules, "sounddevice", types.SimpleNamespace(OutputStream=_Stream)
+def test_the_echo_stays_cancelled_after_the_voice_runs_dry() -> None:
+    """The whole path over the real canceller: the TTS stream runs late twice mid-answer, so the
+    player plays silence; the mic hears the room's delayed echo of what actually went out. With the
+    gaps in the reference the canceller keeps its alignment, and the echo after them is removed as
+    well as before (left out, everything after a gap paired early and the echo came through)."""
+    pytest.importorskip("aec_audio_processing")
+    from wica_interaction.embodiments.computer.audio_processing import (
+        WebRtcAudioProcessor,
     )
-    player = ContinuousPlayer(None, 24000, lambda _: None)
-    assert asked["blocksize"] / asked["samplerate"] == pytest.approx(0.02)
-    player.close()
 
+    sr = 16000
+    rng = np.random.default_rng(0)
+    t = np.arange(sr * 6) / sr
+    # A voice-like signal: noise shaped by a slow syllable envelope.
+    envelope = 0.5 + 0.5 * np.sin(2 * np.pi * 3 * t) ** 2
+    voice = (rng.standard_normal(len(t)) * envelope * 6000).astype(np.int16)
 
-def test_a_stream_opened_again_while_the_app_closes_does_not_outlive_it() -> None:
     streams: list[FakeStream] = []
-    opening, go = threading.Event(), threading.Event()
+    capture = ScriptedCapture()
 
-    def factory(_device: Any, _rate: int, callback: Any) -> FakeStream:
-        if streams:
-            opening.set()
-            go.wait(5)
-        streams.append(FakeStream(callback))
-        return streams[-1]
+    def make_player(_dev: Any, rate: int, on_played: Any) -> ContinuousPlayer:
+        return ContinuousPlayer(
+            None,
+            rate,
+            on_played,
+            stream_factory=lambda _d, _r, cb: (
+                streams.append(FakeStream(cb)) or streams[-1]
+            ),
+        )
 
-    player = ContinuousPlayer(None, 1000, lambda _: None, stream_factory=factory)
-    streams[0].active = False
-    feeding = threading.Thread(target=player.feed, args=(b"\x01\x00",))
-    feeding.start()
-    assert opening.wait(3)
-    player.close()
-    go.set()
-    feeding.join(3)
-    assert not feeding.is_alive()
-    assert [(s.active, s.closed) for s in streams] == [(False, True)] * 2
+    coordinator = AudioProcessingCoordinator(
+        WebRtcAudioProcessor(echo_cancellation=True),
+        asr_device=None,
+        tts_device=None,
+        resampler_factory=lambda _src_rate: _IdentityResampler(),
+        player_factory=make_player,
+        capture_factory=lambda _dev, _fmt: capture,
+    )
+    coordinator.bind_far_rate(sr)
+    player = cast(Any, coordinator)._player
+
+    # The voice in 100 ms chunks, the stream late five times (20 to 60 ms of silence).
+    block, delay = 160, int(0.09 * sr)
+    late_after = {8: 320, 16: 480, 24: 640, 32: 800, 40: 960}
+    room = np.zeros(
+        delay, dtype=np.float32
+    )  # what the mic hears: the echo, 90 ms behind
+    cleaned: list[np.ndarray] = []
+    heard: list[np.ndarray] = []
+    pending: list[np.ndarray] = []
+
+    async def scenario() -> None:
+        out_queue = coordinator.source.start()
+        nonlocal room
+        for i, start in enumerate(range(0, len(voice), sr // 10)):
+            player.feed(voice[start : start + sr // 10].tobytes())
+            gap = late_after.get(i, 0)
+            pulled = [streams[0].pull(block) for _ in range((sr // 10 + gap) // block)]
+            played = np.concatenate(pulled).astype(np.float32)
+            room = np.concatenate([room, played * 0.3])
+            near = room[: len(played)]
+            room = room[len(played) :]
+            # The mic's own buffering: it delivers each chunk a round late, so the reference
+            # (taken as it plays) is ahead of the mic, as on a real device.
+            pending.append(near.astype(np.int16))
+            if len(pending) > 1:
+                chunk = pending.pop(0)
+                heard.append(chunk)
+                await capture.push(chunk.tobytes())
+                cleaned.append(np.frombuffer(await out_queue.get(), dtype=np.int16))
+        coordinator.source.stop()
+
+    run(scenario())
+    out, mic = np.concatenate(cleaned), np.concatenate(heard)
+    # Every half second from the first gap on: the echo is removed throughout, the worst moment
+    # included (left out of the reference, the gaps let it through at 12 to 16 dB).
+    half = sr // 2
+    removed = [
+        20.0 * np.log10(_rms(mic[i : i + half]) / max(_rms(out[i : i + half]), 1e-9))
+        for i in range(sr, len(out) - half + 1, half)
+    ]
+    assert min(removed) > 17.0, (
+        f"echo came through after a gap: {min(removed):.1f} dB removed"
+    )

@@ -11,7 +11,8 @@ code:
   - src/wica_interaction/agents/realtime/fake_server.py
   - src/wica_interaction/speech_input.py
   - src/wica_interaction/embodiments/reachy/embodiment.py
-  - src/wica_interaction/device.py
+  - src/wica_interaction/microphone_device.py
+  - src/wica_interaction/speaker_device.py
   - src/wica_interaction/app/system.py
   - src/wica_interaction/app/ui.py
 tests:
@@ -23,7 +24,8 @@ tests:
   - tests/agents/realtime/test_audio.py
   - tests/agents/realtime/test_fake_server.py
   - tests/embodiments/reachy/test_embodiment.py
-  - tests/test_device.py
+  - tests/test_microphone_device.py
+  - tests/test_speaker_device.py
   - tests/agents/realtime/test_speaker_cut.py
   - tests/app/test_app_ui.py
   - tests-e2e/test_realtime.py

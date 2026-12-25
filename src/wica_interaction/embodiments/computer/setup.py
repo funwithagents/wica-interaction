@@ -1,6 +1,7 @@
 """The computer body's setup (specs/setup.md, "The app's types"): its schema, its own parser as
-``check_config``, and a probe reading one frame from the camera. It needs nothing of the machine
-to start: echo cancellation and noise suppression without their extra degrade at run time.
+``check_config``, the ``computer`` extra its devices are driven with, and a probe reading one
+frame from the camera. Echo cancellation and noise suppression without their extra degrade at run
+time, so that extra is no item.
 Nothing heavy is imported at module level."""
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from typing import Any
 
 from wica_interaction.setup import (
     describe,
+    extra_item,
     field,
     no_item,
     obj,
@@ -25,12 +27,55 @@ def config_schema() -> dict[str, Any]:
         {
             "type": "object",
             "properties": {
-                "microphone": {
-                    "type": "object",
-                    "description": "The microphone: asr-engine's audio source block "
-                    "(type 'input-device', its device). Its default is the system's input.",
-                    "additionalProperties": True,
-                },
+                "microphone": obj(
+                    "The microphone, or a sound file played as one.",
+                    {
+                        "type": field(
+                            "string",
+                            "'input-device': a microphone; 'file': a sound file.",
+                            default="input-device",
+                            enum=["input-device", "file"],
+                        ),
+                        "device": field(
+                            device,
+                            "The input device, by index or name; null: the system's.",
+                            default=None,
+                        ),
+                        "audio_format": obj(
+                            "What the input device is opened at, when the recognizer's own "
+                            "format does not suit it.",
+                            {
+                                "sample_rate": field(
+                                    ["integer", "null"],
+                                    "In Hz; null: the recognizer's.",
+                                    default=None,
+                                    minimum=1,
+                                ),
+                                "channels": field(
+                                    ["integer", "null"],
+                                    "How many; null: the recognizer's.",
+                                    default=None,
+                                    minimum=1,
+                                ),
+                                "encoding": field(
+                                    ["string", "null"],
+                                    "How samples are encoded; null: the recognizer's.",
+                                    default=None,
+                                    enum=["linear16", "mulaw", None],
+                                ),
+                            },
+                        ),
+                        "audio_file": field(
+                            "string", "The sound file's path, for the type 'file'."
+                        ),
+                        "trailing_silence_s": field(
+                            "number",
+                            "Seconds of silence after the file, for the type 'file'.",
+                            default=0,
+                            minimum=0,
+                        ),
+                    },
+                ),
                 "speaker": obj(
                     "The speaker the voice plays through.",
                     {
@@ -87,17 +132,17 @@ def config_schema() -> dict[str, Any]:
 
 
 def required_extras(config: dict[str, Any]) -> list[str]:
-    """None: echo cancellation and noise suppression degrade at run time without their extra
-    (a raw microphone, a banner line), and the contract has no optional extra."""
-    return []
+    """What drives the devices. Not the audio processing's: it degrades at run time without its
+    extra (a raw microphone, a banner line), and the contract has no optional extra."""
+    return ["wica-interaction[computer]"]
 
 
 def check_setup(
     config: dict[str, Any], *, base_dir: str | None = None
 ) -> list[dict[str, Any]]:
-    """Nothing the computer cannot start without: the audio processing's extra degrades it at
-    run time, said by its banner line."""
-    return []
+    """The devices' extra. The audio processing's is no item: it degrades at run time, said by
+    its banner line."""
+    return [extra_item("computer", ("sounddevice", "soundfile", "cv2"))]
 
 
 def check_config(config: dict[str, Any]) -> list[dict[str, Any]]:
@@ -128,16 +173,9 @@ def options(
 
 
 def _read_one_frame(device: int | str) -> str:
-    import cv2
+    from wica_interaction.embodiments.computer.camera import read_one_frame
 
-    capture = cv2.VideoCapture(device)
-    try:
-        ok, frame = capture.read()
-    finally:
-        capture.release()
-    if not ok or frame is None:
-        raise RuntimeError(f"camera {device!r} gave no frame")
-    height, width = frame.shape[:2]
+    height, width = read_one_frame(device).shape[:2]
     return f"Read one {width}x{height} frame from camera {device!r}."
 
 

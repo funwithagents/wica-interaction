@@ -9,14 +9,11 @@ authors = [
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
-# What every embodiment needs: the agent + its Gradio observability panels, speech in, the vision
-# plumbing, the page. `vision-modules` core is numpy only — the stream/pipeline runtime and the
-# `FrameLike` protocol gesture_input.py imports; OpenCV and its heavy models are the `vision`
-# extra below. `numpy` is imported directly by gesture_input.py.
+# What every run needs: the agent + its Gradio observability panels, the page. A device, a
+# recognizer, a voice and vision each come with an extra below: the core deals in types of its own
+# (specs/project.md, "Layout"). `numpy` is what its frames are made of.
 dependencies = [
     "wica[gradio]",
-    "asr-engine",
-    "vision-modules",
     "gradio>=6",
     "numpy",
     # The latency view collects the spans the agent and the libraries open, on every run
@@ -27,8 +24,10 @@ dependencies = [
 [project.optional-dependencies]
 # One extra per embodiment, per optional feature, per provider (specs/project.md, "Extras"), so a
 # deployment installs only what it runs and a missing one surfaces as a banner line, not a crash.
-# The computer embodiment needs no extra: it runs on the base install. A voice (the `speech`
-# capability) is installed by its provider's extra below, each of which pulls tts-engine.
+# The computer embodiment: its microphone, speakers and webcam. A voice (the `speech` capability)
+# and a recognizer (`hearing`) are installed by their provider's extra below, each of which pulls
+# tts-engine or asr-engine.
+computer = ["sounddevice>=0.5.6", "soundfile>=0.14", "opencv-python>=5.0.0.93"]
 # The computer's WebRTC echo cancellation / noise suppression (specs/audio-processing.md).
 audio-processing = ["aec-audio-processing>=1.0.1", "samplerate>=0.2.4"]
 # The Reachy Mini embodiment (pulls the upstream reachy-mini SDK through the bridge).
@@ -41,8 +40,8 @@ naoqi = ["naoqi-bridge"]
 # naoqi-sim, the simulator the `sim` robot backend runs on (Docker), the bridge's own `sim` extra.
 naoqi-sim = ["naoqi-bridge[sim]"]
 # The hand-sign input, either embodiment: the hand detector and the HaGRID classifier, both on
-# ONNX Runtime (wheels only), and the library's `opencv` extra for its webcam source (the computer's camera) and its snapshot
-# writer (the Vision snapshot buttons) — both imported lazily, only when that feature runs.
+# ONNX Runtime (wheels only), and the library's `opencv` extra for its snapshot writer (the Vision
+# snapshot buttons), imported lazily, only when that feature runs.
 vision = ["vision-modules[hand,opencv]"]
 # The agent providers, one extra per WICA provider extra, all interchangeable: a config selects
 # one by its `provider` name, either embodiment.
@@ -58,8 +57,8 @@ wica-openai-compatible = ["wica[openai-compatible]"]
 # `deepgram-v2`), Mistral (`mistral-realtime`), every OpenAI-protocol module
 # (`openai-realtime-compatible`, `openai-transcriptions-compatible`), and the local mlx-audio
 # runner (Apple silicon only, gated by asr-engine's own marker). asr-engine's `kyutai-mlx` and
-# `kyutai-torch` are not mirrored: their `moshi-mlx` / `moshi` pin numpy<2.3, which the base's
-# vision-modules (numpy>=2.5.3) rules out, so declaring either makes the lock unsolvable.
+# `kyutai-torch` are not mirrored: their `moshi-mlx` / `moshi` pin numpy<2.3, which the `vision`
+# extra's vision-modules (numpy>=2.5.3) rules out, so declaring either makes the lock unsolvable.
 asr-deepgram = ["asr-engine[deepgram]"]
 asr-mistral = ["asr-engine[mistral]"]
 asr-openai-compatible = ["asr-engine[openai-compatible]"]
@@ -93,7 +92,7 @@ realtime = ["websockets>=13", "httpx"]
 # over OTLP/HTTP; the page needs none of it.
 otlp = ["opentelemetry-exporter-otlp-proto-http>=1.20,<2"]
 all = [
-    "wica-interaction[audio-processing,reachy,reachy-sim,naoqi,naoqi-sim,vision,otlp,realtime]",
+    "wica-interaction[computer,audio-processing,reachy,reachy-sim,naoqi,naoqi-sim,vision,otlp,realtime]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-deepgram,asr-mistral,asr-openai-compatible,asr-mlx-audio,asr-silero]",
     "wica-interaction[tts-elevenlabs,tts-gradium,tts-mistral,tts-deepgram,tts-gemini,tts-cartesia,tts-openai,tts-openai-compatible]",
@@ -109,7 +108,7 @@ wica-interaction = "wica_interaction.app.main:main"
 # The body types a config can name (specs/device.md, "Bodies a config can define"). The bracket
 # names the extra the body needs, which the loader's message repeats when it is not installed.
 [project.entry-points."wica_interaction.embodiments"]
-computer = "wica_interaction.embodiments.computer:ComputerEmbodiment"
+computer = "wica_interaction.embodiments.computer:ComputerEmbodiment [computer]"
 reachy = "wica_interaction.embodiments.reachy:ReachyEmbodiment [reachy]"
 naoqi = "wica_interaction.embodiments.naoqi:NaoqiEmbodiment [naoqi]"
 
@@ -154,7 +153,7 @@ dev = [
     # select — the templates' local recognizer (mlx-audio, Apple silicon only: elsewhere its extra
     # installs nothing) and voice, the e2e tier's Deepgram. The other speech providers are resolved
     # by `uv lock` all the same, just not installed.
-    "wica-interaction[audio-processing,reachy,vision,realtime]",
+    "wica-interaction[computer,audio-processing,reachy,vision,realtime]",
     "wica-interaction[wica-anthropic,wica-huggingface-hub,wica-openai,wica-gemini,wica-mistral,wica-openai-compatible]",
     "wica-interaction[asr-mlx-audio,asr-deepgram,asr-silero,tts-elevenlabs,tts-gradium,tts-pocket,tts-phonon]",
     # The NAOqi embodiment and the bridge's live-test harness (the e2e tier's sim).

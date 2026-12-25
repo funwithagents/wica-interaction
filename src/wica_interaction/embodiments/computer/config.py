@@ -1,29 +1,25 @@
 """The computer embodiment's config: the ``config`` of its definition under ``embodiments``.
 
-The computer is a body of devices only (specs/computer-embodiment.md): ``microphone`` (asr-engine's
-``audio_source`` document, verbatim), ``speaker`` (the output device a voice plays on) and
-``camera`` (the webcam), plus ``audio_processing`` (app-owned: it couples this body's microphone
-and speaker). Which of the three devices are on is not said here: the file activates them, under
-``activated.embodiment.devices``. Its catalogue is
-empty: what the agent hears, sees and says through it are the app's capabilities. See
-specs/audio-processing.md for the processing section.
+The computer is a body of devices only (specs/computer-embodiment.md): ``microphone``, ``speaker`` and
+``camera``, a block per device, plus ``audio_processing`` (it couples this body's microphone and
+speaker). Nothing of the ``computer`` extra is imported, so a file is checked on an install without
+it. Which of the three devices are on is not said here: the file activates them, under
+``activated.embodiment.devices``. Its catalogue is empty: what the agent hears, sees and says
+through it are the app's capabilities. See specs/audio-processing.md for the processing section.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal
 
-from asr_engine.config import ASREngineConfig, AudioSourceConfig
-
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.config import config_keys
-from wica_interaction.device import (
-    CameraDevice,
-    Device,
-    MicrophoneDevice,
-    SpeakerDevice,
-)
+from wica_interaction.device import Device
+from wica_interaction.microphone_device import AudioFormat, MicrophoneDevice
+from wica_interaction.speaker_device import SpeakerDevice
 
 _CONFIG_KEYS = frozenset({"microphone", "speaker", "camera", "audio_processing"})
 # Where each key of the shape this one replaced went: the message a file still holding it gets.
@@ -34,11 +30,193 @@ _MOVED_KEYS = {
         "with this block as its config, and name the output device in 'speaker'"
     ),
 }
-_SPEAKER_KEYS = frozenset({"device"})
-_CAMERA_KEYS = frozenset({"device"})
 _AUDIO_PROCESSING_KEYS = frozenset({"echo_cancellation", "noise_suppression"})
 _ECHO_CANCELLATION_KEYS = frozenset({"enabled", "stream_delay_ms"})
 _NOISE_SUPPRESSION_KEYS = frozenset({"enabled", "level"})
+_SPEAKER_KEYS = frozenset({"device"})
+_CAMERA_KEYS = frozenset({"device"})
+# What each type of microphone takes, beside `type`.
+_MICROPHONE_KEYS: Mapping[str, tuple[str, ...]] = {
+    "input-device": ("device", "audio_format"),
+    "file": ("audio_file", "trailing_silence_s"),
+}
+_AUDIO_FORMAT_KEYS = frozenset({"sample_rate", "channels", "encoding"})
+
+
+def _object(data: Any, name: str, *, path: str) -> Mapping[str, Any]:
+    if not isinstance(data, Mapping):
+        # ValueError (not TypeError) keeps one uniform error surface for a malformed file.
+        raise ValueError(  # noqa: TRY004
+            f"config file {path!r}: '{name}' must be an object"
+        )
+    return data
+
+
+def _known(data: Mapping[str, Any], keys: frozenset[str], name: str, path: str) -> None:
+    unknown = sorted(set(data) - keys)
+    if unknown:
+        raise ValueError(
+            f"config file {path!r}: '{name}' has unknown key(s): "
+            f"{', '.join(repr(k) for k in unknown)}"
+        )
+
+
+def _is_device(value: Any) -> bool:
+    # bool is a subclass of int, so guard the index from silently accepting True/False.
+    return isinstance(value, (int, str)) and not isinstance(value, bool)
+
+
+@dataclass(frozen=True)
+class AskedFormat:
+    """The format a config asks an input device to be opened at; a field left ``None`` is the
+    listener's own."""
+
+    sample_rate: int | None = None
+    channels: int | None = None
+    encoding: str | None = None
+
+    def over(self, preferred: AudioFormat) -> AudioFormat:
+        """*preferred*, each field set here replacing its own."""
+        return AudioFormat(
+            sample_rate=self.sample_rate or preferred.sample_rate,
+            channels=self.channels or preferred.channels,
+            encoding=self.encoding or preferred.encoding,
+        )
+
+    @classmethod
+    def from_dict(cls, data: Any, *, path: str) -> AskedFormat:
+        name = "microphone.audio_format"
+        block = _object(data, name, path=path)
+        _known(block, _AUDIO_FORMAT_KEYS, name, path)
+        for key in ("sample_rate", "channels"):
+            value = block.get(key)
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value <= 0
+            ):
+                raise ValueError(
+                    f"config file {path!r}: {name}.{key} must be a positive integer or null"
+                )
+        encoding = block.get("encoding")
+        if encoding is not None:
+            try:
+                AudioFormat(encoding=encoding)
+            except (ValueError, TypeError) as exc:
+                raise ValueError(
+                    f"config file {path!r}: {name}.encoding must be 'linear16', 'mulaw' or null"
+                ) from exc
+        return cls(block.get("sample_rate"), block.get("channels"), encoding)
+
+
+@dataclass(frozen=True)
+class MicrophoneConfig:
+    """The ``microphone`` block: an input device, or a sound file played as one.
+
+    ``device`` is the input device, by index or name (``None``: the system's default), opened at
+    ``audio_format``. ``audio_file`` is the file, followed by ``trailing_silence_s`` of silence."""
+
+    type: str = "input-device"
+    device: int | str | None = None
+    audio_format: AskedFormat = field(default_factory=AskedFormat)
+    audio_file: str | None = None
+    trailing_silence_s: float = 0.0
+
+    @classmethod
+    def from_dict(cls, data: Any, *, path: str) -> MicrophoneConfig:
+        block = _object(data, "microphone", path=path)
+        kind = block.get("type", cls.type)
+        takes = _MICROPHONE_KEYS.get(kind) if isinstance(kind, str) else None
+        if takes is None:
+            raise ValueError(
+                f"config file {path!r}: microphone.type cannot be {kind!r}: it is "
+                f"{' or '.join(repr(k) for k in _MICROPHONE_KEYS)}"
+            )
+        misplaced = sorted(set(block) - {"type", *takes})
+        if misplaced:
+            raise ValueError(
+                f"config file {path!r}: 'microphone' of type {kind!r} does not take "
+                f"{', '.join(repr(k) for k in misplaced)}; it takes "
+                f"{' and '.join(repr(k) for k in takes)}"
+            )
+        if kind == "file":
+            return cls._file(block, path=path)
+        device = block.get("device")
+        if device is not None and not _is_device(device):
+            raise ValueError(
+                f"config file {path!r}: microphone.device must be an integer, a string or null"
+            )
+        asked = block.get("audio_format")
+        return cls(
+            type=kind,
+            device=device,
+            audio_format=(
+                AskedFormat.from_dict(asked, path=path)
+                if asked is not None
+                else AskedFormat()
+            ),
+        )
+
+    @classmethod
+    def _file(cls, block: Mapping[str, Any], *, path: str) -> MicrophoneConfig:
+        audio_file = block.get("audio_file")
+        if not isinstance(audio_file, str) or not audio_file:
+            raise ValueError(
+                f"config file {path!r}: a microphone of type 'file' needs 'audio_file', the "
+                "path of a sound file"
+            )
+        silence = block.get("trailing_silence_s", 0.0)
+        if (
+            isinstance(silence, bool)
+            or not isinstance(silence, (int, float))
+            or not math.isfinite(silence)
+            or silence < 0
+        ):
+            raise ValueError(
+                f"config file {path!r}: microphone.trailing_silence_s must be a number of "
+                "seconds, 0 or more"
+            )
+        return cls(
+            type="file", audio_file=audio_file, trailing_silence_s=float(silence)
+        )
+
+
+@dataclass(frozen=True)
+class SpeakerConfig:
+    """The ``speaker`` block: where a voice plays.
+
+    ``device`` is the output device, by index or name; ``None``, the system's default."""
+
+    device: int | str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Any, *, path: str) -> SpeakerConfig:
+        block = _object(data, "speaker", path=path)
+        _known(block, _SPEAKER_KEYS, "speaker", path)
+        device = block.get("device")
+        if device is not None and not _is_device(device):
+            raise ValueError(
+                f"config file {path!r}: speaker.device must be an integer, a string or null"
+            )
+        return cls(device=device)
+
+
+@dataclass(frozen=True)
+class CameraConfig:
+    """The ``camera`` block: the webcam.
+
+    ``device`` is what OpenCV opens: an index (default ``0``), a path or a URL."""
+
+    device: int | str = 0
+
+    @classmethod
+    def from_dict(cls, data: Any, *, path: str) -> CameraConfig:
+        block = _object(data, "camera", path=path)
+        _known(block, _CAMERA_KEYS, "camera", path)
+        device = block.get("device", cls.device)
+        if not _is_device(device):
+            raise ValueError(
+                f"config file {path!r}: camera.device must be an integer or a string"
+            )
+        return cls(device=device)
 
 
 @dataclass(frozen=True)
@@ -81,68 +259,6 @@ class AudioProcessingConfig:
         return self.echo_cancellation.enabled or self.noise_suppression.enabled
 
 
-@dataclass(frozen=True)
-class CameraConfig:
-    """The optional `camera` block: the webcam.
-
-    `device` is whatever `cv2.VideoCapture` takes — an index (default `0`) or a path/URL. Absent ⇒
-    device `0`.
-    """
-
-    device: int | str = 0
-
-    @classmethod
-    def from_dict(cls, data: Any, *, path: str) -> CameraConfig:
-        if not isinstance(data, dict):
-            # ValueError (not TypeError) keeps one uniform error surface for a malformed file.
-            message = f"config file {path!r}: 'camera' must be an object"
-            raise ValueError(message)  # noqa: TRY004
-        unknown = sorted(set(data) - _CAMERA_KEYS)
-        if unknown:
-            raise ValueError(
-                f"config file {path!r}: 'camera' has unknown key(s): "
-                f"{', '.join(repr(k) for k in unknown)}"
-            )
-        device = data.get("device", cls.device)
-        # bool is a subclass of int, so guard the index from silently accepting True/False.
-        if isinstance(device, bool) or not isinstance(device, (int, str)):
-            message = (
-                f"config file {path!r}: camera.device must be an integer or a string"
-            )
-            raise ValueError(message)  # noqa: TRY004
-        return cls(device=device)
-
-
-@dataclass(frozen=True)
-class SpeakerConfig:
-    """The optional `speaker` block: where a voice plays.
-
-    `device` is the output device, as `sounddevice` takes it (a name or an index); `None`, the
-    default one.
-    """
-
-    device: int | str | None = None
-
-    @classmethod
-    def from_dict(cls, data: Any, *, path: str) -> SpeakerConfig:
-        if not isinstance(data, dict):
-            message = f"config file {path!r}: 'speaker' must be an object"
-            raise ValueError(message)  # noqa: TRY004
-        unknown = sorted(set(data) - _SPEAKER_KEYS)
-        if unknown:
-            raise ValueError(
-                f"config file {path!r}: 'speaker' has unknown key(s): "
-                f"{', '.join(repr(k) for k in unknown)}"
-            )
-        device = data.get("device")
-        if device is not None and (
-            isinstance(device, bool) or not isinstance(device, (int, str))
-        ):
-            message = f"config file {path!r}: speaker.device must be an integer, a string or null"
-            raise ValueError(message)
-        return cls(device=device)
-
-
 # The devices a computer has, by slot: a file activates the ones to fill.
 DEVICES: Mapping[str, type[Device]] = {
     "microphone": MicrophoneDevice,
@@ -163,8 +279,7 @@ class ComputerConfig:
     devices: tuple[str, ...]
     # The activated capabilities of its catalogue: always empty, the catalogue is.
     capabilities: tuple[str, ...]
-    # asr-engine's `audio_source` block for the microphone.
-    microphone: AudioSourceConfig
+    microphone: MicrophoneConfig
     speaker: SpeakerConfig
     audio_processing: AudioProcessingConfig
     camera: CameraConfig
@@ -206,8 +321,7 @@ def from_definition(
 ) -> ComputerConfig:
     """This body's config from its definition's *config*, with *devices* the ones the file
     activates (specs/computer-embodiment.md, "Configuration"). Its catalogue is empty, so
-    *capabilities* is. A device's block is checked whether or not the device is activated.
-    Field-level errors of the microphone document are asr-engine's, unchanged."""
+    *capabilities* is. A device's block is checked whether or not the device is activated."""
     for key, where in _MOVED_KEYS.items():
         if key in config:
             raise ValueError(
@@ -218,7 +332,11 @@ def from_definition(
         name=name,
         devices=tuple(devices),
         capabilities=tuple(capabilities),
-        microphone=_microphone(config.get("microphone"), name=name, path=path),
+        microphone=(
+            MicrophoneConfig.from_dict(config["microphone"], path=path)
+            if config.get("microphone") is not None
+            else MicrophoneConfig()
+        ),
         speaker=(
             SpeakerConfig.from_dict(config["speaker"], path=path)
             if config.get("speaker") is not None
@@ -233,29 +351,6 @@ def from_definition(
             else CameraConfig()
         ),
     )
-
-
-def _microphone(document: Any, *, name: str, path: str) -> AudioSourceConfig:
-    """The `microphone` section: asr-engine's `audio_source` document. Absent: the default input
-    device. A `custom` source is refused: this body has to open something."""
-    if document is None:
-        return AudioSourceConfig()
-    if not isinstance(document, Mapping):
-        raise ValueError(  # noqa: TRY004
-            f"config file {path!r}: 'microphone' of embodiment {name!r} must be an object "
-            "(asr-engine's audio_source document)"
-        )
-    # asr-engine checks this block as part of an engine block, and offers no loader for it alone:
-    # it is handed over next to the library's built-in stand-in module, which needs nothing.
-    source = ASREngineConfig.from_dict(
-        {"module": {"type": "fake"}, "audio_source": dict(document)}
-    ).audio_source
-    if source.type == "custom":
-        raise ValueError(
-            f"config file {path!r}: 'microphone' of embodiment {name!r} cannot be of type "
-            "'custom': name an input device or a file"
-        )
-    return source
 
 
 def _typed(
