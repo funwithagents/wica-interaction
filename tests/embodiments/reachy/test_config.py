@@ -8,6 +8,7 @@ untouched, and the rules that refuse an activated capability it cannot serve.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -205,3 +206,20 @@ def test_a_file_over_each_preset_activates_the_whole_body(preset: str) -> None:
     assert isinstance(loaded.body, ReachyConfig)
     assert loaded.body.reachy.backend == ("real" if preset == "robot" else "sim")
     assert loaded.body.reachy.face_detection.enabled
+
+
+def test_the_template_runs_on_the_fake_backend_with_the_change_its_guide_gives() -> (
+    None
+):
+    """docs/guides/embodiments/reachy-mini.md, "Offline: the fake backend"."""
+    root = Path(__file__).resolve().parents[3]
+    guide = (root / "docs/guides/embodiments/reachy-mini.md").read_text("utf-8")
+    change = json.loads("{" + guide.split("```json\n", 1)[1].split("```", 1)[0] + "}")
+    assert change["backend"] == "fake"
+    document = json.loads((root / "examples/configs/reachy.json").read_text("utf-8"))
+    document["embodiments"]["reachy"]["config"].update(change)
+    loaded = WicaInteractionConfig.from_dict(
+        document, base_dir=str(root / "examples/configs")
+    )
+    assert isinstance(loaded.body, ReachyConfig)
+    assert loaded.body.reachy.backend == "fake"

@@ -1353,3 +1353,11 @@ def test_a_parts_name_is_its_own(change: Any, expected: str) -> None:
     """The check at launch, the logs and the page name parts by it (specs/setup.md)."""
     problems = _broken(change)
     assert any(expected in problem for problem in problems), problems
+
+
+@pytest.mark.parametrize("section", ["embodiments", "capabilities"])
+def test_no_part_is_named_like_the_main_log(section: str) -> None:
+    """Its own file would be `main.log`, the terminal's copy."""
+    kind = {"embodiments": "computer", "capabilities": "self_setup"}[section]
+    problems = config_problems({section: {"main": {"type": kind}}})
+    assert any("'main': the name is the main log's" in p for p in problems)

@@ -327,3 +327,46 @@ def test_a_bodys_own_capability_logs_under_its_name_and_belongs_to_the_body(
     }
     assert components == {"started": f"{body}.watch", "running": f"{body}.watch"}
     assert owners == (body,)
+
+
+def test_a_bodys_own_capability_claims_the_library_it_drives() -> None:
+    class Greeter(Capability):
+        loggers: ClassVar[Mapping[str, int]] = {"acme_greeter": logging.INFO}
+
+    session = Session()
+    try:
+        assert session.enter(FakeEmbodiment())
+        assert session.init_agent(scripted_wica_config([]))
+        body = session.embodiment_name
+        assert body is not None
+        own = Greeter("greeter", "Greets")
+        assert session.add(own, section=f"{body}.greeter", body=body)
+        # From a thread the library starts, with no step to name it.
+        assert component_of(_record("acme_greeter.client")) == f"{body}.greeter"
+    finally:
+        session.close()
+
+
+def test_a_bodys_hooks_log_under_its_name() -> None:
+    seen: list[str | None] = []
+
+    class Greeting(FakeEmbodiment):
+        async def on_activation(self) -> None:
+            seen.append(current_component())
+
+        async def on_deactivation(self) -> None:
+            seen.append(current_component())
+
+    session = Session()
+    try:
+        laptop, robot = Greeting(display_name="laptop"), Greeting(display_name="robot")
+        session.add_embodiment("laptop", laptop)
+        session.add_embodiment("robot", robot)
+        assert session.enter(laptop)
+        assert session.init_agent(scripted_wica_config([]))
+        session.start()
+        assert seen == ["laptop"]
+        assert session.switch_embodiment("robot").done
+        assert sorted(filter(None, seen[1:])) == ["laptop", "robot"]
+    finally:
+        session.close()

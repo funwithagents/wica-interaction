@@ -24,6 +24,7 @@ tests:
   - tests/agents/realtime/test_fake_server.py
   - tests/embodiments/reachy/test_embodiment.py
   - tests/test_device.py
+  - tests/agents/realtime/test_speaker_cut.py
   - tests/app/test_app_ui.py
   - tests-e2e/test_realtime.py
   - tests-e2e/test_reachy.py
@@ -173,7 +174,7 @@ Whichever voice speaks, each reply is one entry `agent:command:c<n>` holding a `
   - on the Reachy Mini, through the robot's own playback.
 - **It plays in real time and keeps the clock.** Audio arrives faster than it is heard, so the agent queues it by reply and knows, at any moment, how many milliseconds of each were played.
 - **A reply has all been said** when all its audio has arrived and been played.
-- **A cut drops what has not been played** and reports each cut reply's heard position to the server (`conversation.item.truncate`), so the history holds only what was heard. Here the heard part is exact.
+- **A cut drops what has not been played** and reports each cut reply's heard position to the server (`conversation.item.truncate`), so the history holds only what was heard. Here the heard part is exact, to the block of audio on its way to the device. A reply that is kept goes on from where it was, once the cut call has let go of the speaker.
 - Audio of a cancelled response that still arrives is not played.
 - **No output Command is used**: with `reply_mode` `"audio"` the session's `set_output_command` is refused, as the loader already refuses a `speech` next to it. The replies are still written as running executions named `say`.
 - **The agent adds the "How you speak" section itself**, saying where the sound comes out (the speaker's `played`): no `speech` capability is there to add it.
@@ -393,7 +394,7 @@ One plan, in this order:
 3. A triggering entry changes; a reply is asked for and spoken.
 4. A reply that calls a tool runs the Command; its completion is followed by a reply.
 
-**With `WICA_E2E_REALTIME_URL` set, the computer's tests run against that server** (a local speech-to-speech server), where a real model answers and a real recogniser reads the resampled audio. Two more points run only then, since they need a model's judgement:
+**With `WICA_E2E_REALTIME_URL` set, the computer's tests run against that server** (a local speech-to-speech server), where a real model answers and a real recogniser reads the resampled audio. Two more points need a model's judgement and **are not built yet**; the judge is tested with a scripted model in the fast tier only:
 
 5. A stop event shown while a long reply is being generated: the judge cuts it, and the agent acknowledges.
 6. An unrelated event at the same moment: the reply goes on.

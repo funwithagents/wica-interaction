@@ -8,12 +8,16 @@ code:
   - tests-e2e/configs/computer.json
   - tests-e2e/configs/reachy.json
   - tests-e2e/configs/naoqi.json
+  - tests-e2e/configs/computer-and-reachy.json
+  - tests-e2e/configs/computer-self-setup.json
   - tests-e2e/fixtures/README.md
 tests:
   - tests-e2e/test_computer.py
   - tests-e2e/test_reachy.py
   - tests-e2e/test_naoqi.py
   - tests-e2e/test_front_door.py
+  - tests-e2e/test_realtime.py
+  - tests-e2e/test_switch.py
 ---
 
 # End-to-end tier
@@ -236,11 +240,13 @@ tests-e2e/
   person.py         # Person, FileCamera, SceneStage, SimStage and SimVoice (the Nao's sim), the photos and their signs
   room.py           # the room: the person's voice and the app's echo, a process of its own
   scenarios.py      # the focused scenarios and the conversation's steps, written once, run by each embodiment's file
-  configs/          # computer.json, reachy.json, naoqi.json
+  configs/          # computer.json, reachy.json, naoqi.json, computer-self-setup.json, computer-and-reachy.json
   fixtures/         # the hand photos, no_hand, README
   test_computer.py  # the focused scenarios and the computer's TestConversation
   test_reachy.py    # the focused scenarios, the people scenarios and the robot's TestConversation
   test_naoqi.py     # the Nao's focused scenarios, on a naoqi-sim
+  test_realtime.py    # the realtime agent on the computer
+  test_switch.py      # the agent moving between the computer and the Reachy Mini
   test_front_door.py  # the front-door example with the tier's model
 ```
 

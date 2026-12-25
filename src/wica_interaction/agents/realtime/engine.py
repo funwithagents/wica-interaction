@@ -66,6 +66,7 @@ from wica_interaction.latency import (
     WICA_REACTION_SPAN,
     WICA_TRACER,
 )
+from wica_interaction.log_context import outside_component
 from wica_interaction.speech_input import SPEECH_INPUT
 
 _logger = logging.getLogger(__name__)
@@ -1393,16 +1394,18 @@ class RealtimeEngine:
         self._wica.on_agent_command_started.emit(issued)
         self._wica.on_agent_command.emit(issued)
         self._refresh_instructions()
-        task = asyncio.get_running_loop().create_task(
-            self._run_command(
-                key,
-                name,
-                args,
-                server_call_id,
-                span,
-                reaction.id if reaction is not None else 0,
+        # Outside the agent's component: a Command's lines are its owner's (specs/logging.md).
+        with outside_component():
+            task = asyncio.get_running_loop().create_task(
+                self._run_command(
+                    key,
+                    name,
+                    args,
+                    server_call_id,
+                    span,
+                    reaction.id if reaction is not None else 0,
+                )
             )
-        )
         self._command_tasks[key] = task
 
     async def _run_command(

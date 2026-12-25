@@ -30,12 +30,16 @@
           "top": {
             "source": "webcam",
             "fps": 15,
-            "device": 0
+            "device": 0,
+            "width": 1280,
+            "height": 720
           },
           "bottom": {
             "source": "none",
             "fps": 15,
-            "device": 0
+            "device": 0,
+            "width": 1280,
+            "height": 720
           }
         }
       }

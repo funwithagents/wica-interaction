@@ -597,3 +597,80 @@ def test_native_stderr_comes_back_as_lines_of_its_own_component(tmp_path: Any) -
         time.sleep(0.02)
     assert "[native]" in native.read_text()
     assert "GL version: 2.1" in native.read_text()
+
+
+def test_a_named_level_reaches_the_types_loggers_under_it() -> None:
+    """`wica_interaction=DEBUG` is every part of the package, those a type put at INFO included."""
+    hearing = "wica_interaction.capabilities.hearing"
+    assert hearing in _typed().type_levels
+    configure_logging("wica_interaction=DEBUG", _typed())
+    assert logging.getLogger(f"{hearing}.asr_bridge").isEnabledFor(logging.DEBUG)
+    assert not logging.getLogger("asr_engine").isEnabledFor(logging.DEBUG)
+
+    # An item naming one of them wins, wherever it is written.
+    for value in (f"{hearing}=WARNING,wica_interaction=DEBUG",) * 1 + (
+        f"wica_interaction=DEBUG,{hearing}=WARNING",
+    ):
+        configure_logging(value, _typed())
+        assert _level(hearing) == logging.WARNING
+        assert _level("wica_interaction") == logging.DEBUG
+
+
+def test_a_run_started_after_the_clock_went_back_keeps_its_folder(
+    tmp_path: Any,
+) -> None:
+    from datetime import UTC, datetime
+
+    from wica_interaction.config import LoggingSettings
+
+    logs = tmp_path / "logs"
+    for second in range(3):
+        (logs / f"2026-12-20_15-00-0{second}").mkdir(parents=True)
+    folder = configure_logging(
+        None,
+        LoggingSettings(directory=str(logs), keep_runs=2, main_file=True),
+        started=datetime(2026, 12, 20, 14, 30, tzinfo=UTC),
+    )
+    assert folder is not None and folder.exists()
+    assert sorted(p.name for p in logs.iterdir()) == [
+        "2026-12-20_14-30-00",
+        "2026-12-20_15-00-02",
+    ]
+
+
+def test_a_log_file_that_cannot_be_written_does_not_stop_the_app_with_native_on(
+    tmp_path: Any,
+) -> None:
+    """The failure's traceback went to fd 2, read back into the log, which failed again. Run apart:
+    before the fix it hangs."""
+    import subprocess
+
+    script = """
+import logging, sys
+from wica_interaction.app.logs import configure_logging
+from wica_interaction.config import LoggingSettings
+
+configure_logging(None, LoggingSettings(directory=sys.argv[1], native=True, main_file=True))
+
+class Full:
+    def write(self, text): raise OSError(28, "No space left on device")
+    def flush(self): pass
+    def close(self): pass
+
+for handler in logging.getLogger().handlers:
+    if isinstance(handler, logging.FileHandler):
+        handler.stream = Full()
+for i in range(200):
+    logging.getLogger("wica_interaction.app").info("line %d", i)
+print("done", flush=True)
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert "done" in done.stdout
+    assert "line 199" in done.stderr  # the terminal's log goes on
+    assert "No space left on device" in done.stderr  # and the failure is told there

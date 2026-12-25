@@ -1294,12 +1294,12 @@ class Session:
                     self._refused_line(slot, refused.line)
                     return False
             self._slots.append(slot)
-            if item.body is None:
-                claim(
-                    component,
-                    type_loggers(type(capability)),
-                    kind=type(capability).type_name or component,
-                )
+            # A body's own too: what its body also claims stays under the body's name.
+            claim(
+                component,
+                type_loggers(type(capability)),
+                kind=type(capability).type_name or component,
+            )
             if slot.activated:
                 state = "activated"
             elif activate and elsewhere:
@@ -2615,7 +2615,10 @@ class Session:
             if source is None:
                 return
             if was_started:
-                await _bounded(source.embodiment.on_deactivation(), "on_deactivation")
+                with in_component(source.name):
+                    await _bounded(
+                        source.embodiment.on_deactivation(), "on_deactivation"
+                    )
             if source.keep_ready:
                 await self._stop_body(source)
             else:
@@ -2623,7 +2626,8 @@ class Session:
 
         async def new() -> None:
             if hooks:
-                await _bounded(target.embodiment.on_activation(), "on_activation")
+                with in_component(target.name):
+                    await _bounded(target.embodiment.on_activation(), "on_activation")
 
         await asyncio.gather(old(), new())
 
@@ -2789,9 +2793,11 @@ class Session:
         asyncio.run_coroutine_threadsafe(self._start_producers(), self.loop).result()
         if self.embodiment is not None:
             # The starting body is the agent's now (specs/embodiment-switch.md, "The hooks").
-            asyncio.run_coroutine_threadsafe(
-                _bounded(self.embodiment.on_activation(), "on_activation"), self.loop
-            ).result()
+            with in_component(self.embodiment_name or APP):
+                asyncio.run_coroutine_threadsafe(
+                    _bounded(self.embodiment.on_activation(), "on_activation"),
+                    self.loop,
+                ).result()
 
     async def _prepare_kept(self) -> None:
         """Start making each defined body kept ready ready, without waiting for it."""

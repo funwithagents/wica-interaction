@@ -148,6 +148,7 @@ class Player(Protocol):
 
     def feed(self, chunk: bytes) -> None: ...
     def drain(self) -> None: ...
+    def discard(self) -> None: ...
     def close(self) -> None: ...
 
 
@@ -185,8 +186,10 @@ class ContinuousPlayer:
     which is the echo canceller's reference; the silence between utterances is not handed over.
     ``feed`` returns once the
     queue is within ``_MAX_AHEAD_S`` of the device; ``drain`` once the queue has gone out (the end of
-    an utterance), leaving the stream open; ``close`` stops it. A stream that has stopped on its own
-    (the device gone) unblocks both, dropping what was queued, rather than hanging the TTS worker.
+    an utterance), leaving the stream open; ``discard`` drops the queue, so that a cut is heard at
+    the next block; ``close`` stops it. A stream that has stopped on its own (the device gone)
+    unblocks both, dropping what was queued, rather than hanging the TTS worker, and the next
+    ``feed`` opens another; it raises when the device cannot be opened, so that the voice says so.
     """
 
     def __init__(
@@ -204,8 +207,38 @@ class ContinuousPlayer:
         self._closed = False
         # Between an utterance's first `feed` and the end of its `drain`: its silence is reference.
         self._speaking = False
-        self._stream = stream_factory(device, sample_rate, self._callback)
-        self._stream.start()
+        self._open_stream = lambda: stream_factory(device, sample_rate, self._callback)
+        self._stream = self._opened()
+
+    def _opened(self) -> Any:
+        stream = self._open_stream()
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        return stream
+
+    def _reopen(self) -> None:
+        """Open a stream in place of the one that stopped on its own (the system's audio
+        restarted, a device gone). Raises when the device cannot be opened."""
+        with self._cond:
+            if self._closed or self._stream.active:
+                return
+        try:
+            self._stream.close()
+        except Exception:
+            logger.debug("closing the stopped output stream failed", exc_info=True)
+        stream = self._opened()
+        with self._cond:
+            closed = self._closed
+            if not closed:
+                self._stream = stream
+        if closed:  # while it opened: nobody else would stop it
+            stream.stop()
+            stream.close()
+            return
+        logger.warning("the audio output had stopped: opened again")
 
     def _callback(
         self, outdata: np.ndarray, frames: int, _time: object, _status: object
@@ -237,6 +270,7 @@ class ContinuousPlayer:
     def feed(self, chunk: bytes) -> None:
         if not chunk:
             return
+        self._reopen()
         with self._cond:
             self._queue = np.concatenate(
                 [self._queue, np.frombuffer(chunk, dtype=np.int16)]
@@ -248,6 +282,12 @@ class ContinuousPlayer:
         self._wait(lambda: len(self._queue) == 0)
         with self._cond:
             self._speaking = False
+
+    def discard(self) -> None:
+        """Drop what is queued: silence from the next block on."""
+        with self._cond:
+            self._queue = np.zeros(0, dtype=np.int16)
+            self._cond.notify_all()
 
     @property
     def output_latency(self) -> float | None:
@@ -308,6 +348,9 @@ class _ProcessingSink:
 
     def drain(self) -> None:
         self._c._drain()
+
+    def discard(self) -> None:
+        self._c._discard()
 
 
 class _ProcessingSource:
@@ -443,7 +486,11 @@ class AudioProcessingCoordinator:
             self._player.drain()
         # The far buffer is left to empty as the pump consumes it: at drain time it still holds the
         # reference for audio the mic has not finished hearing (output-buffer + acoustic latency), so
-        # clearing it would leak the echo tail.
+        # clearing it would leak the echo tail. The same goes for a discard.
+
+    def _discard(self) -> None:
+        if self._player is not None:
+            self._player.discard()
 
     def _pop_far(self, n: int) -> np.ndarray:
         """Take the next *n* reference samples, zero-padded when the buffer is short (no playback)."""

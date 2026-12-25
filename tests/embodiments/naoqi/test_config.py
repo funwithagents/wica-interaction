@@ -9,6 +9,8 @@ and the bridge's config does not run.
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import platform
 import sys
 from pathlib import Path
@@ -19,6 +21,7 @@ from naoqi_bridge import NaoqiBridgeConfig
 
 from wica_interaction.config import WicaInteractionConfig, config_problems
 from wica_interaction.device import CameraDevice, MicrophoneDevice
+from wica_interaction.embodiments import naoqi as naoqi_package
 from wica_interaction.embodiments.naoqi.config import NaoqiConfig, from_definition
 
 PATH = "app.json"
@@ -293,3 +296,26 @@ def test_a_file_over_each_preset_activates_the_whole_body(preset: str) -> None:
     assert isinstance(loaded.body, NaoqiConfig)
     assert loaded.body.bridge.backend == ("real" if preset == "robot" else "sim")
     assert loaded.extends == {"embodiments.naoqi": (f"naoqi:{preset}",)}
+
+
+@needs_naoqi_sim
+@pytest.mark.parametrize("preset", ["sim-desktop", "sim-headless"])
+def test_a_sim_preset_writes_every_field_of_the_blocks_it_has(preset: str) -> None:
+    """So that a file overriding one reads there what there is to override."""
+    from naoqi_sim import config as sim
+
+    path = Path(naoqi_package.__file__).parent / "presets" / f"{preset}.json"
+    blocks = json.loads(path.read_text("utf-8"))["bridge"]["sim"]["config"]
+    video = blocks.pop("video_input")
+    kinds = {
+        "naoqi": sim.NaoqiSettings,
+        "viewer": sim.ViewerSettings,
+        "audio_input": sim.AudioInputSettings,
+        "audio_output": sim.AudioOutputSettings,
+    }
+    assert blocks.keys() == kinds.keys()
+    for block, kind in [
+        *((blocks[name], kind) for name, kind in kinds.items()),
+        *((video[camera], sim.CameraSettings) for camera in ("top", "bottom")),
+    ]:
+        assert set(block) == {f.name for f in dataclasses.fields(kind)}

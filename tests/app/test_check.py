@@ -147,6 +147,21 @@ def test_an_unresolved_extends_is_one_problem_and_the_others_are_still_listed(
     assert "  capabilities.hand_signs: " in text
 
 
+@pytest.mark.parametrize("name", ["reachy", "naoqi"])
+def test_a_misspelt_preset_is_the_only_problem_it_makes(
+    tmp_path: Path, name: str
+) -> None:
+    """Not also the settings the preset would have supplied."""
+    document = json.loads((REPO / f"examples/configs/{name}.json").read_text("utf-8"))
+    document["embodiments"][name]["config"]["extends"] = f"{name}:typo"
+    path = tmp_path / "app.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    text, code = check(str(path))
+    assert code == 1
+    assert "Problems (1):" in text
+    assert f"embodiments.{name}.config.extends: unknown preset '{name}:typo'" in text
+
+
 def test_resolved_prints_the_merged_file_and_the_problem_when_it_cannot(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -41,8 +41,9 @@ from vision_modules import (
     StageTiming,
     save_input,
 )
+from vision_modules.hand import require_hand_extra
 
-from wica_interaction.device import CameraFeed
+from wica_interaction.device import CameraFeed, FrameLike
 from wica_interaction.latency import PerceptionStep, perception, wall_clock_ns
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,10 @@ _WATCH_INTERVAL_S = 0.01
 # fps and a paced webcam `vision.fps`, so 3 s of nothing is a dead camera (the headless sim's absent
 # camera, an unplugged webcam), not a slow one. Cleared the moment a frame lands.
 _STALL_S = 3.0
+
+# How long a stop waits for the stages: a frame's work ends well within it, a model being
+# downloaded or loaded may not.
+_STOP_WAIT_S = 2.0
 
 
 def snapshot_path(folder: str | PathLike[str], stage_name: str, now: datetime) -> Path:
@@ -259,6 +264,40 @@ class GestureModels:
     classifier: ImageClassifier | None = None
 
 
+class _StageHealth:
+    """Whether a stage's last error still holds: the library keeps it for good, so it is over once
+    the stage has published again."""
+
+    def __init__(self, stage: Stage[Any, Any]) -> None:
+        self._stage = stage
+        self._error: BaseException | None = None
+        self._count = 0
+
+    def error(self) -> BaseException | None:
+        """The error of the newest frames, ``None`` once one went through."""
+        error, count = self._stage.last_error, self._stage.published_count
+        if error is not self._error:
+            self._error, self._count = error, count
+        return error if count == self._count else None
+
+
+class _RunFeed:
+    """The camera's feed as one run samples it: without the frame that was there before the run,
+    which a feed keeps once closed (it would show the hand of the run before), and with nothing
+    more once the run has ended, though a robot's camera goes on and a stage may still wait for
+    another that loads its model."""
+
+    def __init__(self, feed: CameraFeed) -> None:
+        self._feed = feed
+        old = feed.latest()
+        self._old_ts = None if old is None else old.ts
+        self.ended = False
+
+    def latest(self) -> FrameLike | None:
+        frame = None if self.ended else self._feed.latest()
+        return None if frame is None or frame.ts == self._old_ts else frame
+
+
 class GestureInput:
     """Runs the hand + gesture pipeline over the embodiment's camera and delivers each hand's sign
     changes.
@@ -279,8 +318,10 @@ class GestureInput:
     module adds no second one. ``max_hands`` is always passed to the hand stage (never the library's
     default), so what the camera looks at is the app's setting, and it is also how many hands are
     reported. ``start``/``stop`` are synchronous and idempotent (threads, like the
-    library's ``Pipeline``): ``start`` opens the feed, then starts the stages and the watcher;
-    ``stop`` joins the watcher, stops the stages, then closes the feed. ``status()`` is the cheap
+    library's ``Pipeline``): ``start`` opens the feed, then starts the stages, new ones for each
+    run, and the watcher; ``stop`` joins the watcher, stops the stages, then closes the feed. A
+    stage loading its model cannot be cut: past ``stop_wait_s`` it is left to end by itself, and a
+    run started meanwhile loads its own models once it has. ``status()`` is the cheap
     read the UI timer polls; its ``capture_error`` is the feed's own error when it has one, else a
     stall line once the feed has published nothing for ``stall_s`` (a dead camera is visible even
     on a feed, like the robot's, that has no error of its own to report).
@@ -299,6 +340,7 @@ class GestureInput:
         models: GestureModels | None = None,
         stall_s: float = _STALL_S,
         fps_window_s: float = _FPS_WINDOW_S,
+        stop_wait_s: float = _STOP_WAIT_S,
     ) -> None:
         if stall_s <= 0:
             raise ValueError("stall_s must be > 0")
@@ -306,67 +348,112 @@ class GestureInput:
         self._hold_s = hold_s
         self._release_hold_s = release_hold_s
         self._stall_s = stall_s
-        # One hold per hand slot (hand n is `_holds[n - 1]`); each owns its last delivered value.
-        self._holds = [HoldFilter(hold_s, release_hold_s) for _ in range(max_hands)]
         self._on_gesture = on_gesture
         self._target_fps = fps
+        self._threshold = threshold
         self._max_hands = max_hands
+        self._models = models
         self._fps_window_s = fps_window_s
-        self._stream_meter = _FpsMeter()
-        self._hand_meter = _FpsMeter()
-        self._classifier_meter = _FpsMeter()
+        self._stop_wait_s = stop_wait_s
         self._feed = feed
-        self._hands = HandStage(
-            feed,
-            target_fps=fps,
-            max_hands=max_hands,
-            detector=models.detector,
-        )
-        self._gestures = GestureClassifier(
-            self._hands,
-            target_fps=fps,
-            threshold=threshold,
-            classifier=models.classifier,
-        )
-        self._pipeline = Pipeline([self._hands, self._gestures])
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        # What stops the stages of the last run: still alive while one of them loads a model.
+        self._stopping: threading.Thread | None = None
         self._lock = threading.Lock()
         # The feed's count and the time it last advanced (watcher-maintained), for the stall line.
         self._feed_count = 0
         self._feed_advanced_at = 0.0
-        # Every hand of the latest result, in the library's slot order: (validated label, top score).
-        self._seen: tuple[tuple[str | None, float], ...] = ()
-        # The newest result's frame and stage stamps, for the Vision panel's readout.
-        self._latest_stamp: FrameStamp | None = None
+        self._new_run()
+
+    def _new_run(self) -> None:
+        """What belongs to one run: the stages, and what was read of them. Nothing of the run
+        before it is kept: a sign on its way, an error, a rate."""
+        feed = _RunFeed(self._feed)
+        hands = HandStage(
+            feed,
+            target_fps=self._target_fps,
+            max_hands=self._max_hands,
+            detector=self._models.detector,
+        )
+        gestures = GestureClassifier(
+            hands,
+            target_fps=self._target_fps,
+            threshold=self._threshold,
+            classifier=self._models.classifier,
+        )
+        with self._lock:
+            self._run_feed = feed
+            self._hands, self._gestures = hands, gestures
+            self._pipeline = Pipeline([hands, gestures])
+            # The classifier's first: a failed model load lands there too.
+            self._health = (_StageHealth(gestures), _StageHealth(hands))
+            self._error: BaseException | None = None
+            # One hold per hand slot (hand n is `_holds[n - 1]`); each owns its last delivered
+            # value.
+            self._holds = [
+                HoldFilter(self._hold_s, self._release_hold_s)
+                for _ in range(self._max_hands)
+            ]
+            self._stream_meter = _FpsMeter()
+            self._hand_meter = _FpsMeter()
+            self._classifier_meter = _FpsMeter()
+            # Every hand of the latest result, in the library's slot order: (validated label, top
+            # score).
+            self._seen: tuple[tuple[str | None, float], ...] = ()
+            # The newest result's frame and stage stamps, for the Vision panel's readout.
+            self._latest_stamp: FrameStamp | None = None
 
     def start(self) -> None:
         """Open the feed, start the stages (upstream-first) and the watcher. A second call is a
-        no-op."""
+        no-op. Raises ``ImportError`` when the shipped models' packages are missing, once, rather
+        than at each frame."""
         if self._thread is not None:
             return
+        if self._models.detector is None or self._models.classifier is None:
+            require_hand_extra("hand signs")
+        self._new_run()
         self._stop_event.clear()
         self._feed.open()
         with self._lock:
             # The stall clock starts now: a feed that never publishes reads stalled after stall_s.
             self._feed_count = self._feed.published_count
             self._feed_advanced_at = time.monotonic()
-        self._pipeline.start()
         self._thread = threading.Thread(
-            target=self._watch, name="gesture-input-watcher", daemon=True
+            target=self._run, name="gesture-input-watcher", daemon=True
         )
         self._thread.start()
 
     def stop(self) -> None:
-        """Stop the watcher, then the stages (downstream-first), then close the feed; joins every
-        thread. Idempotent."""
+        """Stop the watcher, then the stages (downstream-first), then close the feed. Joins every
+        thread, but one still loading its model past ``stop_wait_s``, which ends by itself.
+        Idempotent."""
         if self._thread is None:
             return
+        self._run_feed.ended = True
         self._stop_event.set()
         self._thread.join()
         self._thread = None
-        self._pipeline.stop()
+        if self._stopping is None or not self._stopping.is_alive():
+            # Else this run's stages never started: they were waiting for those.
+            self._stopping = threading.Thread(
+                target=self._stop_stages,
+                args=(self._pipeline,),
+                name="gesture-input-stop",
+                daemon=True,  # a model still loading never holds the process
+            )
+            self._stopping.start()
+            self._stopping.join(self._stop_wait_s)
+            if self._stopping.is_alive():
+                logger.info("hand signs: a model is still loading, left to end")
         self._feed.close()
+
+    @staticmethod
+    def _stop_stages(pipeline: Pipeline) -> None:
+        try:
+            pipeline.stop()
+        except Exception:
+            logger.exception("stopping the hand stages failed")
 
     @property
     def running(self) -> bool:
@@ -386,7 +473,7 @@ class GestureInput:
             stream_fps = self._stream_meter.fps
             hand_fps, classifier_fps = self._hand_meter.fps, self._classifier_meter.fps
             advanced_at = self._feed_advanced_at
-        error = self._gestures.last_error or self._hands.last_error
+            error = self._error
         capture_error = self._feed.capture_error
         if (
             capture_error is None
@@ -462,6 +549,16 @@ class GestureInput:
             return f"⚠️ {stage.name}: no crop to save (no hand in its last input)"
         return "Saved " + ", ".join(f"`{p}`" for p in paths)
 
+    def _run(self) -> None:
+        """The watcher's thread: the stages started, once those of the last run have ended (two
+        loads of one model would download it over each other), then watched."""
+        stopping = self._stopping
+        while stopping is not None and stopping.is_alive():
+            if self._stop_event.wait(_WATCH_INTERVAL_S):
+                return
+        self._pipeline.start()
+        self._watch()
+
     def _watch(self) -> None:
         seen: int | None = None
         next_sample = time.monotonic()
@@ -478,6 +575,9 @@ class GestureInput:
                     self._hand_meter.sample(self._hands.published_count)
                     self._classifier_meter.sample(self._gestures.published_count)
                 next_sample = t0 + self._fps_window_s
+            errors = [health.error() for health in self._health]
+            with self._lock:
+                self._error = next((e for e in errors if e is not None), None)
             result = self._gestures.latest()
             if result is not None and result.frame_id != seen:
                 seen = result.frame_id

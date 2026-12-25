@@ -64,11 +64,12 @@ def reset() -> None: ...  # forget every claim: a test, a new session
 | a definition prepared, given the body before it enters (`before_enter`), built (`from_definition`) | the definition |
 | a body entered, started, stopped, exited, made ready | the body |
 | a capability's producer started and stopped | the capability, or its body for a body's own |
+| a body's `on_activation` and `on_deactivation` | the body |
 | the agent built and started, an external agent started and stopped | `agent` |
 
 asyncio copies the context into every task created under it, so what a body or a capability starts on the app's loop (a microphone pump, a gesture loop) logs under its name for as long as it runs.
 
-**What a producer delivers reaches the agent outside its component.** WICA carries the writer's context into what a World update schedules: the agent's reaction, the Commands and output it starts, the World's listeners (it does so on purpose, for the trace spans). A producer writes from inside its component, so without care the agent's whole reaction to speech would log as `[hearing]`, and follow `hearing`'s `logs`. The session's `deliver` therefore updates the World under `outside_component()`: the agent's lines are found the second way (`wica`, claimed by `agent`), a Command's by its library (`tts_engine`, claimed by `speech`), and the trace spans, which WICA keeps in its own context variables, are untouched.
+**What a producer delivers reaches the agent outside its component.** WICA carries the writer's context into what a World update schedules: the agent's reaction, the Commands and output it starts, the World's listeners (it does so on purpose, for the trace spans). A producer writes from inside its component, so without care the agent's whole reaction to speech would log as `[hearing]`, and follow `hearing`'s `logs`. The session's `deliver` therefore updates the World under `outside_component()`: the agent's lines are found the second way (`wica`, claimed by `agent`), a Command's by its library (`tts_engine`, claimed by `speech`), and the trace spans, which WICA keeps in its own context variables, are untouched. The realtime agent, which runs the Commands and the voice itself, starts them under `outside_component()` for the same reason.
 
 **2. The logger, as the type claims it.** Each body, capability and external agent type declares the libraries it drives, each with its default level:
 
@@ -87,7 +88,7 @@ class NaoqiEmbodiment(Embodiment):
 
 **The libraries are declared, not guessed.** A package's dependencies do not tell the library worth following (`naoqi_sim`) from plumbing (`httpx`), and what an import loads depends on the order.
 
-When the session holds a component, it **claims** its type's loggers, own package included, for it: a record from `naoqi_sim.sim` belongs to the body that claimed `naoqi_sim`, the longest claimed prefix winning. This catches what the context variable cannot reach: a thread a library starts by itself (the recognizer's audio thread, NAOqi's callbacks, the Reachy daemon's relayed lines), a Command's work. WICA's agent claims `wica`.
+When the session holds a component, a body's own capabilities included, it **claims** its type's loggers, own package included, for it: a record from `naoqi_sim.sim` belongs to the body that claimed `naoqi_sim`, the longest claimed prefix winning. This catches what the context variable cannot reach: a thread a library starts by itself (the recognizer's audio thread, NAOqi's callbacks, the Reachy daemon's relayed lines), a Command's work. WICA's agent claims `wica`.
 
 A logger several held components claim (`hearing` and `dictation`, both of type hearing, drive `asr_engine`) cannot say which one wrote a line: the record gets **all their names, joined**, `dictation+hearing`. Not the type's name, which a definition is often named after: `hearing` would read as that one's. Such a line has no `logs` of its own: it goes where `logging.to` says, at its loggers' main level. When the others belong to one of them (the realtime agent and its `agent.hearing`, in one package), that one's name alone. The context variable, when set, still names the definition.
 
@@ -173,7 +174,7 @@ From the lowest priority to the highest:
 2. **The types'**: each type of the file's own package at INFO, and each library in its `loggers` at the level given there. Two types that disagree on a logger: the more detailed level. A type from another package gets the same treatment as ours, with no list in the app to update.
 3. **A bare level on the command line** (`--log-level DEBUG`) moves every logger of 1 and 2 at INFO; those a type put at another level stay.
 4. **A definition's `logs.level`**: that component's lines, wherever they go. Its loggers are lowered to it so the records are made at all, and so are their children with a level of their own (one a type holds at WARNING).
-5. **A `<logger>=<level>` item on the command line**: that logger and its children, over any definition's level, for the run. A definition's level does not lower a logger the command line names.
+5. **A `<logger>=<level>` item on the command line**: that logger and everything under it, over any definition's level and any type's default, for the run; of two items, the one naming the longer logger. A definition's level does not lower a logger the command line names.
 
 A bare level sits below a definition's level because it changes the default detail (`--log-level WARNING` for a quiet terminal), while a definition asked for its component's detail on purpose. A named item is the person asking for one logger now, so it wins.
 
@@ -203,6 +204,8 @@ logs/2026-12-20_13-14-17/
 | `logging.to: ["main", "file"]` | everything | everything | one per component |
 
 - **The folder is made in one step**: two runs started in the same second get two folders (`…_13-14-17`, `…_13-14-17-2`). A folder that cannot be made (an unwritable `directory`) is one ERROR line, `no log files for this run: …`, and the run goes on with the terminal only.
+- **A run never deletes its own folder**, also when the clock went back and its name is not the last one.
+- **`main` is no part's name**: a body or a capability so named would write into `main.log`; the loader refuses it.
 - **Pruning counts every run folder**, a run still going included: with `keep_runs` at 1 and two runs at once, the second deletes the first's folder. Keep it above the number of runs that may overlap.
 - **The same line format** everywhere, prefix included, so a line found in a file greps the same in another.
 - `run_app` logs the folder once, at start: `Logging to logs/2026-12-20_13-14-17/`.
@@ -223,7 +226,7 @@ A filter on each sets `record.component` once (`component_of`). Where a componen
 
 `run_app` configures the main log before reading the file, then again with the file's `logging`, `logs` and types once it is loaded: a file that fails to load still logs, to the terminal.
 
-**Native output at exit**: with `native` on, a crash's traceback written to fd 2 goes through the pipe, and a line the reader has not reached when the process dies is lost. `handleError` writes to `sys.stderr`, which is then the pipe too. Both are why `native` is off by default.
+**Native output at exit**: with `native` on, a crash's traceback written to fd 2 goes through the pipe, and a line the reader has not reached when the process dies is lost. This is why `native` is off by default. A handler's own failure (a full disk) is told on the real stderr, never on `sys.stderr`: through the pipe it would be logged, fail again, and block the app once the pipe is full.
 
 ## Testing
 
@@ -241,7 +244,8 @@ A filter on each sets `record.component` once (`component_of`). Where a componen
   - the levels: before the file, only `wica_interaction` and `wica` at INFO; the file's types' loggers each at its type's level; a bare level moving the INFO ones only; items in order;
   - `level`: a component at `DEBUG` in its file while the terminal stays at INFO for the others; its loggers lowered, and a child with a level of its own; a command-line item winning over a definition's level, a bare level not;
   - the run folder named by the start time, the oldest beyond `keep_runs` deleted, a folder not named that way left alone; two runs in one second, two folders; a folder that cannot be made, one ERROR and the terminal still logging; nothing written when nothing goes to `file`; `main_file` writing `main.log` alone;
-  - `native`: a write to fd 2 comes back as a record of component `native`.
+  - `native`: a write to fd 2 comes back as a record of component `native`; a log file that cannot be written leaves the app running and the failure on the terminal;
+  - a `<logger>=<level>` item reaching the types' loggers under it; a run whose clock went back keeping its folder.
 - `tests/test_config.py`: `logs` on a body, a capability and the agent, `logging` at the top level (`main_file` included), read into `WicaInteractionConfig.logging` with the types' default levels, the more detailed one when two types disagree; each wrong shape refused.
 
 ## Later

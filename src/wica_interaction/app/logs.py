@@ -15,6 +15,7 @@ import re
 import shutil
 import sys
 import threading
+import traceback
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -194,7 +195,30 @@ def _threshold(record: logging.LogRecord, settings: LoggingSettings | None) -> i
     return main_level(record.name)
 
 
-class _ComponentFiles(logging.Handler):
+class _Reported:
+    """A handler whose own failure (a full disk) is told on the real stderr: with ``native``, the
+    process's stderr is read back into the log, whose failure would then feed itself."""
+
+    def handleError(self, record: logging.LogRecord) -> None:
+        stream = _native.get("stream")
+        if stream is None:
+            super().handleError(record)  # type: ignore[misc]
+        elif logging.raiseExceptions:
+            try:
+                traceback.print_exc(file=stream)  # type: ignore[arg-type]
+            except (OSError, ValueError):
+                pass  # nowhere left to tell it
+
+
+class _MainLog(_Reported, logging.StreamHandler):
+    """The main log on the terminal."""
+
+
+class _MainFile(_Reported, logging.FileHandler):
+    """The main log's file."""
+
+
+class _ComponentFiles(_Reported, logging.Handler):
     """Each component's lines in its own file in the run's folder, opened at its first line; what
     belongs to a body or the agent in its file."""
 
@@ -259,6 +283,13 @@ def configure_logging(
         else:
             _main_levels[name] = level
             _cli_levels[name] = level
+            for under in defaults:
+                # A type's own default under it follows, unless an item names it.
+                if (
+                    under.startswith(name + ".")
+                    and _longest(_cli_levels, under) == level
+                ):
+                    _main_levels[under] = level
 
     for name, before in _set_levels.items():
         logging.getLogger(name).setLevel(before)
@@ -301,7 +332,7 @@ def configure_logging(
     formatter = _ComponentFormatter(width)
 
     stream = _capture_native() if settings is not None and settings.native else None
-    main = logging.StreamHandler(stream or sys.stderr)
+    main = _MainLog(stream or sys.stderr)
     main.setFormatter(formatter)
     main.addFilter(_ComponentFilter("main", settings))
     root.addHandler(main)
@@ -312,8 +343,8 @@ def configure_logging(
         folder = _run_folder(
             Path(settings.directory), started or datetime.now().astimezone()
         )
-        _prune(folder.parent, settings.keep_runs)
-        main_file = logging.FileHandler(folder / MAIN_FILE, encoding="utf-8")
+        _prune(folder, settings.keep_runs)
+        main_file = _MainFile(folder / MAIN_FILE, encoding="utf-8")
     except OSError as exc:
         # A folder that cannot be written costs the files, never the run.
         _logger.error("no log files for this run: %s", exc)
@@ -344,13 +375,19 @@ def _run_folder(directory: Path, started: datetime) -> Path:
             return folder
 
 
-def _prune(directory: Path, keep: int) -> None:
-    """Delete the run folders of *directory* beyond the *keep* newest; nothing else is touched."""
+def _prune(folder: Path, keep: int) -> None:
+    """Delete the run folders beside *folder*, this run's, beyond the *keep* newest with it;
+    nothing else is touched. Never *folder*, whose name is not the last one when the clock went
+    back."""
     runs = sorted(
-        (p for p in directory.iterdir() if p.is_dir() and _RUN_PATTERN.match(p.name)),
+        (
+            p
+            for p in folder.parent.iterdir()
+            if p.is_dir() and _RUN_PATTERN.match(p.name) and p != folder
+        ),
         key=lambda p: p.name,
     )
-    for old in runs[: max(0, len(runs) - keep)]:
+    for old in runs[: max(0, len(runs) - (keep - 1))]:
         shutil.rmtree(old, ignore_errors=True)
 
 

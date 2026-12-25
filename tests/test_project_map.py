@@ -157,3 +157,21 @@ def test_every_concept_module_is_governed_by_a_spec():
         "Add each to the frontmatter of the spec that governs it "
         "(package glue — `__init__.py` — is exempt from this rule)."
     )
+
+
+def test_every_live_test_file_is_in_the_agents_table_and_governed_by_a_spec():
+    files = {path.name for path in (_REPO_ROOT / "tests-e2e").glob("test_*.py")}
+    section = _AGENTS_MD.read_text(encoding="utf-8").split("### Live/e2e tests")[1]
+    listed = set(re.findall(r"^\| `(test_\w+\.py)` \|", section, re.MULTILINE))
+    assert listed == files, "the live tier's table in AGENTS.md is not its files"
+    named = "\n".join(p.read_text("utf-8").split("---")[1] for p in _specs_with_block())
+    missing = {name for name in files if f"tests-e2e/{name}" not in named}
+    assert not missing, f"no spec's frontmatter names: {sorted(missing)}"
+
+
+def _specs_with_block() -> list[Path]:
+    return [
+        path
+        for path in _SPECS_DIR.glob("*.md")
+        if path.read_text(encoding="utf-8").startswith("---\n")
+    ]
