@@ -45,6 +45,7 @@ from wica import Wica
 from wica.config import ConfigError, MissingSecretError, WicaConfig
 
 from wica_interaction.capability import BuildContext, Capability, written_for
+from wica_interaction.device import MicrophoneDevice
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiment_switch import (
     BodyRecord,
@@ -133,6 +134,12 @@ def _label(name: str, embodiment: Embodiment) -> str:
     """A body as the logs name it: its name, then its type when it has one."""
     kind = type(embodiment).type_name
     return f"{name} ({kind})" if kind and kind != name else name
+
+
+def _microphones(embodiment: Embodiment) -> list[MicrophoneDevice]:
+    """The body's microphones, whatever their slots."""
+    devices = list(embodiment.devices.values())
+    return [device for device in devices if isinstance(device, MicrophoneDevice)]
 
 
 def _took(began: float) -> str:
@@ -492,8 +499,10 @@ class Session:
         self._too_late = False
         # The Command that asked for it, by name (None: none did).
         self._asking: str | None = None
-        # Whether the person muted the microphone (specs/asr-bridge.md, "Muting the microphone").
+        # Whether the person muted the microphone (specs/device.md, "Muting the microphone"). The
+        # lock keeps a body being entered from taking the state just before it changes.
         self.muted = False
+        self._mute_lock = threading.Lock()
         # The preparations, switches and releases in progress, each in its task: what `close`
         # waits for before it tears anything down.
         self._body_tasks: set[asyncio.Task[Any]] = set()
@@ -926,6 +935,7 @@ class Session:
             )
             body.error = _why(exc)
             return False
+        self._mute_microphones(embodiment)
         logger.info("%s connected (%s)", body.name, _took(began))
         # What the body could not give is known once it is entered: said now, not after the start
         # (a minute later on a simulator).
@@ -1321,9 +1331,6 @@ class Session:
                 self.unavailable.pop(name, None)
                 # Built at last, with a body it can run with: the earlier failure is over.
                 self.missing.discard(self._not_built.pop(name, ""))
-            if slot.activated:
-                # Again, now that `mute` finds it: the button may have been pressed as it started.
-                self._mute(name, capability, self.muted)
         return True
 
     async def aactivate(self, name: str, *, by: By = "app") -> Outcome:
@@ -1912,6 +1919,7 @@ class Session:
             body.state, body.error = "defined", _why(exc)
             logger.info("%s not ready: %s", name, exc)
             return Outcome(False, f"could not start {name}: {_why(exc)}")
+        self._mute_microphones(body.embodiment)
         body.entry += 1
         body.entered = True
         for line in body.lacking:
@@ -2519,8 +2527,6 @@ class Session:
             self._no_agent(f"could not change body: {_why(exc)}")
             return
         self.external_agent = agent
-        if self.muted:
-            agent.mute(True)
         self._stands_for = definition.type.stands_for(definition.settings)
         self._set_persona()
         for slot in self._slots:
@@ -2729,26 +2735,28 @@ class Session:
         on = next((s for s in found if s.activated), found[0] if found else None)
         return cast(C, on.capability) if on is not None else None
 
-    def mute(self, muted: bool) -> None:
-        """Mute the microphone, or unmute it, from any thread: every capability held that listens
-        to the person, and the external agent; what comes on later is muted before it starts
-        (specs/asr-bridge.md, "Muting the microphone")."""
-        self.muted = muted
-        for slot in list(self._slots):
-            self._mute(slot.name, slot.capability, muted)
-        if self.external_agent is not None:
-            self._mute("the agent", self.external_agent, muted)
+    @property
+    def can_mute(self) -> bool:
+        """Whether the body in use has a microphone, for a page to show its mute button."""
+        body = self.embodiment
+        return body is not None and bool(_microphones(body))
 
-    def _mute(
-        self, name: str, listener: Capability | ExternalAgent, muted: bool
-    ) -> None:
-        """Mute one, or unmute it; one that raises costs only itself."""
-        try:
-            listener.mute(muted)
-        except Exception:
-            logger.exception(
-                "%s could not be %s", name, "muted" if muted else "unmuted"
-            )
+    def mute(self, muted: bool) -> None:
+        """Mute the microphone, or unmute it, from any thread: on every body held, so a switch lets
+        no word through. Whatever reads one hears silence (specs/device.md, "Muting the
+        microphone")."""
+        with self._mute_lock:
+            self.muted = muted
+            for body in list(self._bodies.values()):
+                for microphone in _microphones(body.embodiment):
+                    microphone.muted = muted
+
+    def _mute_microphones(self, embodiment: Embodiment) -> None:
+        """Give *embodiment*, just entered, the mute's state, before anything reads it: until then
+        its devices may change."""
+        with self._mute_lock:
+            for microphone in _microphones(embodiment):
+                microphone.muted = self.muted
 
     # --- Running ---------------------------------------------------------------------------------
 
@@ -2894,10 +2902,6 @@ class Session:
             return
         try:
             with in_component(_component(slot)):
-                if self.muted:
-                    slot.capability.mute(
-                        True
-                    )  # one that cannot be muted does not start
                 await producer.start(slot.deliver)
         except Exception as exc:
             logger.exception("capability %r failed to start", slot.name)

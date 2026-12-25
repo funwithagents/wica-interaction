@@ -252,7 +252,7 @@ class ComputerMicrophoneDevice(MicrophoneDevice):
         self._config = config
         self._coordinator = coordinator
 
-    def source(self, preferred: AudioFormat) -> AudioSource:
+    def capture(self, preferred: AudioFormat) -> AudioSource:
         """The processed microphone, in its own 16 kHz format, when processing runs. Otherwise the
         configured device, opened at each start at each field of its ``audio_format`` the config
         sets, else *preferred*'s; or, for a file, asr-engine's own source for it, at the file's

@@ -65,7 +65,7 @@ The package is laid out in five areas ([project.md](project.md), "Layout"): the 
 | `voice.py` | What every voice shares: the `say` Command's shape, "How you speak", and the cleaning of what the model wrote into sayable text | [embodiment.md](embodiment.md) |
 | `capabilities/hearing/asr_bridge.py` | Speech-in: the `ASREngine`'s segments → finals (one `speech_input` each) + the live view, the dictation Commands | [asr-bridge.md](asr-bridge.md) |
 | `capabilities/hearing/capability.py` | `HearingCapability`: the recognizer over a microphone device, `speech_input`, the dictation Commands and section | [asr-bridge.md](asr-bridge.md), [session.md](session.md) |
-| `capabilities/hearing/mic.py` | The mic the person can mute: the source the engine reads, silence while muted | [asr-bridge.md](asr-bridge.md) |
+| `capabilities/hearing/mic.py` | The relay the engine is built over, given the microphone's source after | [asr-bridge.md](asr-bridge.md) |
 | `capabilities/hand_signs/gesture_input.py` | Vision-in: the body's camera through the hand + gesture pipeline → one sign per hand, delivered on change; the "Hand signs" persona section | [gesture-input.md](gesture-input.md) |
 | `capabilities/hand_signs/capability.py` | `HandSignsCapability`: its settings, the gesture input over a camera device, one `hand_gesture_<n>` entry per hand | [gesture-input.md](gesture-input.md), [session.md](session.md) |
 | `capabilities/page/capability.py` | `PageCapability`: typed text as `typed_input`, and the text-only `say` when no other capability has a voice | [capability.md](capability.md) |

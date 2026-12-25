@@ -163,7 +163,7 @@ Construction keeps the config (and the injected bridge, a test's), fills the slo
 
 **The devices** ([device.md](device.md)), each in its slot when `activated.embodiment.devices` lists it:
 
-- **`microphone`** — `RobotMicrophoneDevice`: its `open()` builds the `RobotMicSource` over the connected bridge and the body's `SpeechGate` (it subscribes to the robot's microphone only when a recognizer starts reading, once the bridge runs); `source(preferred)` returns it, the format a recognizer prefers ignored (the robot's stream has its own, which the source declares); `error` is its `capture_error`.
+- **`microphone`** — `RobotMicrophoneDevice`: its `open()` builds the `RobotMicSource` over the connected bridge and the body's `SpeechGate` (it subscribes to the robot's microphone only when a recognizer starts reading, once the bridge runs); `capture(preferred)` returns it, the format a recognizer prefers ignored (the robot's stream has its own, which the source declares); `error` is its `capture_error`.
 - **`camera`** — `RobotCameraDevice`: `feed(fps=…)` is `RobotCameraFeed(bridge)`, `fps` ignored (the feed runs at `streams.cameras.top.fps`); `latest()` the top camera's newest image.
 - **No `speaker`**: the robot speaks through NAOqi's own synthesizer, which takes text, not audio. A defined `speech` (a `tts-engine` voice) therefore cannot run in this body, and the loader refuses it for want of the device.
 
@@ -211,7 +211,7 @@ class SpeechGate:
     def closed(self) -> bool: ...  # speaking, or within resume_after_s of the last word
 ```
 
-- While the gate is closed, the mic source passes each chunk on **as silence of the same length**: the recognizer keeps a continuous stream, as with the page's mute ([asr-bridge.md](asr-bridge.md), "Muting the microphone"), and never hears the robot.
+- While the gate is closed, the mic source passes each chunk on **as silence of the same length**: the recognizer keeps a continuous stream, as with the page's mute ([device.md](device.md), "Muting the microphone"), and never hears the robot.
 - The gate closes at the first word of a `say` and reopens `microphone.resume_after_s` (0.5 s) after its last: the loudspeakers' tail and the audio still on its way from the robot.
 - `microphone.while_speaking: true` leaves the gate open: for a robot whose voice is muted, or to try a recognizer that copes with the echo.
 - **The cost is spoken barge-in**: what the person says while the robot speaks is lost. `speech`'s instructions say so (replies short, room left for the person), and the two interruptions that still work are named there: a hand sign (`stop`), and a touch on the head.

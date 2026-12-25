@@ -113,12 +113,12 @@ class Producer(Protocol):
     async def stop(self) -> None: ...  # on the app loop, before the body exits
 ```
 
-- **A capability is an object of the class `Capability`, or of a subclass.** A simple one is built directly: `Capability("wave", "Wave at the person", commands=(wave,))`. One with parts of its own is a subclass whose constructor builds them from typed arguments, keeps them as attributes, and passes the agent-facing ones to `Capability.__init__`: `HearingCapability(engine_config, mic=…)` builds the recognizer and holds its `bridge` and `mic`. The class name ends in `Capability`, so what an import brings is clear.
+- **A capability is an object of the class `Capability`, or of a subclass.** A simple one is built directly: `Capability("wave", "Wave at the person", commands=(wave,))`. One with parts of its own is a subclass whose constructor builds them from typed arguments, keeps them as attributes, and passes the agent-facing ones to `Capability.__init__`: `HearingCapability(engine_config, microphone=…)` builds the recognizer and holds its `bridge`. The class name ends in `Capability`, so what an import brings is clear.
 - **`entries` reuses `InputEntry`** ([embodiment.md](embodiment.md)): registration, the prompt wording and the transcript label travel together. An entry that is the capability's own state (a game's phase) is the same record with `triggers_llm_call=False`; one the model does not need at all (a drawing's points) also has `include_in_prompt=False` ([session.md](session.md), "Entries out of the prompt").
 - **`producer` is the former `Input` without its entries.** `deliver(key, value)` writes only the capability's own keys (any other is logged and dropped) and only while the agent runs.
 - **Everything is optional but the name and the description.** A capability with only instructions is legitimate; so is one with only entries.
 - **The session never asks what kind of capability it holds.** It registers what the fields hold; a subclass's own attributes are for its UI.
-- **What a UI reads of a capability is its attributes.** The app's ASR panel reads the `HearingCapability`'s `bridge` and `mic`, the Vision panel the `HandSignsCapability`'s `gesture`. An app holds the capabilities it built; a UI that did not build one finds it with `session.find(HearingCapability)` ([session.md](session.md)).
+- **What a UI reads of a capability is its attributes.** The app's ASR panel reads the `HearingCapability`'s `bridge`, the Vision panel the `HandSignsCapability`'s `gesture`. An app holds the capabilities it built; a UI that did not build one finds it with `session.find(HearingCapability)` ([session.md](session.md)).
 - **The description is shown to the model by `self_setup`**, in its catalog of what is on and ready ([activation.md](activation.md), "`self_setup`"); the page and `wica-interaction check` show it too. `description` and `requires` are declared on the class so a type is listed and checked without being built; `refuses_deactivation`, `pinned`, `Fallback` and `BuildContext.session` are [activation.md](activation.md)'s ("What `Capability` gains").
 
 ### Capabilities a config can define
@@ -168,10 +168,6 @@ The context holds what any capability may need and nothing that only one does: a
 | `tracking` | `TrackingCapability` (`embodiments/reachy/robot_control.py`), by the Reachy Mini, requires `people` | — | `start_tracking`, `stop_tracking` | "Following a person" | — |
 
 The instructions are the persona text that was appended at startup or written in the persona files, moved: the "Dictation" section leaves the two persona files for `hearing`; "How you speak" leaves them for `speech`; the robot's "How you move" leaves its persona for `robot_control`, its emotion names after it; the paragraph on following a person leaves "The people around you" for `tracking`; the voiceless computer's "Your replies are shown as text" moves to `page`.
-
-### Muting: `mute`
-
-`mute(muted)` tells a capability that the person muted the microphone, or unmuted it. It does nothing by default. One that listens to the person gives its recognizer silence while *muted* is true. The session calls it on every capability held when `Session.mute` is called, from the caller's thread, and with `True` on one it is about to start while the mute is on ([asr-bridge.md](asr-bridge.md), "Muting the microphone").
 
 ### Changing body: `rebind`
 

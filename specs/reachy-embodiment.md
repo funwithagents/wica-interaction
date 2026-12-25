@@ -166,7 +166,7 @@ The members:
   - `people`, a `PeopleCapability` holding its `PeopleInput` as `people` (for a UI to read who is present): `entries` and `producer` the `PeopleInput`; `instructions` `people_prompt_section()`.
   - `tracking`, a `TrackingCapability`: `commands` `start_tracking`, `stop_tracking`; `instructions` `tracking_prompt_section()`, "Following a person"; `requires` `("people",)`.
 - **The devices**, two, in the `microphone` and `camera` slots, each when `activated.embodiment.devices` lists it:
-  - `RobotMicrophoneDevice` (`MicrophoneDevice`): `source(preferred)` is the `RobotMicSource` below, built once the bridge is connected (it reads the bridge's rate, known from `connect()`), `preferred` ignored since the robot's stream has its own format; `error` its `capture_error`.
+  - `RobotMicrophoneDevice` (`MicrophoneDevice`): `capture(preferred)` is the `RobotMicSource` below, built once the bridge is connected (it reads the bridge's rate, known from `connect()`), `preferred` ignored since the robot's stream has its own format; `error` its `capture_error`.
   - `RobotCameraDevice` (`CameraDevice`): `feed(fps=…)` is the `RobotCameraFeed` below, `fps` ignored (the feed runs at the daemon's rate, the gesture stages pace themselves); `latest()` the bridge's newest image; `error` always `None`.
 
   Their `open` and `close` do nothing: `bridge.mic` and `bridge.camera` are the bridge's own, started with its session and alive until it stops — a consumer subscribes to them, never starts or stops them.

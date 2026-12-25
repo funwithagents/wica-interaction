@@ -157,16 +157,14 @@ _MUTED = "🔇 **Muted:** the agent hears nothing until you unmute"
 
 def mute_label(system: AppSystem) -> str:
     """The mute button's label: what a click does (specs/app.md, "The mute button")."""
-    muted = system.mic is not None and system.mic.muted
-    return "Unmute microphone" if muted else "Mute microphone"
+    return "Unmute microphone" if system.muted else "Mute microphone"
 
 
 def toggle_mute(system: AppSystem) -> tuple[str, str]:
     """Flip the mute, and return the button's new label and the ASR status line. Nothing to flip
-    when the engine reads no microphone."""
-    mic = system.mic
-    if mic is not None:
-        system.set_muted(not mic.muted)
+    when the body in use has no microphone."""
+    if system.can_mute:
+        system.set_muted(not system.muted)
     return mute_label(system), tick_asr(system)[1]
 
 
@@ -191,7 +189,7 @@ def tick_asr(system: AppSystem) -> tuple[str, str, Any, str]:
     if status["capture_error"]:
         # The engine can still say "running" while its mic stream is dead — say so plainly.
         status_md += f" · ⚠️ **capture:** {status['capture_error']}"
-    elif system.mic is not None and system.mic.muted:
+    elif system.muted:
         # Ahead of the voice-activity line, which reads "no speech" while muted: a mute must never
         # read as a dead microphone (a dead one is reported first, as the more urgent fact).
         status_md += f"\n\n{_MUTED}"
@@ -448,7 +446,7 @@ def agent_status(system: AppSystem) -> str:
     error = agent.error()
     if error:
         status += f" · ⚠️ {error}"
-    elif system.mic is not None and system.mic.muted:
+    elif system.muted:
         status += f"\n\n{_MUTED}"
     return status
 
@@ -864,7 +862,7 @@ def build_ui(system: AppSystem) -> gr.Blocks:
                             # The mute (specs/app.md, "The mute button"): the app's, so every tab
                             # follows it on the ASR timer.
                             mute = gr.Button(
-                                mute_label(system), visible=system.mic is not None
+                                mute_label(system), visible=system.can_mute
                             )
                     with gr.Column(scale=1):
                         gr.Markdown("### Vision")
@@ -1045,7 +1043,7 @@ def build_ui(system: AppSystem) -> gr.Blocks:
         asr_timer.tick(
             lambda: (
                 *tick_asr(system),
-                gr.update(value=mute_label(system), visible=system.mic is not None),
+                gr.update(value=mute_label(system), visible=system.can_mute),
                 tick_vision(system),
                 gr.update(visible=system.gesture is not None),
             ),

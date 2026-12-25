@@ -121,7 +121,7 @@ def test_enter_brings_the_robot_up_and_wires_every_member() -> None:
         "microphone",
         "camera",
     ]  # the speaker not activated
-    assert isinstance(_mic(embodiment).source(_PREFERRED), RobotMicSource)
+    assert isinstance(_mic(embodiment).capture(_PREFERRED), RobotMicSource)
     assert _mic(embodiment).error is None
     camera = embodiment.device("camera", CameraDevice)
     assert isinstance(camera.feed(fps=5.0), RobotCameraFeed)
@@ -626,7 +626,7 @@ def test_pump_error_is_recorded_and_reaches_the_embodiment() -> None:
 def test_the_microphone_devices_error_is_the_sources_capture_error() -> None:
     bridge = FakeReachyMiniBridge()
     embodiment = _entered(bridge)
-    mic = _mic(embodiment).source(_PREFERRED)
+    mic = _mic(embodiment).capture(_PREFERRED)
     assert isinstance(mic, RobotMicSource)
     # The robot's stream has a format of its own: what a recognizer prefers changes nothing.
     assert mic.audio_format.sample_rate == bridge.mic_sample_rate

@@ -202,11 +202,6 @@ class ExternalAgent:
         """Why it stopped by itself (the server closed its session); ``None`` while healthy."""
         return None
 
-    def mute(self, muted: bool) -> None:
-        """The person muted the microphone, or unmuted it: an agent that hears by itself hears
-        silence while *muted*. Called from any thread (specs/asr-bridge.md, "Muting the
-        microphone"). Nothing by default."""
-
     # --- A switch of body (specs/embodiment-switch.md, "With an external agent") ---------------
 
     def refuses_embodiment(self, embodiment: Embodiment) -> str | None:

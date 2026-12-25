@@ -29,7 +29,7 @@ from wica_interaction.capabilities.hearing.capability import (
     HearingCapability,
     build_asr_engine,
 )
-from wica_interaction.capabilities.hearing.mic import MutableMic
+from wica_interaction.capabilities.hearing.mic import MicRelay
 from wica_interaction.capability import BuildContext, ParseContext
 from wica_interaction.device import MicrophoneDevice
 
@@ -71,13 +71,12 @@ def _build(body: FakeEmbodiment, engine: FakeASREngine) -> Any:
     )
 
 
-def test_build_wires_the_recognizer_over_the_bodys_mic_through_the_mute() -> None:
+def test_build_wires_the_recognizer_over_the_bodys_mic() -> None:
     mic = FakeAudioSource()
     engine = FakeASREngine()
     capability = _build(FakeEmbodiment(mic=mic), engine)
 
-    assert isinstance(engine.audio_source, MutableMic)
-    assert capability.mic is engine.audio_source
+    assert isinstance(engine.audio_source, MicRelay)
     assert [c.__name__ for c in capability.commands] == [
         "start_dictation",
         "stop_dictation",
@@ -130,8 +129,7 @@ def test_the_constructor_reads_the_microphone_it_is_given() -> None:
         name="ears",
     )
     assert capability.name == "ears"
-    assert isinstance(engine.audio_source, MutableMic)
-    assert capability.mic is engine.audio_source
+    assert isinstance(engine.audio_source, MicRelay)
     delivered: list[tuple[str, Any]] = []
     producer = capability.producer
     assert producer is not None
@@ -171,7 +169,7 @@ def _engine_fed_24k() -> ASREngineConfig:
 def _recording_real_engines() -> tuple[list[ASREngine], Any]:
     engines: list[ASREngine] = []
 
-    def factory(config: ASREngineConfig, mic: MutableMic) -> ASREngine:
+    def factory(config: ASREngineConfig, mic: MicRelay) -> ASREngine:
         engines.append(build_asr_engine(config, mic))
         return engines[-1]
 
@@ -199,15 +197,11 @@ def test_a_microphone_with_a_format_of_its_own_is_converted_not_refused() -> Non
     engines, factory = _recording_real_engines()
     device = FakeMicrophoneDevice(_Mic16k())
 
-    capability = HearingCapability(
-        _engine_fed_24k(), microphone=device, engine_factory=factory
-    )
+    HearingCapability(_engine_fed_24k(), microphone=device, engine_factory=factory)
 
     assert len(engines) == 2
     assert engines[-1].audio_format.sample_rate == 16000
     assert engines[-1].module_audio_format.sample_rate == 24000
-    assert capability.mic.encoding == "linear16"
-    assert capability.mic.audio_format == _Mic16k.audio_format
 
 
 def test_an_empty_microphone_slot_raises_from_the_definition() -> None:
@@ -223,7 +217,7 @@ def test_an_empty_microphone_slot_raises_from_the_definition() -> None:
 # --- Changing body (specs/embodiment-switch.md, "Rebinding a capability") -------------------------
 
 
-def test_rebound_it_reads_the_new_microphone_through_the_same_bridge_and_mute() -> None:
+def test_rebound_it_reads_the_new_microphone_through_the_same_bridge() -> None:
     engine = FakeASREngine()
     calls: list[Any] = []
     first, second = FakeAudioSource(), FakeAudioSource()
@@ -233,18 +227,18 @@ def test_rebound_it_reads_the_new_microphone_through_the_same_bridge_and_mute() 
         _context(FakeEmbodiment(mic=first)),
     )
     bridge = capability.bridge
-    capability.mic.muted = True
     robot = FakeEmbodiment(mic=second, mic_error="robot microphone lost")
 
     async def scenario() -> None:
         await capability.rebind(_context(robot))
-        capability.mic.start()
-        capability.mic.stop()
+        relay = engine.audio_source
+        assert relay is not None
+        relay.start()
+        relay.stop()
 
     asyncio.run(scenario())
     assert capability.bridge is bridge and bridge.engine is engine
     assert len(calls) == 1  # the recognizer was kept: the format is the same
-    assert capability.mic.muted
     assert (first.starts, second.starts) == (0, 1)
     assert bridge.status()["capture_error"] == "robot microphone lost"
 

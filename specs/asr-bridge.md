@@ -52,53 +52,34 @@ The `ASREngine` reads from an injected **`audio_source`** (`AudioSource`, `asr-e
 
 **The source is the body's, not the recognizer's.** The `hearing` settings are asr-engine's `engine` block without `audio_source`, which is refused there, since which microphone is read changes with the body. Nothing is added to them at load: the recognizer never opens a microphone itself, it is always handed the device's source, so the engine is always built with `audio_source.type` `"custom"`. The "no microphone object" case, in which the engine opened the computer's device itself, is gone, and with it `asr_config_for`'s choice between `"input-device"` and `"custom"`.
 
-The `hearing` capability builds the engine over a `MutableMic` wrapping the device's source (next section) and hands the engine to `AsrBridge`. The bridge never sees the source; what it gets is a way to report the source's **capture health** — `mic_error`, a callable returning the microphone device's `error` (`None` while healthy) — because the engine can keep reporting `running` while its stream has died, and the ASR panel must show that.
+The `hearing` capability builds the engine over a `MicRelay` to the device's source ("The source is given after the engine") and hands the engine to `AsrBridge`. The bridge never sees the source; what it gets is a way to report the source's **capture health** — `mic_error`, a callable returning the microphone device's `error` (`None` while healthy) — because the engine can keep reporting `running` while its stream has died, and the ASR panel must show that.
 
-## Muting the microphone
+## While muted
 
-The person can mute the microphone from the page, talk to someone else in the room, and unmute: nothing said in between reaches the agent ([app.md](app.md), "What the user sees").
+The person can mute the microphone. The mute is the microphone device's ([device.md](device.md), "Muting the microphone"): `hearing` reads silence, like anything else that listens, and neither the engine, the bridge nor the delivery to `speech_input` knows about it. What it does to speech:
 
-Muting acts on the audio, upstream of the recognizer, and touches nothing else. `capabilities/hearing/mic.py` holds a `MutableMic`: an `AudioSource` that wraps another one, and the source the engine is given whenever it listens to a microphone.
+- **Words are discarded, not held back.** What is said while muted is never recognized; unmuting replays nothing.
+- **A sentence cut by the mute ends there.** Silence closes the utterance in progress, and what was said before muting is delivered as usual.
+- **A dictation stays open.** The mute does not end a dictation in progress; it only removes audio from it. In `timeout` mode the silence closes the passage as any pause does. In `trigger_word` mode no timer runs, so the passage stays open across the mute, and what is said before and after it arrives as one passage.
+- **The voice activity reads "no speech"**, since silence is what the VAD hears. The page says the mic is muted ahead of it, so a mute never reads as a dead microphone.
 
-- **Unmuted**, each chunk of the wrapped source passes through unchanged.
-- **Muted**, each chunk is replaced by silence of the same length, in the same format and at the same rhythm: zero bytes for `linear16`, `0xFF` for `mulaw`. The recognizer keeps receiving a continuous stream, so its connection stays up and unmuting is immediate; it hears a silent room.
+## The entry is shared
 
-The engine, the bridge and the delivery to `speech_input` are the same muted or not, and none of them knows about the mute. `muted` is a plain attribute of the mic, written from the page's thread and read once per chunk. A capability that cannot be muted costs only itself: the others are muted, and it does not start while the person has the microphone muted.
+The `speech_input` entry's key, time-to-live and label live in the core (`speech_input.py`), not in `hearing`: an external agent that hears by itself writes the same entry ([realtime-agent.md](realtime-agent.md), "Hearing"). `hearing` keeps its serializer, which knows a dictated passage, and its triggering.
+
+## The source is given after the engine
+
+A source is asked of the device at the recognizer module's own format, which is known only once the engine exists. So the engine is built over a `MicRelay` (`capabilities/hearing/mic.py`), an `AudioSource` with nothing behind it yet, which is then given the device's source (`wrap`) and forwards `start`, `stop` and `audio_format` to it, touching no audio. A source that declares another format than the engine took (a microphone with a format of its own, a file) has the engine built once more over the relay, so that it converts. At a switch of body the relay is given the new body's source, and the recognizer is kept.
 
 ```python
-class MutableMic:  # an asr-engine AudioSource
-    def __init__(self, inner: AudioSource | None = None) -> None: ...
-    def wrap(
-        self, source: AudioSource
-    ) -> None: ...  # the source to read, before start()
-
-    muted: bool  # False at construction
-    encoding: str  # of the chunks, when the wrapped source declares no format
+class MicRelay:  # an asr-engine AudioSource
+    def wrap(self, source: AudioSource) -> None: ...  # before start()
 
     @property
     def audio_format(self) -> AudioFormat | None: ...  # the wrapped source's
     def start(self) -> asyncio.Queue[bytes]: ...
     def stop(self) -> None: ...
 ```
-
-**What it wraps.** The microphone device's source: the robot's, the computer's processed one or its plain capture. The source is asked of the device at the recognizer module's own format, which is known only once the engine exists; so the mic is built empty, the engine built over it, and the mic then given the source (`wrap`). A source that declares another format than the engine took (a microphone with a format of its own, a file) has the engine built once more over it, so that it converts. The mute then sits after the echo cancellation, which keeps hearing the real room and stays adapted while muted. Every microphone is muted the same way, a file a test reads included: the page offers the mute whenever `hearing` is there.
-
-**The format is the wrapped source's.** `audio_format` forwards what the wrapped source declares, so the engine converts as before. A source that declares nothing produces the engine's format, and its silence follows `encoding`, set to the engine's by whoever builds the engine.
-
-**What the mute means:**
-
-- **Words are discarded, not held back.** What is said while muted is never recognized; unmuting replays nothing.
-- **A sentence cut by the mute ends there.** Silence closes the utterance in progress, and what was said before muting is delivered as usual.
-- **A dictation stays open.** The mute does not end a dictation in progress; it only removes audio from it. In `timeout` mode the silence closes the passage as any pause does. In `trigger_word` mode no timer runs, so the passage stays open across the mute, and what is said before and after it arrives as one passage.
-- **Only hearing is muted.** Typed text (`typed_input`) still reaches the agent, the agent still speaks, hand signs and the robot's people still wake it.
-- **It is the app's, not a browser tab's.** Every open page shows the same state. The app starts unmuted; the mute is not in the config.
-- **It is the person's, not one microphone's.** `Session.mute(muted)` keeps the state and gives it to every capability held and to the external agent, through their `mute(muted)`; `hearing` sets its `mic.muted`. While it is on, the session mutes what is turned on, rebound or built again before starting it: no switch of body lets a word through. `Capability.mute` does nothing by default: one that listens to the person implements it ([capability.md](capability.md)).
-- **The agent is not told.** A muted person is, to the agent, a silent person: no World entry, no persona line.
-- **The voice activity reads "no speech" while muted**, since silence is what the VAD hears. The page says the mic is muted ahead of it, so a mute never reads as a dead microphone.
-
-### The entry is shared
-
-The `speech_input` entry's key, time-to-live and label live in the core (`speech_input.py`), not in `hearing`: an external agent that hears by itself writes the same entry ([realtime-agent.md](realtime-agent.md), "Hearing"). `hearing` keeps its serializer, which knows a dictated passage, and its triggering.
 
 ## `AsrBridge`
 
@@ -183,19 +164,19 @@ Semantics (a thin wrapper over the ASR engine's dictation — `asr-engine/specs/
 
 - **`needs`**: `{"microphone": MicrophoneDevice}`, checked against the body's slots when the file loads ([device.md](device.md), "Needs").
 - **`parse(settings, context)`**: refuses an `audio_source` key (it is the body's, named in the message) and hands the block to `ASREngineConfig.from_dict`. Errors are asr-engine's `ValueError`s, unchanged.
-- **The constructor, `HearingCapability(engine_config, *, microphone, latency=None, engine_factory=…, name="hearing")`**: builds the engine through `engine_factory` over an empty `MutableMic`, asks the `MicrophoneDevice` for its source at the module's format and gives it to the mic, building the engine again when that source declares another format (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with the device's `error` as `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`; it keeps the bridge as `bridge` and the mutable mic as `mic`. `from_definition(name, settings, context)` calls it with `context.device("microphone", MicrophoneDevice)` and the context's collector; the engine is the real one (a test fakes it with a subclass whose constructor passes its own `engine_factory`). An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
+- **The constructor, `HearingCapability(engine_config, *, microphone, latency=None, engine_factory=…, name="hearing")`**: builds the engine through `engine_factory` over an empty `MicRelay`, asks the `MicrophoneDevice` for its source at the module's format and gives it to the relay, building the engine again when that source declares another format (the real `ASREngine` by default, a fake in tests), and the `AsrBridge` over the engine with the device's `error` as `mic_error`, the configured trigger words and the latency collector's `speech` as `on_speech`; it keeps the bridge as `bridge`. `from_definition(name, settings, context)` calls it with `context.device("microphone", MicrophoneDevice)` and the context's collector; the engine is the real one (a test fakes it with a subclass whose constructor passes its own `engine_factory`). An engine that fails to build (`ValueError`, `ImportError`: a key unset, a module's extra missing) raises, which costs `hearing` only: the banner reads `hearing: <why>`.
 - **The capability**:
   - `entries`: `speech_input`, `str`, triggering, `ttl` `SPEECH_INPUT_TTL` (5 s), rendered `You hear someone say: "<text>"`, or the dictated-passage wording for a `DictatedPassage`, and nothing for `None` ([app.md](app.md), "Inputs are transient"); shown in the transcript as `🗣️ "<text>"`;
   - `commands`: `start_dictation`, `stop_dictation`;
   - `instructions`: the "Dictation" section, moved verbatim from the two persona files;
   - `producer`: starts the bridge, whose finals are delivered as `speech_input`, and stops it;
-  - its `bridge` and `mic`, which the page's ASR panel and mute button read ([app.md](app.md), "What the user sees");
+  - its `bridge`, which the page's ASR panel reads ([app.md](app.md), "What the user sees");
   - `refuses_deactivation()`: while a dictation runs, `"a dictation is in progress; stop it first"`, so turning hearing off never loses a passage ([activation.md](activation.md), "What `Capability` gains"). Turned off, its producer stops the engine; turned on again, it starts it again.
 - **Without a body** there is no microphone, so `hearing` is not built, and nothing else is said: the banner already names the body's failure. A microphone device that failed to open leaves its slot empty: `hearing` is not built either, with its own banner line.
 
 ### Changing body
 
-`HearingCapability.rebind` asks the new body's microphone for a source at the recognizer's format and gives it to the same mutable mic, the mute kept; when the source declares another format, the engine is built again behind the same `AsrBridge` (`replace_engine`), whose dictation Commands stay the same ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability").
+`HearingCapability.rebind` asks the new body's microphone for a source at the recognizer's format and gives it to the same relay; when the source declares another format, the engine is built again behind the same `AsrBridge` (`replace_engine`), whose dictation Commands stay the same ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability").
 
 ## Status for the UI
 
@@ -213,9 +194,9 @@ Drive `AsrBridge` against a fake `ASREngine` (no audio, no network) that lets a 
 - The reply per mode: `timeout` speaks of the person stopping and asks for no word; `trigger_word` names the injected words and rules out a pause; with no mode passed it describes the mode the engine resolved.
 - `status()["capture_error"]` is whatever the injected `mic_error` returns at that moment, and `None` without one.
 
-`MutableMic` is driven over a fake source fed chunk by chunk (`tests/capabilities/hearing/test_mic.py`): chunks pass through unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`; unmuting passes the next chunk through; a stop then a start feeds again; the wrapped source's declared format is forwarded; a file's source is muted like a device's.
+`MicRelay` (`tests/capabilities/hearing/test_mic.py`): it reads the source it was given last, forwards its format, and refuses to start with none.
 
-The `hearing` type (`tests/capabilities/hearing/test_hearing.py`): `parse` refuses an `audio_source`; `from_definition` over a `FakeEmbodiment` asks its microphone device for a source at the module's format and hands the engine factory a `MutableMic` over it, the engine told `custom`; an empty `microphone` slot raises; a final reaches `speech_input` once the producer started, with the dictated-passage wording when dictation closed it; the instructions are the "Dictation" section; an engine factory that raises raises from `build`.
+The `hearing` type (`tests/capabilities/hearing/test_hearing.py`): `parse` refuses an `audio_source`; `from_definition` over a `FakeEmbodiment` asks its microphone device for a source at the module's format and hands the engine factory a `MicRelay` over it, the engine told `custom`; an empty `microphone` slot raises; a final reaches `speech_input` once the producer started, with the dictated-passage wording when dictation closed it; the instructions are the "Dictation" section; an engine factory that raises raises from `build`.
 
 The mic sources themselves are tested with their embodiments ([reachy-embodiment.md](reachy-embodiment.md), [audio-processing.md](audio-processing.md)).
 
@@ -223,5 +204,3 @@ The mic sources themselves are tested with their embodiments ([reachy-embodiment
 
 1. **Barge-in while the agent is speaking.** *Echo* is handled per embodiment — the XVF3800 on the robot, the audio-processing coordinator on the computer — so this module adds none. What remains deferred is *barge-in*: acting on speech that arrives mid-`say`, which the agent's one-call-at-a-time model drops ([app.md](app.md)).
 2. **Choosing the dictation segmentation mode.** Whether the agent should be able to pass `segmentation_mode` (e.g. pick `trigger_word` vs `timeout`) or always use the configured default is left open; the signature allows it, the system prompt can constrain it. Either way the reply describes the mode actually in force, so the choice no longer has to match any prompt text.
-3. **Starting muted.** A config key to start the app muted, for a noisy room, is not there; to add if wanted.
-4. **The mutable mic's queue is unbounded.** The robot's mic source bounds its queue and drops its oldest chunk when the engine stalls. The mutable mic drains that queue into its own, which has no bound, so a stalled engine now accumulates audio there. The engine drains continuously, reconnects included, so this is a deferral: give the mutable mic the same bound if a stall is ever observed.

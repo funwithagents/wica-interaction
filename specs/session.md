@@ -96,8 +96,11 @@ class Session:
     def entry_labels(self) -> Mapping[str, Callable[[Any], str]]: ...
     def find(self, kind: type[C]) -> C | None: ...
 
-    # The person's mute of the microphone: specs/asr-bridge.md, "Muting the microphone".
+    # The person's mute of the microphone: specs/device.md, "Muting the microphone".
     muted: bool
+
+    @property
+    def can_mute(self) -> bool: ...  # the body in use has a microphone
 
     def mute(self, muted: bool) -> None: ...  # from any thread
 
@@ -146,7 +149,7 @@ session.add(hearing)
 session.add(GameCapability(session.wica.world, categories=…))  # an app's own, once the World exists
 session.add(PageCapability())
 session.start()
-...  # the app's own UI reads hearing.bridge, hearing.mic, session.wica, body.view()
+...  # the app's own UI reads hearing.bridge, session.wica, body.view()
 session.close()
 ```
 
@@ -278,7 +281,7 @@ Each capability is built by its class's constructor, with typed arguments: the c
 
 | Class | Constructor | Attributes a UI reads |
 |---|---|---|
-| `HearingCapability` (`capabilities/hearing/capability.py`) | the recognizer's `ASREngineConfig`; `microphone`, a `MicrophoneDevice`; optionally the latency collector, an engine factory, a name | `bridge`, the `AsrBridge` (partial text, status, dictation); `mic`, the `MutableMic` (the mute) |
+| `HearingCapability` (`capabilities/hearing/capability.py`) | the recognizer's `ASREngineConfig`; `microphone`, a `MicrophoneDevice`; optionally the latency collector, an engine factory, a name | `bridge`, the `AsrBridge` (partial text, status, dictation) |
 | `HandSignsCapability` (`capabilities/hand_signs/capability.py`) | a `CameraDevice`; a `HandSignsConfig` (its defaults when left out); optionally the gesture models and a name | `gesture`, the `GestureInput` (its status, the last sign of each hand) |
 | `PageCapability` (`capabilities/page/capability.py`) | `fallback`: whether it carries the text-only `say` for when no voice is on (`True` by default) | `submit(text)`, the typed line; `typed`, its producer |
 | `SpeechCapability` (`capabilities/speech/capability.py`) | a TTS engine's `TTSEngineConfig`; `speaker`, a `SpeakerDevice`; optionally a name | `engine`, the `TTSEngine` |

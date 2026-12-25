@@ -32,7 +32,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from wica import Wica
 
@@ -58,18 +58,13 @@ logger = logging.getLogger(__name__)
 app_logger = logging.getLogger("wica_interaction.app")
 
 
-class Mutable(Protocol):
-    """What the mute button drives: `hearing`'s microphone, or an external agent's switch."""
-
-    muted: bool
-
-
 @dataclass(frozen=True)
 class AppSystem:
     """The built system: the resolved components on one app-owned loop.
 
-    Every field is final at construction; what a switch of body can change (``bridge``, ``mic``,
-    ``gesture``, ``input_displays``, ``body_in_use``) is a property, read from the session. ``embodiment`` / ``wica`` are ``None`` when that
+    Every field is final at construction; what a switch of body can change (``bridge``,
+    ``gesture``, ``can_mute``, ``input_displays``, ``body_in_use``) is a property, read from the
+    session. ``embodiment`` / ``wica`` are ``None`` when that
     component failed to build (its reason is captured in ``missing``); the UI still opens and the
     surviving paths still work — notably typed text, which reaches the agent whenever ``wica`` is
     running. ``build_system`` *enters* the embodiment and wires each capability as it adds it to the
@@ -102,26 +97,11 @@ class AppSystem:
             self.typed.submit(text)
 
     @property
-    def _hearing(self) -> HearingCapability | None:
-        return (
-            self.session.find(HearingCapability) if self.session is not None else None
-        )
-
-    @property
     def bridge(self) -> AsrBridge | None:
         """The recognizer in use: the `hearing` that is on now, else the first held."""
-        hearing = self._hearing
+        session = self.session
+        hearing = session.find(HearingCapability) if session is not None else None
         return hearing.bridge if hearing is not None else None
-
-    @property
-    def mic(self) -> Mutable | None:
-        """The microphone the person can mute: the `hearing` in use's, else the external agent's
-        when it hears by itself."""
-        hearing = self._hearing
-        if hearing is not None:
-            return hearing.mic
-        agent = self.session.external_agent if self.session is not None else None
-        return getattr(agent, "mic", None)
 
     @property
     def gesture(self) -> GestureInput | None:
@@ -135,6 +115,16 @@ class AppSystem:
         """How the transcript labels the capabilities' entries: key → the entry's
         `display_fn`."""
         return self.session.entry_labels if self.session is not None else {}
+
+    @property
+    def can_mute(self) -> bool:
+        """Whether the body in use has a microphone: when the mute button is shown."""
+        return self.session is not None and self.session.can_mute
+
+    @property
+    def muted(self) -> bool:
+        """Whether the person muted the microphone of the body in use."""
+        return self.session is not None and self.session.muted and self.can_mute
 
     def set_muted(self, muted: bool) -> None:
         """Mute the microphone or unmute it, for the whole app (specs/app.md, "The mute

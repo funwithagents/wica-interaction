@@ -17,7 +17,7 @@ from wica import Command, Content, TextPart
 from wica.agent import build_chat_model
 from wica.config import ConfigError
 
-from wica_interaction.agents.realtime.audio import Microphone, MuteSwitch, target_format
+from wica_interaction.agents.realtime.audio import Microphone, target_format
 from wica_interaction.agents.realtime.config import (
     RealtimeSettings,
     needs,
@@ -65,7 +65,7 @@ def _secret(variable: str) -> str:
 
 
 class RealtimeAgent(ExternalAgent):
-    """The ``realtime`` agent type. ``mic`` is its mute switch, for the page's mute button."""
+    """The ``realtime`` agent type."""
 
     type_name = "realtime"
 
@@ -84,7 +84,6 @@ class RealtimeAgent(ExternalAgent):
         self._speaker = speaker
         self._connect = connect if connect is not None else self._open
         self._audio_rate = settings.audio_rate
-        self.mic = MuteSwitch()
         self._persona = ""
         self._sections: dict[str, str] = {}
         self._commands: dict[str, Command] = {}
@@ -192,9 +191,6 @@ class RealtimeAgent(ExternalAgent):
             # replies (in "auto"), it is kept for when a switch makes them text.
             self.engine.set_voice(fn)
         self._output = fn
-
-    def mute(self, muted: bool) -> None:
-        self.mic.muted = muted
 
     def cancel_command(self, call_id: str) -> None:
         if self.engine is not None:
@@ -308,7 +304,7 @@ class RealtimeAgent(ExternalAgent):
         self._microphone = Microphone(
             self._microphone_device.source(target_format(self._audio_rate)),
             engine.send_audio,
-            silent=lambda: self.mic.muted or (mute_while_speaking and engine.speaking),
+            silent=lambda: mute_while_speaking and engine.speaking,
             rate=self._audio_rate,
         )
         # Where the server places speech in the audio, turned back into when it was captured.

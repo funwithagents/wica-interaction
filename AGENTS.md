@@ -80,7 +80,7 @@ The Spec column names files under `specs/`, without `.md`.
 |---|---|---|
 | [hearing/capability.py](src/wica_interaction/capabilities/hearing/capability.py) | `HearingCapability`: `speech_input` and the dictation Commands over a microphone | asr-bridge, capability, session |
 | [hearing/asr_bridge.py](src/wica_interaction/capabilities/hearing/asr_bridge.py) | `AsrBridge`: the `ASREngine`'s final segments and live partial view | asr-bridge |
-| [hearing/mic.py](src/wica_interaction/capabilities/hearing/mic.py) | `MutableMic`: silence while the person has muted the mic | asr-bridge |
+| [hearing/mic.py](src/wica_interaction/capabilities/hearing/mic.py) | `MicRelay`: the source the engine is built over, given to it after | asr-bridge |
 | [hearing/setup.py](src/wica_interaction/capabilities/hearing/setup.py) | Its setup: asr-engine's, forwarded | setup |
 | [hand_signs/capability.py](src/wica_interaction/capabilities/hand_signs/capability.py) | `HandSignsCapability`: one `hand_gesture_<n>` entry per hand, over a camera | gesture-input, capability, session |
 | [hand_signs/config.py](src/wica_interaction/capabilities/hand_signs/config.py) | `HandSignsConfig`: its settings, read and checked apart from the pipeline | gesture-input, setup |

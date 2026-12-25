@@ -70,7 +70,7 @@ It is built on activation at runtime ([activation.md](activation.md)).
 - **The new body is ready before the plan is computed.** A body that cannot be entered costs nothing: the current one is still activated, with its voice, and the agent reads why. The plan is computed on the body as it really is: a device that failed to open is known.
 - **A switch is a plan, checked before anything changes.** With a problem in it, the switch is refused with a sentence. Without one, it is applied in one go, under the session's lock.
 - **Applying it is deactivating the old body, then activating the new one**, with nothing in between. Nothing in it can refuse: what could was in the plan.
-- **A capability that reads a device is rebound, or else built again.** One whose class implements `Capability.rebind` stays one object and is given the new body's device at a switch: the recognizer, the mute, the settings and the Commands are kept. One whose class does not is built again from its definition over the new body, under the same name: what it held is lost, and nothing else changes for the agent. The four capabilities of the library that read a device implement `rebind`.
+- **A capability that reads a device is rebound, or else built again.** One whose class implements `Capability.rebind` stays one object and is given the new body's device at a switch: the recognizer, the settings and the Commands are kept. One whose class does not is built again from its definition over the new body, under the same name: what it held is lost, and nothing else changes for the agent. The four capabilities of the library that read a device implement `rebind`.
 - **How a capability or an external agent changes body is its own choice, and optional.** `rebind` and `change_embodiment` are what a class implements to do it better than being built again; nothing obliges it to. A capability with neither `rebind` nor a definition (added in code) cannot change body: it is suspended, with that reason. A body has nothing to implement: its hooks are optional, and being entered again after an exit is pinned by each body's tests.
 - **A capability is activated or suspended.** Suspended is turned on and not able to run with the activated body, with the reason: a slot the body does not fill, a kind the body's own capability holds, a body its definition is not for. It is on again, by itself, at the switch that removes the reason.
 - **A body's own capabilities are activated and deactivated with it.** With a body that is not the activated one they are not activated at all, and not suspended: suspended is for a capability that stays turned on and does not fit the body. Which of them are on is kept per body: as the file says the first time, as they were when the body was last deactivated afterwards.
@@ -329,7 +329,7 @@ The three capabilities that read a device:
 
 | Capability | What `rebind` does | What is kept |
 |---|---|---|
-| `hearing` | Asks the new microphone for a source at the recognizer's format and gives it to the mutable mic. A source that declares another format has the engine built again, behind the same bridge | The bridge and its dictation Commands, the mute, the recognizer when the format is the same |
+| `hearing` | Asks the new microphone for a source at the recognizer's format and gives it to the recognizer's relay. A source that declares another format has the engine built again, behind the same bridge | The bridge and its dictation Commands, the recognizer when the format is the same |
 | `hand_signs` | Gives the gesture input the new camera's feed | The settings, the entries (its models are loaded again, from the cache) |
 | `speech` | Plays through the new speaker: its sink when it has one, else the engine's own player on its output device. The "How you speak" section and the voice's description say the new place | The engine when it can change where it plays; else it is built again |
 
@@ -509,7 +509,7 @@ class EmbodimentSwitchPlan:
    - the external agent changes body ("With an external agent");
    - what is rebound is rebound, or built again without `rebind` ("Without `rebind`: built again"), and its producer started. One whose start fails is off, not suspended, with only what requires it;
    - what is activated and what is resumed is put on the agent, in order: the body's own, then the others. One the agent or the World refuses is left off, with its line;
-   - what comes on hears silence when the person has muted the microphone ([asr-bridge.md](asr-bridge.md), "Muting the microphone");
+   - what comes on hears silence when the person has muted the microphone, since the target's own is muted too ([device.md](device.md), "Muting the microphone");
    - the output is settled once: the capability that carries one, else a fallback ([activation.md](activation.md), "The fallback output").
 5. **The bodies' own ends**, side by side: the old body's `on_deactivation()`, then `stop()`, then its exit (devices closed, `disconnect()`); the new body's `on_activation()` ("The hooks").
 6. **`on_embodiment_switch` callbacks** are called, once, with the plan. The `on_change` callbacks are not called for what a switch deactivates, activates, suspends and resumes.
@@ -706,13 +706,13 @@ Fast tier, over two `FakeEmbodiment`s with different slots and catalogues, and W
 - a device that failed to open, tried again at the next entry: its slot filled, its line gone, the capability that needs it on after the switch;
 - two definitions of a type turned on with different bodies: the one that names the body is on, the other suspended with its reason, then on again with the other body;
 - the Command that asks for the switch belongs to a capability the switch suspends: not waited for, not cancelled, its result written;
-- the mute: set with one body, what comes on with the next one is muted before it starts;
+- the mute: set with one body, what comes on with the next one hears silence from its first chunk;
 - closing: during a preparation or a release, `close()` waits for it and the body is exited; a preparation that does not end is cancelled and its body exited; during a switch, the switch ends whole before the teardown; once closed, a switch and a preparation are refused;
 - `on_embodiment_switch` called once with who asked; `on_change` not called for what the switch changed;
 - a switch to the activated body, to an unknown or an unavailable one: each its sentence;
 - a body kept ready: made ready when the session starts, connected and not started, nothing of it on the agent; the session usable while it is still getting ready; switched away from, stopped and not exited, and switched back to with no new connection; one that cannot connect stays defined with its reason; a switch to it that refuses leaves it ready; the session closing while it gets ready cancels it and exits it; shut down, then made ready again.
 
-`tests/capabilities/hearing/test_hearing.py`, `hand_signs/test_hand_signs.py`, `speech/test_speech.py`: each capability rebound to a second device reads or plays there and no longer on the first; `hearing` keeps its mute and its bridge, and has its engine built again only for another format; `hand_signs` keeps its settings and entries; `speech` says the new place in its section.
+`tests/capabilities/hearing/test_hearing.py`, `hand_signs/test_hand_signs.py`, `speech/test_speech.py`: each capability rebound to a second device reads or plays there and no longer on the first; `hearing` keeps its bridge, and has its engine built again only for another format; `hand_signs` keeps its settings and entries; `speech` says the new place in its section.
 
 `tests/test_config.py`: several bodies loaded, each parsed with its own lists; `activated` in both forms, and a body given both ways refused; a name in `activated.embodiments` that is not defined; an activated definition suspended with a body, with its reason, one that runs with no body refused; a body whose class cannot be loaded unavailable, the starting one too; a body's `persona_file` resolved against the file's directory; a file with one body loading as before, the old fields the starting body's; the report listing each body.
 

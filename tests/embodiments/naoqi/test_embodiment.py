@@ -98,7 +98,7 @@ _PREFERRED = AudioFormat(sample_rate=24000, channels=1, encoding="linear16")
 
 
 def _mic(embodiment: NaoqiEmbodiment) -> RobotMicSource:
-    source = embodiment.device("microphone", MicrophoneDevice).source(_PREFERRED)
+    source = embodiment.device("microphone", MicrophoneDevice).capture(_PREFERRED)
     assert isinstance(source, RobotMicSource)
     return source
 
