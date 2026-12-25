@@ -24,7 +24,7 @@ tests:
 
 # Device
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -74,7 +74,10 @@ class Device:
 
 
 class MicrophoneDevice(Device):
-    def source(self, preferred: AudioFormat) -> AudioSource: ...
+    muted: bool = False  # the session's to set, from any thread
+
+    def source(self, preferred: AudioFormat) -> AudioSource: ...  # what a reader calls
+    def capture(self, preferred: AudioFormat) -> AudioSource: ...  # what a body writes
 
 
 class CameraDevice(Device):
@@ -95,11 +98,28 @@ class SpeakerDevice(Device):
 
 - **`open` and `close` do nothing by default.** A device may leave its hardware to first use: a webcam is opened by its feed's `open()`, when `hand_signs` starts, so a camera nobody reads is never opened. A device whose `open()` raises costs that device only: its slot is left empty, with one line in the body's `missing`, `<slot>: <why>`.
 - **`error` is capture health.** It is what `mic_error` and a feed's `capture_error` were: why the device went silent while the app still runs. The ASR line and the Vision line show it.
-- **`MicrophoneDevice.source(preferred)`** returns the asr-engine `AudioSource` the recognizer reads. `preferred` is the recognizer's own format. A device that can open at any format honours it (a plain input device); one with a format of its own ignores it and declares its `audio_format`, which the engine converts from (the computer's processed microphone, the robot's). The recognizer never opens a microphone itself: the "no microphone object" case of the computer is gone ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
+- **`MicrophoneDevice.source(preferred)`** returns the asr-engine `AudioSource` a recognizer reads: the one the body gives through `capture(preferred)`, silent while the microphone is muted ("Muting the microphone"). `preferred` is the recognizer's own format. A device that can open at any format honours it (a plain input device); one with a format of its own ignores it and declares its `audio_format`, which the engine converts from (the computer's processed microphone, the robot's). The recognizer never opens a microphone itself: the "no microphone object" case of the computer is gone ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
 - **`CameraDevice.feed(fps=…)`** returns the latest-value frame slot the hand stage samples ([gesture-input.md](gesture-input.md), "Frames come from the embodiment"), `fps` being the rate to deliver at if the camera can pace itself. `latest()` is the newest frame it published, `None` before the first: what a page shows.
 - **`SpeakerDevice`** is where a voice plays. Without a `sink`, a TTS engine plays through its own player on `output_device`. With one, it plays through the sink, which is how the computer's echo canceller takes its reference ([audio-processing.md](audio-processing.md), "Far-end path"); `bind_rate` gives the sink the engine's sample rate once it is known. `output_latency` is, with a sink, the delay from audio queued on it to the sound, when the body knows it: what the voice adds to its first audio for the latency view ([latency-view.md](latency-view.md), "`EffectStart`"). The speaker names no span or event of a TTS engine: the voice, which owns its engine, declares the effect.
 
 The three kinds ship with WICA Interaction, in the core, because its capabilities use them; `CameraFeed` and its adapter over a frame source, `StreamFeed`, live with them, since the camera devices of both bodies give one and `hand_signs` reads it ([project.md](project.md), "Layout"). A kind two packages must agree on has to live in a package both import.
+
+### Muting the microphone
+
+The person can mute the microphone, talk to someone else in the room, and unmute: nothing said in between reaches the agent. The mute is the **microphone's**, not that of what listens to it: whatever reads the body's microphone hears silence, `hearing`, an external agent or a capability from another package, with nothing to implement and no way to forget it.
+
+- **`source(preferred)` belongs to the base class, `capture(preferred)` to the body.** A body's microphone writes `capture`; the base class wraps what it gives. A subclass that overrides `source` is refused with a `TypeError` where it is defined, naming `capture`: its audio would not be muted.
+- **Unmuted**, each chunk passes through unchanged. **Muted**, each chunk is replaced by silence of the same length, in the same format and at the same rhythm: zero bytes for `linear16`, `0xFF` for `mulaw`. What listens keeps receiving a continuous stream, so its connection stays up and unmuting is immediate; it hears a silent room.
+- **The format is the captured source's.** `audio_format` forwards what that source declares. One that declares nothing gives `preferred`, and its silence follows `preferred`'s encoding.
+- **`muted` is a plain attribute**, written from any thread and read once per chunk. Every source a device has given reads it, so two readers are muted together.
+- **It comes last**, after the body's own processing. The computer's echo canceller keeps hearing the real room and stays adapted while muted; a NAOqi robot's gate, which gives silence while the robot speaks, is under it and independent of it.
+- **Every microphone is muted the same way**, one that reads a file included.
+
+**The state is the session's.** `Session.mute(muted)`, from any thread, keeps it as `Session.muted` and sets it on every microphone of every body the session holds, whatever the slot: the body in use, one kept ready, one only defined. It is set again on a body's microphones just before the body is entered, which is the last moment its devices can change. So a switch lets no word through, and what comes on later is muted without being told. `Session.can_mute` says whether the body in use has a microphone, for a page to show its button. The session starts unmuted; the mute is not in the config.
+
+**What it does not reach**: audio that does not come through the body's microphone device. A capability that opens a microphone by itself, or a robot whose own software listens on board, is not muted. A capability that listens needs the `microphone` slot, as `hearing` does.
+
+**The agent is not told.** A muted person is, to the agent, a silent person: no World entry, no persona line. Only the microphone is muted: typed text still reaches the agent, the agent still speaks, and hand signs and the people around still wake it. What the mute does to a sentence or a dictation in progress is in [asr-bridge.md](asr-bridge.md), "While muted"; the button is in [app.md](app.md), "The mute button".
 
 ### A speaker plays a stream
 
@@ -324,12 +344,15 @@ Recorded so that nothing here has to be undone.
 
 ## Testing
 
-- **`tests/test_device.py`**: what a kind gives by default (a device opens and closes to nothing and is healthy, a speaker has no sink, a camera has shown nothing), and the feed's adapter over a frame source.
+- **`tests/test_device.py`**: what a kind gives by default (a device opens and closes to nothing and is healthy, a speaker has no sink, a camera has shown nothing), and the feed's adapter over a frame source. The mute, over a captured source fed chunk by chunk: chunks pass unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`, declared by the source or taken from `preferred`; unmuting passes the next chunk; two sources of one device are muted together; a stop then a start feeds again; the declared format is forwarded; a subclass that overrides `source` is refused.
 - **`tests/test_embodiment.py`**: a body's capabilities added and listed in order, a name held twice and a capability written for another body type refused; its slots filled, added and removed; a filled slot refused, an empty one a `KeyError`, both refused once entered; `device(slot, kind)` returning the device, and saying what is missing for an empty slot and for another kind; a client's own kind added and read back; `enter` connects, then opens the devices in order; `exit` closes them in reverse, then disconnects; a device whose `open` raises empties its slot with a `missing` line, the rest up; a `connect` that raises is "no embodiment" and opens nothing; an empty `Embodiment` enters and exits; the default `view()` is the camera's newest frame, mirrored, and empty without a camera.
 - **`tests/test_config.py`**: a definition written for another body type refused, naming both types, and one written for the activated type loaded; body types found by entry point, an unknown one refused with the installed ones, one that fails to import refused naming its extra; a need the body does not fill refused, a device not activated included; a device the body type does not have, or named twice, refused; a definition of the type of an activated body capability set aside and not checked for its needs; the computer's old `mic` and `tts` keys refused, each naming the new place.
+- **The session's mute** (`tests/test_after_a_switch.py`): with a capability that listens and knows nothing of the mute, muting silences it; muted with one body, what the next one hears is silence from its first chunk, a body kept ready included; a device added to a body before it is entered is muted; `can_mute` follows the body in use.
 - **`tests/app/test_system.py`, `tests/test_session.py`**: the lifecycle over a `FakeEmbodiment` subclass with fake devices: `hearing` reads the microphone device's source, `hand_signs` the camera device's feed, `speech` plays through the speaker device and is the output; a device that failed to open costs the capability that needs it, with its line, and the page's text-only `say` takes over from a `speech` that could not be built.
 - Each body's own tests pin its devices against its fakes; each capability's tests build it over a fake device, from code and from a definition.
 
 ## Open questions
 
 1. **Muting a microphone that reads a file.** The mute applied only to a live device, since the recognizer read a file itself. With every microphone a device, the mute applies to all of them. Harmless; said here because it changes the page for a file.
+2. **The muted source's queue is unbounded.** A robot's microphone source bounds its queue and drops its oldest chunk when its reader stalls; the wrapper drains it into a queue of its own, which has no bound, so a stalled reader accumulates audio there. Recognizers drain continuously, reconnects included: to bound if a stall is ever observed.
+3. **Starting muted.** A config key to start the app muted, for a noisy room, is not there; to add if wanted.

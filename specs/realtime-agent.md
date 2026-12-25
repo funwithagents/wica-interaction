@@ -33,7 +33,7 @@ tests:
 
 # Realtime agent
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -57,7 +57,7 @@ Most of this design was run as a prototype, against Hugging Face's speech-to-spe
 - **The agent hears by itself.** It needs the `microphone` slot and stands for `hearing` in every mode. With `reply_mode` `"audio"` it also needs `speaker` and stands for `speech`.
 - **A World event can cut a reply that is still being generated**, through a second, short model call: the interrupt judge.
 - **The agent emits WICA's agent Events and its trace spans**, so the page's panels and the latency view show it as they show WICA's own agent.
-- **The package stands on its own.** It imports the core and nothing else of this package, and brings its own small parts where another package has one: its resampler, its muting. Its judge's model comes from WICA, which the agent drives anyway. It may be split out later.
+- **The package stands on its own.** It imports the core and nothing else of this package, and brings its own small parts where another package has one: its resampler. Its judge's model comes from WICA, which the agent drives anyway. It may be split out later.
 - **No response guards.** Nothing stands between the model and what is said; a capability carrying a guard is refused ([external-agent.md](external-agent.md), "The interface the session calls").
 
 ## From the World to the session
@@ -196,7 +196,7 @@ Specified in [reachy-embodiment.md](reachy-embodiment.md), "The speaker".
 - **The agent reads the body's microphone** (`MicrophoneDevice.source`, asked for 16 kHz mono) and sends each chunk to the session (`input_audio_buffer.append`). The server finds the turns itself.
 - **It converts what the device gives.** A body may ignore the format asked for (a robot's microphone has its own). The agent resamples with its own code: 16-bit PCM of any rate and channel count to 16 kHz mono, channels averaged, a whole-number rate ratio by averaging blocks, any other by linear interpolation. Another encoding fails the start, saying which. This is the agent's own on purpose ("Decided"); whether it is good enough for a server's recognition is checked on transcripts ("Open questions").
 - **It stands for `hearing`**: it brings a capability holding the `speech_input` entry and writes each completed transcript of the person to it. The entry's key, time-to-live and label are `hearing`'s, from a definition both share in the core (`speech_input.py`). Here it does **not trigger** and is **not in the prompt**: the server already holds what the person said, and the reply is the server's or the agent's own request. It is there for whatever reads the World: the page's transcript, a capability that listens to what was heard.
-- **The microphone can be muted.** The agent has its own switch, which feeds silence of the same length while muted, and exposes it as `mic` (a `muted` attribute, read and set) for the page's mute button, which drives `hearing`'s or the agent's, whichever is there ([app.md](app.md), "With an external agent"). The speech panel's status line says the agent hears through its server, and shows its `error()`.
+- **The microphone can be muted**, by the device itself ([device.md](device.md), "Muting the microphone"): the agent sends the silence it reads, and the server keeps its timing. The speech panel's status line says the agent hears through its server, and shows its `error()`.
 - **`mute_while_speaking`** (off by default) feeds silence while a reply is being said. It is the fallback when a body's echo cancellation lets the agent's own voice through, at the price of the person not being heard over it.
 - **Dictation is not available**: its Commands are `hearing`'s ("Open questions").
 - **Typed text** is the page's `typed_input`: the person's own words ("From the World to the session").
@@ -341,7 +341,7 @@ What follows:
 | `huggingface.py` | What is that server's own: the hosted allocation, its refusal codes |
 | `playback.py` | What is being said and how much of it was heard: the estimate for a voice; for audio, the player (a sink, or an output device it opens) and its clock |
 | `judge.py` | The interrupt judge: the question, and the answer read from a model WICA's providers build |
-| `audio.py` | The microphone read, resampled and sent; muting; `mute_while_speaking` |
+| `audio.py` | The microphone read, resampled and sent; `mute_while_speaking` |
 | `fake_server.py` | The scripted server, in-process and as a websocket server |
 
 And in the core: `speech_input.py`, the `speech_input` entry's key, time-to-live and label, moved from `hearing`; the names of WICA's spans, public in `latency.py`.
@@ -368,7 +368,7 @@ One plan, in this order:
 - with audio replies: audio is played by reply in real time, through a sink when the speaker has one and on its output device otherwise; a reply is complete when all of it was played; a cut drops the rest and truncates at the position heard; late audio of a cancelled response is not played; an output Command is refused;
 - the Reachy Mini's speaker device: its slot, its sink feeding the robot's playback, a file that activates it and one that does not;
 - the resampler: each case of "Hearing", and an encoding it refuses;
-- muting, and `mute_while_speaking`, send silence of the same length;
+- a muted microphone, and `mute_while_speaking`, send silence of the same length;
 - the judge is asked only while a response is active; STOP cancels and cuts, CONTINUE does not, an error does not; the question it asks a model and its reading of the answer, on WICA's scripted model; its definition read by WICA's reader, a key unset failing the start before any session is opened;
 - barge-in on and off;
 - the Events and the spans for a reply to speech, for one to a World event, and for a Command; the latency collector builds a record from them with the person's speech as its origin;
