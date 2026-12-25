@@ -9,6 +9,7 @@ import asyncio
 import pytest
 
 from tests.fakes import FakeBodyConfig, FakeCameraDevice, FakeEmbodiment
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.capabilities.hand_signs.capability import (
     HAND_GESTURE_TTL,
     HandSignsCapability,
@@ -16,7 +17,6 @@ from wica_interaction.capabilities.hand_signs.capability import (
 )
 from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
 from wica_interaction.capability import BuildContext, ParseContext
-from wica_interaction.device import CameraDevice
 
 
 def _parse(settings: object) -> HandSignsConfig:

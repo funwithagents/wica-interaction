@@ -6,10 +6,10 @@ import asyncio
 
 import numpy as np
 import pytest
-from asr_engine.audio import AudioFormat
 
 from tests.fakes import FakeAudioSource
 from wica_interaction.agents.realtime.audio import AudioClock, Microphone, Resampler
+from wica_interaction.microphone_device import AudioFormat
 
 
 def _pcm(samples: np.ndarray) -> bytes:

@@ -9,11 +9,11 @@ cd wica-interaction
 
 ## Recipes
 
-What every embodiment needs is a base dependency; what only one body, one provider or one optional feature needs is an **extra**, so an install carries only what it runs. Pick a body, an agent provider, a speech recognizer and a voice. The computer needs no extra of its own: it runs on the base install, and a voice's extra (`tts-phonon`…) is what installs the text-to-speech library.
+What every run needs is a base dependency; what only one body, one provider or one optional feature needs is an **extra**, so an install carries only what it runs. Pick a body, an agent provider, a speech recognizer and a voice. The computer's extra is `computer`, what drives its microphone, speakers and webcam. A recognizer's extra (`asr-mlx-audio`…) is what installs the speech recognition library, and a voice's (`tts-phonon`…) the text-to-speech one.
 
 ```
 # the computer as the template runs it: the Hub agent, local speech in (Apple silicon) and a local voice, echo cancellation, hand signs
-uv sync --no-dev --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
+uv sync --no-dev --extra computer --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
 
 # the Reachy Mini in the simulator, as the template runs it: the same agent, speech in and voice, hand signs
 uv sync --no-dev --extra reachy --extra reachy-sim --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra vision
@@ -22,7 +22,7 @@ uv sync --no-dev --extra reachy --extra reachy-sim --extra wica-huggingface-hub 
 uv sync --no-dev --extra reachy --extra wica-huggingface-hub --extra asr-mlx-audio --extra asr-silero --extra tts-phonon --extra vision
 
 # not on Apple silicon: swap the local recognizer for a hosted one (and set the hearing definition's module to it)
-uv sync --no-dev --extra wica-huggingface-hub --extra asr-deepgram --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
+uv sync --no-dev --extra computer --extra wica-huggingface-hub --extra asr-deepgram --extra asr-silero --extra tts-phonon --extra audio-processing --extra vision
 
 # everything, one command
 uv sync --no-dev --extra all
@@ -34,7 +34,7 @@ uv sync --no-dev --extra naoqi --extra wica-huggingface-hub --extra asr-mlx-audi
 uv sync --dev
 ```
 
-Another provider is one more extra, named after it ([Extras](#extras)), and a change of its block in the config: [configuration.md](configuration.md#what-the-templates-run-and-the-other-choices) says where each provider is documented. `--no-dev` keeps an install to what you selected: a bare `uv sync` includes the `dev` group, which pulls the three bodies, the Reachy Mini simulator and the tooling. The **simulator** (MuJoCo) is its own extra, `reachy-sim`, next to `reachy` rather than part of it, since a deployment on a real robot needs none of it: the reachy template targets the simulator, so an install that runs it as committed adds `reachy-sim`. Selecting a provider whose extra is not installed does not fail the install or the config load: it lands on that engine's banner line when the app starts, naming the extra to add ([../guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). A robot's own extra is the exception: a config whose body is a `reachy` definition needs `reachy`, one whose body is a `naoqi` definition needs `naoqi`, and a config that names the `realtime` agent needs `realtime`. Without it the type cannot be loaded, and the command stops before the page opens.
+Another provider is one more extra, named after it ([Extras](#extras)), and a change of its block in the config: [configuration.md](configuration.md#what-the-templates-run-and-the-other-choices) says where each provider is documented. `--no-dev` keeps an install to what you selected: a bare `uv sync` includes the `dev` group, which pulls the three bodies, the Reachy Mini simulator and the tooling. The **simulator** (MuJoCo) is its own extra, `reachy-sim`, next to `reachy` rather than part of it, since a deployment on a real robot needs none of it: the reachy template targets the simulator, so an install that runs it as committed adds `reachy-sim`. Selecting a provider whose extra is not installed does not fail the install or the config load: it lands on that engine's banner line when the app starts, naming the extra to add ([../guides/troubleshooting.md](../guides/troubleshooting.md#the-banner)). A body's own extra is the exception: a config whose body is a `computer` definition needs `computer`, a `reachy` one needs `reachy`, a `naoqi` one needs `naoqi`, and a config that names the `realtime` agent needs `realtime`. Without it that part does not start, and the banner names the extra.
 
 ## Extras
 
@@ -42,13 +42,14 @@ One extra per body, per optional feature, per provider, named after the sibling'
 
 | Extra | Pulls | For |
 |---|---|---|
-| *(base)* | `wica[gradio]`, `asr-engine`, `vision-modules` (its numpy-only core), `gradio`, `numpy`, `opentelemetry-sdk` | the lifecycle, the page, speech in, the vision plumbing, the latency view |
+| *(base)* | `wica[gradio]`, `gradio`, `numpy`, `opentelemetry-sdk` | the lifecycle, the page, the latency view |
+| `computer` | `sounddevice`, `soundfile`, `opencv-python` | the computer embodiment: this machine's microphone (or a sound file in its place), speakers and webcam |
 | `audio-processing` | `aec-audio-processing`, `samplerate` | the computer's echo cancellation and noise suppression |
 | `reachy` | `reachy-mini-bridge` | the Reachy Mini embodiment (pulls the upstream `reachy-mini` SDK), the robot itself |
 | `reachy-sim` | `reachy-mini-bridge[sim]` | the MuJoCo simulator the `sim` backend runs on, what the reachy template targets; a real robot needs none of it |
 | `naoqi` | `naoqi-bridge` | the NAOqi embodiment, a Nao or a Pepper (pulls `qi`, the NAOqi client library, on macOS arm64, Linux x86_64 and Windows x64; elsewhere only the bridge's offline `fake` backend runs) |
 | `naoqi-sim` | `naoqi-bridge[sim]` | naoqi-sim, the simulator the NAOqi embodiment's `sim` backend runs on (a Nao or a Pepper) (Docker); a real robot needs none of it ([../guides/embodiments/naoqi-robot.md](../guides/embodiments/naoqi-robot.md#the-simulator)) |
-| `vision` | `vision-modules[hand,opencv]` | the hand-sign input, either body: the hand detector and the gesture classifier on ONNX Runtime, OpenCV for the webcam and the snapshots |
+| `vision` | `vision-modules[hand,opencv]` | the hand-sign input, either body: the hand detector and the gesture classifier on ONNX Runtime, OpenCV for the snapshots |
 | `realtime` | `websockets`, `httpx` | the `realtime` external agent: a session on a server speaking the OpenAI Realtime protocol ([../guides/realtime-agent.md](../guides/realtime-agent.md)) |
 | `otlp` | `opentelemetry-exporter-otlp-proto-http` | sending the app's traces to a tracing backend (`WICA_INTERACTION_TRACES=otlp`, [../guides/latency.md](../guides/latency.md)); the page's latency view needs none of it |
 | `wica-anthropic` | `wica[anthropic]` | the Anthropic agent provider |

@@ -15,9 +15,10 @@ from typing import Any
 import pytest
 from reachy_mini_bridge.config import ReachyMiniConfig
 
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.config import WicaInteractionConfig
-from wica_interaction.device import CameraDevice, MicrophoneDevice
 from wica_interaction.embodiments.reachy.config import ReachyConfig, from_definition
+from wica_interaction.microphone_device import MicrophoneDevice
 
 PATH = "app.json"
 

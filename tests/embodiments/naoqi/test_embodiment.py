@@ -12,7 +12,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from asr_engine.audio import AudioFormat
 from naoqi_bridge import NaoqiBridge
 from naoqi_bridge.fake_robot import FakeNaoqiRobot
 from wica import Command
@@ -32,12 +31,12 @@ from tests.embodiments.naoqi.fakes import (
     until,
 )
 from tests.fakes import utterance
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.capabilities.hand_signs.gesture_input import (
     GestureInput,
     GestureModels,
 )
 from wica_interaction.capability import Capability
-from wica_interaction.device import CameraDevice, MicrophoneDevice
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiments.naoqi.config import MicrophoneConfig, VoiceConfig
 from wica_interaction.embodiments.naoqi.embodiment import (
@@ -50,6 +49,7 @@ from wica_interaction.embodiments.naoqi.embodiment import (
 )
 from wica_interaction.embodiments.naoqi.people import PeopleCapability
 from wica_interaction.embodiments.naoqi.touch import TouchCapability
+from wica_interaction.microphone_device import AudioFormat, MicrophoneDevice
 
 
 async def _up(embodiment: Embodiment) -> None:

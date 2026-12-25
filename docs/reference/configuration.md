@@ -139,7 +139,14 @@ One definition, or several ([below](#several-bodies-switching-the-agents-body)).
 }
 ```
 
-Computer only, optional: absent means the system's default input device. asr-engine's `audio_source` document, verbatim: `{"type": "input-device", "device": …}` names the microphone (a name, or `null` for the default). It sits with the body, not with the recognizer, because which microphone is read changes with the body: the robot listens through its own. With `audio_processing` on, leave its `audio_format` unset: the echo canceller opens the device itself, at 16 kHz.
+Computer only, optional: absent means the system's default input device. It sits with the body, not with the recognizer, because which microphone is read changes with the body: the robot listens through its own. 
+| Field | Default | What it does |
+|---|---|---|
+| `type` | `"input-device"` | `"input-device"`, a microphone, or `"file"`, a sound file played as one |
+| `device` | `null` | the input device: a name, an index, or `null` for the system default |
+| `audio_format` | each field `null` | what the device is opened at: `sample_rate`, `channels`, `encoding` (`"linear16"` or `"mulaw"`). A field left `null` is what the recognizer prefers. With `audio_processing` on, leave it unset: the echo canceller opens the device itself, at 16 kHz |
+| `audio_file` | | for `"file"`, required: the sound file, read at its own rate; a relative path is from the folder the command runs in |
+| `trailing_silence_s` | `0` | for `"file"`: seconds of silence after it, so that the recognizer hears the last sentence end |
 
 ### `speaker`: the computer's speaker
 

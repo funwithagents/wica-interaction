@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 
 from wica_interaction.agents.realtime.config import needs, parse_settings, stands_for
-from wica_interaction.device import MicrophoneDevice, SpeakerDevice
+from wica_interaction.microphone_device import MicrophoneDevice
+from wica_interaction.speaker_device import SpeakerDevice
 
 LOCAL = {"server": {"url": "ws://127.0.0.1:8765/v1/realtime"}}
 

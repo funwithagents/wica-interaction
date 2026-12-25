@@ -28,7 +28,7 @@ from tests.fakes import (
 from wica_interaction import latency
 from wica_interaction.capabilities.speech.capability import SpeechCapability
 from wica_interaction.capability import BuildContext, ParseContext
-from wica_interaction.device import SpeakerDevice
+from wica_interaction.speaker_device import SpeakerDevice
 
 
 def run[T](awaitable: Awaitable[T]) -> T:

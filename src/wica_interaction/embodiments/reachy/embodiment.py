@@ -29,7 +29,6 @@ from typing import Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
-from asr_engine.audio import AudioFormat, AudioSource
 from reachy_mini_bridge import CameraFrame, ReachyMiniBridge
 from reachy_mini_bridge.tracing import (
     EVENT_FIRST_PUSH,
@@ -37,14 +36,9 @@ from reachy_mini_bridge.tracing import (
 )
 from wica import OutputStream
 
+from wica_interaction.camera_device import CameraDevice, CameraFeed
 from wica_interaction.capability import Capability
-from wica_interaction.device import (
-    CameraDevice,
-    CameraFeed,
-    Device,
-    MicrophoneDevice,
-    SpeakerDevice,
-)
+from wica_interaction.device import Device
 from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
     Embodiment,
@@ -63,6 +57,12 @@ from wica_interaction.embodiments.reachy.robot_control import (
 )
 from wica_interaction.embodiments.reachy.view import robot_view
 from wica_interaction.latency import EffectStart
+from wica_interaction.microphone_device import (
+    AudioFormat,
+    AudioSource,
+    MicrophoneDevice,
+)
+from wica_interaction.speaker_device import SpeakerDevice
 from wica_interaction.voice import Voice, speakable, speaking_prompt_section
 
 logger = logging.getLogger(__name__)
@@ -87,7 +87,7 @@ _OFFLINE_HINT = (
 class RobotMicSource:
     """Feeds the ``ASREngine`` the robot's echo-cancelled mic instead of a local device.
 
-    Implements the ASR engine's synchronous ``AudioSource`` protocol (``start() -> Queue``, ``stop()``
+    Implements the core's ``AudioSource`` (``start() -> Queue``, ``stop()``
     — see asr-engine specs/audio-source.md): the engine calls ``start()`` (not awaited) from inside its
     start coroutine to obtain the queue it drains, and ``stop()`` on teardown. ``bridge.audio_input()`` is
     one subscriber of the bridge's mic feed — every chunk, in order, never split with another consumer

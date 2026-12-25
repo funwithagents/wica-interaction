@@ -7,9 +7,9 @@ the app's own TTS) and **noise suppression** (attenuate ambient noise), independ
 - ``.sink`` is handed to the TTS engine — **only when echo cancellation is on** — and plays through a
   ``ContinuousPlayer``: one output stream kept open for the app's lifetime, whose callback taps every
   block it sends to the device as the **far-end reference** (resampled to 16 k), and
-- ``.source`` wraps the real mic ``AudioCapture`` and runs each frame through the processor before the
-  cleaned audio reaches ASR (subtracting the reference when echo cancellation is on; denoising when
-  noise suppression is on).
+- ``.source`` wraps the microphone's capture of the input device and runs each frame through the
+  processor before the cleaned audio reaches ASR (subtracting the reference when echo cancellation
+  is on; denoising when noise suppression is on).
 
 Noise suppression works without echo cancellation: the mic is always routed through the processor
 when either feature is on, and the TTS far-end tap is wired only for echo cancellation.
@@ -34,14 +34,16 @@ import importlib
 import logging
 import threading
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
-from asr_engine.audio import AudioCapture, AudioFormat, AudioSource
+
+from wica_interaction.embodiments.computer.microphone import InputDeviceSource
+from wica_interaction.embodiments.computer.speaker import ContinuousPlayer, Played
+from wica_interaction.microphone_device import AudioFormat, AudioSource
+from wica_interaction.speaker_device import AudioSink
 
 if TYPE_CHECKING:
-    from tts_engine.audio import AudioSink
-
     from wica_interaction.embodiments.computer.config import ComputerConfig
 
 logger = logging.getLogger(__name__)
@@ -137,11 +139,6 @@ class _StreamingResampler:
         return np.clip(np.round(out * 32768.0), -32768, 32767).astype(np.int16)
 
 
-# How far the TTS engine may feed ahead of the device: `feed` blocks beyond it, as a blocking write
-# would, so a cancelled utterance stops within this much audio instead of playing out all it fed.
-_MAX_AHEAD_S = 0.1
-
-
 class Player(Protocol):
     """The voice's output, owned by the coordinator: ``feed``/``drain`` as an ``AudioSink``, and
     ``close`` when the app exits."""
@@ -152,166 +149,10 @@ class Player(Protocol):
     def close(self) -> None: ...
 
 
-Played = Callable[[np.ndarray], None]
-StreamFactory = Callable[[str | int | None, int, Callable[..., None]], Any]
-
-
-# The length of the blocks the stream asks its callback for. Left to PortAudio, a device whose own
-# rate is not the voice's can ask for blocks of under a millisecond (15 samples, 1600 times a
-# second, on a MacBook's speakers at 24 kHz): a Python callback cannot keep that pace once another
-# thread holds the interpreter, and the voice comes out in pieces.
-_BLOCK_S = 0.02
-
-
-def _default_stream(
-    device: str | int | None, sample_rate: int, callback: Callable[..., None]
-) -> Any:
-    import sounddevice as sd
-
-    return sd.OutputStream(
-        samplerate=sample_rate,
-        channels=1,
-        dtype="int16",
-        device=device,
-        callback=callback,
-        blocksize=int(_BLOCK_S * sample_rate),
-    )
-
-
-class ContinuousPlayer:
-    """One output stream for the app's lifetime: what ``feed`` queues plays, silence otherwise.
-
-    The stream's callback hands every block of an utterance to *on_played* — the samples as they
-    go to the device, from its first ``feed`` until ``drain`` returns, a gap in the voice included —
-    which is the echo canceller's reference; the silence between utterances is not handed over.
-    ``feed`` returns once the
-    queue is within ``_MAX_AHEAD_S`` of the device; ``drain`` once the queue has gone out (the end of
-    an utterance), leaving the stream open; ``discard`` drops the queue, so that a cut is heard at
-    the next block; ``close`` stops it. A stream that has stopped on its own (the device gone)
-    unblocks both, dropping what was queued, rather than hanging the TTS worker, and the next
-    ``feed`` opens another; it raises when the device cannot be opened, so that the voice says so.
-    """
-
-    def __init__(
-        self,
-        device: str | int | None,
-        sample_rate: int,
-        on_played: Played,
-        *,
-        stream_factory: StreamFactory = _default_stream,
-    ) -> None:
-        self._on_played = on_played
-        self._cond = threading.Condition()
-        self._queue = np.zeros(0, dtype=np.int16)
-        self._ahead = int(_MAX_AHEAD_S * sample_rate)
-        self._closed = False
-        # Between an utterance's first `feed` and the end of its `drain`: its silence is reference.
-        self._speaking = False
-        self._open_stream = lambda: stream_factory(device, sample_rate, self._callback)
-        self._stream = self._opened()
-
-    def _opened(self) -> Any:
-        stream = self._open_stream()
-        try:
-            stream.start()
-        except Exception:
-            stream.close()
-            raise
-        return stream
-
-    def _reopen(self) -> None:
-        """Open a stream in place of the one that stopped on its own (the system's audio
-        restarted, a device gone). Raises when the device cannot be opened."""
-        with self._cond:
-            if self._closed or self._stream.active:
-                return
-        try:
-            self._stream.close()
-        except Exception:
-            logger.debug("closing the stopped output stream failed", exc_info=True)
-        stream = self._opened()
-        with self._cond:
-            closed = self._closed
-            if not closed:
-                self._stream = stream
-        if closed:  # while it opened: nobody else would stop it
-            stream.stop()
-            stream.close()
-            return
-        logger.warning("the audio output had stopped: opened again")
-
-    def _callback(
-        self, outdata: np.ndarray, frames: int, _time: object, _status: object
-    ) -> None:
-        block = np.zeros(frames, dtype=np.int16)
-        with self._cond:
-            n = min(frames, len(self._queue))
-            block[:n] = self._queue[:n]
-            self._queue = self._queue[n:]
-            speaking = self._speaking
-            self._cond.notify_all()
-        outdata[:, 0] = block
-        # A block with the voice in it, or the silence of a gap inside an utterance (the TTS stream
-        # late): that silence goes out too, so the reference carries it, or everything after it
-        # would pair with the mic that much early and the canceller let the echo through while it
-        # re-tracked. Between utterances nothing is handed over: the far buffer empties, and the
-        # next utterance starts close to the mic.
-        if n or speaking:
-            self._on_played(block)
-
-    def _wait(self, done: Callable[[], bool]) -> None:
-        with self._cond:
-            while not done() and not self._closed:
-                if not self._stream.active:
-                    self._queue = np.zeros(0, dtype=np.int16)
-                    return
-                self._cond.wait(0.1)
-
-    def feed(self, chunk: bytes) -> None:
-        if not chunk:
-            return
-        self._reopen()
-        with self._cond:
-            self._queue = np.concatenate(
-                [self._queue, np.frombuffer(chunk, dtype=np.int16)]
-            )
-            self._speaking = True
-        self._wait(lambda: len(self._queue) <= self._ahead)
-
-    def drain(self) -> None:
-        self._wait(lambda: len(self._queue) == 0)
-        with self._cond:
-            self._speaking = False
-
-    def discard(self) -> None:
-        """Drop what is queued: silence from the next block on."""
-        with self._cond:
-            self._queue = np.zeros(0, dtype=np.int16)
-            self._cond.notify_all()
-
-    @property
-    def output_latency(self) -> float | None:
-        """The stream's reported output latency in seconds (PortAudio's), ``None`` when it reports
-        none: what separates a queued block from its sound."""
-        latency = getattr(self._stream, "latency", None)
-        return float(latency) if isinstance(latency, int | float) else None
-
-    def close(self) -> None:
-        with self._cond:
-            self._closed = True
-            self._cond.notify_all()
-        try:
-            self._stream.stop()
-        finally:
-            self._stream.close()
-
-
 # Injection seams (defaulted to the real implementations; tests pass fakes).
 ResamplerFactory = Callable[[int], Resampler]
 PlayerFactory = Callable[[str | int | None, int, Played], Player]
-CaptureFactory = Callable[
-    [str | None, asyncio.AbstractEventLoop, AudioFormat], AudioSource
-]
+CaptureFactory = Callable[[int | str | None, AudioFormat], AudioSource]
 
 
 def _default_resampler(src_rate: int) -> Resampler:
@@ -324,10 +165,8 @@ def _default_player(
     return ContinuousPlayer(device, sample_rate, on_played)
 
 
-def _default_capture(
-    device: str | None, loop: asyncio.AbstractEventLoop, fmt: AudioFormat
-) -> AudioSource:
-    return AudioCapture(device, loop, audio_format=fmt)
+def _default_capture(device: int | str | None, fmt: AudioFormat) -> AudioSource:
+    return InputDeviceSource(device, fmt)
 
 
 # Upper bound on processed mic chunks waiting for the engine. It drains in real time; if it stalls,
@@ -389,7 +228,7 @@ class AudioProcessingCoordinator:
         self,
         processor: FrameProcessor,
         *,
-        asr_device: str | None,
+        asr_device: int | str | None,
         tts_device: str | int | None,
         near_format: AudioFormat = NEAR_FORMAT,
         resampler_factory: ResamplerFactory = _default_resampler,
@@ -508,8 +347,7 @@ class AudioProcessingCoordinator:
     # --- Near-end (mic) path (runs on the app event loop) ---------------------------------------
 
     def _source_start(self) -> asyncio.Queue[bytes]:
-        loop = asyncio.get_running_loop()
-        self._capture = self._capture_factory(self._asr_device, loop, self._near_format)
+        self._capture = self._capture_factory(self._asr_device, self._near_format)
         raw_queue = self._capture.start()
         self._out_queue = asyncio.Queue(maxsize=self._out_maxsize)
         self._near_buf = np.zeros(0, dtype=np.int16)

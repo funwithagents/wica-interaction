@@ -3,10 +3,12 @@ code:
   - src/wica_interaction/capabilities/hearing/asr_bridge.py
   - src/wica_interaction/capabilities/hearing/mic.py
   - src/wica_interaction/capabilities/hearing/capability.py
+  - src/wica_interaction/capabilities/hearing/timing.py
 tests:
   - tests/capabilities/hearing/test_asr_bridge.py
   - tests/capabilities/hearing/test_mic.py
   - tests/capabilities/hearing/test_hearing.py
+  - tests/capabilities/hearing/test_timing.py
 ---
 
 # ASR bridge
@@ -37,18 +39,23 @@ So partial speech is *visible but inert* — it streams into the ASR panel chara
 
 **Every** final fires the callback — including one whose transcript is empty or whitespace (e.g. a `timeout`-mode segment that closes on `initial_silence_timeout` with no speech). The bridge does not filter these: a closed-on-silence segment writes an empty `speech_input`, so the agent can react to the user saying *nothing* after dictation starts. What an empty utterance *means* is the consumer's decision, and the "Dictation" section tells the model.
 
-**The person's speech, for the latency timeline.** An optional `on_speech(started_at, ended_at, partial_at)` is called with the stamps the engine put on each segment's `timing`: on an interim, the start of speech and when its partial transcript was emitted (`ended_at` `None`); on the final, the start and the end (`partial_at` `None`). A segment with no speech stamp (no VAD) reports nothing, and a failing callback is logged, never propagated ([latency-view.md](latency-view.md)).
+**The person's speech, for the latency view.** The recognizer puts a `timing` on each segment: the start and the end of the speech, when the end of the turn was decided and by whom, when the transcript was final. The bridge is the only reader of it, and does two things with it ([latency-view.md](latency-view.md), "The perception span"):
+
+- **It opens the perception span of a final segment** around the `on_final_segment` call, so the reaction that `speech_input` wakes is measured from the end of the person's speech. Its steps are built by `capabilities/hearing/timing.py`, from the segment's timing, its `end_reason`, the voice gate's configured silence and dictation's silence timer: *you speaking*, *transcribing as you speak*, *waiting for end of turn*, *final transcript*, *dictation silence timer*. A segment with no end of speech (no voice detector) opens it from the final transcript, marked as an origin that was not measured. The bridge remembers when the first partial of each stretch of speech was emitted, by its start, for *transcribing as you speak*.
+- **It reports the speech for the timeline's `You` row**, through an optional `on_speech(started_at, ended_at)`: on an interim, the start of speech (`ended_at` `None`); on the final, the start and the end. A segment with no speech stamp reports nothing, and a failing callback is logged, never propagated.
+
+Until 2026-12-25 the latency collector, in the core, read the recognizer's own span by the names asr-engine publishes, and `on_speech` carried the partial's time for it to join.
 
 The `on_final_segment` callback is **injected**, not the World itself, so the bridge is decoupled from WICA and can be unit-tested with a recording callback and a fake engine (no `Wica`, no model).
 
 ## The mic is the embodiment's
 
-The `ASREngine` reads from an injected **`audio_source`** (`AudioSource`, `asr-engine/specs/audio-source.md`: a synchronous `start() -> asyncio.Queue[bytes]` / `stop()` the engine drives). The source is the one the body's **microphone device** gives ([device.md](device.md), "Devices"): `hearing` needs the `microphone` slot and asks its `MicrophoneDevice` for `source(preferred)`, `preferred` being the recognizer module's own format.
+The `ASREngine` reads from an injected **`audio_source`** (`AudioSource`, `asr-engine/specs/audio-source.md`: a synchronous `start() -> asyncio.Queue[bytes]` / `stop()` the engine drives). The source is the one the body's **microphone device** gives, an `AudioSource` of the core's, the same two calls ([device.md](device.md), "What a device carries"): `hearing` needs the `microphone` slot and asks its `MicrophoneDevice` for `source(preferred)`, `preferred` being the recognizer module's own format, said as the core's `AudioFormat`.
 
 - the Reachy Mini's device gives a `RobotMicSource` pumping the robot's echo-cancelled 16 kHz stream ([reachy-embodiment.md](reachy-embodiment.md));
 - the computer's gives the audio-processing coordinator's `source` when a feature is on ([audio-processing.md](audio-processing.md)), else a capture of the configured input device at `preferred`, a field its `microphone` document sets winning ([computer-embodiment.md](computer-embodiment.md), "The devices").
 
-**A source declares its format.** Each carries an `audio_format` attribute, which the engine takes as its source format and **converts** for an ASR module fed another one (`asr-engine/specs/format-conversion.md`): a 24 kHz module (`openai-realtime-compatible`) runs on either body, and no module has to "match the mic". A plain device is opened at the module's format, so nothing is converted there.
+**A source declares its format.** Each carries an `audio_format` attribute, the core's `AudioFormat`, which the relay hands the engine as asr-engine's own class (below), and which the engine takes as its source format and **converts** for an ASR module fed another one (`asr-engine/specs/format-conversion.md`): a 24 kHz module (`openai-realtime-compatible`) runs on either body, and no module has to "match the mic". A plain device is opened at the module's format, so nothing is converted there.
 
 **The source is the body's, not the recognizer's.** The `hearing` settings are asr-engine's `engine` block without `audio_source`, which is refused there, since which microphone is read changes with the body. Nothing is added to them at load: the recognizer never opens a microphone itself, it is always handed the device's source, so the engine is always built with `audio_source.type` `"custom"`. The "no microphone object" case, in which the engine opened the computer's device itself, is gone, and with it `asr_config_for`'s choice between `"input-device"` and `"custom"`.
 
@@ -69,14 +76,18 @@ The `speech_input` entry's key, time-to-live and label live in the core (`speech
 
 ## The source is given after the engine
 
-A source is asked of the device at the recognizer module's own format, which is known only once the engine exists. So the engine is built over a `MicRelay` (`capabilities/hearing/mic.py`), an `AudioSource` with nothing behind it yet, which is then given the device's source (`wrap`) and forwards `start`, `stop` and `audio_format` to it, touching no audio. A source that declares another format than the engine took (a microphone with a format of its own, a file) has the engine built once more over the relay, so that it converts. At a switch of body the relay is given the new body's source, and the recognizer is kept.
+A source is asked of the device at the recognizer module's own format, which is known only once the engine exists. So the engine is built over a `MicRelay` (`capabilities/hearing/mic.py`), an asr-engine `AudioSource` with nothing behind it yet, which is then given the device's source (`wrap`) and forwards `start` and `stop` to it, touching no audio. A source that declares another format than the engine took (a microphone with a format of its own, a file) has the engine built once more over the relay, so that it converts. At a switch of body the relay is given the new body's source, and the recognizer is kept.
+
+**The relay is where the core's types meet asr-engine's.** A device gives the core's `AudioSource`, whose format is the core's `AudioFormat`; asr-engine accepts, on a source it is handed, only its own `AudioFormat` class. The relay's `audio_format` is the wrapped source's, with the same rate, channels and encoding, in asr-engine's class; and `hearing` asks the device with the engine's module format said in the core's. Nothing else is adapted: the queue and its chunks pass as they are.
 
 ```python
 class MicRelay:  # an asr-engine AudioSource
-    def wrap(self, source: AudioSource) -> None: ...  # before start()
+    def wrap(self, source: AudioSource) -> None: ...  # the core's, before start()
 
     @property
-    def audio_format(self) -> AudioFormat | None: ...  # the wrapped source's
+    def audio_format(
+        self,
+    ) -> asr_engine.audio.AudioFormat | None: ...  # the wrapped source's values
     def start(self) -> asyncio.Queue[bytes]: ...
     def stop(self) -> None: ...
 ```
@@ -194,7 +205,9 @@ Drive `AsrBridge` against a fake `ASREngine` (no audio, no network) that lets a 
 - The reply per mode: `timeout` speaks of the person stopping and asks for no word; `trigger_word` names the injected words and rules out a pause; with no mode passed it describes the mode the engine resolved.
 - `status()["capture_error"]` is whatever the injected `mic_error` returns at that moment, and `None` without one.
 
-`MicRelay` (`tests/capabilities/hearing/test_mic.py`): it reads the source it was given last, forwards its format, and refuses to start with none.
+`MicRelay` (`tests/capabilities/hearing/test_mic.py`): it reads the source it was given last, gives its format as asr-engine's class with the same three values (`None` for a source that declares none), and refuses to start with none.
+
+The steps (`tests/capabilities/hearing/test_timing.py`), from a segment's timing: a segment with the voice detector's stamps gives *you speaking*, the wait named after who decided the end, and the final transcript; a first partial before the final adds the context step; a passage closed by the silence timer has that timer as its own step; with no end of speech there is one unmeasured step and the origin is the final transcript. And through the bridge, with a span recorder: a final segment's `on_final_segment` runs inside a perception span of trigger `speech`, starting at the end of the speech, under whatever span was current.
 
 The `hearing` type (`tests/capabilities/hearing/test_hearing.py`): `parse` refuses an `audio_source`; `from_definition` over a `FakeEmbodiment` asks its microphone device for a source at the module's format and hands the engine factory a `MicRelay` over it, the engine told `custom`; an empty `microphone` slot raises; a final reaches `speech_input` once the producer started, with the dictated-passage wording when dictation closed it; the instructions are the "Dictation" section; an engine factory that raises raises from `build`.
 

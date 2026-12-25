@@ -21,7 +21,9 @@ from typing import Any, ClassVar, Literal
 
 from naoqi_bridge import NaoqiBridgeConfig
 
-from wica_interaction.device import CameraDevice, Device, MicrophoneDevice
+from wica_interaction.camera_device import CameraDevice
+from wica_interaction.device import Device
+from wica_interaction.microphone_device import MicrophoneDevice
 
 # The devices a NAOqi robot has, by slot: its own microphone and its top camera. No speaker: the
 # robot speaks through NAOqi's own text-to-speech (specs/device.md, "``speech``").

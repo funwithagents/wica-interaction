@@ -76,7 +76,7 @@ The three embodiments of this repository do exactly that: [the Reachy Mini](../.
 
 ## A device of an existing kind
 
-To use the capabilities that exist (`hearing`, `hand_signs`, `speech`), fill the slots they ask for with a device of the kind they ask for: `MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`. A microphone writes `capture(preferred)`, the audio source of what it hears; `source`, which the capabilities call, is `capture` with the person's mute applied, so yours is muted by the page's button with nothing more to write.
+To use the capabilities that exist (`hearing`, `hand_signs`, `speech`), fill the slots they ask for with a device of the kind they ask for: `MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`, each in a module of its own with what it carries (`wica_interaction.microphone_device`, `.camera_device`, `.speaker_device`). A microphone writes `capture(preferred)`, an `AudioSource` of what it hears: `start()` returns the queue of its chunks, `stop()` ends it, and `audio_format` says what they are; `source`, which the capabilities call, is `capture` with the person's mute applied, so yours is muted by the page's button with nothing more to write. A camera of yours that is read frame by frame becomes the feed `CameraDevice` gives with `StreamFeed`.
 
 Subclass the kind and add it to a body before the body is entered:
 

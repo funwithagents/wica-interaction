@@ -3,10 +3,12 @@ code:
   - src/wica_interaction/capabilities/hand_signs/gesture_input.py
   - src/wica_interaction/capabilities/hand_signs/capability.py
   - src/wica_interaction/capabilities/hand_signs/config.py
+  - src/wica_interaction/camera_device.py
   - src/wica_interaction/app/system.py
 tests:
   - tests/capabilities/hand_signs/test_gesture_input.py
   - tests/capabilities/hand_signs/test_hand_signs.py
+  - tests/test_camera_device.py
   - tests/app/test_system.py
   - tests-e2e/test_computer.py
 ---
@@ -30,7 +32,7 @@ Two consumers read from it, as for speech ([asr-bridge.md](asr-bridge.md)):
 
 ### Frames come from the embodiment
 
-The video source is whatever camera the embodiment looks through: its **camera device**, in the `camera` slot ([device.md](device.md), "Devices"), whose `feed(fps=…)` gives the feed — the robot's camera through the bridge's camera feed, `bridge.camera`, on the Reachy Mini ([reachy-embodiment.md](reachy-embodiment.md), `RobotCameraFeed`), a local webcam through `vision-modules`' `OpenCVSource` on the computer ([computer-embodiment.md](computer-embodiment.md), `WebcamSource` behind a `StreamFeed`). `GestureInput` takes the feed, it never builds one. What it requires of a feed is a **latest-value frame slot** — the shape the library's stages sample (`Upstream[FrameLike]`: a `latest()` returning items carrying `frame_id`, `ts` and a BGR `image`) — plus its lifecycle and its health, the module's `CameraFeed`:
+The video source is whatever camera the embodiment looks through: its **camera device**, in the `camera` slot ([device.md](device.md), "Devices"), whose `feed(fps=…)` gives the feed — the robot's camera through the bridge's camera feed, `bridge.camera`, on the Reachy Mini ([reachy-embodiment.md](reachy-embodiment.md), `RobotCameraFeed`), a webcam on the computer ([computer-embodiment.md](computer-embodiment.md), "The devices": a `WebcamSource` behind a `StreamFeed`). `GestureInput` takes the feed, it never builds one. What it requires of a feed is a **latest-value frame slot** — the shape the library's stages sample (a `latest()` returning items carrying `frame_id`, `ts` and a BGR `image`: the core's `Frame`, which is vision-modules' `FrameLike` member for member) — plus its lifecycle and its health, the core's `CameraFeed` ([device.md](device.md), "What a device carries"):
 
 ```python
 class CameraFeed(Protocol):
@@ -42,7 +44,7 @@ class CameraFeed(Protocol):
     def close(
         self,
     ) -> None: ...  # GestureInput.stop(): stop publishing (or nothing to do)
-    def latest(self) -> FrameLike | None: ...  # the newest frame; None before the first
+    def latest(self) -> Frame | None: ...  # the newest frame; None before the first
     @property
     def published_count(
         self,
@@ -55,7 +57,7 @@ class CameraFeed(Protocol):
     ): ...  # the feed's own failure; None while healthy, or when it has none to report
 ```
 
-**Why a slot and not a `FrameSource`: the robot already has one.** The bridge reads its camera in exactly one place — `bridge.camera`, a feed thread publishing the newest `CameraFrame` (`frame_id`, `ts`, `image`, `head_pose`) for any number of consumers to sample at their own rate, because upstream's one-shot `get_frame()` hands each frame out once and two readers steal frames from each other, silently (`reachy-mini-bridge/specs/vision/camera.md`). The bridge's own face-detection loop samples that same feed. Re-reading it through a `StreamProvider` would add a second thread, a second `frame_id` numbering and a copy of every frame for nothing — and the library's `FrameLike` protocol exists precisely so a host's own slot plugs into `HandStage` as it stands (`vision-modules/specs/stream.md`, "`FrameLike`"). The webcam has no such slot, so the computer's source goes through a `StreamProvider`, wrapped as a `StreamFeed` (below), and both bodies present the same shape here.
+**Why a slot and not a `FrameSource`: the robot already has one.** The bridge reads its camera in exactly one place — `bridge.camera`, a feed thread publishing the newest `CameraFrame` (`frame_id`, `ts`, `image`, `head_pose`) for any number of consumers to sample at their own rate, because upstream's one-shot `get_frame()` hands each frame out once and two readers steal frames from each other, silently (`reachy-mini-bridge/specs/vision/camera.md`). The bridge's own face-detection loop samples that same feed. Re-reading it through a capture thread of this app's would add a second thread, a second `frame_id` numbering and a copy of every frame for nothing — and the library's `FrameLike` protocol exists precisely so a host's own slot plugs into `HandStage` as it stands (`vision-modules/specs/stream.md`, "`FrameLike`"). The webcam has no such slot, so the computer's camera device reads it on a thread of its own, a `StreamFeed` (below), and both bodies present the same shape here.
 
 Two rules every feed obeys, so the pipeline behaves the same over any camera:
 
@@ -64,23 +66,11 @@ Two rules every feed obeys, so the pipeline behaves the same over any camera:
 
 The configured `fps` paces what the module can pace: the hand stage and the classifier (their `target_fps`), and — through the embodiment — a webcam source (a webcam delivering 30 fps into a 10 fps hand stage would be wasted captures). The robot's feed runs at the daemon's own rate (10 fps on a local daemon) whatever `fps` says; the stages sample it at theirs.
 
-No mirroring: the classifier sees the frame as captured (`StreamFeed` builds its provider with `mirror=False`).
+No mirroring: the classifier sees the frame as captured.
 
-### `StreamFeed` — a `FrameSource` as a feed
+### `StreamFeed`: a camera that is read, as a feed
 
-For a camera that is a `FrameSource` rather than a slot (the webcam, the tests' scripted source), the module supplies the adapter: `StreamFeed(source)` owns a `StreamProvider(source, mirror=False)`; `open()` / `close()` are the provider's `start()` / `stop()` (which open and close the source), `latest()` and `published_count` the provider's, `capture_error` the source's. What it requires of the source is the library's `FrameSource` plus that one accessor, the module's `CameraSource`:
-
-```python
-class CameraSource(FrameSource, Protocol):
-    """A FrameSource that paces itself to the configured fps and reports its own health."""
-
-    @property
-    def capture_error(
-        self,
-    ) -> str | None: ...  # why the last read failed; None while healthy
-```
-
-Such a source obeys three rules: **it paces itself** to `fps` (the provider's capture loop calls `read()` back-to-back) — **waiting before it reads the device, never after**, so the frame it returns was just captured: a source that read first and then waited out the interval handed every frame over a whole interval old; **a missing frame is not the end of the stream** — the provider ends its loop for good on a `None` from `read()`, so "nothing yet" waits one interval and tries again, and only `close()` makes `read()` return `None`; **a failing read is visible, not fatal** — logged once per transition, recorded in `capture_error`, retried at the same pace, cleared by a later success. `WebcamSource` is the one implementation ([computer-embodiment.md](computer-embodiment.md)).
+A webcam is read, frame after frame; a feed is sampled. `StreamFeed` is the thread between the two, in the core for any body to use, with the three rules a source it reads obeys: it paces itself, a missing frame is not the end, a failed read is recorded and tried again ([device.md](device.md), "A camera that is read, as a feed"). Until 2026-12-25 it wrapped vision-modules' `StreamProvider`, so that the core, and every body, needed vision-modules installed. This module names vision-modules for its stages only; it is installed by the `vision` extra.
 
 ### The pipeline
 
@@ -89,10 +79,10 @@ The hand demo's graph with the embodiment's feed in the provider's place and one
 ```
 CameraFeed ──────────────────────▶ HandStage ─▶ GestureClassifier ─▶ watcher ─▶ on_gesture(hand, sign)
  (robot: bridge.camera, daemon rate;      (fps)      (fps, threshold)   (every 10 ms)
-  computer: StreamFeed over the webcam, paced at fps)
+  computer: the webcam's StreamFeed, paced at fps)
 ```
 
-- `HandStage(feed, target_fps=fps, max_hands=max_hands, detector=…)` — the feed is the stage's `Upstream[FrameLike]` directly, no provider of this module's in between; `max_hands` from the config ([configuration.md](configuration.md), the `hand_signs` `max_hands`, default **2**, the library's own default), default padding, rank (`"area"`) and hysteresis; the shipped detector, `OnnxHandDetector` (a palm detector and a hand landmark model on ONNX Runtime, which follows a hand from one call to the next), unless one is injected. The app always passes `max_hands` explicitly, so a change of the library's default never silently changes what the camera looks at.
+- `HandStage(feed, target_fps=fps, max_hands=max_hands, detector=…)` — the feed is the stage's upstream directly, nothing of this module's in between; `max_hands` from the config ([configuration.md](configuration.md), the `hand_signs` `max_hands`, default **2**, the library's own default), default padding, rank (`"area"`) and hysteresis; the shipped detector, `OnnxHandDetector` (a palm detector and a hand landmark model on ONNX Runtime, which follows a hand from one call to the next), unless one is injected. The app always passes `max_hands` explicitly, so a change of the library's default never silently changes what the camera looks at.
   - **Why 2 by default.** `max_hands` is also the detector's tracking capacity (`vision-modules/specs/hand.md`, "One count"): with 1, the detector locks onto the first hand it sees and a second hand is not even considered until the first is lost — so a person whose relaxed hand was tracked first could sign with the other and never be seen. With 2, both hands of the person are detected, published and classified — and each gets its own World entry (below), so `max_hands` is also the number of `hand_gesture_<n>` entries. The price: up to one more landmark pass and one more classifier pass per frame while two hands are in view, and the palm detector on every frame while only one is (the detector looks for new hands whenever it follows fewer than `max_hands`); if that starves the stages on a slow machine (the Vision line's achieved rate shows it), `max_hands: 1` is the fallback.
 - `GestureClassifier(hands, target_fps=fps, threshold=threshold, classifier=…)` — the shipped `HaGRIDResNetClassifier` (a ResNet18 trained on HaGRID, on ONNX Runtime) unless one is injected. Both shipped models run on the CPU, one thread each: there is no device to choose (until 2026-12-23 the classifier was a ViT on torch, with a `device` setting). `threshold` is the library's own validation rule: a hand's `label` is its top class **only when its score reaches the threshold**, else `None`. The app's default is **0.55** ([configuration.md](configuration.md), the `hand_signs` `threshold`), and the module adds no second threshold of its own.
 - **Models load lazily**, on each stage's worker thread, at the first frame (that is the library's rule — see `vision-modules/specs/pipeline.md`). The first run downloads three ONNX files, about 53 MB in all (the two hand models, about 4 MB each, and the 45 MB classifier), into the library's cache (`~/.cache/vision-modules`, or `VISION_MODULES_CACHE`), each checked against a pinned SHA-256; until they are ready the classifier publishes nothing and the status shows no label. A load failure (no network on first run, a missing extra) is recorded by the library in the stage's `last_error` and the graph keeps running; this module surfaces it in `status()["error"]` — vision never crashes the app.
@@ -298,7 +288,7 @@ Drive `GestureInput` end-to-end through the real `vision-modules` pipeline with 
 - Snapshots: before any frame both save methods return a `⚠️` line and write nothing; once frames flow, the detector snapshot writes `snapshot_HandStage_<ts>.jpg` (the full frame) and the classifier snapshot `snapshot_GestureClassifier_<ts>_0.jpg` (the crop), each reporting `Saved …`; with no hand in frame the classifier snapshot reports `no crop to save`; an unwritable folder reports the `OSError` instead of raising.
 - `hand_signs_prompt_section()` names every sign of the vocabulary (exactly the values of `SIGNS`), does not name `mute`, states the `stop` rule, and describes a sign state as what the person just did (never promising a "showing none" state).
 - **Health:** with a feed that stops advancing, `status()["capture_error"]` is `None` until `stall_s` has passed and the stall line after; a frame landing clears it; a feed reporting its own `capture_error` shows that message instead of the stall line; `open()` is called once by `start()` and `close()` once by `stop()`, and nothing else on the feed.
-- **`StreamFeed`** over a scripted `CameraSource`: `open()` opens the source and starts publishing (`latest()` a `Frame` of the source's image, `published_count` counting); `close()` closes the source and stops the thread; `capture_error` is the source's; a source returning nothing yet never ends the provider.
+- `StreamFeed` is tested with the device kinds ([device.md](device.md), "Testing").
 - The embodiments' feeds are tested with them: `RobotCameraFeed` in [reachy-embodiment.md](reachy-embodiment.md), `WebcamSource` in [computer-embodiment.md](computer-embodiment.md).
 - `stop()` joins the threads and the callback is not called afterwards.
 - **From one run to the next:** stopped while a model loads, `stop()` returns, and a run started before the load ends sees signs after it, never two loads at once; the last run's sign is not delivered again, and is when shown anew; an error goes once a frame goes through; without the models' packages, `start()` raises and the camera stays closed.

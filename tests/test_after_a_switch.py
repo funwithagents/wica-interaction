@@ -11,7 +11,6 @@ from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar, cast
 
 import pytest
-from asr_engine.audio import DEFAULT_AUDIO_FORMAT
 from asr_engine.config import ASREngineConfig
 from asr_engine.engine import ASREngine
 
@@ -43,12 +42,12 @@ from wica_interaction.capabilities.page.capability import (
 )
 from wica_interaction.capabilities.self_setup.capability import SelfSetupCapability
 from wica_interaction.capability import Capability
-from wica_interaction.device import MicrophoneDevice
 from wica_interaction.embodiment_switch import (
     BodyRecord,
     CapabilityRecord,
     plan_switch,
 )
+from wica_interaction.microphone_device import AudioFormat, MicrophoneDevice
 from wica_interaction.session import Session
 
 
@@ -283,7 +282,7 @@ def test_a_listener_that_knows_nothing_of_the_mute_is_muted(session: Session) ->
 
     class Listening:
         async def start(self, deliver: Any) -> None:
-            self.source = microphone.source(DEFAULT_AUDIO_FORMAT)
+            self.source = microphone.source(AudioFormat())
             queue = self.source.start()
 
             async def read() -> None:

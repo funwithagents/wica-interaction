@@ -14,7 +14,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from asr_engine.audio import DEFAULT_AUDIO_FORMAT
 from asr_engine.config import ASREngineConfig, AudioSourceConfig
 from asr_engine.engine import ASREngine
 from wica import Content, TextPart
@@ -28,7 +27,8 @@ from wica_interaction.capability import (
     InputEntry,
     ParseContext,
 )
-from wica_interaction.device import Device, MicrophoneDevice
+from wica_interaction.device import Device
+from wica_interaction.microphone_device import AudioFormat, MicrophoneDevice
 from wica_interaction.speech_input import (
     SPEECH_INPUT,
     SPEECH_INPUT_TTL,
@@ -150,6 +150,13 @@ class HearingCapability(Capability):
             trigger_words=engine_config.segmentation.trigger_words,
             # The person speaking, for the latency timeline's You row.
             on_speech=latency.speech if latency is not None else None,
+            # The two configured waits inside a spoken input's latency.
+            gate_silence_ms=(
+                engine_config.vad.min_silence_duration_ms
+                if engine_config.vad is not None
+                else None
+            ),
+            dictation_timeout_s=engine_config.segmentation.end_of_speech_timeout_s,
         )
         producer.bridge = self.bridge
         super().__init__(
@@ -173,11 +180,15 @@ class HearingCapability(Capability):
         """Give the relay *microphone*'s source, asked at *engine*'s module format; returns
         the engine that reads it: *engine*, or one built again when the source declares another
         format than *engine* took, so that it converts."""
-        preferred = getattr(engine, "module_audio_format", None) or DEFAULT_AUDIO_FORMAT
-        source = microphone.source(preferred)
-        self._relay.wrap(source)
+        fed = getattr(engine, "module_audio_format", None)
+        preferred = (
+            AudioFormat(fed.sample_rate, fed.channels, fed.encoding)
+            if fed is not None
+            else AudioFormat()
+        )
+        self._relay.wrap(microphone.source(preferred))
         took = getattr(engine, "audio_format", None)
-        declared = getattr(source, "audio_format", None)
+        declared = self._relay.audio_format
         if took is not None and declared is not None and declared != took:
             engine = self._engine_factory(self._config, self._relay)
         return engine

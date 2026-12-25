@@ -27,17 +27,12 @@ from typing import Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
-from asr_engine.audio import AudioFormat, AudioSource
 from naoqi_bridge import BusyError, CameraFrame, NaoqiBridge
 from wica import OutputStream
 
+from wica_interaction.camera_device import CameraDevice, CameraFeed
 from wica_interaction.capability import Capability
-from wica_interaction.device import (
-    CameraDevice,
-    CameraFeed,
-    Device,
-    MicrophoneDevice,
-)
+from wica_interaction.device import Device
 from wica_interaction.embodiment import (
     EMPTY_UTTERANCE,
     Embodiment,
@@ -57,6 +52,11 @@ from wica_interaction.embodiments.naoqi.robot_control import (
 )
 from wica_interaction.embodiments.naoqi.touch import TouchCapability, TouchInput
 from wica_interaction.embodiments.naoqi.view import robot_view
+from wica_interaction.microphone_device import (
+    AudioFormat,
+    AudioSource,
+    MicrophoneDevice,
+)
 from wica_interaction.voice import Voice, speakable, speaking_prompt_section
 
 logger = logging.getLogger(__name__)
@@ -117,7 +117,7 @@ class SpeechGate:
 class RobotMicSource:
     """Feeds the ``ASREngine`` the robot's microphone instead of a local device.
 
-    The ASR engine's synchronous ``AudioSource`` protocol (``start() -> Queue``, ``stop()``):
+    The core's ``AudioSource`` (``start() -> Queue``, ``stop()``):
     ``bridge.audio_input()`` is one subscriber of the bridge's mic feed, every chunk in order, as
     int16 LE mono PCM at ``bridge.mic.sample_rate`` (16 kHz), which the source declares as its
     ``audio_format``. The pump enqueues each chunk — as silence of the same length while *gate* is

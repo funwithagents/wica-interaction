@@ -17,6 +17,7 @@ from typing import Any, ClassVar
 
 from wica import Content, TextPart
 
+from wica_interaction.camera_device import CameraDevice, CameraFeed
 from wica_interaction.capabilities.hand_signs.config import HandSignsConfig
 from wica_interaction.capabilities.hand_signs.gesture_input import (
     GestureInput,
@@ -31,7 +32,7 @@ from wica_interaction.capability import (
     InputEntry,
     ParseContext,
 )
-from wica_interaction.device import CameraDevice, CameraFeed, Device
+from wica_interaction.device import Device
 
 # One-shot (specs/app.md, "Inputs are transient"): a sign is what the person *did*, not ambient
 # state, so the World clears it a few seconds after it lands.

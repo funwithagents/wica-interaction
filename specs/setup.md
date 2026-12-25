@@ -97,10 +97,10 @@ realtime = "wica_interaction.agents.realtime.setup"
 
 | Type | `check_setup` | Forwards to |
 |---|---|---|
-| `computer` | nothing: echo cancellation and noise suppression without their extra degrade at run time (a raw microphone, a banner line), and the contract has no optional extra | — |
+| `computer` | the `computer` extra (`sounddevice`, `soundfile`, `cv2`), required: on a machine with no PortAudio, `sounddevice` fails to import and the body is blocked with that reason. Echo cancellation and noise suppression without their extra still degrade at run time (a raw microphone, a banner line), since the contract has no optional extra | — |
 | `reachy` | the `reachy` extra (`reachy_mini_bridge`), required; then the bridge's items | reachy-mini-bridge, the whole block |
 | `naoqi` | the `naoqi` extra (`naoqi_bridge`), required; then the bridge's items (libqi, the `sim` extra, Docker, the simulator's images for its version) | naoqi-bridge, the `bridge` block, problems' paths under `/bridge` |
-| `hearing` | the recognizer's items (its extra, its key variable, its model) | asr-engine, the whole block; its schema without `audio_source`, the body's |
+| `hearing` | the `asr-engine` package, required (installed with any `asr-*` extra); then the recognizer's items (its extra, its key variable, its model) | asr-engine, the whole block; its schema without `audio_source`, the body's |
 | `speech` | the `tts-engine` package, required (installed with any `tts-*` extra); then the voice's items | tts-engine, the whole block; its schema without `player`, the body's |
 | `hand_signs` | the `vision` extra (`cv2`, `onnxruntime`, `PIL`), required; the hand detector's two models (about 8 MB) and the HaGRID gesture classifier (about 45 MB), files of `vision-modules`' cache looked up and fetched under the library's own names, URLs and checksums, each item `missing` until downloaded, preparable and **not required** (the first run downloads them) | — |
 | `self_setup` | nothing | — |

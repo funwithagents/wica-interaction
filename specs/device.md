@@ -1,6 +1,9 @@
 ---
 code:
   - src/wica_interaction/device.py
+  - src/wica_interaction/microphone_device.py
+  - src/wica_interaction/camera_device.py
+  - src/wica_interaction/speaker_device.py
   - src/wica_interaction/embodiment.py
   - src/wica_interaction/capability.py
   - src/wica_interaction/config.py
@@ -15,6 +18,10 @@ code:
   - src/wica_interaction/embodiments/reachy/config.py
 tests:
   - tests/test_device.py
+  - tests/test_microphone_device.py
+  - tests/test_camera_device.py
+  - tests/test_speaker_device.py
+  - tests/test_layout.py
   - tests/agents/realtime/test_speaker_cut.py
   - tests/test_embodiment.py
   - tests/test_config.py
@@ -36,6 +43,8 @@ This spec makes the hardware generic:
 - a body fills named **slots** with its devices, and code can add or remove one;
 - a capability declares the slots it **needs** and is given their devices, without knowing which body they come from;
 - `speech` becomes a capability like `hearing`, over the body's speaker;
+- what a device carries (audio, frames) is typed by the core, so that a device kind needs no recognizer, voice or vision library installed;
+- the code that drives a piece of hardware is a **device class** of the body it is for, and what every body's device of a kind shares is in the core, with the kind;
 - a body type is found by entry point, like a capability type.
 
 It also fixes, ahead of the body switch, what happens to a capability whose hardware is not there and which of two capabilities of one type is the active one.
@@ -57,7 +66,11 @@ It also fixes, ahead of the body switch, what happens to a capability whose hard
 - **A body's devices are activated like its capabilities**, under `activated.embodiment.devices`: no `enabled` flag in a device's block. A list left out is empty.
 - **A body type is found by entry point**, group `wica_interaction.embodiments`.
 - **One activated body** stays the rule ([configuration.md](configuration.md), "Rules").
-- **The `computer` extra is removed.** It pulled `tts-engine`, which the computer no longer uses: the body runs on the base install. A voice's provider extra (`tts-phonon`, `tts-elevenlabs`, …) is what installs `tts-engine`, so `speech` needs no extra of its own ([project.md](project.md), "Extras"). How a capability or a body declares what it needs installed is not designed here.
+- **The `computer` extra no longer pulls a voice.** It pulled `tts-engine`, which the computer no longer uses. A voice's provider extra (`tts-phonon`, `tts-elevenlabs`, …) is what installs `tts-engine`, so `speech` needs no extra of its own ([project.md](project.md), "Extras").
+- **What a device carries is the core's own type** (2026-12-25): `AudioFormat`, `AudioSource`, `AudioSink`, `Frame`, `CameraFeed` ("What a device carries"). The kinds were typed with asr-engine's, tts-engine's and vision-modules' classes, so defining a microphone imported a recognizer library, which loads the machine's audio library as it is imported. The core now imports none of the three, and a capability adapts its own library to these types.
+- **A device class belongs to the body it is for** (2026-12-25), in that body's package: the robots' microphone and camera read their bridge, and the computer's drive the machine's sound card and webcam, with no recognizer or vision library between. No other body uses the computer's, so they have no package of their own; "Standalone devices" ("Later") would be the reason to give them one.
+- **One module per kind** (2026-12-25): `device.py` holds `Device` alone, and `microphone_device.py`, `camera_device.py` and `speaker_device.py` each hold a kind, the types it carries and what every body's device of that kind shares (the mute, `StreamFeed`, `play_stream`). They were all in `device.py`, which mixed the notion of a device with threads, queues and playback.
+- **The base install holds no recognizer, vision or audio library** (2026-12-25): asr-engine and vision-modules leave it. The computer no longer runs on the base install: what drives its three devices is the `computer` extra ([project.md](project.md), "Extras").
 
 ## Devices
 
@@ -73,18 +86,23 @@ class Device:
     def error(self) -> str | None: ...  # why it stopped on its own; None while healthy
 
 
+# src/wica_interaction/microphone_device.py
 class MicrophoneDevice(Device):
     muted: bool = False  # the session's to set, from any thread
 
     def source(self, preferred: AudioFormat) -> AudioSource: ...  # what a reader calls
-    def capture(self, preferred: AudioFormat) -> AudioSource: ...  # what a body writes
+    def capture(
+        self, preferred: AudioFormat
+    ) -> AudioSource: ...  # what a device writes
 
 
+# src/wica_interaction/camera_device.py
 class CameraDevice(Device):
     def feed(self, *, fps: float) -> CameraFeed: ...
     def latest(self) -> np.ndarray | None: ...  # its newest BGR frame, for a page
 
 
+# src/wica_interaction/speaker_device.py
 class SpeakerDevice(Device):
     played: str  # where a voice comes out: "through the computer's speakers"
     output_device: int | str | None  # what a voice's own player opens, without a sink
@@ -94,21 +112,89 @@ class SpeakerDevice(Device):
 
     @property
     def output_latency(self) -> float | None: ...  # with a sink: from queued to heard
+
+    def stream_sink(self, rate: int) -> AudioSink: ...  # what play_stream feeds
+    async def play_stream(self, chunks: AsyncIterable[bytes], rate: int) -> None: ...
 ```
+
+`AudioFormat`, `AudioSource`, `AudioSink` and `CameraFeed` are the core's ("What a device carries").
+
+**A kind has a module of its own**, `<kind>_device.py`, which imports `device.py` and no other kind. A client's own kind follows the same shape in its own package: a `plotter_device.py` with its class, what it carries and what its devices share. What drives one body's hardware stays in that body's package.
 
 - **`open` and `close` do nothing by default.** A device may leave its hardware to first use: a webcam is opened by its feed's `open()`, when `hand_signs` starts, so a camera nobody reads is never opened. A device whose `open()` raises costs that device only: its slot is left empty, with one line in the body's `missing`, `<slot>: <why>`.
 - **`error` is capture health.** It is what `mic_error` and a feed's `capture_error` were: why the device went silent while the app still runs. The ASR line and the Vision line show it.
-- **`MicrophoneDevice.source(preferred)`** returns the asr-engine `AudioSource` a recognizer reads: the one the body gives through `capture(preferred)`, silent while the microphone is muted ("Muting the microphone"). `preferred` is the recognizer's own format. A device that can open at any format honours it (a plain input device); one with a format of its own ignores it and declares its `audio_format`, which the engine converts from (the computer's processed microphone, the robot's). The recognizer never opens a microphone itself: the "no microphone object" case of the computer is gone ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
+- **`MicrophoneDevice.source(preferred)`** returns the `AudioSource` a listener reads: the one the device gives through `capture(preferred)`, silent while the microphone is muted ("Muting the microphone"). `preferred` is the recognizer's own format. A device that can open at any format honours it (a plain input device); one with a format of its own ignores it and declares its `audio_format`, which the listener converts from (the computer's processed microphone, the robot's). The recognizer never opens a microphone itself: the "no microphone object" case of the computer is gone ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
 - **`CameraDevice.feed(fps=…)`** returns the latest-value frame slot the hand stage samples ([gesture-input.md](gesture-input.md), "Frames come from the embodiment"), `fps` being the rate to deliver at if the camera can pace itself. `latest()` is the newest frame it published, `None` before the first: what a page shows.
 - **`SpeakerDevice`** is where a voice plays. Without a `sink`, a TTS engine plays through its own player on `output_device`. With one, it plays through the sink, which is how the computer's echo canceller takes its reference ([audio-processing.md](audio-processing.md), "Far-end path"); `bind_rate` gives the sink the engine's sample rate once it is known. `output_latency` is, with a sink, the delay from audio queued on it to the sound, when the body knows it: what the voice adds to its first audio for the latency view ([latency-view.md](latency-view.md), "`EffectStart`"). The speaker names no span or event of a TTS engine: the voice, which owns its engine, declares the effect.
 
-The three kinds ship with WICA Interaction, in the core, because its capabilities use them; `CameraFeed` and its adapter over a frame source, `StreamFeed`, live with them, since the camera devices of both bodies give one and `hand_signs` reads it ([project.md](project.md), "Layout"). A kind two packages must agree on has to live in a package both import.
+The three kinds ship with WICA Interaction, in the core, because its capabilities use them, with the types of what they carry. A kind two packages must agree on has to live in a package both import.
+
+### What a device carries
+
+The core defines the audio and the frames that pass between a device and what reads or feeds it, each in the module of the kind that carries it. Beyond the standard library, they need `numpy` alone.
+
+```python
+# src/wica_interaction/microphone_device.py
+@dataclass(frozen=True)
+class AudioFormat:
+    sample_rate: int = 16000
+    channels: int = 1
+    encoding: str = "linear16"  # or "mulaw"
+
+
+class AudioSource(Protocol):
+    # audio_format: AudioFormat, optional: what it produces, readable before start()
+    def start(self) -> asyncio.Queue[bytes]: ...  # the queue it owns and feeds
+    def stop(self) -> None: ...  # restartable
+
+
+# src/wica_interaction/speaker_device.py
+class AudioSink(Protocol):
+    def feed(
+        self, chunk: bytes
+    ) -> None: ...  # 16-bit mono PCM, one chunk after another
+    def drain(self) -> None: ...  # once, after the last feed
+
+    # discard(), optional: drop what is queued, for a cut
+
+
+# src/wica_interaction/camera_device.py
+class Frame(Protocol):
+    frame_id: int
+    ts: float  # time.perf_counter() when it was captured
+    image: np.ndarray  # (H, W, 3) uint8 BGR, read-only
+
+
+class CameraFeed(Protocol):
+    def open(self) -> None: ...
+    def close(self) -> None: ...
+    def latest(self) -> Frame | None: ...
+
+    published_count: int
+    capture_error: str | None
+```
+
+- **`AudioFormat`** is a value: a rate, a channel count and an encoding, `linear16` (signed 16-bit little-endian) or `mulaw` (G.711). Another encoding, or a rate or a count that is not positive, raises `ValueError`.
+- **`AudioSource`** is what a microphone gives. `start()` opens it, on the running loop, and returns the queue it owns and feeds with chunks of raw audio, of any reasonable size; `stop()` closes it, and it can be started again. A source that produces a format of its own says so in an `audio_format` attribute, readable before `start()`; one without the attribute produces the format it was asked for.
+- **`AudioSink`** is what a speaker takes: `feed` with each chunk, in order, possibly off the loop, never two at once; `drain` once after the last. A sink with a `discard()` drops what it has queued when a reply is cut.
+- **`Frame`** is one image with its number and when it was captured. **`CameraFeed`** is the latest-value slot a camera gives, with its lifecycle and its health ([gesture-input.md](gesture-input.md), "Frames come from the embodiment").
+
+**These are the shapes the libraries already use**, which is why no adapter class sits between a device and a capability:
+
+| Type | Who reads or feeds it | What that takes |
+|---|---|---|
+| `AudioSink` | `speech`, giving it to its tts-engine engine | Nothing: tts-engine's sink is the same two methods |
+| `Frame`, `CameraFeed` | `hand_signs`, giving the feed to vision-modules' stages | Nothing: a stage reads `frame_id`, `ts` and `image` |
+| `AudioSource` | `hearing`, giving it to its asr-engine engine | Its format only: asr-engine wants its own `AudioFormat` class on the source it is given, so `hearing`'s relay declares the same three values in that class ([asr-bridge.md](asr-bridge.md), "The source is given after the engine") |
+| `AudioSource` | the realtime agent | Nothing: it reads the three values |
+
+A capability names its library's types in its own package only. A device, a body and an external agent name the core's.
 
 ### Muting the microphone
 
 The person can mute the microphone, talk to someone else in the room, and unmute: nothing said in between reaches the agent. The mute is the **microphone's**, not that of what listens to it: whatever reads the body's microphone hears silence, `hearing`, an external agent or a capability from another package, with nothing to implement and no way to forget it.
 
-- **`source(preferred)` belongs to the base class, `capture(preferred)` to the body.** A body's microphone writes `capture`; the base class wraps what it gives. A subclass that overrides `source` is refused with a `TypeError` where it is defined, naming `capture`: its audio would not be muted.
+- **`source(preferred)` belongs to the base class, `capture(preferred)` to the device class.** A microphone class writes `capture`; the base class wraps what it gives. A subclass that overrides `source` is refused with a `TypeError` where it is defined, naming `capture`: its audio would not be muted.
 - **Unmuted**, each chunk passes through unchanged. **Muted**, each chunk is replaced by silence of the same length, in the same format and at the same rhythm: zero bytes for `linear16`, `0xFF` for `mulaw`. What listens keeps receiving a continuous stream, so its connection stays up and unmuting is immediate; it hears a silent room.
 - **The format is the captured source's.** `audio_format` forwards what that source declares. One that declares nothing gives `preferred`, and its silence follows `preferred`'s encoding.
 - **`muted` is a plain attribute**, written from any thread and read once per chunk. Every source a device has given reads it, so two readers are muted together.
@@ -123,7 +209,17 @@ The person can mute the microphone, talk to someone else in the room, and unmute
 
 ### A speaker plays a stream
 
-`SpeakerDevice.play_stream(chunks, rate)` plays audio already made, 16-bit mono PCM at *rate*, as it arrives, and returns once it has been heard; cancelling the call cuts the sound. By default it goes through the device's sink when there is one (`bind_rate(rate)` first, so the computer's echo canceller hears what is played), else through a player opened on `output_device`, fed off the loop: in pieces of 20 ms, since what is being written cannot be taken back, or each chunk whole to a sink with a `discard()` (the echo canceller's), which drops what it has queued at a cut, so that a busy loop is not heard; what was cut is over before the call ends, so the next one starts on a silent speaker. A body that plays sound its own way overrides it: the Reachy Mini's speaker hands the audio to its bridge ([reachy-embodiment.md](reachy-embodiment.md), "The speaker"). Its first user is the realtime agent with audio replies ([realtime-agent.md](realtime-agent.md)).
+`SpeakerDevice.play_stream(chunks, rate)` plays audio already made, 16-bit mono PCM at *rate*, as it arrives, and returns once it has been heard; cancelling the call cuts the sound. It feeds what `stream_sink(rate)` gives, off the loop: in pieces of 20 ms, since what is being written cannot be taken back, or each chunk whole to a sink with a `discard()` (the computer's two, the echo canceller's and its own player), which drops what it has queued at a cut, so that a busy loop is not heard; what was cut is over before the call ends, so the next one starts on a silent speaker.
+
+- **`stream_sink(rate)`** is, in the base class, the device's `sink` after `bind_rate(rate)`, so that the computer's echo canceller hears what is played. A speaker with no sink raises `NotImplementedError` there, saying it cannot play a stream: the core opens no audio device itself. The computer's gives a player of its own on `output_device` ([computer-embodiment.md](computer-embodiment.md), "The devices").
+- **A body that plays sound its own way overrides `play_stream`**: the Reachy Mini's speaker hands the audio to its bridge ([reachy-embodiment.md](reachy-embodiment.md), "The speaker").
+- Its first user is the realtime agent with audio replies ([realtime-agent.md](realtime-agent.md)).
+
+### A camera that is read, as a feed
+
+A robot's bridge publishes its camera's newest frame, which is what a `CameraFeed` is. A webcam is read instead, frame after frame. **`StreamFeed(source)`** is the thread between the two, for any body: it reads `source` and publishes each image as a `Frame`, numbered from 1, stamped when it was read, not mirrored. `open()` opens the source and starts the thread, `close()` stops both; `latest()` is the newest frame, `published_count` how many were published, `capture_error` the source's.
+
+What it asks of a source, a `CameraSource`, is `open()`, `read()`, `close()` and `capture_error`, with three rules: a source paces itself; a missing frame is not the end (only `close()` makes `read()` return `None`); a read that fails is recorded and tried again. Until 2026-12-25 `StreamFeed` wrapped vision-modules' provider, so that the core needed that library.
 
 ## The embodiment
 
@@ -211,8 +307,8 @@ A definition's `type` under `embodiments` names an `Embodiment` subclass that se
 ```
 
 - **Three devices**, each described by its block, an absent block being the device at its defaults, and each on when `activated.embodiment.devices` lists it.
-- **`microphone`** is asr-engine's `audio_source` document, as `mic` was, checked when the file loads by asr-engine's own rules; a `custom` source is refused, since this body has to open something. **`speaker`** holds `device`, the output device, which was `tts.player.device`. **`camera`** is unchanged.
-- **`audio_processing` stays the computer's**: it couples this body's microphone and speaker. With a feature on, the microphone device's source is the coordinator's and the speaker device's `sink` is its far-end tap. It is no longer tied to a voice being configured: with nothing played, the sink is never bound, no stream is opened, and the canceller subtracts silence. The rule that it needs `hearing` activated goes: a microphone nobody reads is never started.
+- **`microphone`** is an input device or a sound file, **`speaker`** holds `device`, the output device, which was `tts.player.device`, and **`camera`** the webcam ([computer-embodiment.md](computer-embodiment.md), "Configuration"). The body needs the `computer` extra, which its entry point names.
+- **`audio_processing` stays the computer's**: it couples this body's microphone and speaker. With a feature on, the microphone gives the coordinator's source in place of its plain capture, and the speaker's `sink` is the coordinator's far-end tap, which `stream_sink` then uses. It is no longer tied to a voice being configured: with nothing played, the sink is never bound, no stream is opened, and the canceller subtracts silence. The rule that it needs `hearing` activated goes: a microphone nobody reads is never started.
 - **`mic` and `tts` are refused**, each with a message naming the new place (`microphone`; a `speech` definition).
 - **Its catalogue is empty.**
 
@@ -334,7 +430,8 @@ Recorded so that nothing here has to be undone.
 
 - ~~**The body switch.**~~ Built: [embodiment-switch.md](embodiment-switch.md); "What is active" now gives a state per body: activated, or suspended with its reason. As it was planned: on a switch, each slot the old body filled is refilled from the new one, and the capabilities bound to it are rebound: `hearing` restarts on the new microphone, `hand_signs` on the new camera, their Commands, entries and prompt sections untouched. The three rules then act at runtime: a capability whose slot the new body leaves empty is suspended and comes back with a body that fills it, the agent told by a one-shot entry; a definition set aside by the new body's own capability is suspended the same way; what the old body holds (`capabilities()`: its own and what was added to it) is deactivated with it and activated with it again, never suspended. The file's checks then run for every body it defines.
 - **Devices on a running body**: `add_device` and `remove_device` after `enter()`, with the same rebind.
-- **Standalone devices**: a `devices` section in the config, each a `{type, config}` definition of a device type found by entry point, filling a slot of its own name and kept across a body switch. A capability's definition then names the slot a need binds to when it is not the default (`"devices": {"camera": "desk_webcam"}`), which also serves a body with two devices of a kind.
+- **Standalone devices**: a `devices` section in the config, each a `{type, config}` definition of a device type found by entry point, filling a slot of its own name and kept across a body switch. A capability's definition then names the slot a need binds to when it is not the default (`"devices": {"camera": "desk_webcam"}`), which also serves a body with two devices of a kind. The computer's microphone, speaker and webcam are the first candidates: each takes its own block and works without the body, and would then move out of the computer's package.
+- **A voice through the computer's own player.** `speech` could always play through the device (`stream_sink`), so that tts-engine opens no audio device and `output_device` goes. Not done: the voice's own player is what was tuned and measured.
 - **`speech` on the robot, if a config should give the robot another voice.** The bridge can already play a voice built outside it: `say_stream` takes a synthesizer for each call, and the bridge ships `TTSEngineSynthesizer`, over a tts-engine config. So a speaker device could build the playing side of a voice, `SpeakerDevice.voice(engine_config)`: through the engine's own player or a sink on the computer, as a synthesizer handed to the bridge on the robot, each speaker declaring its own latency measure. The robot would then fill `speaker`, and a `speech` definition would run in it, the robot's own winning when its list activates it (rule 2 of "What is active"). Not checked yet: that a synthesizer handed to `say_stream` keeps the bridge's own behaviour (one utterance at a time, cancellation, the spans the latency view reads), and that voices can be swapped while the robot runs, which the body switch would want.
 - **The robot's motors are not a device.** The bridge runs one motion loop that arbitrates between everything moving the robot: presence, breathing and wobbling while it speaks, head tracking, an emotion's recorded move. A motors device handed to a capability would command the motors outside that loop, and the two would fight over the head. So the motors stay behind the robot's own capabilities, `robot_control` and `tracking`. A device becomes worth it when a capability could be written once and run on several bodies: emotions cannot (a library of this robot's own), following a person with the head could, once a second body with a head exists. The kind would then be what such a capability asks of the hardware, a `HeadDevice` with something like `look_at(direction)`, not raw motors, and the robot would implement it through its bridge's motion loop, so the arbitration stays with the body. The same level as the drawing arm's `PlotterDevice`.
 - **Devices of two bodies together**: the robot's microphone with the laptop's speaker, say. The computer's echo canceller subtracts what the computer's own speaker plays from the computer's own microphone, and leaves with that body; a mix across bodies has no reference to cancel with. To settle with standalone devices and the switch.
@@ -344,7 +441,11 @@ Recorded so that nothing here has to be undone.
 
 ## Testing
 
-- **`tests/test_device.py`**: what a kind gives by default (a device opens and closes to nothing and is healthy, a speaker has no sink, a camera has shown nothing), and the feed's adapter over a frame source. The mute, over a captured source fed chunk by chunk: chunks pass unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`, declared by the source or taken from `preferred`; unmuting passes the next chunk; two sources of one device are muted together; a stop then a start feeds again; the declared format is forwarded; a subclass that overrides `source` is refused.
+- **`tests/test_device.py`**: a device opens and closes to nothing and is healthy.
+- **`tests/test_microphone_device.py`**: a microphone leaves its capture to its device. `AudioFormat` refusing an unknown encoding and a rate or a count that is not positive. The mute, over a captured source fed chunk by chunk: chunks pass unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`, declared by the source or taken from `preferred`; unmuting passes the next chunk; two sources of one device are muted together; a stop then a start feeds again; the declared format is forwarded; a subclass that overrides `source` is refused.
+- **`tests/test_camera_device.py`**: a camera has shown nothing by default and leaves its feed to its device. `StreamFeed` over a scripted source: numbered frames published between `open` and `close`, a source with nothing to read never ending it, the source's error forwarded, a feed opened again counting on.
+- **`tests/test_speaker_device.py`**: a speaker has no sink by default and refuses to play a stream. `play_stream` over a sink: fed what is given, in order, at its rate, then drained. The cut is in `tests/agents/realtime/test_speaker_cut.py`.
+- **`tests/test_layout.py`**: the import rules, `device.py` knowing no kind and a kind no other among them, with the libraries each area may name ([project.md](project.md), "Layout"), and the core, the realtime agent and an empty `Embodiment` imported in a process where asr-engine, tts-engine, vision-modules, `sounddevice`, `soundfile` and `cv2` cannot be.
 - **`tests/test_embodiment.py`**: a body's capabilities added and listed in order, a name held twice and a capability written for another body type refused; its slots filled, added and removed; a filled slot refused, an empty one a `KeyError`, both refused once entered; `device(slot, kind)` returning the device, and saying what is missing for an empty slot and for another kind; a client's own kind added and read back; `enter` connects, then opens the devices in order; `exit` closes them in reverse, then disconnects; a device whose `open` raises empties its slot with a `missing` line, the rest up; a `connect` that raises is "no embodiment" and opens nothing; an empty `Embodiment` enters and exits; the default `view()` is the camera's newest frame, mirrored, and empty without a camera.
 - **`tests/test_config.py`**: a definition written for another body type refused, naming both types, and one written for the activated type loaded; body types found by entry point, an unknown one refused with the installed ones, one that fails to import refused naming its extra; a need the body does not fill refused, a device not activated included; a device the body type does not have, or named twice, refused; a definition of the type of an activated body capability set aside and not checked for its needs; the computer's old `mic` and `tts` keys refused, each naming the new place.
 - **The session's mute** (`tests/test_after_a_switch.py`): with a capability that listens and knows nothing of the mute, muting silences it; muted with one body, what the next one hears is silence from its first chunk, a body kept ready included; a microphone a body adds as it connects is muted; `can_mute` follows the body in use.

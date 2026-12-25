@@ -160,27 +160,59 @@ def spoken_turn(
     rid: int = 1,
     start: float = 0.0,
     vad: bool = True,
+    partial: float | None = None,
     playback: bool = True,
     say_ends: float | None = 3.0,
 ) -> None:
     """A spoken turn: speech ends at *start*, decided 0.3 s later, finalized at 0.5 s, written at
     0.52 s; the reaction speaks from 1.2 s, its first sound at 1.5 s plus a 20 ms device latency."""
     s = start
-    asr_attrs: dict[str, Any] = {
-        "asr_engine.speech_end_source": "vad" if vad else "none"
-    }
-    if vad:
-        asr_attrs["asr_engine.speech_started_unix_ns"] = ns(s - 1.0)
-    asr = span(
-        "asr_engine.segment",
-        s if vad else s + 0.5,
-        attributes=asr_attrs,
-        events={"end_decided": s + 0.3, "finalized": s + 0.5}
-        if vad
-        else {"finalized": s + 0.5},
-    )
-    update = span("wica.world.update", s + 0.52, parent=asr, end=s + 0.52)
-    asr.end(end_time=ns(s + 0.53))
+    steps = [
+        *(
+            [
+                PerceptionStep("you speaking", "work", ns(s - 1), ns(s), lane="You"),
+                *(
+                    [
+                        PerceptionStep(
+                            "transcribing as you speak",
+                            "work",
+                            ns(partial),
+                            ns(s + 0.5),
+                            context=True,
+                        )
+                    ]
+                    if partial is not None
+                    else []
+                ),
+                PerceptionStep(
+                    "waiting for end of turn",
+                    "wait",
+                    ns(s),
+                    ns(s + 0.3),
+                    detail="silence 300 ms",
+                ),
+                PerceptionStep("final transcript", "work", ns(s + 0.3), ns(s + 0.5)),
+            ]
+            if vad
+            else [
+                PerceptionStep(
+                    "before the final transcript",
+                    "not_measured",
+                    ns(s + 0.5),
+                    ns(s + 0.5),
+                ),
+                PerceptionStep("final transcript", "work", ns(s + 0.5), ns(s + 0.5)),
+            ]
+        ),
+    ]
+    origin = ns(s) if vad else ns(s + 0.5)
+    with perception("speech", origin, steps, origin_measured=vad):
+        update = span(
+            "wica.world.update",
+            s + 0.52,
+            parent=trace.get_current_span(),
+            end=s + 0.52,
+        )
     reaction = span(
         "wica.agent.reaction",
         s + 0.73,
@@ -305,34 +337,6 @@ def test_without_an_end_of_speech_the_measure_starts_at_the_final(
     assert "origin unknown" in record.flags
     assert step(record, "before the final transcript").kind == "not_measured"
     assert not any(s.name == "waiting for end of turn" for s in record.steps)
-
-
-def test_a_dictation_closed_by_its_silence_timer_shows_the_timer_as_a_wait(
-    collector: LatencyCollector, wica: FakeWica
-) -> None:
-    asr = span(
-        "asr_engine.segment",
-        0,
-        attributes={
-            "asr_engine.speech_end_source": "vad",
-            "asr_engine.segmentation.end_of_speech_timeout_s": 2.0,
-        },
-        events={"end_decided": 0.3, "finalized": 2.6},
-    )
-    update = span("wica.world.update", 2.62, parent=asr, end=2.62)
-    asr.end(end_time=ns(2.63))
-    span(
-        "wica.agent.reaction",
-        2.83,
-        parent=update,
-        attributes={"wica.reaction_id": 1},
-        end=3.3,
-    )
-    wica.on_agent_reaction_ended.emit(reaction_trace(1, written=2.62))
-    record = only(collector)
-    assert seconds(step(record, "final transcript")) == 0.3
-    timer = step(record, "dictation silence timer")
-    assert (timer.kind, seconds(timer)) == ("wait", 2.0)
 
 
 # --- The other triggers ---------------------------------------------------------------------------
@@ -727,47 +731,13 @@ def test_a_perf_counter_stamp_converts_to_wall_clock() -> None:
     assert abs((time.time_ns() - converted) / 1e9 - 0.25) < 0.01
 
 
-# --- The speech head, in plain words ---------------------------------------------------------------
+# --- What a perception step carries ----------------------------------------------------------------
 
 
-def test_the_end_of_turn_names_who_decided_it(
+def test_a_context_step_is_drawn_and_counts_in_no_share(
     collector: LatencyCollector, wica: FakeWica
 ) -> None:
-    asr = span(
-        "asr_engine.segment",
-        0,
-        attributes={
-            "asr_engine.speech_end_source": "vad",
-            "asr_engine.end_decided_by": "vad_gate",
-            "asr_engine.vad.min_silence_duration_ms": 300,
-        },
-        events={"end_decided": 0.3, "finalized": 0.9},
-    )
-    update = span("wica.world.update", 0.92, parent=asr, end=0.92)
-    asr.end(end_time=ns(0.93))
-    span(
-        "wica.agent.reaction",
-        1.1,
-        parent=update,
-        attributes={"wica.reaction_id": 1},
-        end=1.5,
-    )
-    wica.on_agent_reaction_ended.emit(reaction_trace(1, written=0.92))
-    record = only(collector)
-    assert step(record, "waiting for end of turn").detail == "silence 300 ms"
-    # No partial before the end of turn: the recognizer transcribed it all afterwards.
-    assert (
-        step(record, "final transcript").detail
-        == "the whole transcription: no partial came before"
-    )
-
-
-def test_a_streaming_recognizer_transcribes_as_the_person_speaks(
-    collector: LatencyCollector, wica: FakeWica
-) -> None:
-    # The first partial arrived 0.6 s into the speech, which started a second before it ended.
-    collector.speech(at(-1.0), None, partial_at=at(-0.4))
-    spoken_turn(wica)
+    spoken_turn(wica, partial=-0.4)
     record = only(collector)
     bar = step(record, "transcribing as you speak")
     assert (bar.started_at, bar.ended_at, bar.context) == (at(-0.4), at(0.5), True)
@@ -775,10 +745,40 @@ def test_a_streaming_recognizer_transcribes_as_the_person_speaks(
     # Context: it overlaps the speech and the end of turn, and counts in no share.
     assert shares is not None
     assert (round(shares.input_wait, 3), round(shares.agent_wait, 3)) == (0.3, 0.2)
-    assert (
-        step(record, "final transcript").detail
-        == "what was left to transcribe after the end of turn"
+    assert step(record, "waiting for end of turn").detail == "silence 300 ms"
+    # The hand-over starts where the last step that counts ended.
+    handed = step(record, "handed to the agent")
+    assert (handed.lane, handed.started_at, seconds(handed)) == (
+        "Hearing",
+        at(0.5),
+        0.02,
     )
+
+
+def test_a_library_span_above_a_perception_is_not_an_origin(
+    collector: LatencyCollector, wica: FakeWica
+) -> None:
+    """The recognizer's own span may enclose the perception, for a tracing backend: the collector
+    reads the perception's origin and steps, and nothing from the other."""
+    above = span("asr_engine.segment", -5)
+    with (
+        trace.use_span(above),
+        perception("speech", ns(0), under_current=True),
+    ):
+        inside: Any = trace.get_current_span()
+        update = span("wica.world.update", 0.1, parent=inside, end=0.1)
+    assert inside.parent.span_id == above.get_span_context().span_id
+    above.end(end_time=ns(0.2))
+    span(
+        "wica.agent.reaction",
+        0.3,
+        parent=update,
+        attributes={"wica.reaction_id": 1},
+        end=0.7,
+    )
+    wica.on_agent_reaction_ended.emit(reaction_trace(1, written=0.1))
+    record = only(collector)
+    assert record.trigger == "speech" and record.origin_at == at(0)
 
 
 # --- The timeline while things run ----------------------------------------------------------------

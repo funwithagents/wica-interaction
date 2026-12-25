@@ -184,7 +184,7 @@ A thin, non-raising wrapper over `bridge.say_stream` (`reachy-mini-bridge/specs/
 
 ### `RobotMicSource`
 
-The `AudioSource` (`asr-engine/specs/audio-source.md`) the ASR engine drains — **one subscriber** of the bridge's mic feed, `bridge.mic` (`reachy-mini-bridge/specs/audio/microphone.md`). The feed is the **one reader** of the robot's microphone: a thread the session owns, looping upstream's one-shot `get_audio_sample()` into a 2 s ring, and every `audio_input()` call is an independent subscriber with its own cursor, receiving every chunk in order. So this source never splits the capture with another consumer — a wake-word detector or a level meter added later subscribes beside it and both hear everything — and nothing in this app calls `get_audio_sample()`:
+The `AudioSource` ([device.md](device.md), "Devices") a recognizer drains — **one subscriber** of the bridge's mic feed, `bridge.mic` (`reachy-mini-bridge/specs/audio/microphone.md`). The feed is the **one reader** of the robot's microphone: a thread the session owns, looping upstream's one-shot `get_audio_sample()` into a 2 s ring, and every `audio_input()` call is an independent subscriber with its own cursor, receiving every chunk in order. So this source never splits the capture with another consumer — a wake-word detector or a level meter added later subscribes beside it and both hear everything — and nothing in this app calls `get_audio_sample()`:
 
 ```python
 class RobotMicSource:

@@ -15,7 +15,8 @@ import time
 from collections.abc import Callable
 
 import numpy as np
-from asr_engine.audio import AudioFormat, AudioSource
+
+from wica_interaction.microphone_device import AudioFormat, AudioSource
 
 _logger = logging.getLogger(__name__)
 

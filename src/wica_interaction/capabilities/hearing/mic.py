@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import asyncio
 
-from asr_engine.audio import AudioFormat, AudioSource
+from asr_engine.audio import AudioFormat
+
+from wica_interaction.microphone_device import AudioSource
 
 
 class MicRelay:
-    """An asr-engine ``AudioSource`` that reads the one it was given last, touching no audio.
+    """An asr-engine ``AudioSource`` that reads the device's source it was given last, touching no
+    audio. This is where the core's types meet asr-engine's, which takes only its own
+    ``AudioFormat`` class from a source.
 
     The microphone device's source is asked for at the recognizer's own format, which is known only
     once its engine exists, and a switch of body gives another: the engine keeps the relay."""
@@ -24,9 +28,16 @@ class MicRelay:
 
     @property
     def audio_format(self) -> AudioFormat | None:
-        """What the source declares; ``None`` (the engine's own format) when it declares nothing,
-        or before one was given."""
-        return getattr(self._source, "audio_format", None)
+        """What the source declares, in asr-engine's class; ``None`` (the engine's own format)
+        when it declares nothing, or before one was given."""
+        declared = getattr(self._source, "audio_format", None)
+        if declared is None:
+            return None
+        return AudioFormat(
+            sample_rate=declared.sample_rate,
+            channels=declared.channels,
+            encoding=declared.encoding,
+        )
 
     def start(self) -> asyncio.Queue[bytes]:
         if self._source is None:

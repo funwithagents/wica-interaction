@@ -7,6 +7,7 @@ The names below are the core's: what a body, a capability and an app are written
 through the ``Registry``.
 """
 
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.capability import (
     BuildContext,
     Capability,
@@ -14,15 +15,12 @@ from wica_interaction.capability import (
     ParseContext,
 )
 from wica_interaction.config import WicaInteractionConfig
-from wica_interaction.device import (
-    CameraDevice,
-    Device,
-    MicrophoneDevice,
-    SpeakerDevice,
-)
+from wica_interaction.device import Device
 from wica_interaction.embodiment import Embodiment, EmbodimentView
+from wica_interaction.microphone_device import MicrophoneDevice
 from wica_interaction.registry import Registry
 from wica_interaction.session import Session
+from wica_interaction.speaker_device import SpeakerDevice
 
 __all__ = [
     "BuildContext",

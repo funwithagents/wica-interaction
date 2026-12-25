@@ -320,12 +320,15 @@ def test_realtimes_variables_are_required_only_when_named(
     assert [(i["title"], i["status"]) for i in items[1:]] == [("ACME_TOKEN", "missing")]
 
 
-def test_the_computer_needs_nothing_to_start_and_its_parser_is_check_config() -> None:
+def test_the_computer_needs_what_drives_its_devices_and_its_parser_is_check_config() -> (
+    None
+):
     computer = _setup("computer")
     on = {"audio_processing": {"echo_cancellation": {"enabled": True}}}
-    # Echo cancellation without its extra degrades at run time: no item, no extra.
-    assert computer.check_setup(on) == []
-    assert computer.required_extras(on) == []
+    # Echo cancellation without its extra degrades at run time: no item, no extra of its own.
+    (devices,) = computer.check_setup(on)
+    assert "computer" in devices["id"] and devices["status"] == "ready"
+    assert computer.required_extras(on) == ["wica-interaction[computer]"]
     (problem,) = computer.check_config({"camra": {}})
     assert "'camra'" in problem["message"] and problem["path"] == ""
 

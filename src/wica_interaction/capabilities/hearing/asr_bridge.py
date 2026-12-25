@@ -16,11 +16,15 @@ can change. See specs/asr-bridge.md.
 from __future__ import annotations
 
 import logging
+from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
 from asr_engine.engine import ASREngine
 from asr_engine.segmenter import SpeechSegment
+
+from wica_interaction.capabilities.hearing.timing import SpokenInput, spoken_input
+from wica_interaction.latency import perception
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +39,10 @@ class DictatedPassage(str):
 
 # The embodiment's capture health, read on every status() poll (specs/embodiment.md, `mic_error`).
 MicError = Callable[[], str | None]
-# The person's speech as the engine stamped it: its start, its end (on a final), and when an
-# interim's partial transcript was emitted (on an interim).
-OnSpeech = Callable[[datetime, datetime | None, datetime | None], None]
+# The person's speech as the engine stamped it: its start, and its end (on a final).
+OnSpeech = Callable[[datetime, datetime | None], None]
+# How many stretches of speech keep when their first partial transcript came.
+_MAX_PARTIALS = 64
 
 
 class AsrBridge:
@@ -50,7 +55,8 @@ class AsrBridge:
     over — the embodiment's, since the mic is its choice and the engine keeps its source private;
     ``None`` when the caller gave none. ``trigger_words`` are the ASR config's
     (``segmentation.trigger_words``) — the engine keeps them private, and ``start_dictation`` names
-    them in its reply when the passage will end on one.
+    them in its reply when the passage will end on one. ``gate_silence_ms`` and
+    ``dictation_timeout_s`` are its two configured waits, which the latency view names.
     """
 
     def __init__(
@@ -61,8 +67,14 @@ class AsrBridge:
         mic_error: MicError | None = None,
         trigger_words: Sequence[str] = (),
         on_speech: OnSpeech | None = None,
+        gate_silence_ms: float | None = None,
+        dictation_timeout_s: float | None = None,
     ) -> None:
         self._engine = engine
+        self._gate_silence_ms = gate_silence_ms
+        self._dictation_timeout_s = dictation_timeout_s
+        # When the first partial transcript of each stretch of speech came, by its start.
+        self._partials: OrderedDict[datetime, datetime] = OrderedDict()
         self._on_speech = on_speech
         self._on_final_segment = on_final_segment
         self._mic_error = mic_error
@@ -99,8 +111,8 @@ class AsrBridge:
 
         Interim segments only update the live display text — the World is untouched, so the agent is
         not triggered. A final segment calls ``on_final_segment`` with its transcript (once, for every
-        final, including an empty one) — a ``DictatedPassage`` when it closed a dictation — and then
-        clears the display text back to ``""``. Only in-memory
+        final, including an empty one) — a ``DictatedPassage`` when it closed a dictation — inside the
+        perception span the latency view measures the reaction from, and then clears the display text back to ``""``. Only in-memory
         state is mutated and the callback is synchronous, so this never blocks the ASR loop.
         """
         self._report_speech(segment)
@@ -111,24 +123,57 @@ class AsrBridge:
         # closed the passage, and the engine has reverted to conversation.
         dictated = segment.end_reason not in (None, "utterance")
         text = segment.transcript
-        self._on_final_segment(DictatedPassage(text) if dictated else text)
+        final = DictatedPassage(text) if dictated else text
+        spoken = self._spoken(segment)
+        if spoken is None:
+            self._on_final_segment(final)
+        else:
+            # Under the recognizer's own span, current here: a tracing backend shows it above.
+            with perception(
+                "speech",
+                spoken.origin_ns,
+                spoken.steps,
+                origin_measured=spoken.origin_measured,
+                under_current=True,
+            ):
+                self._on_final_segment(final)
         self._display_text = ""
 
-    def _report_speech(self, segment: SpeechSegment) -> None:
-        """The person's speech as the engine stamped it — its start from the first interim, its end
-        on the final, and each interim's emission, when the recognizer was transcribing as the
-        person spoke — for the latency timeline (specs/latency-view.md). Nothing without a VAD."""
+    def _spoken(self, segment: SpeechSegment) -> SpokenInput | None:
+        """What *segment*, a final one, took; ``None`` when it cannot be told, which costs its
+        latency only, never the transcript."""
         timing = segment.timing
-        if (
-            self._on_speech is None
-            or timing is None
-            or timing.speech_started_at is None
-        ):
-            return
-        ended = timing.speech_ended_at if segment.is_final else None
-        partial = None if segment.is_final else timing.emitted_at
+        started = timing.speech_started_at if timing is not None else None
         try:
-            self._on_speech(timing.speech_started_at, ended, partial)
+            return spoken_input(
+                timing,
+                end_reason=segment.end_reason,
+                partial_at=self._partials.get(started) if started is not None else None,
+                gate_silence_ms=self._gate_silence_ms,
+                dictation_timeout_s=self._dictation_timeout_s,
+            )
+        except Exception:
+            logger.exception("a spoken input's timing could not be read")
+            return None
+
+    def _report_speech(self, segment: SpeechSegment) -> None:
+        """Keep when the first partial of each stretch of speech came, and report the person's
+        speech as the engine stamped it, its start from the first interim and its end on the
+        final, for the latency timeline (specs/latency-view.md). Nothing without a VAD."""
+        timing = segment.timing
+        if timing is None or timing.speech_started_at is None:
+            return
+        started = timing.speech_started_at
+        if not segment.is_final:
+            self._partials.setdefault(started, timing.emitted_at)
+            while len(self._partials) > _MAX_PARTIALS:
+                self._partials.popitem(last=False)
+        if self._on_speech is None:
+            return
+        try:
+            self._on_speech(
+                started, timing.speech_ended_at if segment.is_final else None
+            )
         except Exception:  # the recognizer's loop must survive a failing consumer
             logger.exception("on_speech failed")
 

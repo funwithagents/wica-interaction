@@ -25,9 +25,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, TypeVar
 import numpy as np
 import numpy.typing as npt
 
+from wica_interaction.camera_device import CameraDevice
+
 # Re-exported for the bodies: a body's capability declares its entries and delivers through these.
 from wica_interaction.capability import Capability, Deliver, InputEntry, written_for
-from wica_interaction.device import CameraDevice, Device
+from wica_interaction.device import Device
 from wica_interaction.voice import EMPTY_UTTERANCE, Voice
 
 if TYPE_CHECKING:

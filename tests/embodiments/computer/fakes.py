@@ -1,4 +1,5 @@
-"""Doubles for the computer embodiment's tests: the coordinator and the webcam."""
+"""Doubles for the computer embodiment's tests: the coordinator, a webcam's capture, and
+a sound card's output stream."""
 
 from __future__ import annotations
 
@@ -27,8 +28,8 @@ class FakeCoordinator:
         self.closed += 1
 
 
-class FakeOpenCVSource:
-    """The slice of `vision-modules`' `OpenCVSource` that `WebcamSource` drives.
+class FakeCapture:
+    """The `CaptureDevice` that `WebcamSource` drives.
 
     `frame` is what `read()` returns (settable mid-run); `raise_on_open` / `raise_on_read` make the
     corresponding call raise, the way a missing or unplugged device does. `frames_per_open` ends
@@ -67,8 +68,29 @@ class FakeOpenCVSource:
     def close(self) -> None:
         self.closes += 1
 
-    def fps(self) -> float:
-        return 30.0
+
+class FakeStream:
+    """An output stream a test drives by hand: `pull(frames)` runs the callback as the device would
+    and returns what it wrote."""
+
+    def __init__(self, callback: Any) -> None:
+        self.callback = callback
+        self.active = False
+        self.closed = False
+
+    def start(self) -> None:
+        self.active = True
+
+    def stop(self) -> None:
+        self.active = False
+
+    def close(self) -> None:
+        self.closed = True
+
+    def pull(self, frames: int) -> np.ndarray:
+        out = np.zeros((frames, 1), dtype=np.int16)
+        self.callback(out, frames, None, None)
+        return out[:, 0].copy()
 
 
 def run[T](coro: Any) -> Any:

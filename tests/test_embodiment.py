@@ -13,14 +13,12 @@ import numpy as np
 import pytest
 
 from tests.fakes import FakeCameraDevice, FakeMicrophoneDevice
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.capability import Capability
-from wica_interaction.device import (
-    CameraDevice,
-    Device,
-    MicrophoneDevice,
-    SpeakerDevice,
-)
+from wica_interaction.device import Device
 from wica_interaction.embodiment import Embodiment
+from wica_interaction.microphone_device import MicrophoneDevice
+from wica_interaction.speaker_device import SpeakerDevice
 
 
 class _Recorded(Device):

@@ -9,7 +9,6 @@ import asyncio
 from typing import Any
 
 import pytest
-from asr_engine.audio import AudioFormat
 from asr_engine.config import ASREngineConfig
 from asr_engine.engine import ASREngine
 from asr_engine.segmenter import SpeechSegment
@@ -31,7 +30,7 @@ from wica_interaction.capabilities.hearing.capability import (
 )
 from wica_interaction.capabilities.hearing.mic import MicRelay
 from wica_interaction.capability import BuildContext, ParseContext
-from wica_interaction.device import MicrophoneDevice
+from wica_interaction.microphone_device import AudioFormat, MicrophoneDevice
 
 
 def _parse(settings: dict) -> Any:

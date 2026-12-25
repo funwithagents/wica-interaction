@@ -13,15 +13,24 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
+import pytest
 from asr_engine import SegmentTiming
 from asr_engine.engine import ASREngine
+from asr_engine.segment_timing import to_ns
 from asr_engine.segmenter import SpeechSegment
 from asr_engine.vad.gate import VadState
+from opentelemetry import trace
 
 from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge, DictatedPassage
+from wica_interaction.latency import (
+    ATTR_TRIGGER,
+    SPAN_PERCEPTION,
+    LatencyCollector,
+    install_tracing,
+)
 
 
 def run[T](coro: Coroutine[Any, Any, T]) -> T:
@@ -301,11 +310,11 @@ def _timed(
 
 def test_the_speech_is_reported_from_its_first_interim_to_its_final() -> None:
     engine = FakeASREngine()
-    spoken: list[tuple[datetime, datetime | None, datetime | None]] = []
+    spoken: list[tuple[datetime, datetime | None]] = []
     AsrBridge(
         cast(ASREngine, engine),
         on_final_segment=lambda _t: None,
-        on_speech=lambda s, e, p: spoken.append((s, e, p)),
+        on_speech=lambda s, e: spoken.append((s, e)),
     )
     start, end = (
         datetime(2026, 11, 23, 12, 0, tzinfo=UTC),
@@ -316,6 +325,51 @@ def test_the_speech_is_reported_from_its_first_interim_to_its_final() -> None:
     asyncio.run(engine.on_speech_segment(_timed(is_final=True, start=start, end=end)))
     # Without a VAD there is no speech stamp, and nothing is reported.
     asyncio.run(engine.on_speech_segment(_timed(is_final=True, start=None, end=None)))
-    assert [(s, e) for s, e, _ in spoken] == [(start, None), (start, end)]
-    # An interim says when its partial was emitted; the final does not.
-    assert spoken[0][2] is not None and spoken[1][2] is None
+    assert spoken == [(start, None), (start, end)]
+
+
+def test_a_final_is_written_inside_its_perception_under_the_recognizers_span() -> None:
+    """What the latency view reads: the reaction the write causes joins a perception starting at
+    the end of the speech, which knows when the first partial came and the configured silence."""
+    install_tracing(LatencyCollector(), environ={})
+    engine = FakeASREngine()
+    written: list[Any] = []
+    AsrBridge(
+        cast(ASREngine, engine),
+        on_final_segment=lambda _t: written.append(trace.get_current_span()),
+        gate_silence_ms=300,
+    )
+    end = datetime.now(UTC) - timedelta(seconds=1)
+    start = end - timedelta(seconds=2)
+    deliver: Any = engine.on_speech_segment
+
+    async def scenario() -> Any:
+        await deliver(_timed(is_final=False, start=start, end=None))
+        await deliver(_timed(is_final=False, start=start, end=None))
+        with trace.get_tracer("test").start_as_current_span("the recognizer") as span:
+            await deliver(_timed(is_final=True, start=start, end=end))
+        return span
+
+    above = asyncio.run(scenario())
+    (span,) = written
+    assert span.name == SPAN_PERCEPTION
+    assert span.attributes[ATTR_TRIGGER] == "speech"
+    assert span.start_time == to_ns(end)
+    assert span.parent.span_id == above.get_span_context().span_id
+
+
+def test_a_timing_that_cannot_be_read_does_not_cost_the_transcript(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("no such stamp")
+
+    monkeypatch.setattr(
+        "wica_interaction.capabilities.hearing.asr_bridge.spoken_input", broken
+    )
+    engine = FakeASREngine()
+    heard: list[str] = []
+    AsrBridge(cast(ASREngine, engine), on_final_segment=heard.append)
+    assert engine.on_speech_segment is not None
+    asyncio.run(engine.on_speech_segment(_timed(is_final=True, start=None, end=None)))
+    assert heard == ["hi"]

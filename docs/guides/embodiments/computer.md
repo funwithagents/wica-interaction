@@ -14,11 +14,11 @@ Three devices, each named in the computer's `config`, under `embodiments`:
 
 | Device | Field | Value |
 |---|---|---|
-| the microphone | `microphone.device` ([reference](../../reference/configuration.md#microphone-the-computers-microphone)) | a device name, or `null` for the system default |
+| the microphone | `microphone.device` ([reference](../../reference/configuration.md#microphone-the-computers-microphone)) | a device name, an index, or `null` for the system default |
 | the speaker | `speaker.device` ([reference](../../reference/configuration.md#speaker-the-computers-speaker)) | a device name, an index, or `null` for the system default |
 | the webcam | `camera.device` ([reference](../../reference/configuration.md#camera-the-computers-webcam)) | an OpenCV index (`0` by default), or a path or URL |
 
-Each is on when the file lists it under `activated.embodiment.devices`, next to the body's name. Leave one out for a computer without it: no `camera`, or no `speaker`. A capability that needs a device that is not on cannot be activated, and the file says so when it loads.
+They need the `computer` extra ([install.md](../../reference/install.md#extras)), part of `uv sync --dev`. Each is on when the file lists it under `activated.embodiment.devices`, next to the body's name. Leave one out for a computer without it: no `camera`, or no `speaker`. A capability that needs a device that is not on cannot be activated, and the file says so when it loads.
 
 To list the audio devices and their indices:
 

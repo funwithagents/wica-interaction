@@ -5189,11 +5189,9 @@ name = "wica-interaction"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "asr-engine" },
     { name = "gradio" },
     { name = "numpy" },
     { name = "opentelemetry-sdk" },
-    { name = "vision-modules" },
     { name = "wica", extra = ["gradio"] },
 ]
 
@@ -5203,9 +5201,12 @@ all = [
     { name = "asr-engine", extra = ["deepgram", "mistral", "mlx-audio", "openai-compatible", "silero"] },
     { name = "httpx" },
     { name = "naoqi-bridge", extra = ["sim"] },
+    { name = "opencv-python" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "reachy-mini-bridge", extra = ["sim"] },
     { name = "samplerate" },
+    { name = "sounddevice" },
+    { name = "soundfile" },
     { name = "tts-engine", extra = ["cartesia", "deepgram", "elevenlabs", "gemini", "gradium", "kokoro", "mistral", "openai", "openai-compatible", "phonon", "piper", "pocket", "qwen3"] },
     { name = "vision-modules", extra = ["hand", "opencv"] },
     { name = "websockets" },
@@ -5229,6 +5230,11 @@ asr-silero = [
 audio-processing = [
     { name = "aec-audio-processing" },
     { name = "samplerate" },
+]
+computer = [
+    { name = "opencv-python" },
+    { name = "sounddevice" },
+    { name = "soundfile" },
 ]
 naoqi = [
     { name = "naoqi-bridge" },
@@ -5320,13 +5326,12 @@ dev = [
     { name = "ruff" },
     { name = "torch", version = "2.14.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
     { name = "torch", version = "2.16.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'linux'" },
-    { name = "wica-interaction", extra = ["asr-deepgram", "asr-mlx-audio", "asr-silero", "audio-processing", "naoqi", "naoqi-sim", "reachy", "reachy-sim", "realtime", "tts-elevenlabs", "tts-gradium", "tts-phonon", "tts-pocket", "vision", "wica-anthropic", "wica-gemini", "wica-huggingface-hub", "wica-mistral", "wica-openai", "wica-openai-compatible"] },
+    { name = "wica-interaction", extra = ["asr-deepgram", "asr-mlx-audio", "asr-silero", "audio-processing", "computer", "naoqi", "naoqi-sim", "reachy", "reachy-sim", "realtime", "tts-elevenlabs", "tts-gradium", "tts-phonon", "tts-pocket", "vision", "wica-anthropic", "wica-gemini", "wica-huggingface-hub", "wica-mistral", "wica-openai", "wica-openai-compatible"] },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "aec-audio-processing", marker = "extra == 'audio-processing'", specifier = ">=1.0.1" },
-    { name = "asr-engine", git = "https://github.com/funwithagents/asr-engine?rev=main" },
     { name = "asr-engine", extras = ["deepgram"], marker = "extra == 'asr-deepgram'", git = "https://github.com/funwithagents/asr-engine?rev=main" },
     { name = "asr-engine", extras = ["mistral"], marker = "extra == 'asr-mistral'", git = "https://github.com/funwithagents/asr-engine?rev=main" },
     { name = "asr-engine", extras = ["mlx-audio"], marker = "extra == 'asr-mlx-audio'", git = "https://github.com/funwithagents/asr-engine?rev=main" },
@@ -5337,11 +5342,14 @@ requires-dist = [
     { name = "naoqi-bridge", marker = "extra == 'naoqi'", git = "https://github.com/funwithagents/naoqi-bridge?rev=main" },
     { name = "naoqi-bridge", extras = ["sim"], marker = "extra == 'naoqi-sim'", git = "https://github.com/funwithagents/naoqi-bridge?rev=main" },
     { name = "numpy" },
+    { name = "opencv-python", marker = "extra == 'computer'", specifier = ">=5.0.0.93" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otlp'", specifier = ">=1.20,<2" },
     { name = "opentelemetry-sdk", specifier = ">=1.20,<2" },
     { name = "reachy-mini-bridge", marker = "extra == 'reachy'", git = "https://github.com/funwithagents/reachy-mini-bridge?rev=main" },
     { name = "reachy-mini-bridge", extras = ["sim"], marker = "extra == 'reachy-sim'", git = "https://github.com/funwithagents/reachy-mini-bridge?rev=main" },
     { name = "samplerate", marker = "extra == 'audio-processing'", specifier = ">=0.2.4" },
+    { name = "sounddevice", marker = "extra == 'computer'", specifier = ">=0.5.6" },
+    { name = "soundfile", marker = "extra == 'computer'", specifier = ">=0.14" },
     { name = "tts-engine", extras = ["cartesia"], marker = "extra == 'tts-cartesia'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "tts-engine", extras = ["deepgram"], marker = "extra == 'tts-deepgram'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "tts-engine", extras = ["elevenlabs"], marker = "extra == 'tts-elevenlabs'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
@@ -5355,7 +5363,6 @@ requires-dist = [
     { name = "tts-engine", extras = ["piper"], marker = "extra == 'tts-piper'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "tts-engine", extras = ["pocket"], marker = "extra == 'tts-pocket'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
     { name = "tts-engine", extras = ["qwen3"], marker = "extra == 'tts-qwen3'", git = "https://github.com/funwithagents/tts-engine?rev=main" },
-    { name = "vision-modules", git = "https://github.com/funwithagents/vision-modules?rev=main" },
     { name = "vision-modules", extras = ["hand", "opencv"], marker = "extra == 'vision'", git = "https://github.com/funwithagents/vision-modules?rev=main" },
     { name = "websockets", marker = "extra == 'realtime'", specifier = ">=13" },
     { name = "wica", extras = ["anthropic"], marker = "extra == 'wica-anthropic'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
@@ -5366,12 +5373,12 @@ requires-dist = [
     { name = "wica", extras = ["openai"], marker = "extra == 'wica-openai'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
     { name = "wica", extras = ["openai-compatible"], marker = "extra == 'wica-openai-compatible'", git = "https://github.com/funwithagents/wica-framework?rev=main" },
     { name = "wica-interaction", extras = ["asr-deepgram", "asr-mistral", "asr-openai-compatible", "asr-mlx-audio", "asr-silero"], marker = "extra == 'all'", editable = "." },
-    { name = "wica-interaction", extras = ["audio-processing", "reachy", "reachy-sim", "naoqi", "naoqi-sim", "vision", "otlp", "realtime"], marker = "extra == 'all'", editable = "." },
+    { name = "wica-interaction", extras = ["computer", "audio-processing", "reachy", "reachy-sim", "naoqi", "naoqi-sim", "vision", "otlp", "realtime"], marker = "extra == 'all'", editable = "." },
     { name = "wica-interaction", extras = ["tts-elevenlabs", "tts-gradium", "tts-mistral", "tts-deepgram", "tts-gemini", "tts-cartesia", "tts-openai", "tts-openai-compatible"], marker = "extra == 'all'", editable = "." },
     { name = "wica-interaction", extras = ["tts-pocket", "tts-phonon", "tts-qwen3", "tts-kokoro", "tts-piper"], marker = "extra == 'all'", editable = "." },
     { name = "wica-interaction", extras = ["wica-anthropic", "wica-huggingface-hub", "wica-openai", "wica-gemini", "wica-mistral", "wica-openai-compatible"], marker = "extra == 'all'", editable = "." },
 ]
-provides-extras = ["audio-processing", "reachy", "reachy-sim", "naoqi", "naoqi-sim", "vision", "wica-anthropic", "wica-huggingface-hub", "wica-openai", "wica-gemini", "wica-mistral", "wica-openai-compatible", "asr-deepgram", "asr-mistral", "asr-openai-compatible", "asr-mlx-audio", "asr-silero", "tts-elevenlabs", "tts-gradium", "tts-mistral", "tts-deepgram", "tts-gemini", "tts-cartesia", "tts-openai", "tts-openai-compatible", "tts-pocket", "tts-phonon", "tts-qwen3", "tts-kokoro", "tts-piper", "realtime", "otlp", "all"]
+provides-extras = ["computer", "audio-processing", "reachy", "reachy-sim", "naoqi", "naoqi-sim", "vision", "wica-anthropic", "wica-huggingface-hub", "wica-openai", "wica-gemini", "wica-mistral", "wica-openai-compatible", "asr-deepgram", "asr-mistral", "asr-openai-compatible", "asr-mlx-audio", "asr-silero", "tts-elevenlabs", "tts-gradium", "tts-mistral", "tts-deepgram", "tts-gemini", "tts-cartesia", "tts-openai", "tts-openai-compatible", "tts-pocket", "tts-phonon", "tts-qwen3", "tts-kokoro", "tts-piper", "realtime", "otlp", "all"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -5384,7 +5391,7 @@ dev = [
     { name = "torch", marker = "sys_platform != 'linux'" },
     { name = "torch", marker = "sys_platform == 'linux'", index = "https://download.pytorch.org/whl/cpu" },
     { name = "wica-interaction", extras = ["asr-mlx-audio", "asr-deepgram", "asr-silero", "tts-elevenlabs", "tts-gradium", "tts-pocket", "tts-phonon"], editable = "." },
-    { name = "wica-interaction", extras = ["audio-processing", "reachy", "vision", "realtime"], editable = "." },
+    { name = "wica-interaction", extras = ["computer", "audio-processing", "reachy", "vision", "realtime"], editable = "." },
     { name = "wica-interaction", extras = ["naoqi"], editable = "." },
     { name = "wica-interaction", extras = ["reachy-sim", "naoqi-sim"], editable = "." },
     { name = "wica-interaction", extras = ["wica-anthropic", "wica-huggingface-hub", "wica-openai", "wica-gemini", "wica-mistral", "wica-openai-compatible"], editable = "." },

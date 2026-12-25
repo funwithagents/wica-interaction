@@ -35,8 +35,10 @@ from wica_interaction.agents.realtime.playback import (
     SpeakerPlayer,
 )
 from wica_interaction.capability import Capability, InputEntry, ParseContext
-from wica_interaction.device import Device, MicrophoneDevice, SpeakerDevice
+from wica_interaction.device import Device
 from wica_interaction.external_agent import ExternalAgent, ExternalAgentContext
+from wica_interaction.microphone_device import MicrophoneDevice
+from wica_interaction.speaker_device import SpeakerDevice
 from wica_interaction.speech_input import (
     SPEECH_INPUT,
     SPEECH_INPUT_TTL,

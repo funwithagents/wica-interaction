@@ -28,6 +28,7 @@ import argparse
 import asyncio
 import logging
 import os
+import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -38,9 +39,6 @@ from wica import Wica
 
 from wica_interaction.app.logs import ENV_VAR, configure_logging
 from wica_interaction.app.ui import build_ui
-from wica_interaction.capabilities.hand_signs.capability import HandSignsCapability
-from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
-from wica_interaction.capabilities.hearing.capability import HearingCapability
 from wica_interaction.capabilities.page.capability import PageCapability, TypedText
 from wica_interaction.config import WicaInteractionConfig, read_config_file
 from wica_interaction.embodiment import Embodiment
@@ -51,11 +49,23 @@ from wica_interaction.session import Added, Session
 from wica_interaction.setup import check_machine
 
 if TYPE_CHECKING:
+    # The types only: importing them would need the extras of capabilities this run may not have.
+    from wica_interaction.capabilities.hand_signs.capability import HandSignsCapability
+    from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
     from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
+    from wica_interaction.capabilities.hearing.capability import HearingCapability
 
 logger = logging.getLogger(__name__)
 # What run_app says of the run as a whole (specs/app.md, "Startup logs").
 app_logger = logging.getLogger("wica_interaction.app")
+
+
+def _loaded(capability: str, name: str) -> Any:
+    """The class *name* of the app's *capability*, ``None`` while its module is not imported: no
+    session then holds one. Asked for this way because the page looks for it at every refresh,
+    on installs without its extra too."""
+    module = sys.modules.get(f"wica_interaction.capabilities.{capability}.capability")
+    return getattr(module, name, None)
 
 
 @dataclass(frozen=True)
@@ -100,14 +110,18 @@ class AppSystem:
     def bridge(self) -> AsrBridge | None:
         """The recognizer in use: the `hearing` that is on now, else the first held."""
         session = self.session
-        hearing = session.find(HearingCapability) if session is not None else None
+        kind: type[HearingCapability] | None = _loaded("hearing", "HearingCapability")
+        hearing = session.find(kind) if session is not None and kind else None
         return hearing.bridge if hearing is not None else None
 
     @property
     def gesture(self) -> GestureInput | None:
         """The hand signs in use: the `hand_signs` that is on now, else the first held."""
         session = self.session
-        found = session.find(HandSignsCapability) if session is not None else None
+        kind: type[HandSignsCapability] | None = _loaded(
+            "hand_signs", "HandSignsCapability"
+        )
+        found = session.find(kind) if session is not None and kind else None
         return found.gesture if found is not None else None
 
     @property

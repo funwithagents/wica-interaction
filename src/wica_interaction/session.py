@@ -45,7 +45,6 @@ from wica import Wica
 from wica.config import ConfigError, MissingSecretError, WicaConfig
 
 from wica_interaction.capability import BuildContext, Capability, written_for
-from wica_interaction.device import MicrophoneDevice
 from wica_interaction.embodiment import Embodiment
 from wica_interaction.embodiment_switch import (
     BodyRecord,
@@ -65,6 +64,7 @@ from wica_interaction.log_context import (
     type_loggers,
 )
 from wica_interaction.log_context import reset as reset_claims
+from wica_interaction.microphone_device import MicrophoneDevice
 
 if TYPE_CHECKING:
     from wica_interaction.capability import Deliver

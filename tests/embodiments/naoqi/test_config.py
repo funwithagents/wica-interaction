@@ -19,10 +19,11 @@ from typing import Any
 import pytest
 from naoqi_bridge import NaoqiBridgeConfig
 
+from wica_interaction.camera_device import CameraDevice
 from wica_interaction.config import WicaInteractionConfig
-from wica_interaction.device import CameraDevice, MicrophoneDevice
 from wica_interaction.embodiments import naoqi as naoqi_package
 from wica_interaction.embodiments.naoqi.config import NaoqiConfig, from_definition
+from wica_interaction.microphone_device import MicrophoneDevice
 
 PATH = "app.json"
 REPO = Path(__file__).resolve().parents[3]

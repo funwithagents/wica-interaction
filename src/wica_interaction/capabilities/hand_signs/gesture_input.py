@@ -43,7 +43,7 @@ from vision_modules import (
 )
 from vision_modules.hand import require_hand_extra
 
-from wica_interaction.device import CameraFeed, FrameLike
+from wica_interaction.camera_device import CameraFeed, Frame
 from wica_interaction.latency import PerceptionStep, perception, wall_clock_ns
 
 logger = logging.getLogger(__name__)
@@ -293,7 +293,7 @@ class _RunFeed:
         self._old_ts = None if old is None else old.ts
         self.ended = False
 
-    def latest(self) -> FrameLike | None:
+    def latest(self) -> Frame | None:
         frame = None if self.ended else self._feed.latest()
         return None if frame is None or frame.ts == self._old_ts else frame
 
