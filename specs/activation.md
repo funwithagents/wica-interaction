@@ -52,6 +52,7 @@ It holds for WICA's own agent and for an external one ([external-agent.md](exter
 - **Nothing is built, loaded or installed at runtime.** Activation takes what the session already holds. What could not be built at start is **unavailable**, with its reason, for the whole run.
 - **One capability of a kind is activated at a time**, at runtime as at start. Activating a second is refused; nothing is swapped silently.
 - **Every change runs on the session's loop**, one at a time. A caller on another thread waits for it; a caller on the loop awaits it.
+- **A change ends whole.** It runs in a task of the session's: a caller that is cancelled while it waits (the agent cancelling the Command that asked) does not cut the change, which ends, and `on_change` is told. Only `close` cuts one, when it does not end in time; a producer cut while it starts is stopped and its capability is off, and one cut while it stops is off all the same. Nothing shows as on while it is not working.
 - **The page can turn a capability on and off.**
 - **Activation may come from a file of its own**, which replaces the main file's `activated` block.
 - **A change lasts for the run.** No file is written back.
@@ -92,6 +93,10 @@ class Change:
     name: str
     activated: bool
     by: str  # "agent", "person" or "app"
+    at_start: bool = (
+        False  # it came with the session's start: a state to show, not news
+    )
+    held_only: bool = False  # added off, or removed while off: nothing went on or off
 
 
 class Session:
@@ -146,7 +151,7 @@ class Session:
 - **`remove(name)`** deactivates a capability, with `force`, and forgets it. A pinned one can be removed: it is the app's own decision. It returns whether the session held it.
 - **`unavailable`** is filled by whoever builds: `Session.from_config` records there each definition and each capability of the body's catalogue that was not built. An app in code may record its own.
 - **A capability whose producer cannot start** is not turned on: the refusal says why, its state on the page is "off, could not start: <why>", and it can be tried again ([session.md](session.md), "`start()`").
-- **`on_change(callback)`** is called on the loop after each activation and deactivation, with who asked. It returns the call that unsubscribes. `by` is `"agent"` for the agent's Commands, `"person"` for the page, `"app"` for code.
+- **`on_change(callback)`** is called on the loop after each activation and deactivation, with who asked. On a started session it is also told of a capability added or removed: with `activated` when it was added on or removed while on, and with `held_only` when only what is held changed (added off, removed while off), which `self_setup` puts in its catalog without telling the agent. It returns the call that unsubscribes. `by` is `"agent"` for the agent's Commands, `"person"` for the page, `"app"` for code.
 - **`update_instructions(name, text)`**, on the loop, replaces a held capability's instructions and, when it is activated, its section in place: how `self_setup` rewrites its catalog.
 - **Before `start()`**, `activate` and `deactivate` work the same way, the producer aside: it starts with the session.
 - **Without an agent**, a capability is marked activated or ready and nothing is registered, as `add` does today.
@@ -431,7 +436,8 @@ Fast tier, over a `FakeEmbodiment` and WICA's scripted `fake` provider.
 - an activation the World refuses (a key already held) leaves the capability ready, with nothing of it registered;
 - the fallback: with the voice deactivated the fallback's `say` is the output and its section is in the prompt; with the voice activated again, neither;
 - `activate` from another thread waits for the change; from the loop's thread it raises, and `aactivate` works there; two changes asked at once run one after the other;
-- `on_change` is called once per change, with who asked; `remove` forgets a capability, pinned or not;
+- `on_change` is called once per change, with who asked; `remove` forgets a capability, pinned or not; on a started session `on_change` is told of an `add` and of a `remove`, with `held_only` for one that was off;
+- an activation whose caller is cancelled ends whole: on, its producer running, `on_change` told; `close` waits for an activation in progress, whose caller gets its answer and whose producer is stopped; one that does not end is cut, its half-started producer stopped, the capability off; a delivery after a capability was turned off is dropped;
 - with a fake external agent: its Commands and sections follow; a call it refuses once started refuses the activation with its sentence; a kind it stands for is refused; what it brings is pinned.
 
 `tests/capabilities/self_setup/test_self_setup.py`:

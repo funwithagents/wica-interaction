@@ -103,6 +103,7 @@ Implementation plans for WICA Interaction (formerly Reachy Mini Interaction WICA
 | [202612242340_docs-and-test-guards.md](202612242340_docs-and-test-guards.md) | Docs and tests brought up to date: what the docs and specs say of timeouts, downloads, platforms and the live tier, and a guard on the live tier's table | Done |
 | [202612250033_trim-the-fast-tier.md](202612250033_trim-the-fast-tier.md) | The fast tier trimmed: 87 repeated or empty cases removed or merged, two shutdown tests made to prove what they say | Done |
 | [202612250912_mute-at-the-microphone.md](202612250912_mute-at-the-microphone.md) | The mute at the microphone: the body's microphone device gives silence while muted, whatever listens to it | Done |
+| [202612251522_activation-cancelled-or-closed.md](202612251522_activation-cancelled-or-closed.md) | Activation, cancelled or closed on ([specs/activation.md](../specs/activation.md), [specs/session.md](../specs/session.md)): a change ends whole when its caller is cancelled, `close` waits for it, an error of any type is undone, `start` once, calls after `close` answer at once, `on_change` told of an add and a removal | Done |
 | _(add plans here — see [_plan-template.md](_plan-template.md))_ | | |
 
 ## Status legend
