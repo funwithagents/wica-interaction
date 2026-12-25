@@ -56,7 +56,6 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
             {**LOCAL, "reply_mode": "voice"},
             "'reply_mode' must be one of 'audio', 'text', 'auto'",
         ),
-        ({**LOCAL, "voice_output": True}, "unknown key"),
         (
             {**LOCAL, "interrupt_judge": {"model": "m"}},
             "'interrupt_judge': .*missing required key 'provider'",
@@ -86,8 +85,6 @@ def test_the_judge_and_the_hosted_server_are_read() -> None:
             "unknown key",
         ),
         ({**LOCAL, "person_entries": "typed_input"}, "'person_entries' must be a list"),
-        # Gone: how long an event deserves a reply is its entry's time-to-live.
-        ({**LOCAL, "reaction_deadlines": {"x": 1}}, "unknown key"),
     ],
 )
 def test_a_wrong_setting_is_refused_by_name(

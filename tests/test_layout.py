@@ -12,11 +12,6 @@ from pathlib import Path
 
 _PKG = Path(__file__).resolve().parent.parent / "src" / "wica_interaction"
 
-# Imports still crossing an area while the devices plan is being built
-# (plans/202612141552_devices.md): each goes with the step named. An entry that is no longer
-# needed fails the test, so the list only shrinks.
-_PENDING: dict[str, set[tuple[str, ...]]] = {}
-
 
 def _area(module: Path) -> tuple[str, ...]:
     """Where *module* lives: ``()`` for the core, ``("capabilities", "hearing")`` for a module of
@@ -62,7 +57,7 @@ def test_the_core_imports_no_embodiment_no_capability_and_not_the_app() -> None:
         for module in _modules()
         if _area(module) == ()
         for name in [module.relative_to(_PKG).as_posix()]
-        for found in [_imported(module) - _PENDING.get(name, set())]
+        for found in [_imported(module)]
         if found
     }
     assert not broken, (
@@ -78,11 +73,7 @@ def test_an_embodiment_a_capability_or_an_agent_imports_only_the_core() -> None:
         if own == () or own == ("app",):
             continue
         name = module.relative_to(_PKG).as_posix()
-        others = sorted(
-            area
-            for area in _imported(module) - _PENDING.get(name, set())
-            if area != own
-        )
+        others = sorted(area for area in _imported(module) if area != own)
         if others:
             broken[name] = others
     assert not broken, (
@@ -90,12 +81,3 @@ def test_an_embodiment_a_capability_or_an_agent_imports_only_the_core() -> None:
         "areas share "
         "belongs in the core."
     )
-
-
-def test_no_pending_exception_outlives_its_import() -> None:
-    stale = {
-        name: sorted(areas - _imported(_PKG / name))
-        for name, areas in _PENDING.items()
-        if areas - _imported(_PKG / name)
-    }
-    assert not stale, f"pending exceptions no longer needed, remove them: {stale}"

@@ -342,7 +342,8 @@ def test_closing_cancels_a_body_kept_ready_still_getting_ready_at_once() -> None
     started = time.monotonic()
     session.close()
     assert time.monotonic() - started < 5  # not the 30 s a switch in progress is given
-    assert "exit" in robot.hooks
+    assert robot.hooks == ["exit"]
+    assert _body(session, "robot").state == "defined"
 
 
 @pytest.mark.parametrize(
@@ -414,14 +415,17 @@ def test_a_switch_asked_while_a_body_kept_ready_gets_ready_takes_its_outcome(
 def test_closing_gives_a_cancelled_body_kept_ready_its_whole_exit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Its exit is bounded as in a switch, not by the few seconds of a teardown step."""
+    """Its exit is bounded as in a switch, not by the few seconds of a teardown step: given up on,
+    it would be asked to exit a second time."""
     monkeypatch.setattr("wica_interaction.session._SHUTDOWN_TIMEOUT_S", 0.1)
     session = Session()
     robot = _robot()
     robot.connect_hang = True
     original = robot.disconnect
+    begun: list[str] = []
 
     async def slow_disconnect() -> None:
+        begun.append("exit")
         await asyncio.sleep(0.5)  # a simulator taking its time to come down
         await original()
 
@@ -430,7 +434,7 @@ def test_closing_gives_a_cancelled_body_kept_ready_its_whole_exit(
     session.start()
     assert _wait_until(lambda: _body(session, "robot").state == "preparing")
     session.close()
-    assert "exit" in robot.hooks
+    assert begun == ["exit"] and robot.hooks == ["exit"]
 
 
 def test_a_body_kept_ready_is_only_stopped_when_switched_away_from(
@@ -493,20 +497,6 @@ def test_a_body_kept_ready_that_does_not_start_is_not_left_ready(
     assert outcome.message == "could not start robot: motors jammed"
     held = _body(session, "robot")
     assert (held.state, held.error) == ("defined", "motors jammed")
-
-
-def test_close_cancels_a_body_still_getting_ready_and_takes_it_down(
-    session: Session,
-) -> None:
-    robot = _robot()
-    robot.connect_hang = True
-    Setup(session, robot=robot, keep_ready=True)
-    session.start()
-    assert _wait_until(lambda: _body(session, "robot").state == "preparing")
-
-    session.close()
-    assert robot.hooks == ["exit"]
-    assert _body(session, "robot").state == "defined"
 
 
 def test_a_body_kept_ready_can_be_released_and_made_ready_again(

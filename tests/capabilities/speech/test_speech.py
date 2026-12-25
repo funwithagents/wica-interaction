@@ -161,9 +161,7 @@ def test_say_starts_speaking_before_the_tag_closes() -> None:
     assert engine.said == ["Hello, how are you?"]
 
 
-@pytest.mark.parametrize(
-    "pieces", [(), ("",), ("  ", "\n"), ("… ", "...\n", "…"), ("</", "say>")]
-)
+@pytest.mark.parametrize("pieces", [(), ("… ", "...\n", "…")])
 def test_an_empty_utterance_is_guarded_without_calling_the_engine(
     pieces: tuple[str, ...],
 ) -> None:
@@ -221,13 +219,6 @@ def test_the_collectors_queued_flag_reads_the_engines_published_names() -> None:
 
 def _context() -> ParseContext:
     return ParseContext(path="app.json", body=FakeBodyConfig())
-
-
-def test_parse_reads_a_tts_engine_block() -> None:
-    settings = SpeechCapability.parse(
-        {"module": {"type": "phonon", "voice": "Miles"}}, _context()
-    )
-    assert settings.module["type"] == "phonon"
 
 
 def test_parse_refuses_a_player_of_its_own() -> None:

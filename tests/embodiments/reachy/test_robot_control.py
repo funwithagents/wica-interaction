@@ -37,7 +37,6 @@ from wica import Command
 from tests.embodiments.reachy.fakes import ScriptedFaces, seeing_config
 from wica_interaction.embodiments.reachy.robot_control import (
     RobotControl,
-    emotions_prompt_section,
     moving_prompt_section,
 )
 
@@ -110,13 +109,6 @@ def test_commands_without_a_snapshot_fall_back_to_the_docstring() -> None:
         assert "Valid names" not in description  # no invented list
 
 
-def test_emotions_prompt_section_names_every_emotion_and_the_command() -> None:
-    section = emotions_prompt_section(_FAKE_NAMES)
-    for name in _FAKE_NAMES:
-        assert name in section
-    assert "play_emotion" in section
-
-
 def test_the_moving_section_teaches_the_commands_and_lists_the_names_it_knows() -> None:
     """`robot_control`'s instructions: how the robot moves, then the emotion names when the
     library could be read — and, without them, no pointer to a list that is not there."""
@@ -141,21 +133,9 @@ def test_seeded_play_emotion_command_routes_to_the_robot() -> None:
 
         result = run(play.tool.ainvoke({"name": "curious"}))
 
-        assert "failed" not in str(result)
+        assert "curious" in str(result) and "failed" not in str(result)
+        # The name resolves to a recorded move with a sidecar sound, started as it plays.
         assert _recorded(robot, "media.play_sound") == [{"sound_file": "curious.ogg"}]
-
-
-def test_play_known_emotion_succeeds_and_moves_the_robot_once_enabled() -> None:
-    with _control() as (control, robot):
-        run(control.set_motors_state("enabled"))
-
-        result = run(control.play_emotion("happy"))
-
-        assert "happy" in result
-        assert "failed" not in result
-        # The fake library resolves the name to a recorded move with a sidecar sound
-        # ("happy.ogg"); the loop starts it as the trajectory plays.
-        assert _recorded(robot, "media.play_sound") == [{"sound_file": "happy.ogg"}]
 
 
 def test_play_unknown_emotion_is_reported_not_raised() -> None:

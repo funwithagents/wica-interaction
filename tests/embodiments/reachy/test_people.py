@@ -201,6 +201,7 @@ def test_a_person_arriving_is_an_event_and_listed_in_view() -> None:
 
             faces.show(AHEAD)
             person = await _arrived(world)
+            assert any(f"person {person}" in e for e in world.woken()), world.woke
             assert await _until(
                 lambda: f"person {person} (about 0." in world.text(PEOPLE_IN_VIEW)
             ), world.writes
@@ -269,6 +270,7 @@ def test_people_already_in_view_are_announced_at_start() -> None:
             assert await _until(lambda: bool(world.events())), world.writes
             (event,) = world.events()
             assert event.startswith("A person is in view as you start: person ")
+            assert world.woken() == [event]
 
     run(scenario())
 
@@ -478,18 +480,6 @@ def _person_on_the_right(world: World) -> int | None:
     return None
 
 
-def test_an_arrival_wakes_the_agent_while_nobody_is_tracked() -> None:
-    async def scenario() -> None:
-        faces = ScriptedFaces()
-        async with _seeing(faces) as (_, people, world):
-            await people.start(world.deliver)
-            faces.show(AHEAD)
-            person = await _arrived(world)
-            assert any(f"person {person}" in e for e in world.woken()), world.woke
-
-    run(scenario())
-
-
 def test_the_automatic_target_grabbing_a_newcomer_still_wakes_the_agent() -> None:
     """With tracking on and nobody followed, the tracker may follow a newcomer before the report
     saying they arrived is read: that newcomer is not *somebody tracked* already."""
@@ -565,19 +555,6 @@ def test_an_arrival_wakes_the_agent_once_the_pinned_person_has_left() -> None:
                     for e in world.woken()
                 )
             ), world.writes
-
-    run(scenario())
-
-
-def test_people_in_view_at_start_wake_the_agent() -> None:
-    async def scenario() -> None:
-        faces = ScriptedFaces()
-        faces.show(AHEAD)
-        async with _seeing(faces) as (bridge, people, world):
-            assert await _until(lambda: bool(bridge.people.value.people))
-            await people.start(world.deliver)
-            assert await _until(lambda: bool(world.woken())), world.writes
-            assert world.woken()[0].startswith("A person is in view as you start")
 
     run(scenario())
 

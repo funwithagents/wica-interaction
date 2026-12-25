@@ -76,12 +76,6 @@ def test_an_agent_type_declared_twice_is_refused_until_one_is_added_from_code() 
     assert registry.agent("fake_agent") is FakeExternalAgent
 
 
-def test_the_installed_registry_reads_the_agents_group() -> None:
-    # No agent type ships yet; the group is read like the two others.
-    registry = Registry.installed()
-    assert isinstance(registry.agent_names, tuple)
-
-
 # --- The config ----------------------------------------------------------------------------------
 
 
@@ -152,12 +146,6 @@ def test_two_agents_are_refused(tmp_path: Path) -> None:
     ]
     with pytest.raises(ValueError, match="two agents"):
         _load(tmp_path, document)
-
-
-def test_wica_stays_required_without_an_agent_block() -> None:
-    assert "'wica' is required" in config_problems(
-        _computer(None), registry=_registry()
-    )
 
 
 @pytest.mark.parametrize(

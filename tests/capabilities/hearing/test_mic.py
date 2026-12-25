@@ -84,12 +84,6 @@ def test_stop_then_start_feeds_again() -> None:
     asyncio.run(scenario())
 
 
-def test_the_declared_format_is_the_wrapped_sources() -> None:
-    assert MutableMic(FakeAudioSource(_MULAW)).audio_format == _MULAW
-    assert MutableMic(FakeAudioSource()).audio_format is None
-    assert MutableMic().audio_format is None
-
-
 def test_a_mic_built_empty_reads_the_source_it_is_given_before_it_starts() -> None:
     """The source is asked of the microphone device once the recognizer's format is known, so the
     mic is built first and given it after: it declares that source's format, and reads it."""

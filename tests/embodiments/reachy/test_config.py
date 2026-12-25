@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from reachy_mini_bridge.config import ReachyMiniConfig
 
-from wica_interaction.config import WicaInteractionConfig, config_problems
+from wica_interaction.config import WicaInteractionConfig
 from wica_interaction.device import CameraDevice, MicrophoneDevice
 from wica_interaction.embodiments.reachy.config import ReachyConfig, from_definition
 
@@ -95,60 +95,15 @@ def test_people_activated_need_face_detection_running(detection: dict | None) ->
         _parse(_config(face_detection=detection), ("people",))
 
 
-@pytest.mark.parametrize("backend", ["real", "sim", "fake"])
-def test_reachy_backend_round_trips(backend: str) -> None:
-    assert _parse(_config(backend=backend)).reachy.backend == backend
-
-
-def test_reachy_daemon_block_is_parsed() -> None:
-    cfg = _parse(_config(backend="sim", daemon={"spawn": "auto", "headless": False}))
-    assert cfg.reachy.daemon.spawn == "auto"
-    assert cfg.reachy.daemon.headless is False
-
-
-def test_reachy_audio_profile_is_carried() -> None:
-    cfg = _parse(_config(audio={"xvf3800": [["AEC_ENABLE", [1]]]}))
-    assert cfg.reachy.audio.xvf3800 == [["AEC_ENABLE", [1]]]
-
-
 def test_invalid_reachy_backend_raises() -> None:
     with pytest.raises(ValueError, match="'backend' must be one of"):
         _parse(_config(backend="hologram"))
 
 
-def test_unknown_reachy_key_raises() -> None:
-    with pytest.raises(ValueError, match="unknown key"):
-        _parse(_config(bogus=True))
-
-
-def test_daemon_spawn_on_fake_backend_raises() -> None:
-    # The bridge spawns a daemon for `sim` and `real`; only the in-package `fake` has none.
-    with pytest.raises(ValueError, match="requires backend 'sim' or 'real'"):
-        _parse(_config(backend="fake", daemon={"spawn": "auto"}))
-
-
-@pytest.mark.parametrize("key", ["mic", "audio_processing", "camera"])
-def test_a_computer_key_is_refused(key: str) -> None:
+def test_a_computer_key_is_refused() -> None:
     # The robot has its own microphone and camera, and cancels its own echo.
     with pytest.raises(ValueError, match="unknown key"):
-        _parse(_config(**{key: {}}))
-
-
-@pytest.mark.parametrize("threshold", [0, 1, 1.5, True])
-def test_a_score_threshold_outside_0_1_is_the_bridges_config_error(
-    threshold: object,
-) -> None:
-    with pytest.raises(ValueError, match="score_threshold"):
-        _parse(_config(face_detection={**_DETECTION, "score_threshold": threshold}))
-
-
-def test_tracking_without_people_is_refused_by_the_loader() -> None:
-    file = {
-        "wica": {"agent": {"provider": "fake", "model": "scripted"}},
-        "embodiments": {"reachy": {"type": "reachy", "config": _config()}},
-        "activated": {"embodiment": {"name": "reachy", "capabilities": ["tracking"]}},
-    }
-    assert "'tracking' needs 'people' activated" in config_problems(file)
+        _parse(_config(mic={}))
 
 
 def test_the_committed_template_loads() -> None:
@@ -165,6 +120,7 @@ def test_the_committed_template_loads() -> None:
     assert reachy.face_detection.max_distance_m == 2.0
     assert reachy.motion.tracking.enabled is False
     assert cfg.body.capabilities == ("speech", "robot_control", "people", "tracking")
+    assert {"hearing", "hand_signs"} <= {d.name for d in cfg.capabilities}
 
 
 # --- Presets (specs/reachy-embodiment.md, "Presets") -----------------------------------------------

@@ -724,6 +724,8 @@ def test_a_capability_that_cannot_start_is_off_with_what_needs_it_until_turned_o
 
     camera._raise_on_start = None
     assert session.activate("camera", by="person").done
+    # What it needs is back: it is off, with no reason left to tell.
+    assert _errors(session)["watcher"] == (False, "")
     assert session.activate("watcher", by="person").done
     assert not session.missing
     assert all(h.activated and not h.error for h in session.held if h.name != "speech")
@@ -933,25 +935,6 @@ def test_a_failed_capability_that_is_removed_takes_its_line_along(
     assert session.missing
     assert session.remove("eyes")
     assert not session.missing and not session.problems()
-
-
-def test_what_went_off_with_a_failed_one_says_so_until_it_is_back(
-    session: Session,
-) -> None:
-    _with_body(session, [{"text": "<noop/>"}])
-    source, eyes = _producing("eyes")
-    source._raise_on_start = "no camera"
-    session.add(eyes)
-    session.add(_producing("watcher", requires=("eyes",))[1])
-    session.start()
-    assert _errors(session)["watcher"] == (
-        False,
-        "needs eyes, which could not start",
-    )
-    source._raise_on_start = None
-    assert session.activate("eyes").done
-    assert _errors(session)["watcher"] == (False, "")
-    assert session.activate("watcher").done
 
 
 def test_a_page_whose_start_failed_can_be_turned_on_again_while_running(

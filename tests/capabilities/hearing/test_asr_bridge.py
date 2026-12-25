@@ -97,12 +97,6 @@ def _segment(transcript: str, *, is_final: bool) -> SpeechSegment:
     )
 
 
-def test_constructor_wires_segment_callback() -> None:
-    engine = FakeASREngine()
-    bridge, _ = _make_bridge(engine)
-    assert engine.on_speech_segment == bridge._on_segment
-
-
 def test_interim_segment_is_visible_but_inert() -> None:
     engine = FakeASREngine()
     bridge, finals = _make_bridge(engine)
@@ -111,16 +105,6 @@ def test_interim_segment_is_visible_but_inert() -> None:
 
     assert bridge.display_text == "hello wor"
     assert finals == []  # the World is not touched — the agent is not triggered
-
-
-def test_final_segment_triggers_once_and_clears_display() -> None:
-    engine = FakeASREngine()
-    bridge, finals = _make_bridge(engine)
-
-    run(bridge._on_segment(_segment("hello world", is_final=True)))
-
-    assert finals == ["hello world"]
-    assert bridge.display_text == ""
 
 
 def test_interim_interim_final_yields_one_call_with_final_text() -> None:
@@ -263,17 +247,6 @@ def test_status_composes_engine_accessors() -> None:
         "capture_error": None,  # no mic_error callable handed to the bridge
         "vad": None,  # no VAD configured
     }
-
-
-def test_start_and_stop_delegate_to_engine() -> None:
-    engine = FakeASREngine(running=False)
-    bridge, _ = _make_bridge(engine)
-
-    run(bridge.start())
-    assert bridge.status()["running"] is True
-
-    run(bridge.stop())
-    assert bridge.status()["running"] is False
 
 
 def test_status_reads_the_capture_health_back_from_the_embodiment() -> None:

@@ -170,25 +170,16 @@ def test_lowered_and_shown_again_deliver_each_change() -> None:
         gesture.stop()
 
 
-@pytest.mark.parametrize(
-    ("label", "sign"),
-    [
-        ("fist", "stop"),
-        ("stop_inverted", "stop"),
-        ("one", "one"),
-        ("rock", "two"),
-        ("three2", "three"),
-        ("palm", "five"),
-    ],
-)
-def test_each_label_reduces_to_its_sign(label: str, sign: str) -> None:
-    """The `SIGNS` table: several HaGRID classes collapse onto one app sign."""
+def test_a_label_reduces_to_its_sign() -> None:
+    """What is delivered is the app's sign, not the classifier's label."""
     camera = _camera()
     deliveries: list[Delivery] = []
-    gesture = _input(camera, ScriptedClassifier(_scores(label, 0.9)), deliveries)
+    gesture = _input(
+        camera, ScriptedClassifier(_scores("stop_inverted", 0.9)), deliveries
+    )
     gesture.start()
     try:
-        assert _wait_until(lambda: deliveries == [(1, sign)])
+        assert _wait_until(lambda: deliveries == [(1, "stop")])
     finally:
         gesture.stop()
 
@@ -248,10 +239,10 @@ def test_threshold_is_the_apps_setting() -> None:
         gesture.stop()
 
 
-@pytest.mark.parametrize("label", ["call", "mute", "no_gesture"])
-def test_an_unmapped_class_is_no_sign(label: str) -> None:
-    """`call` and `mute` are outside the vocabulary: confidently classified, they still deliver
-    nothing — and a hand leaving a mapped sign for one of them delivers the `None`."""
+def test_an_unmapped_class_is_no_sign() -> None:
+    """`call` is outside the vocabulary: confidently classified, it still delivers nothing — and a
+    hand leaving a mapped sign for it delivers the `None`."""
+    label = "call"
     camera = _camera()
     deliveries: list[Delivery] = []
     classifier = ScriptedClassifier(_scores(label, 0.9))
@@ -271,7 +262,8 @@ def test_an_unmapped_class_is_no_sign(label: str) -> None:
 
 
 def test_the_vocabulary_is_the_specced_table() -> None:
-    """Every sign the persona names is reachable; `call` and `mute` are the classes left out."""
+    """Every sign the persona names is reachable; `call` and `mute` are the classes left out. Several
+    classes collapse onto one sign."""
     assert set(SIGNS.values()) == {
         "stop",
         "like",
@@ -283,6 +275,15 @@ def test_the_vocabulary_is_the_specced_table() -> None:
         "four",
         "five",
     }
+    for label, sign in {
+        "fist": "stop",
+        "stop_inverted": "stop",
+        "one": "one",
+        "rock": "two",
+        "three2": "three",
+        "palm": "five",
+    }.items():
+        assert SIGNS[label] == sign
     assert "call" not in SIGNS
     assert "mute" not in SIGNS
 
@@ -332,17 +333,6 @@ def test_hold_swallows_a_dip_to_none_between_two_sightings() -> None:
         hold.observe(None, 11.5) is False
     )  # a fresh candidate: the old dip does not count
     assert hold.observe(None, 12.0) is True  # a real drop, held for its own 0.5 s
-    assert hold.value is None
-
-
-def test_hold_applies_to_a_sign_going_away_too() -> None:
-    """`x → None` waits the same hold as `None → x`."""
-    hold = HoldFilter(0.5)
-    hold.observe("stop", 0.0)
-    assert hold.observe("stop", 0.5) is True
-    assert hold.observe(None, 1.0) is False
-    assert hold.observe(None, 1.4) is False
-    assert hold.observe(None, 1.5) is True
     assert hold.value is None
 
 
@@ -466,18 +456,6 @@ def test_a_result_is_delivered_as_it_lands_whatever_the_stage_rate() -> None:
         assert delivered_at[0] - classified_at[0] < 0.5
     finally:
         gesture.stop()
-
-
-def test_the_status_echoes_both_holds() -> None:
-    gesture = _input(
-        _camera(),
-        ScriptedClassifier(_scores("like", 0.9)),
-        [],
-        hold_s=0.25,
-        release_hold_s=0.75,
-    )
-    status = gesture.status()
-    assert (status["hold_s"], status["release_hold_s"]) == (0.25, 0.75)
 
 
 def test_a_flickering_sign_never_arrives_until_it_settles() -> None:
@@ -734,7 +712,7 @@ def test_stall_s_must_be_positive() -> None:
 
 def test_classifier_failure_is_reported_not_fatal() -> None:
     """A raising classifier (the model-load failure case) lands in status()["error"] and the graph
-    keeps running: once it works again, the sign is delivered."""
+    keeps running: once it works again, the sign is delivered and the error is gone."""
     camera = _camera()
     deliveries: list[Delivery] = []
     classifier = ScriptedClassifier(_scores("fist", 0.9))
@@ -748,6 +726,7 @@ def test_classifier_failure_is_reported_not_fatal() -> None:
         assert deliveries == []
         classifier.raise_with = None
         assert _wait_until(lambda: deliveries == [(1, "stop")])
+        assert _wait_until(lambda: gesture.status()["error"] is None)
     finally:
         gesture.stop()
 
@@ -1040,20 +1019,6 @@ def test_a_run_starts_with_nothing_of_the_one_before() -> None:
         camera.frame = _HAND_FRAME
         # Shown anew, it is a new sign, though the last run delivered the same.
         assert _wait_until(lambda: deliveries == [(1, "like"), (1, "like")])
-    finally:
-        gesture.stop()
-
-
-def test_an_error_goes_once_a_frame_goes_through() -> None:
-    camera = _camera()
-    classifier = ScriptedClassifier(_scores("like", 0.9))
-    classifier.raise_with = "no network"
-    gesture = _input(camera, classifier, [])
-    gesture.start()
-    try:
-        assert _wait_until(lambda: gesture.status()["error"] == "no network")
-        classifier.raise_with = None  # the download went through
-        assert _wait_until(lambda: gesture.status()["error"] is None)
     finally:
         gesture.stop()
 

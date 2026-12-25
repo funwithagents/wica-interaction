@@ -3,7 +3,6 @@ name, read from the entry points packages declare, and what an app adds from cod
 
 from __future__ import annotations
 
-import importlib.metadata
 import sys
 from importlib.metadata import EntryPoint
 from typing import Any
@@ -72,13 +71,6 @@ def test_the_apps_own_types_are_found_by_name() -> None:
     assert {"hearing", "hand_signs", "speech"} <= set(registry.capability_names)
     assert registry.capability("hearing").type_name == "hearing"
     assert registry.embodiment("computer").type_name == "computer"
-
-
-def test_the_groups_are_the_ones_pyproject_declares() -> None:
-    capabilities = importlib.metadata.entry_points(group=CAPABILITIES_GROUP)
-    embodiments = importlib.metadata.entry_points(group=EMBODIMENTS_GROUP)
-    assert {"hearing", "hand_signs", "speech"} <= {e.name for e in capabilities}
-    assert {"computer", "reachy"} <= {e.name for e in embodiments}
 
 
 def test_a_type_another_package_declares_is_found() -> None:

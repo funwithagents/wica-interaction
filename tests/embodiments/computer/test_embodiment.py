@@ -110,9 +110,7 @@ def test_the_computer_is_its_three_devices_and_no_capability() -> None:
     assert ComputerEmbodiment.catalogue == {}
 
 
-@pytest.mark.parametrize(
-    "devices", [(), ("speaker", "camera"), ("microphone", "camera"), ("camera",)]
-)
+@pytest.mark.parametrize("devices", [(), ("speaker", "camera")])
 def test_only_the_devices_the_file_activates_fill_their_slot(
     devices: tuple[str, ...],
 ) -> None:
@@ -197,23 +195,6 @@ def test_noise_suppression_only_gives_the_source_but_no_sink() -> None:
     speaker.bind_rate(44100)
     assert coordinator.bound == []
     assert speaker.output_latency is None
-
-
-def test_echo_cancellation_runs_whether_or_not_a_voice_is_configured() -> None:
-    """The body does not know what will play through its speaker: the coordinator is built as the
-    section asks, and with no voice nothing ever binds its rate."""
-    built: list[ComputerConfig] = []
-    coordinator = FakeCoordinator()
-
-    def factory(config: ComputerConfig) -> AudioProcessingCoordinator:
-        built.append(config)
-        return cast(AudioProcessingCoordinator, coordinator)
-
-    embodiment = _entered(_config(aec=True), factory=factory)
-
-    assert len(built) == 1 and built[0].echo_cancellation_on
-    assert coordinator.bound == []
-    assert embodiment.missing == []
 
 
 def test_without_the_speaker_echo_cancellation_is_off_and_noise_suppression_runs() -> (

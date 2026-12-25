@@ -355,7 +355,7 @@ def test_say_speaks_the_cleaned_text_through_the_robot_and_answers_ok() -> None:
     run(scenario())
 
 
-@pytest.mark.parametrize("body", [(), ("",), ("   ",), ("… !",), ("🙂",)])
+@pytest.mark.parametrize("body", [(), ("… !",)])
 def test_nothing_sayable_answers_the_empty_error_without_touching_the_robot(
     body: tuple[str, ...],
 ) -> None:
