@@ -27,6 +27,16 @@ Tests split into two directories, and the split is structural — a directory bo
 - **`tests/` is the normal dev loop.** Fast, deterministic, no real network, no credentials, no audio device, no camera, no robot. `pyproject.toml`'s `testpaths = ["tests"]` points the default `uv run pytest` here, so this is what runs on every change and what any contributor or CI can run with zero credentials.
 - **`tests-e2e/` is opt-in.** It calls a real external service — network, credentials, non-deterministic output — so it is deliberately *not* collected by the default run. Because `testpaths` already excludes it, no pytest marker or `--run-e2e` flag is needed: the physical separation is the whole mechanism. Run it explicitly (`uv run pytest tests-e2e`).
 
+## The fast tier runs in parallel
+
+`uv run pytest` spreads `tests/` over up to eight worker processes (pytest-xdist, in the `dev` group; the options are `addopts` in `pyproject.toml`). The tier mostly waits, on real clocks and event loops, so the workers overlap those waits: on an Apple silicon Mac with 15 cores, 2 min 25 s serially and 27 s on eight workers.
+
+- **`-n logical`, eight at most.** `auto` counts physical cores when psutil is importable, which halves the workers of a hyperthreaded runner for a tier that waits more than it computes. Each worker is an interpreter with the package imported, hence the ceiling.
+- **`--dist worksteal`.** An idle worker takes tests still queued on a busy one, so slow tests that sit side by side in a file do not run one after another on the same worker.
+- **A test depends on no other**, nor on their order: two tests of one file can run in two processes at once. What it writes goes under `tmp_path`, and a server it starts takes a free port.
+- **`uv run pytest -n 0` runs it serially**: to use a debugger, or to tell a test that fails under load from one that is broken.
+- **`tests-e2e/` stays serial.** Its tests share one audio cable and one simulator, so its `conftest.py` forces the worker count to zero whatever the command line says.
+
 ## Layout mirrors the package
 
 The `tests/` tier mirrors `src/wica_interaction/`: `test_<module>.py` for each core module (`test_config.py`, `test_device.py`, `test_embodiment.py`), plus the guards (`test_project_map.py`, `test_docs.py`, `test_layout.py`) and `fakes.py` (below); `tests/app/`, `tests/capabilities/<name>/`, `tests/agents/<name>/` and `tests/embodiments/<name>/` mirror the subpackages, and `tests/examples/` runs the examples. The subfolders are packages (`__init__.py`) so same-named files in two folders do not collide under pytest's default import mode. `tests-e2e/` is organized around live scenarios rather than modules.

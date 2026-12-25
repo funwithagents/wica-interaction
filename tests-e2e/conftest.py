@@ -79,6 +79,14 @@ INPUT_KEYS = (
 HAND_WIDTH_M = 0.36
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config: pytest.Config) -> None:
+    """Run this tier serially, whatever `addopts` sets for the fast tier: its tests share one
+    audio cable, one simulator and its port. This conftest loads only when `tests-e2e` is among
+    the paths given, so the fast tier keeps its workers."""
+    config.option.numprocesses = 0
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Give the sim the cable before the harness spawns it, then register the harness's plugin.
 

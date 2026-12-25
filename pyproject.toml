@@ -147,6 +147,7 @@ dev = [
     "app-setup",
     "pyright>=1.1.411",
     "pytest>=9.1.1",
+    "pytest-xdist>=3.8",
     "ruff>=0.16.6",
     # What the example configs, the e2e configs and the test tier run, not `all`: both embodiments
     # and their features, every (light) agent provider, and the speech providers those configs
@@ -223,6 +224,12 @@ target-version = "py312"  # keep in sync with requires-python
 [tool.pytest.ini_options]
 # Only the fast, deterministic tier is collected by default; tests-e2e/ is opt-in.
 testpaths = ["tests"]
+# The fast tier runs in parallel (pytest-xdist; specs/testing.md, "The fast tier runs in
+# parallel"). `logical` counts logical cores, where `auto` counts physical ones; eight at most,
+# each worker being an interpreter with the package imported; `worksteal` lets an idle worker take
+# tests queued on a busy one. `-n 0` runs it serially. tests-e2e/conftest.py forces the live tier
+# serial.
+addopts = ["-n", "logical", "--maxprocesses", "8", "--dist", "worksteal"]
 # sounddevice 0.5.6 raises this NumPy 2.5 deprecation in every audio callback (`data.shape = …`).
 # A plain run ignores it, but pytest records each one (~17k in an end-to-end conversation) and
 # processes them at the end of each test, freezing the process ~300 ms while the app's audio
