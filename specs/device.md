@@ -24,7 +24,7 @@ tests:
 
 # Device
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 
@@ -115,7 +115,7 @@ The person can mute the microphone, talk to someone else in the room, and unmute
 - **It comes last**, after the body's own processing. The computer's echo canceller keeps hearing the real room and stays adapted while muted; a NAOqi robot's gate, which gives silence while the robot speaks, is under it and independent of it.
 - **Every microphone is muted the same way**, one that reads a file included.
 
-**The state is the session's.** `Session.mute(muted)`, from any thread, keeps it as `Session.muted` and sets it on every microphone of every body the session holds, whatever the slot: the body in use, one kept ready, one only defined. It is set again on a body's microphones just before the body is entered, which is the last moment its devices can change. So a switch lets no word through, and what comes on later is muted without being told. `Session.can_mute` says whether the body in use has a microphone, for a page to show its button. The session starts unmuted; the mute is not in the config.
+**The state is the session's.** `Session.mute(muted)`, from any thread, keeps it as `Session.muted` and sets it on every microphone of every body the session holds, whatever the slot: the body in use, one kept ready, one only defined. It is set again on a body's microphones once the body is entered, when its devices can no longer change and before anything reads them. So a switch lets no word through, and what comes on later is muted without being told. `Session.can_mute` says whether the body in use has a microphone, for a page to show its button. The session starts unmuted; the mute is not in the config.
 
 **What it does not reach**: audio that does not come through the body's microphone device. A capability that opens a microphone by itself, or a robot whose own software listens on board, is not muted. A capability that listens needs the `microphone` slot, as `hearing` does.
 
@@ -347,7 +347,7 @@ Recorded so that nothing here has to be undone.
 - **`tests/test_device.py`**: what a kind gives by default (a device opens and closes to nothing and is healthy, a speaker has no sink, a camera has shown nothing), and the feed's adapter over a frame source. The mute, over a captured source fed chunk by chunk: chunks pass unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`, declared by the source or taken from `preferred`; unmuting passes the next chunk; two sources of one device are muted together; a stop then a start feeds again; the declared format is forwarded; a subclass that overrides `source` is refused.
 - **`tests/test_embodiment.py`**: a body's capabilities added and listed in order, a name held twice and a capability written for another body type refused; its slots filled, added and removed; a filled slot refused, an empty one a `KeyError`, both refused once entered; `device(slot, kind)` returning the device, and saying what is missing for an empty slot and for another kind; a client's own kind added and read back; `enter` connects, then opens the devices in order; `exit` closes them in reverse, then disconnects; a device whose `open` raises empties its slot with a `missing` line, the rest up; a `connect` that raises is "no embodiment" and opens nothing; an empty `Embodiment` enters and exits; the default `view()` is the camera's newest frame, mirrored, and empty without a camera.
 - **`tests/test_config.py`**: a definition written for another body type refused, naming both types, and one written for the activated type loaded; body types found by entry point, an unknown one refused with the installed ones, one that fails to import refused naming its extra; a need the body does not fill refused, a device not activated included; a device the body type does not have, or named twice, refused; a definition of the type of an activated body capability set aside and not checked for its needs; the computer's old `mic` and `tts` keys refused, each naming the new place.
-- **The session's mute** (`tests/test_after_a_switch.py`): with a capability that listens and knows nothing of the mute, muting silences it; muted with one body, what the next one hears is silence from its first chunk, a body kept ready included; a device added to a body before it is entered is muted; `can_mute` follows the body in use.
+- **The session's mute** (`tests/test_after_a_switch.py`): with a capability that listens and knows nothing of the mute, muting silences it; muted with one body, what the next one hears is silence from its first chunk, a body kept ready included; a microphone a body adds as it connects is muted; `can_mute` follows the body in use.
 - **`tests/app/test_system.py`, `tests/test_session.py`**: the lifecycle over a `FakeEmbodiment` subclass with fake devices: `hearing` reads the microphone device's source, `hand_signs` the camera device's feed, `speech` plays through the speaker device and is the output; a device that failed to open costs the capability that needs it, with its line, and the page's text-only `say` takes over from a `speech` that could not be built.
 - Each body's own tests pin its devices against its fakes; each capability's tests build it over a fake device, from code and from a definition.
 

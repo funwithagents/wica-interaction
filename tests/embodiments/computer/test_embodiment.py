@@ -130,7 +130,7 @@ def test_with_processing_off_the_microphone_is_a_capture_at_the_preferred_format
         _config(microphone=AudioSourceConfig(device="Desk Microphone"))
     )
 
-    source = _microphone(embodiment).source(_MODULE_FORMAT)
+    source = _microphone(embodiment).capture(_MODULE_FORMAT)
     assert getattr(source, "audio_format", None) == _MODULE_FORMAT
     assert _microphone(embodiment).error is None
     speaker = _speaker(embodiment)
@@ -143,7 +143,7 @@ def test_a_format_the_config_sets_for_the_microphone_wins_over_the_preferred_one
     None
 ):
     asked = AudioSourceConfig(audio_format=AudioFormatConfig(sample_rate=16000))
-    source = _microphone(_entered(_config(microphone=asked))).source(_MODULE_FORMAT)
+    source = _microphone(_entered(_config(microphone=asked))).capture(_MODULE_FORMAT)
 
     assert getattr(source, "audio_format", None) == AudioFormat(
         sample_rate=16000, channels=1, encoding="linear16"
@@ -159,7 +159,7 @@ def test_a_file_as_the_microphone_is_read_at_its_own_rate(
     monkeypatch.setattr(embodiment_module, "read_file_format", lambda _path: (8000, 2))
     config = _config(microphone=AudioSourceConfig(type="file", audio_file=wav))
 
-    source = _microphone(_entered(config)).source(_MODULE_FORMAT)
+    source = _microphone(_entered(config)).capture(_MODULE_FORMAT)
 
     assert isinstance(source, FileAudioSource)
     assert source.audio_format == AudioFormat(
@@ -174,7 +174,7 @@ def test_echo_cancellation_gives_the_processed_source_and_the_sink() -> None:
     coordinator = FakeCoordinator()
     embodiment = _entered(_config(aec=True), factory=_with(coordinator))
 
-    assert _microphone(embodiment).source(_MODULE_FORMAT) is coordinator.source
+    assert _microphone(embodiment).capture(_MODULE_FORMAT) is coordinator.source
     speaker = _speaker(embodiment)
     assert speaker.sink is coordinator.sink
     assert coordinator.bound == []  # bound by the voice, once it knows its rate
@@ -189,7 +189,7 @@ def test_noise_suppression_only_gives_the_source_but_no_sink() -> None:
     coordinator = FakeCoordinator()
     embodiment = _entered(_config(ns=True), factory=_with(coordinator))
 
-    assert _microphone(embodiment).source(_MODULE_FORMAT) is coordinator.source
+    assert _microphone(embodiment).capture(_MODULE_FORMAT) is coordinator.source
     speaker = _speaker(embodiment)
     assert speaker.sink is None
     speaker.bind_rate(44100)
@@ -218,7 +218,7 @@ def test_without_the_speaker_echo_cancellation_is_off_and_noise_suppression_runs
         _config(aec=True, ns=True, devices=("microphone", "camera")),
         factory=_with(coordinator),
     )
-    assert _microphone(both).source(_MODULE_FORMAT) is coordinator.source
+    assert _microphone(both).capture(_MODULE_FORMAT) is coordinator.source
     assert not both._config.echo_cancellation_on
 
 
@@ -249,7 +249,7 @@ def test_a_failing_coordinator_degrades_to_the_plain_devices() -> None:
     assert embodiment.missing == [
         "Audio processing: No module named 'aec_audio_processing'"
     ]
-    source = _microphone(embodiment).source(_MODULE_FORMAT)
+    source = _microphone(embodiment).capture(_MODULE_FORMAT)
     assert getattr(source, "audio_format", None) == _MODULE_FORMAT
     assert _speaker(embodiment).sink is None
 
@@ -284,7 +284,7 @@ def test_a_device_format_the_processor_cannot_capture_degrades_the_processing() 
         m.startswith("Audio processing:") and "16 kHz mono linear16" in m
         for m in embodiment.missing
     )
-    source = _microphone(embodiment).source(_MODULE_FORMAT)
+    source = _microphone(embodiment).capture(_MODULE_FORMAT)
     assert cast(Any, source).audio_format.sample_rate == 48000
 
 

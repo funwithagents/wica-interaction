@@ -340,7 +340,7 @@ class RobotMicrophoneDevice(MicrophoneDevice):
             raise RuntimeError("the robot is not connected")
         self._source = RobotMicSource(bridge, self._gate)
 
-    def source(self, preferred: AudioFormat) -> AudioSource:
+    def capture(self, preferred: AudioFormat) -> AudioSource:
         if self._source is None:
             raise RuntimeError("the robot's microphone is not open")
         return self._source

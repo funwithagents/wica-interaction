@@ -11,6 +11,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar, cast
 
 import pytest
+from asr_engine.audio import DEFAULT_AUDIO_FORMAT
 from asr_engine.config import ASREngineConfig
 from asr_engine.engine import ASREngine
 
@@ -18,6 +19,7 @@ from tests.fakes import (
     FakeASREngine,
     FakeAudioSource,
     FakeEmbodiment,
+    FakeMicrophoneDevice,
     agent_of,
     allow_late_commands,
     fake_agent,
@@ -41,6 +43,7 @@ from wica_interaction.capabilities.page.capability import (
 )
 from wica_interaction.capabilities.self_setup.capability import SelfSetupCapability
 from wica_interaction.capability import Capability
+from wica_interaction.device import MicrophoneDevice
 from wica_interaction.embodiment_switch import (
     BodyRecord,
     CapabilityRecord,
@@ -143,14 +146,14 @@ def test_what_comes_on_at_a_switch_is_muted_before_it_starts(session: Session) -
     page = _Hearings(session)
     session.start()
     toggle_mute(page.system)
-    # Added once muted, so no `mute` call reached it: the state is the session's.
+    # Added once muted: the state is the microphone's, set by the session.
     assert session.remove("robot_hearing")
     late = page._hearing("robot")
     muted_at_start: list[bool] = []
     start = page.engines["robot"].start
 
     async def watched() -> None:
-        muted_at_start.append(late.mic.muted)
+        muted_at_start.append(page.bodies["robot"].microphone.muted)
         await start()
 
     page.engines["robot"].start = watched  # type: ignore[method-assign]
@@ -162,7 +165,27 @@ def test_what_comes_on_at_a_switch_is_muted_before_it_starts(session: Session) -
     assert session.switch_embodiment("laptop").done
     assert page.heard("laptop", b"\x05\x06") == b"\x00\x00"
     toggle_mute(page.system)
-    assert not late.mic.muted
+    assert not page.bodies["robot"].microphone.muted
+
+
+def test_the_button_is_there_while_the_body_in_use_has_a_microphone(
+    session: Session,
+) -> None:
+    laptop = FakeEmbodiment(display_name="laptop", voice=False, commands=())
+    deaf = FakeEmbodiment(
+        display_name="deaf", devices=("camera",), voice=False, commands=()
+    )
+    session.add_embodiment("laptop", laptop)
+    session.add_embodiment("deaf", deaf)
+    assert not session.can_mute  # no body yet
+    assert session.enter(laptop)
+    assert session.init_agent(scripted_wica_config([]), persona=CHARACTER)
+    session.start()
+    assert session.can_mute
+    assert session.switch_embodiment("deaf").done
+    assert not session.can_mute
+    assert session.switch_embodiment("laptop").done
+    assert session.can_mute
 
 
 def test_the_transcript_labels_the_entries_of_a_capability_added_later(
@@ -251,53 +274,61 @@ def test_one_that_lacks_what_it_requires_takes_no_others_place() -> None:
     assert set(plan.still_suspended) == {"robot_voice"}
 
 
-def test_one_that_cannot_be_muted_costs_only_itself(session: Session) -> None:
-    setup = Setup(session)
-    heard: list[bool] = []
-
-    def broken(muted: bool) -> None:
-        raise RuntimeError("no such switch")
-
-    setup.ears.mute = broken  # type: ignore[method-assign]
-    setup.page.mute = heard.append  # type: ignore[method-assign]
+def test_a_listener_that_knows_nothing_of_the_mute_is_muted(session: Session) -> None:
+    """A capability of another package reads the body's microphone, and has nothing to do."""
+    page = _Hearings(session)
     session.start()
-    session.mute(True)
-    assert heard == [True]  # the others are muted
+    microphone = page.bodies["laptop"].device("microphone", MicrophoneDevice)
+    heard: list[bytes] = []
 
-    # It does not come on while the person has the microphone muted; the switch goes on.
-    outcome = session.switch_embodiment("robot")
-    assert outcome.done and "hearing could not start: no such switch" in outcome.message
-    assert session.embodiment is setup.robot and session.output_holder == "robot.speech"
-    assert not _held(session, "hearing").activated
-    assert setup.laptop.hooks[-1] == "exit"
-
-
-def test_a_mute_pressed_while_a_capability_starts_reaches_it(session: Session) -> None:
-    Setup(session)
-    session.start()
-    starting, go = threading.Event(), threading.Event()
-    heard: list[bool] = []
-
-    class Slow:
+    class Listening:
         async def start(self, deliver: Any) -> None:
-            starting.set()
-            await asyncio.to_thread(go.wait, 5)
+            self.source = microphone.source(DEFAULT_AUDIO_FORMAT)
+            queue = self.source.start()
+
+            async def read() -> None:
+                while True:
+                    heard.append(await queue.get())
+
+            self.task = asyncio.create_task(read())
 
         async def stop(self) -> None:
-            pass
+            self.task.cancel()
+            self.source.stop()
 
-    class Listener(Capability):
-        def mute(self, muted: bool) -> None:
-            heard.append(muted)
+    toggle_mute(page.system)
+    assert session.add(Capability("listener", "Listen", producer=Listening()))
+    feed = page.sources["laptop"].feed
+    session.loop.call_soon_threadsafe(feed, b"\x01\x02")
+    assert _wait_until(lambda: heard == [b"\x00\x00"])
+    toggle_mute(page.system)
+    session.loop.call_soon_threadsafe(feed, b"\x03\x04")
+    assert _wait_until(lambda: heard[1:] == [b"\x03\x04"])
 
-    adding = asyncio.run_coroutine_threadsafe(
-        session.aadd(Listener("listener", "Listen", producer=Slow())), session.loop
-    )
-    assert starting.wait(3)
+
+@pytest.mark.parametrize("first", [True, False], ids=["the-first-body", "at-a-switch"])
+def test_a_microphone_found_as_the_body_connects_is_muted(
+    session: Session, first: bool
+) -> None:
+    class Found(FakeEmbodiment):
+        async def connect(self) -> None:
+            await super().connect()
+            self.found = FakeMicrophoneDevice()
+            self.add_device("second_microphone", self.found)
+
+    laptop = FakeEmbodiment(display_name="laptop", voice=False, commands=())
+    robot = Found(display_name="robot", voice=False, commands=())
+    session.add_embodiment("laptop", laptop)
+    session.add_embodiment("robot", robot)
     session.mute(True)
-    go.set()
-    assert adding.result(3)
-    assert heard[-1] is True
+    if first:
+        assert session.enter(robot)
+    else:
+        assert session.enter(laptop)
+        assert session.init_agent(scripted_wica_config([]), persona=CHARACTER)
+        session.start()
+        assert session.switch_embodiment("robot").done
+    assert robot.found.muted and robot.microphone.muted
 
 
 def test_the_voice_for_the_robot_wins_there_and_the_other_comes_back(

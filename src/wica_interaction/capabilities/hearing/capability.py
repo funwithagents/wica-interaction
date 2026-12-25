@@ -1,7 +1,7 @@
 """The ``hearing`` capability: speech in (specs/asr-bridge.md, specs/session.md).
 
-``HearingCapability`` builds the ASR engine over the source of a microphone device (through the
-mic the person can mute) and the ``AsrBridge`` over the engine, and gives the agent
+``HearingCapability`` builds the ASR engine over the source of a microphone device (through a
+relay) and the ``AsrBridge`` over the engine, and gives the agent
 ``speech_input``, the dictation Commands and the "Dictation" section of the persona. From a
 config, its settings are asr-engine's ``engine`` block without ``audio_source``: which microphone
 is read is the body's, so the recognizer is always handed the device's source.
@@ -20,7 +20,7 @@ from asr_engine.engine import ASREngine
 from wica import Content, TextPart
 
 from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge, DictatedPassage
-from wica_interaction.capabilities.hearing.mic import MutableMic
+from wica_interaction.capabilities.hearing.mic import MicRelay
 from wica_interaction.capability import (
     BuildContext,
     Capability,
@@ -42,14 +42,14 @@ DICTATION_SECTION = """## Dictation
 
 Normally the person speaks in short conversational turns. If they want to dictate something longer — a message, a note, a paragraph — call `start_dictation`: their speech will then arrive as one longer passage instead of sentence by sentence. Its reply tells you what will end the passage — a pause, or a word they say — which is for you to know, not something to announce: just let them dictate. Dictation ends on its own after that one passage. Use it only when they clearly want to dictate; stay in normal conversation otherwise. If a dictated passage arrives empty (`""`), it ended with nothing in it — tell them briefly that nothing came through and offer to try again."""
 
-# Builds the ASR engine over the mutable mic wrapping the body's mic (specs/asr-bridge.md, "Muting
-# the microphone"). A seam so the lifecycle tests can hand in a fake *and* see which source it was
+# Builds the ASR engine over the relay to the body's mic (specs/asr-bridge.md, "The source is given
+# after the engine"). A seam so the lifecycle tests can hand in a fake *and* see which source it was
 # given — the hand-off that decides whether the robot listens through its own echo-cancelled mic.
-AsrEngineFactory = Callable[[ASREngineConfig, MutableMic], ASREngine]
+AsrEngineFactory = Callable[[ASREngineConfig, MicRelay], ASREngine]
 
 
-def build_asr_engine(config: ASREngineConfig, mic: MutableMic) -> ASREngine:
-    """The engine over *mic*, the mutable mic wrapping the microphone device's source."""
+def build_asr_engine(config: ASREngineConfig, mic: MicRelay) -> ASREngine:
+    """The engine over *mic*, the relay to the microphone device's source."""
     return ASREngine(config, audio_source=mic)
 
 
@@ -111,8 +111,7 @@ class HearingCapability(Capability):
     """Speech in, as a capability. The constructor builds it from code; a config definition of type
     ``hearing`` goes through ``parse`` and ``from_definition``, which end here.
 
-    ``bridge`` is the ``AsrBridge`` (the partial text, the status, the stop-dictation button) and
-    ``mic`` the mic the engine reads, the person's mute."""
+    ``bridge`` is the ``AsrBridge`` (the partial text, the status, the stop-dictation button)."""
 
     type_name = "hearing"
     loggers: ClassVar[Mapping[str, int]] = {"asr_engine": logging.INFO}
@@ -128,22 +127,21 @@ class HearingCapability(Capability):
         engine_factory: AsrEngineFactory = build_asr_engine,
         name: str = "hearing",
     ) -> None:
-        """The engine reads *microphone*'s source through the mutable mic the person can mute.
+        """The engine reads *microphone*'s source, through a relay.
         *latency* receives the person's speech for the latency view. An engine that cannot be
         built (a key unset, a module's extra missing) raises.
 
         The source is asked for at the recognizer module's own format, which is known only once
-        the engine exists: the engine is built over the mutable mic first, then the mic is given
+        the engine exists: the engine is built over the relay first, which is then given
         the source. A source that declares another format than the engine took (a microphone with
         a format of its own, a file) has the engine built again over it, so that it converts."""
         producer = _Hearing()
         config = asr_config_for(engine_config)
-        wrapper = MutableMic()
         self._config = config
         self._engine_factory = engine_factory
-        self.mic: MutableMic = wrapper
+        self._relay = MicRelay()
         self._microphone = microphone
-        engine = self._take(microphone, engine_factory(config, wrapper))
+        engine = self._take(microphone, engine_factory(config, self._relay))
         self.bridge = AsrBridge(
             engine,
             on_final_segment=producer.final,
@@ -172,28 +170,21 @@ class HearingCapability(Capability):
         )
 
     def _take(self, microphone: MicrophoneDevice, engine: Any) -> Any:
-        """Give the mutable mic *microphone*'s source, asked at *engine*'s module format; returns
+        """Give the relay *microphone*'s source, asked at *engine*'s module format; returns
         the engine that reads it: *engine*, or one built again when the source declares another
         format than *engine* took, so that it converts."""
-        wrapper = self.mic
         preferred = getattr(engine, "module_audio_format", None) or DEFAULT_AUDIO_FORMAT
         source = microphone.source(preferred)
-        wrapper.wrap(source)
+        self._relay.wrap(source)
         took = getattr(engine, "audio_format", None)
         declared = getattr(source, "audio_format", None)
         if took is not None and declared is not None and declared != took:
-            engine = self._engine_factory(self._config, wrapper)
-            took = getattr(engine, "audio_format", took)
-        if took is not None:
-            wrapper.encoding = took.encoding
+            engine = self._engine_factory(self._config, self._relay)
         return engine
 
-    def mute(self, muted: bool) -> None:
-        self.mic.muted = muted
-
     async def rebind(self, context: BuildContext) -> None:
-        """Read the microphone of the body in *context*: its source behind the same mutable mic,
-        the mute kept; the recognizer kept, unless the new source declares another format, when
+        """Read the microphone of the body in *context*: its source behind the same relay,
+        the recognizer kept, unless the new source declares another format, when
         it is built again behind the same bridge and its dictation Commands
         (specs/embodiment-switch.md, "Rebinding a capability")."""
         microphone = context.device("microphone", MicrophoneDevice)

@@ -7,12 +7,14 @@ components, tested in WICA's own suite, not here. See specs/app.md ("What the us
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
 import gradio as gr
 import numpy as np
+import pytest
 from asr_engine.engine import ASREngine
 from asr_engine.vad.gate import VadState
 from wica import CommandExecution
@@ -41,9 +43,10 @@ from wica_interaction.app.ui import (
 )
 from wica_interaction.capabilities.hand_signs.gesture_input import GestureInput
 from wica_interaction.capabilities.hearing.asr_bridge import AsrBridge
-from wica_interaction.capabilities.hearing.mic import MutableMic
+from wica_interaction.device import MicrophoneDevice
 from wica_interaction.embodiment import EmbodimentView
 from wica_interaction.latency import LatencyCollector
+from wica_interaction.session import Session
 
 
 def _entry(key: str, value: Any) -> WorldEntry:
@@ -86,10 +89,6 @@ class _Shown(AppSystem):
     input_displays: Any = None  # pyright: ignore[reportIncompatibleMethodOverride]
     bridge: AsrBridge | None = None  # pyright: ignore[reportIncompatibleMethodOverride]
     gesture: GestureInput | None = None  # pyright: ignore[reportIncompatibleMethodOverride]
-    mic: Any = None  # pyright: ignore[reportIncompatibleMethodOverride]
-
-    def set_muted(self, muted: bool) -> None:
-        self.mic.muted = muted
 
 
 def test_entry_display_labels_the_bodys_entries_by_their_own_wording() -> None:
@@ -127,14 +126,14 @@ class _FakeEngine:
 
 
 def _system_with_mic(
-    capture_error: str | None, mic: MutableMic | None = None
+    capture_error: str | None, session: Session | None = None
 ) -> AppSystem:
     bridge = AsrBridge(
         cast(ASREngine, _FakeEngine()),
         on_final_segment=lambda _text: None,
         mic_error=lambda: capture_error,
     )
-    return _system(bridge=bridge, mic=mic)
+    return _system(bridge=bridge, session=session)
 
 
 def _system(
@@ -143,7 +142,7 @@ def _system(
     gesture: GestureInput | None = None,
     embodiment: FakeEmbodiment | None = None,
     display_name: str | None = None,
-    mic: MutableMic | None = None,
+    session: Session | None = None,
 ) -> AppSystem:
     """A bare `AppSystem` carrying only what the view under test reads. `display_name` defaults to
     the body's, as `build_system` sets it; pass it alone for a body that failed to enter."""
@@ -157,41 +156,59 @@ def _system(
         bridge=bridge,
         gesture=gesture,
         missing=[],
-        mic=mic,
+        session=session,
     )
 
 
-def test_the_mute_button_flips_the_mic_and_says_what_a_click_does() -> None:
-    """A click mutes the mic the engine reads and the status says so; a second click unmutes."""
-    mic = MutableMic()
-    system = _system_with_mic(None, mic)
+@pytest.fixture
+def heard() -> Iterator[Session]:
+    """A session whose body in use has a microphone, and nothing that listens to it."""
+    session = Session()
+    assert session.enter(FakeEmbodiment())
+    yield session
+    session.close()
+
+
+def test_the_mute_button_flips_the_mic_and_says_what_a_click_does(
+    heard: Session,
+) -> None:
+    """A click mutes the body's microphone, whatever listens to it, and the status says so; a
+    second click unmutes."""
+    assert heard.embodiment is not None
+    microphone = heard.embodiment.device("microphone", MicrophoneDevice)
+    system = _system_with_mic(None, heard)
+    assert system.can_mute
     assert mute_label(system) == "Mute microphone"
     assert "Muted" not in tick_asr(system)[1]
 
     label, status = toggle_mute(system)
-    assert mic.muted
+    assert microphone.muted
     assert label == "Unmute microphone" and mute_label(system) == label
     assert "Muted" in status and "hears nothing" in status
 
     label, status = toggle_mute(system)
-    assert not mic.muted
+    assert not microphone.muted
     assert label == "Mute microphone"
     assert "Muted" not in status
 
 
-def test_a_dead_mic_is_reported_ahead_of_the_mute() -> None:
-    mic = MutableMic()
-    mic.muted = True
-    status = tick_asr(_system_with_mic("mic stream ended", mic))[1]
+def test_a_dead_mic_is_reported_ahead_of_the_mute(heard: Session) -> None:
+    heard.mute(True)
+    status = tick_asr(_system_with_mic("mic stream ended", heard))[1]
     assert "mic stream ended" in status
     assert "Muted" not in status
 
 
-def test_without_a_mic_the_mute_does_nothing() -> None:
-    """No mic the engine reads (no ASR, or a file): a click changes nothing."""
-    system = _system_with_mic(None)
-    assert toggle_mute(system)[0] == "Mute microphone"
-    assert "Muted" not in tick_asr(system)[1]
+def test_on_a_body_without_a_microphone_the_mute_does_nothing() -> None:
+    session = Session()
+    try:
+        assert session.enter(FakeEmbodiment(devices=("camera", "speaker")))
+        system = _system_with_mic(None, session)
+        assert not system.can_mute
+        assert toggle_mute(system)[0] == "Mute microphone"
+        assert not session.muted and "Muted" not in tick_asr(system)[1]
+    finally:
+        session.close()
 
 
 def test_asr_status_line_flags_a_dead_mic_stream() -> None:
@@ -482,10 +499,16 @@ def test_the_page_has_an_interaction_tab_and_a_latency_tab() -> None:
 
 
 class _AgentSession:
+    can_mute = True
+
     """A session holding an external agent that hears by itself, as the page reads it."""
 
     def __init__(self, error: str | None = None) -> None:
         self.external_agent = _HearingAgent(error)
+        self.muted = False
+
+    def mute(self, muted: bool) -> None:
+        self.muted = muted
 
 
 class _HearingAgent:
@@ -499,21 +522,17 @@ class _HearingAgent:
 
 
 def test_an_agent_that_hears_by_itself_says_so_with_its_error_and_its_mute() -> None:
-    from wica_interaction.agents.realtime.audio import MuteSwitch
-
-    switch = MuteSwitch()
     system = _Shown(
         loop=None,
         display_name=None,
         embodiment=None,
         wica=None,
         missing=[],
-        mic=switch,
         session=cast(Any, _AgentSession()),
     )
     assert tick_asr(system)[1] == "**Hearing:** the realtime agent's server"
     label, status = toggle_mute(system)
-    assert switch.muted and label == "Unmute microphone" and "Muted" in status
+    assert system.muted and label == "Unmute microphone" and "Muted" in status
     stopped = _Shown(
         loop=None,
         display_name=None,

@@ -23,7 +23,7 @@ tests:
 
 # NAOqi embodiment
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

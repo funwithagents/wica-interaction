@@ -2,8 +2,8 @@
 
 A body's microphone gives 16-bit PCM in its own format; the server takes mono PCM at its own rate
 (24 kHz by default). The agent converts with its own small resampler, so the package stands on
-its own. It also has its own mute: silence of the same length while the person has muted it, or
-while a reply is being said with ``mute_while_speaking``.
+its own. It sends silence of the same length while a reply is being said with
+``mute_while_speaking``; the person's mute is the microphone device's own.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import bisect
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 
 import numpy as np
 from asr_engine.audio import AudioFormat, AudioSource
@@ -84,13 +83,6 @@ def _to_pcm(samples: np.ndarray) -> bytes:
     return np.clip(np.round(samples), -32768, 32767).astype("<i2").tobytes()
 
 
-@dataclass
-class MuteSwitch:
-    """The person's mute: read and set by the page's mute button, read by the microphone."""
-
-    muted: bool = False
-
-
 class AudioClock:
     """When each part of the audio sent was captured: positions in the session's input audio, in
     milliseconds from its first sample, as a server reports them (``audio_start_ms``,
@@ -139,8 +131,8 @@ class AudioClock:
 class Microphone:
     """The body's microphone read, converted and handed on, chunk by chunk.
 
-    While ``silent()`` is true (the person muted it, or a reply is being said with
-    ``mute_while_speaking``) it sends silence of the same length instead of what was heard: the
+    While ``silent()`` is true (a reply is being said with ``mute_while_speaking``) it sends
+    silence of the same length instead of what was heard: the
     server keeps its timing, and hears nothing."""
 
     def __init__(

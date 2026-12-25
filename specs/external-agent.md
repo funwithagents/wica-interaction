@@ -14,7 +14,7 @@ tests:
 
 # External agent
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

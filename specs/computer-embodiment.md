@@ -12,7 +12,7 @@ tests:
 
 # Computer embodiment
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

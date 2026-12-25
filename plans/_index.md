@@ -102,7 +102,7 @@ Implementation plans for WICA Interaction (formerly Reachy Mini Interaction WICA
 | [202612242340_hand-signs-across-a-stop.md](202612242340_hand-signs-across-a-stop.md) | Hand signs across a stop: each start is a new run, also while a model loads; an error ends with its cause | Done |
 | [202612242340_docs-and-test-guards.md](202612242340_docs-and-test-guards.md) | Docs and tests brought up to date: what the docs and specs say of timeouts, downloads, platforms and the live tier, and a guard on the live tier's table | Done |
 | [202612250033_trim-the-fast-tier.md](202612250033_trim-the-fast-tier.md) | The fast tier trimmed: 87 repeated or empty cases removed or merged, two shutdown tests made to prove what they say | Done |
-| [202612250912_mute-at-the-microphone.md](202612250912_mute-at-the-microphone.md) | The mute at the microphone: the body's microphone device gives silence while muted, whatever listens to it | Todo |
+| [202612250912_mute-at-the-microphone.md](202612250912_mute-at-the-microphone.md) | The mute at the microphone: the body's microphone device gives silence while muted, whatever listens to it | Done |
 | _(add plans here — see [_plan-template.md](_plan-template.md))_ | | |
 
 ## Status legend

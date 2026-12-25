@@ -10,7 +10,7 @@ WICA Interaction is an app, and also a library: another program can take its ses
 | `Embodiment` | A body: its devices by slot (`microphone`, `camera`, `speaker`…), and the capabilities only it can provide. `ComputerEmbodiment`, `ReachyEmbodiment` and `NaoqiEmbodiment` are three; `Embodiment("my rig")` is an empty one | `wica_interaction`; `wica_interaction.embodiments.computer`, `wica_interaction.embodiments.reachy`, `wica_interaction.embodiments.naoqi` |
 | `Device` | One piece of hardware, of a kind: `MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`, or a kind of your own | `wica_interaction` |
 | `Capability` | One package of what the agent needs for one thing: World entries, Commands, the instructions that teach them, a producer that feeds the entries. Use it directly for a simple one, or subclass it | `wica_interaction` |
-| `HearingCapability` | Speech in: the recognizer over a microphone device, `speech_input`, the dictation Commands; its `bridge` and `mic` (the mute) for your page | `wica_interaction.capabilities.hearing` |
+| `HearingCapability` | Speech in: the recognizer over a microphone device, `speech_input`, the dictation Commands; its `bridge` for your page | `wica_interaction.capabilities.hearing` |
 | `HandSignsCapability` | The hand signs a camera device sees, one entry per hand; its `gesture` for your page | `wica_interaction.capabilities.hand_signs` |
 | `SpeechCapability` | A voice: a TTS engine playing through a speaker device, as the `say` output | `wica_interaction.capabilities.speech` |
 | `PageCapability` | Typed text as `typed_input` (`submit`), and a text-only `say` when nothing else has a voice | `wica_interaction.capabilities.page` |
@@ -44,6 +44,7 @@ session.close()
 
 - **`Session.from_config` adds what the config names and nothing else.** The page's capability and your own are yours to add, before `start()`.
 - **If your program has a config of its own**, hold this one whole under a `wica_interaction` section next to yours, read your file with `read_config_file` (from `wica_interaction.config`), and load the section with `WicaInteractionConfig.from_dict(document["wica_interaction"], base_dir=<your file's folder>, source="<your file>: wica_interaction")`. It is checked by WICA Interaction's rules.
+- **Mute the microphone** with `session.mute(True)`: whatever listens to the body's microphone hears silence, on every body. `session.muted` says whether it is, `session.can_mute` whether the body in use has a microphone, for a button.
 - **A capability you did not build** is found by its class: `session.find(HearingCapability)`, `session.find(PeopleCapability)`.
 
 ## From code, piece by piece

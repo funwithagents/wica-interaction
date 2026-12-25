@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterable
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -45,13 +45,80 @@ class Device:
         return None
 
 
+# One sample's worth of digital silence per encoding: μ-law's zero is not the zero byte.
+_SILENCE = {"linear16": b"\x00", "mulaw": b"\xff"}
+
+
+class _MutableSource:
+    """An asr-engine ``AudioSource`` over what a microphone captures: each chunk as it is, or, while
+    the microphone is muted, silence of the same length, so that what listens keeps receiving a
+    continuous stream (specs/device.md, "Muting the microphone")."""
+
+    def __init__(
+        self, microphone: MicrophoneDevice, inner: AudioSource, preferred: AudioFormat
+    ) -> None:
+        self._microphone = microphone
+        self._inner = inner
+        self._preferred = preferred
+        self._pump: asyncio.Task[None] | None = None
+
+    @property
+    def audio_format(self) -> AudioFormat | None:
+        """What the captured source declares; ``None`` (the preferred format) when nothing."""
+        return getattr(self._inner, "audio_format", None)
+
+    def start(self) -> asyncio.Queue[bytes]:
+        incoming = self._inner.start()
+        outgoing: asyncio.Queue[bytes] = asyncio.Queue()
+        encoding = (self.audio_format or self._preferred).encoding
+        silence = _SILENCE.get(encoding, b"\x00")
+
+        async def pump() -> None:
+            while True:
+                chunk = await incoming.get()
+                # Only audio is silenced: anything else on the queue passes as it is.
+                if self._microphone.muted and isinstance(chunk, bytes | bytearray):
+                    chunk = silence * len(chunk)
+                outgoing.put_nowait(chunk)
+
+        self._pump = asyncio.get_running_loop().create_task(pump())
+        return outgoing
+
+    def stop(self) -> None:
+        pump, self._pump = self._pump, None
+        if pump is not None:
+            pump.cancel()
+            self._inner.stop()
+
+
 class MicrophoneDevice(Device):
-    """A microphone: what a recognizer reads."""
+    """A microphone: what a recognizer reads.
+
+    A body's microphone writes ``capture``; what listens calls ``source``, which is silent while
+    ``muted``. So the person's mute holds for whatever reads the microphone, which has nothing to do
+    for it (specs/device.md, "Muting the microphone")."""
+
+    # Whether the person muted it: the session's to set, from any thread; read once per chunk.
+    muted: bool = False
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if cls.source is not MicrophoneDevice.source:
+            raise TypeError(
+                f"{cls.__name__} overrides 'source', which mutes the microphone: write "
+                "'capture' instead"
+            )
 
     def source(self, preferred: AudioFormat) -> AudioSource:
-        """The asr-engine ``AudioSource`` a recognizer reads. *preferred* is the recognizer's own
-        format: a device that can open at any format honours it; one with a format of its own
-        ignores it and declares its ``audio_format``, which the engine converts from."""
+        """The asr-engine ``AudioSource`` a recognizer reads: what ``capture`` gives, silent while
+        the microphone is muted. *preferred* is the recognizer's own format; a source with a format
+        of its own declares it as its ``audio_format``, which the engine converts from."""
+        return _MutableSource(self, self.capture(preferred), preferred)
+
+    def capture(self, preferred: AudioFormat) -> AudioSource:
+        """What the microphone hears, muted or not: what a body writes. A device that can open at
+        any format honours *preferred*; one with a format of its own ignores it and declares its
+        ``audio_format``."""
         raise NotImplementedError
 
 

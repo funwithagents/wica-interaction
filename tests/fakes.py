@@ -425,7 +425,7 @@ class FakeMicrophoneDevice(MicrophoneDevice):
         self.fault = error
         self.asked: list[AudioFormat] = []
 
-    def source(self, preferred: AudioFormat) -> AudioSource:
+    def capture(self, preferred: AudioFormat) -> AudioSource:
         self.asked.append(preferred)
         return self.inner
 

@@ -76,7 +76,7 @@ The three embodiments of this repository do exactly that: [the Reachy Mini](../.
 
 ## A device of an existing kind
 
-To use the capabilities that exist (`hearing`, `hand_signs`, `speech`), fill the slots they ask for with a device of the kind they ask for: `MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`.
+To use the capabilities that exist (`hearing`, `hand_signs`, `speech`), fill the slots they ask for with a device of the kind they ask for: `MicrophoneDevice`, `CameraDevice`, `SpeakerDevice`. A microphone writes `capture(preferred)`, the audio source of what it hears; `source`, which the capabilities call, is `capture` with the person's mute applied, so yours is muted by the page's button with nothing more to write.
 
 Subclass the kind and add it to a body before the body is entered:
 

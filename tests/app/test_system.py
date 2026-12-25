@@ -69,7 +69,7 @@ from wica_interaction.capabilities.hearing.capability import (
     HearingCapability,
     _speech_input,
 )
-from wica_interaction.capabilities.hearing.mic import MutableMic
+from wica_interaction.capabilities.hearing.mic import MicRelay
 from wica_interaction.capabilities.page.capability import (
     TEXT_ONLY_SECTION,
     TYPED_TEXT_SECTION,
@@ -213,7 +213,7 @@ def test_without_an_asr_section_the_person_types_and_nothing_is_reported() -> No
         embodiment,
     )
     try:
-        assert system.bridge is None and system.mic is None
+        assert system.bridge is None
         assert not any(m.startswith("hearing:") for m in system.missing)
         assert system.wica is not None
         assert not system.wica.world.is_registered("speech_input")
@@ -440,7 +440,7 @@ def _engine_side(system: AppSystem, fake_asr: FakeASREngine) -> asyncio.Queue[by
     the queue the engine reads."""
     assert system.loop is not None
     source = fake_asr.audio_source
-    assert isinstance(source, MutableMic)
+    assert isinstance(source, MicRelay)
 
     async def start() -> asyncio.Queue[bytes]:
         return source.start()
@@ -448,11 +448,12 @@ def _engine_side(system: AppSystem, fake_asr: FakeASREngine) -> asyncio.Queue[by
     return asyncio.run_coroutine_threadsafe(start(), system.loop).result(2.0)
 
 
-def _stop_engine_side(system: AppSystem) -> None:
+def _stop_engine_side(system: AppSystem, fake_asr: FakeASREngine) -> None:
     """Stop the mic as the real engine does on its stop (the fake engine does not), so its pump is
     not left pending when the loop closes."""
-    if isinstance(system.mic, MutableMic) and system.loop is not None:
-        system.loop.call_soon_threadsafe(system.mic.stop)
+    source = fake_asr.audio_source
+    if isinstance(source, MicRelay) and system.loop is not None:
+        system.loop.call_soon_threadsafe(source.stop)
 
 
 def _read_on(system: AppSystem, queue: asyncio.Queue[bytes]) -> bytes:
@@ -468,7 +469,7 @@ def _feed_on(system: AppSystem, source: FakeAudioSource, chunk: bytes) -> None:
 
 
 def test_the_mic_is_what_the_asr_engine_reads() -> None:
-    """The engine reads the source of the body's microphone device through the mutable mic, and
+    """The engine reads the source of the body's microphone device, and
     the device's health reaches the ASR panel through the bridge's status."""
     mic = FakeAudioSource()
     embodiment = FakeEmbodiment(mic=mic, mic_error="mic stream ended")
@@ -477,14 +478,13 @@ def test_the_mic_is_what_the_asr_engine_reads() -> None:
     try:
         # What the engine reads is the body's mic — not the laptop's: dropping the hand-off would
         # leave the robot listening through the wrong microphone, echo and all.
-        assert system.mic is fake_asr.audio_source
         queue = _engine_side(system, fake_asr)
         _feed_on(system, mic, b"\x01\x02")
         assert _read_on(system, queue) == b"\x01\x02"
         assert system.bridge is not None
         assert system.bridge.status()["capture_error"] == "mic stream ended"
     finally:
-        _stop_engine_side(system)
+        _stop_engine_side(system, fake_asr)
         _shutdown(system)
 
 
@@ -493,7 +493,7 @@ def test_muting_feeds_the_engine_silence_and_unmuting_restores_the_mic() -> None
     fake_asr = FakeASREngine()
     system = _build(FakeEmbodiment(mic=mic), script=[], asr=fake_asr)
     try:
-        assert system.mic is not None and not system.mic.muted  # the app starts unmuted
+        assert system.can_mute and not system.muted  # the app starts unmuted
         queue = _engine_side(system, fake_asr)
         system.set_muted(True)
         _feed_on(system, mic, b"\x01\x02\x03\x04")
@@ -502,7 +502,7 @@ def test_muting_feeds_the_engine_silence_and_unmuting_restores_the_mic() -> None
         _feed_on(system, mic, b"\x05\x06")
         assert _read_on(system, queue) == b"\x05\x06"
     finally:
-        _stop_engine_side(system)
+        _stop_engine_side(system, fake_asr)
         _shutdown(system)
 
 
@@ -515,7 +515,6 @@ def test_an_utterance_closed_while_muted_is_still_delivered() -> None:
     try:
         _wire(system)
         _start(system)
-        assert system.mic is not None
         system.set_muted(True)
         _emit_segment(system, fake_asr, _final_segment("before the mute"))
         assert _wait_until(lambda: embodiment.said == ["heard you"])

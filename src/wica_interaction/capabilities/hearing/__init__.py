@@ -1,5 +1,5 @@
-"""The ``hearing`` capability and its parts: the recognizer bridge and the mic the person can
-mute (specs/asr-bridge.md).
+"""The ``hearing`` capability and its parts: the recognizer bridge and the relay
+to the microphone (specs/asr-bridge.md).
 
 Its names are imported on first access (PEP 562), so importing the package, or its ``setup``
 module, imports none of its libraries (specs/setup.md, "Found by name").
@@ -15,15 +15,15 @@ if TYPE_CHECKING:
         SPEECH_INPUT,
         HearingCapability,
     )
-    from wica_interaction.capabilities.hearing.mic import MutableMic
+    from wica_interaction.capabilities.hearing.mic import MicRelay
 
-__all__ = ["SPEECH_INPUT", "HearingCapability", "MutableMic"]
+__all__ = ["SPEECH_INPUT", "HearingCapability", "MicRelay"]
 
 # Each name, and the submodule that defines it.
 _WHERE = {
     "SPEECH_INPUT": "capability",
     "HearingCapability": "capability",
-    "MutableMic": "mic",
+    "MicRelay": "mic",
 }
 
 

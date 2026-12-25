@@ -38,7 +38,7 @@ tests:
 
 # Embodiment switch
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 
@@ -509,7 +509,7 @@ class EmbodimentSwitchPlan:
    - the external agent changes body ("With an external agent");
    - what is rebound is rebound, or built again without `rebind` ("Without `rebind`: built again"), and its producer started. One whose start fails is off, not suspended, with only what requires it;
    - what is activated and what is resumed is put on the agent, in order: the body's own, then the others. One the agent or the World refuses is left off, with its line;
-   - what comes on hears silence when the person has muted the microphone, since the target's was muted before it was entered ([device.md](device.md), "Muting the microphone");
+   - what comes on hears silence when the person has muted the microphone, since the target's own is muted too ([device.md](device.md), "Muting the microphone");
    - the output is settled once: the capability that carries one, else a fallback ([activation.md](activation.md), "The fallback output").
 5. **The bodies' own ends**, side by side: the old body's `on_deactivation()`, then `stop()`, then its exit (devices closed, `disconnect()`); the new body's `on_activation()` ("The hooks").
 6. **`on_embodiment_switch` callbacks** are called, once, with the plan. The `on_change` callbacks are not called for what a switch deactivates, activates, suspends and resumes.
