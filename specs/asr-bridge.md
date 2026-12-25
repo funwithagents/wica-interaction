@@ -52,7 +52,7 @@ The `on_final_segment` callback is **injected**, not the World itself, so the br
 
 The `ASREngine` reads from an injected **`audio_source`** (`AudioSource`, `asr-engine/specs/audio-source.md`: a synchronous `start() -> asyncio.Queue[bytes]` / `stop()` the engine drives). The source is the one the body's **microphone device** gives, an `AudioSource` of the core's, the same two calls ([device.md](device.md), "What a device carries"): `hearing` needs the `microphone` slot and asks its `MicrophoneDevice` for `source(preferred)`, `preferred` being the recognizer module's own format, said as the core's `AudioFormat`.
 
-- the Reachy Mini's device gives a `RobotMicSource` pumping the robot's echo-cancelled 16 kHz stream ([reachy-embodiment.md](reachy-embodiment.md));
+- the Reachy Mini's device gives the robot's echo-cancelled 16 kHz stream ([reachy-embodiment.md](reachy-embodiment.md));
 - the computer's gives the audio-processing coordinator's `source` when a feature is on ([audio-processing.md](audio-processing.md)), else a capture of the configured input device at `preferred`, a field its `microphone` document sets winning ([computer-embodiment.md](computer-embodiment.md), "The devices").
 
 **A source declares its format.** Each carries an `audio_format` attribute, the core's `AudioFormat`, which the relay hands the engine as asr-engine's own class (below), and which the engine takes as its source format and **converts** for an ASR module fed another one (`asr-engine/specs/format-conversion.md`): a 24 kHz module (`openai-realtime-compatible`) runs on either body, and no module has to "match the mic". A plain device is opened at the module's format, so nothing is converted there.

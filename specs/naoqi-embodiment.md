@@ -23,7 +23,7 @@ tests:
 
 # NAOqi embodiment
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -163,7 +163,7 @@ Construction keeps the config (and the injected bridge, a test's), fills the slo
 
 **The devices** ([device.md](device.md)), each in its slot when `activated.embodiment.devices` lists it:
 
-- **`microphone`** — `RobotMicrophoneDevice`: its `open()` builds the `RobotMicSource` over the connected bridge and the body's `SpeechGate` (it subscribes to the robot's microphone only when a recognizer starts reading, once the bridge runs); `capture(preferred)` returns it, the format a recognizer prefers ignored (the robot's stream has its own, which the source declares); `error` is its `capture_error`.
+- **`microphone`** — `RobotMicrophoneDevice`: its `open()` builds its source over the connected bridge and the body's `SpeechGate` (it subscribes to the robot's microphone only when a recognizer starts reading, once the bridge runs); `capture(preferred)` returns it, the format a recognizer prefers ignored (the robot's stream has its own, which the source declares); `error` is its `capture_error`.
 - **`camera`** — `RobotCameraDevice`: `feed(fps=…)` is `RobotCameraFeed(bridge)`, `fps` ignored (the feed runs at `streams.cameras.top.fps`); `latest()` the top camera's newest image.
 - **No `speaker`**: the robot speaks through NAOqi's own synthesizer, which takes text, not audio. A defined `speech` (a `tts-engine` voice) therefore cannot run in this body, and the loader refuses it for want of the device.
 
@@ -195,9 +195,9 @@ A non-raising wrapper over `bridge.say`, NAOqi's animated speech: the robot's ow
 - **The gate.** `say` holds the `SpeechGate` closed for its whole duration (next).
 - **Its instructions** are the shared "How you speak" (`speaking_prompt_section`, "in the robot's own voice"), then what is this body's: its arms and head move a little as it speaks, and, when its own microphone is activated and the gate is on, **that it hears nothing while it speaks**, so replies stay short and a person interrupts with a hand sign or a touch.
 
-### The microphone: `RobotMicSource` and the `SpeechGate`
+### The microphone and the `SpeechGate`
 
-`RobotMicSource` is the `AudioSource` the `microphone` device gives a recognizer: one subscriber of the bridge's mic feed (`bridge.audio_input()`), every chunk in order, int16 mono at `bridge.mic.sample_rate` (16 kHz), declared as its `audio_format`. Synchronous, restartable `start()` / `stop()`, a bounded drop-oldest queue (60 chunks, about 5 s of NAOqi's 85 ms buffers), a stream that raises or ends on its own kept as `capture_error` — the Reachy source's design ([reachy-embodiment.md](reachy-embodiment.md), "`RobotMicSource`").
+The device's capture is the core's `StreamSource` ([device.md](device.md), "A stream as a microphone's capture") over one subscriber of the bridge's mic feed (`bridge.audio_input()`), every chunk in order, int16 mono at `bridge.mic.sample_rate` (16 kHz), declared as its `audio_format`. The stream passes through the gate below, which replaces a chunk by silence of the same length while it is closed. Listeners, their queues and the person's mute are the core's.
 
 **A Nao hears itself, and nothing cancels it.** Its microphones pick up its loudspeakers, and NAOqi has no echo canceller for a client's recognizer; the computer's canceller ([audio-processing.md](audio-processing.md)) needs the played audio as a reference, which NAOqi's synthesizer does not give. Left alone, the robot's reply comes back as a `speech_input` and the agent answers itself. So the embodiment does what NAOqi's own speech recognition does: **it stops listening while the robot speaks.**
 

@@ -20,7 +20,7 @@ tests:
 
 # Computer embodiment
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -177,7 +177,7 @@ Three classes over the operating system's audio devices and OpenCV, one module e
 - **`ComputerSpeakerDevice`**, in the `speaker` slot. `played` is "through the computer's speakers" and `output_device` the configured one.
   - **With echo cancellation on and a coordinator built**, `sink` is the coordinator's (the far-end tap) and `bind_rate` its `bind_far_rate`, so a voice and a stream both play through it. `output_latency` is that coordinator stream's reported latency (`coordinator.output_latency`, [audio-processing.md](audio-processing.md)), `None` without the sink: what the voice adds to its first audio there, since the engine does not stamp a stream it did not open.
   - **Otherwise** `sink` is `None` and a voice plays through its own player on the output device. `stream_sink(rate)` is a `ContinuousPlayer` on it, one output stream that plays what is queued and silence otherwise, in blocks of 20 ms ([audio-processing.md](audio-processing.md), "Blocks of 20 ms"). It is opened at the first stream at that rate and kept until the device closes; a stream at another rate opens another. It has a `discard()`, so a cut is heard at the next block.
-- **`ComputerCameraDevice`**, in the `camera` slot. `feed(fps=…)` is a `StreamFeed` ([device.md](device.md), "A camera that is read, as a feed") over the paced `WebcamSource` below, so the hand stage samples a latest-value slot here as it does on the robot. The feed's `open()` opens the webcam and its `close()` releases it: it is opened when `hand_signs` starts, never by the body. `latest()` is the newest image of the feed it built, `error` the source's `capture_error`.
+- **`ComputerCameraDevice`**, in the `camera` slot. `feed(fps=…)` is a reader of the device's one `SharedFeed` ([device.md](device.md), "One camera, several readers") over the paced `WebcamSource` below, so the hand stage samples a latest-value slot here as it does on the robot. The first reader to open opens the webcam and the last to close releases it: it is opened when `hand_signs` starts, never by the body, and once however many read it. `latest()` is the newest image of that feed, `error` the source's `capture_error`.
 
 The devices read the coordinator at use, not at construction: it exists only once the body is connected.
 
@@ -196,11 +196,12 @@ class WebcamSource:
     def fps(
         self,
     ) -> float: ...  # the poll rate (a webcam's own rate is unknown or irrelevant)
+    def set_fps(self, fps: float) -> None: ...  # from the next read, from any thread
     @property
     def capture_error(self) -> str | None: ...
 ```
 
-- **It paces itself** to `fps`: the feed's thread calls `read()` back-to-back, and a webcam delivering 30 fps into a 10 fps hand stage would be wasted captures. It **waits before it reads**: `read()` waits until the next poll is due, then reads the device and returns the frame at once, so the frame is fresh (the first read after `open()` is not delayed). Reading first and waiting after, as it did until 2026-11-18, aged every frame by a whole interval before the hand stage could see it. (The robot's camera is a feed at the daemon's own rate and paces nothing — [reachy-embodiment.md](reachy-embodiment.md).)
+- **It paces itself** to `fps`, which `set_fps` changes while it runs (the fastest rate its readers ask for): the feed's thread calls `read()` back-to-back, and a webcam delivering 30 fps into a 10 fps hand stage would be wasted captures. It **waits before it reads**: `read()` waits until the next poll is due, then reads the device and returns the frame at once, so the frame is fresh (the first read after `open()` is not delayed). Reading first and waiting after, as it did until 2026-11-18, aged every frame by a whole interval before the hand stage could see it. (The robot's camera is a feed at the daemon's own rate and paces nothing — [reachy-embodiment.md](reachy-embodiment.md).)
 - **A device that cannot be opened is visible, not fatal.** Opening a device that is missing raises; `WebcamSource` catches it into `capture_error` (`"camera open failed: …"`) and `read()` keeps retrying the open at the poll rate, so an unplugged webcam shows on the Vision line and heals when plugged in. A failed `read()` (the device went away) is recorded the same way and retried; only `close()` makes `read()` return `None`. The provider never `ended`s on its own.
 - **A stream that ended is reopened in the same poll.** OpenCV signals the end of a stream by returning no frame, not by raising: an image file after its one frame, a video file played through, a webcam unplugged mid-stream. So a device that has delivered a frame since it was opened and then yields none is released and reopened at once, and read again: a file loops with no gap and no error (the end-to-end tier uses an image file as the webcam — [e2e.md](e2e.md)), and a webcam that went away shows its open failure on the Vision line. A device that has delivered nothing yet is a webcam still warming up, and is polled again as is.
 - **An open never outlives the source.** The retry-open runs on the capture thread while `close()` runs on the main one; the opened flag flips under the source's lock, and an open that completes after `close()` is closed again rather than kept.
