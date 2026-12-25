@@ -102,6 +102,9 @@ def _reply(ms: int) -> np.ndarray:
 
 # What may still go out at a cut, on a busy machine: the block going out and the next few.
 _AT_A_CUT = 4 * _BLOCK
+# How far back a kept reply may start again, in ms: where it was is read from the clock, and the
+# speaker takes whole blocks of 20 ms.
+_BACK_MS = 40
 
 
 @pytest.mark.parametrize("chunk_ms", [40, 400])
@@ -127,7 +130,9 @@ def test_a_cut_is_heard_at_once_and_a_kept_reply_goes_on_without_repeating(
     assert not (out < 0).any()  # the dropped reply is never heard
     if keep:
         heard = out[out > 0]
-        assert (np.diff(heard) >= 0).all()  # nothing twice
+        assert (
+            np.diff(heard).min() >= -_BACK_MS
+        )  # nothing twice, but for a block or two
         # To its end, a few milliseconds at most lost at the cut.
         assert heard[-1] == 800 and len(np.unique(heard)) >= 700
     else:
