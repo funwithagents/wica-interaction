@@ -458,3 +458,192 @@ def test_a_kind_the_external_agent_stands_for_is_refused(external: Any) -> None:
     assert outcome.message == (
         "the agent does the job of hearing itself; hearing cannot be turned on with it"
     )
+
+
+# --- A change that is cancelled, closed on, or fails in an unexpected way -------------------------
+
+
+class _Gate:
+    """A producer whose start waits for the test to let it go, and which records what it did."""
+
+    def __init__(self) -> None:
+        self.log: list[str] = []
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    async def start(self, deliver: Any) -> None:
+        self.log.append("start")
+        self.entered.set()
+        while not self.release.is_set():
+            await asyncio.sleep(0.01)
+        self.log.append("started")
+
+    async def stop(self) -> None:
+        self.log.append("stop")
+
+
+def _state(session: Session, name: str) -> bool:
+    return next(h.activated for h in session.held if h.name == name)
+
+
+def test_an_activation_whose_caller_is_cancelled_ends_whole(session: Session) -> None:
+    _running(session, [])
+    gate = _Gate()
+    assert session.add(Capability("slow", "Slow", producer=gate), activated=False)
+    session.start()
+    changes: list[Change] = []
+    session.on_change(changes.append)
+
+    async def ask_then_cancel() -> None:
+        asking = asyncio.ensure_future(session.aactivate("slow", by="agent"))
+        while not gate.entered.is_set():
+            await asyncio.sleep(0.01)
+        asking.cancel()  # as the agent cancelling the Command that asked
+        with pytest.raises(asyncio.CancelledError):
+            await asking
+
+    asyncio.run_coroutine_threadsafe(ask_then_cancel(), session.loop).result()
+    gate.release.set()
+    # Not cut in the middle: it is on, its producer running, and the subscribers were told.
+    assert _wait_until(lambda: changes == [Change("slow", True, "agent")])
+    assert _state(session, "slow")
+    assert session.activate("slow").message == "slow is already on"
+    assert session.deactivate("slow").done
+    assert gate.log == ["start", "started", "stop"]
+
+
+def test_close_waits_for_an_activation_in_progress() -> None:
+    session = Session()
+    _running(session, [])
+    gate = _Gate()
+    assert session.add(Capability("slow", "Slow", producer=gate), activated=False)
+    session.start()
+    outcomes: list[Any] = []
+    asker = threading.Thread(target=lambda: outcomes.append(session.activate("slow")))
+    asker.start()
+    assert gate.entered.wait(3)
+    threading.Timer(0.2, gate.release.set).start()
+    session.close()
+    asker.join(3)
+    # The caller got its answer, and the producer it started was stopped by the close.
+    assert not asker.is_alive()
+    assert outcomes and outcomes[0].done
+    assert gate.log == ["start", "started", "stop"]
+
+
+def test_close_cuts_an_activation_that_does_not_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import wica_interaction.session as session_module
+
+    monkeypatch.setattr(session_module, "_SETTLE_TIMEOUT_S", 0.2)
+    session = Session()
+    _running(session, [])
+    gate = _Gate()  # never released: its start does not end
+    assert session.add(Capability("stuck", "Stuck", producer=gate), activated=False)
+    session.start()
+    outcomes: list[Any] = []
+    asker = threading.Thread(target=lambda: outcomes.append(session.activate("stuck")))
+    asker.start()
+    assert gate.entered.wait(3)
+    session.close()
+    asker.join(3)
+    assert not asker.is_alive()
+    assert outcomes and not outcomes[0].done
+    # The half-started producer was stopped, and the capability does not show as on.
+    assert gate.log == ["start", "stop"]
+    assert not _state(session, "stuck")
+
+
+def test_a_call_made_after_close_answers_at_once() -> None:
+    session = Session()
+    _running(session, [])
+    assert session.add(Capability("eyes", "See"), activated=False)
+    session.start()
+    session.close()
+    assert not session.activate("eyes").done
+    assert not session.enter(FakeEmbodiment())
+    session.start()  # nothing, and no wait on a loop that stopped
+
+
+def test_a_second_start_starts_no_producer_twice(session: Session) -> None:
+    _running(session, [])
+    seen = ScriptedInput(entries=(InputEntry("seen", str, serialize_fn=_text),))
+    assert session.add(Capability("eyes", "See", entries=seen.entries, producer=seen))
+    session.start()
+    session.start()
+    assert seen.started == 1
+
+
+def test_whatever_refuses_an_activation_nothing_of_it_is_left(session: Session) -> None:
+    _running(session, [])
+
+    def broken(thing: NoSuchType) -> str:  # type: ignore[name-defined]  # noqa: F821
+        """A Command the agent cannot register: its annotation names nothing."""
+        return "never"
+
+    entries = (InputEntry("shared", str, serialize_fn=_text),)
+    assert not session.add(
+        Capability("bad", "Bad", entries=entries, commands=(broken,))
+    )
+    assert any(line.startswith("bad: ") for line in session.missing)
+    assert "bad" not in [h.name for h in session.held]
+    # Its entry was taken back: another capability can bring the same key.
+    assert session.add(Capability("good", "Good", entries=entries))
+    assert _state(session, "good")
+
+
+def test_a_producer_added_to_a_running_session_can_ask_about_itself(
+    session: Session,
+) -> None:
+    _running(session, [])
+    session.start()
+
+    class Rewrites:
+        async def start(self, deliver: Any) -> None:
+            session.update_instructions("notes", "## Notes\n\nRewritten at start.")
+
+        async def stop(self) -> None:
+            pass
+
+    notes = Capability("notes", "Notes", producer=Rewrites(), instructions="## Notes")
+    assert session.add(notes)
+    assert _state(session, "notes")
+    wica = session.wica
+    assert wica is not None
+    assert "Rewritten at start." in agent_of(wica).system_prompt
+
+
+def test_on_change_is_told_of_what_is_added_and_removed_while_running(
+    session: Session,
+) -> None:
+    _running(session, [])
+    session.start()
+    changes: list[Change] = []
+    session.on_change(changes.append)
+    assert session.add(Capability("eyes", "See"))
+    assert session.add(Capability("ears", "Hear"), activated=False)
+    assert session.remove("ears")
+    assert session.remove("eyes")
+    assert changes == [
+        Change("eyes", True, "app"),
+        Change("ears", False, "app", held_only=True),
+        Change("ears", False, "app", held_only=True),
+        Change("eyes", False, "app"),
+    ]
+
+
+def test_a_delivery_after_its_capability_was_turned_off_is_dropped(
+    session: Session,
+) -> None:
+    _running(session, [])
+    seen = ScriptedInput(entries=(InputEntry("seen", str, serialize_fn=_text),))
+    assert session.add(Capability("eyes", "See", entries=seen.entries, producer=seen))
+    session.start()
+    late = seen.deliver
+    assert late is not None
+    assert session.deactivate("eyes").done
+    late("seen", "a cat")  # the producer's last word: no error, and nothing written
+    wica = session.wica
+    assert wica is not None
+    assert "seen" not in list(wica.world.keys())

@@ -177,6 +177,8 @@ _START_TIMEOUT_S = 30.0
 _EXIT_TIMEOUT_S = 30.0
 # How long `close` lets a preparation or a switch in progress end before it cancels it.
 _SETTLE_TIMEOUT_S = 30.0
+# How often a blocking call looks at whether the loop it waits on still runs.
+_RUN_POLL_S = 0.5
 # How often a switch looks again at the Commands it waits for.
 _WAIT_POLL_S = 0.05
 # Why a capability that reads a device cannot change body (specs/embodiment-switch.md, "Without
@@ -268,6 +270,9 @@ class Change:
     # Whether it came with the session's start, a capability that could not start: a state to
     # show, not news to tell the agent, which has said nothing yet.
     at_start: bool = False
+    # Whether only what is held changed: a capability added off, or removed while off. Nothing
+    # went on or off: a list to refresh, not news to tell the agent.
+    held_only: bool = False
 
 
 @dataclass
@@ -509,6 +514,9 @@ class Session:
         # The preparations of the bodies kept ready, started with the session, not awaited: what
         # `close` cancels at once, nobody waiting for them.
         self._preparing: set[asyncio.Task[Outcome]] = set()
+        # The changes in progress (an add, an activation, a deactivation, a removal), each in a
+        # task of the session's: `close` lets them end before it tears anything down.
+        self._changes: set[asyncio.Task[Any]] = set()
 
     # --- Building --------------------------------------------------------------------------------
 
@@ -905,7 +913,14 @@ class Session:
         """Enter *embodiment* on the loop, then start it, and make it the activated body: the one
         held under a name by ``add_embodiment``, else one held now under its ``display_name``. Any
         exception is one ``<display_name>: …`` line and no body, a body that failed to start exited
-        again; after a successful enter, the body's own ``missing`` lines are appended."""
+        again; after a successful enter, the body's own ``missing`` lines are appended. Nothing is
+        entered once the session is closed."""
+        self._off_loop("enter()")
+        if self._closed:
+            logger.warning(
+                "%s not entered: the session is closed", embodiment.display_name
+            )
+            return False
         body = next(
             (b for b in self._bodies.values() if b.embodiment is embodiment), None
         )
@@ -1190,11 +1205,42 @@ class Session:
             coro.close()
             return default
         future = asyncio.run_coroutine_threadsafe(coro, self.loop)
-        try:
-            return future.result()
-        except concurrent.futures.CancelledError:
-            # `close` cancelled it: a preparation or a switch that did not end in time.
+        while True:
+            try:
+                return future.result(_RUN_POLL_S)
+            except concurrent.futures.CancelledError:
+                # `close` cancelled it: a change, a preparation or a switch that did not end in
+                # time.
+                return default
+            except TimeoutError:
+                if future.done():
+                    raise  # the coroutine's own TimeoutError, not the poll's
+                if self._closed and not self.loop.is_running():
+                    # Asked as the session closed, and never run: nothing will answer.
+                    future.cancel()
+                    return default
+
+    def _off_loop(self, call: str) -> None:
+        """Refuse *call*, which blocks on the loop, on the loop's own thread: it would wait for
+        itself."""
+        if threading.current_thread() is self._thread:
+            raise RuntimeError(
+                f"{call} called on the session's loop: call it from another thread"
+            )
+
+    async def _owned(self, coro: Coroutine[Any, Any, Any], *, default: Any) -> Any:
+        """Run one change in a task of the session's, so that it ends whole: a caller that is
+        cancelled (the agent cancelling the Command that asked) does not cut it in the middle,
+        and ``close`` waits for it (specs/activation.md, "The session")."""
+        if self._closed:
+            coro.close()
             return default
+        task = asyncio.create_task(coro)
+        self._changes.add(task)
+        task.add_done_callback(self._changes.discard)
+        # Retrieved even when the caller was cancelled and no longer waits for it.
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+        return await asyncio.shield(task)
 
     # --- Changes, on the loop --------------------------------------------------------------------
 
@@ -1214,6 +1260,30 @@ class Session:
         embodiments: Sequence[str] | None = None,
     ) -> bool:
         """``add``, on the loop."""
+        return await self._owned(
+            self._add(
+                capability,
+                section=section,
+                activated=activated,
+                pinned=pinned,
+                body=body,
+                embodiments=embodiments,
+            ),
+            default=False,
+        )
+
+    async def _add(
+        self,
+        capability: Capability,
+        *,
+        section: str | None,
+        activated: bool,
+        pinned: bool | None,
+        body: str | None,
+        embodiments: Sequence[str] | None,
+    ) -> bool:
+        """``aadd``, in its own task. A running session's subscribers are told: a capability
+        added is one more in what is held."""
         if body is not None and body not in self._bodies:
             self.missing.append(f"{capability.name}: there is no body named {body!r}")
             return False
@@ -1255,7 +1325,13 @@ class Session:
             else None,
             embodiments=for_bodies,
         )
-        return await self._ahold(item, activate=activated, pinned=pinned)
+        held = await self._ahold(item, activate=activated, pinned=pinned)
+        slot = self._slot(item.name)
+        if held and slot is not None and self._started:
+            self._changed(
+                Change(item.name, slot.activated, "app", held_only=not slot.activated)
+            )
+        return held
 
     def _bound_now(self) -> tuple[str, int] | None:
         """The activated body's entry: what a capability added now reads."""
@@ -1293,6 +1369,9 @@ class Session:
                 definition = (item.definition.name,) if item.definition else ()
                 belongs(component, *definition, item.body)
             elsewhere = item.body is not None and item.body != self.embodiment_name
+            # Held before it is activated: its producer, started with it on a running session,
+            # may ask the session about itself.
+            self._slots.append(slot)
             if activate and elsewhere:
                 self._bodies[item.body].own_on.append(name)  # type: ignore[index]
             elif activate and item.suspended is None:
@@ -1301,9 +1380,12 @@ class Session:
                 except _StartFailed:
                     pass  # held all the same, off: it can be turned on again
                 except _Refused as refused:
+                    self._slots.remove(slot)
                     self._refused_line(slot, refused.line)
                     return False
-            self._slots.append(slot)
+                except BaseException:
+                    self._slots.remove(slot)  # cut while starting, and undone: not held
+                    raise
             # A body's own too: what its body also claims stays under the body's name.
             claim(
                 component,
@@ -1335,6 +1417,13 @@ class Session:
 
     async def aactivate(self, name: str, *, by: By = "app") -> Outcome:
         """``activate``, on the loop."""
+        return await self._owned(
+            self._turn_on(name, by=by),
+            default=Outcome(False, "the session is closed"),
+        )
+
+    async def _turn_on(self, name: str, *, by: By) -> Outcome:
+        """``aactivate``, in its own task."""
         async with self._locked():
             slot = self._slot(name)
             if slot is None:
@@ -1386,6 +1475,13 @@ class Session:
     ) -> Outcome:
         """``deactivate``, on the loop. A suspended capability turned off is ready: it does not
         come back at a switch."""
+        return await self._owned(
+            self._turn_off(name, by=by, force=force),
+            default=Outcome(False, "the session is closed"),
+        )
+
+    async def _turn_off(self, name: str, *, by: By, force: bool) -> Outcome:
+        """``adeactivate``, in its own task."""
         async with self._locked():
             slot = self._slot(name)
             if slot is None:
@@ -1419,6 +1515,10 @@ class Session:
 
     async def aremove(self, name: str) -> bool:
         """``remove``, on the loop."""
+        return await self._owned(self._forget(name), default=False)
+
+    async def _forget(self, name: str) -> bool:
+        """``aremove``, in its own task."""
         async with self._locked():
             slot = self._slot(name)
             if slot is None:
@@ -1429,8 +1529,8 @@ class Session:
             self.missing.discard(slot.line)  # nothing to turn on again
             self._slots.remove(slot)
         logger.info("%s removed", name)
-        if was_on:
-            self._changed(Change(name, False, "app"))
+        if was_on or self._started:
+            self._changed(Change(name, False, "app", held_only=not was_on))
         return True
 
     def update_instructions(self, name: str, text: str) -> None:
@@ -1586,7 +1686,7 @@ class Session:
                     setup=setup,
                     instructions=capability.fallback.instructions,
                 )
-        except ValueError as exc:
+        except Exception as exc:  # whatever refuses it, nothing of it is left
             self.missing.discard(slot.unused)  # it is not on: no output of its to use
             slot.unused = ""
             self._unwire(slot, setup, world)
@@ -1597,7 +1697,7 @@ class Session:
             raise _Refused(f"{own}: {_why(exc)}", f"{name}: {_why(exc)}") from exc
 
         slot.activated = True
-        slot.deliver = self._deliver(wica, name, frozenset(slot.keys))
+        slot.deliver = self._deliver(wica, slot)
         self._effects.update(capability.effects)
         self._push_effects()
         if self._started:
@@ -1613,11 +1713,23 @@ class Session:
         output handed to a fallback when it carried it (cleared only, without *fall_back*: a
         switch settles it once), its effects dropped."""
         capability = slot.capability
+        cut = False
         if slot.producing and capability.producer is not None:
             try:
                 await asyncio.wait_for(capability.producer.stop(), _SHUTDOWN_TIMEOUT_S)
+            except asyncio.CancelledError:
+                # Cut while its producer stopped (the session closing): it is taken off all the
+                # same, so that nothing shows as on with a producer stopping.
+                cut = True
             except Exception:
                 logger.exception("capability %r failed to stop", slot.name)
+        self._take_off(slot, fall_back=fall_back)
+        if cut:
+            raise asyncio.CancelledError
+
+    def _take_off(self, slot: _Slot, *, fall_back: bool) -> None:
+        """``_deactivate`` once the producer is stopped: nothing here waits."""
+        capability = slot.capability
         slot.producing = False
         slot.activated = False
         slot.deliver = None
@@ -1757,12 +1869,17 @@ class Session:
             )
 
     @staticmethod
-    def _deliver(wica: Wica, name: str, keys: frozenset[str]) -> Deliver:
-        """``deliver(key, value)``: ``world.update`` for the capability's own *keys* only (another
-        is logged and dropped), and only while the agent runs (``world.update`` raises while it is
-        stopped; a perception before start or after teardown is dropped)."""
+    def _deliver(wica: Wica, slot: _Slot) -> Deliver:
+        """``deliver(key, value)``: ``world.update`` for the capability's own keys only (another
+        is logged and dropped), only while the agent runs (``world.update`` raises while it is
+        stopped; a perception before start or after teardown is dropped), and only while *slot*
+        is on with this very ``deliver``: a producer that delivers after its capability was turned
+        off (a recognizer's last words) is dropped, its entries being gone."""
+        name, keys = slot.name, frozenset(slot.keys)
 
         def deliver(key: str, value: Any) -> None:
+            if slot.deliver is not deliver:
+                return
             if key not in keys:
                 logger.warning(
                     "capability %r delivered %r, which it did not declare; dropped",
@@ -1774,7 +1891,11 @@ class Session:
                 # WICA carries the caller's context into the trigger and the listeners: none of
                 # the producer's, so the agent's reaction is not logged as it (specs/logging.md).
                 with outside_component():
-                    wica.world.update(key, value)
+                    try:
+                        wica.world.update(key, value)
+                    except (KeyError, RuntimeError):
+                        # Turned off, or the agent stopped, between the checks and the write.
+                        logger.debug("capability %r delivered %r too late", name, key)
 
         return deliver
 
@@ -2766,8 +2887,9 @@ class Session:
         what the producers deliver. A producer that raises turns its capability off, with its line;
         the next still starts. The bodies kept ready are made ready in the background all the same, with an
         agent or without one, or one that failed to start: the session runs, and can switch."""
-        if self._closed:
-            return
+        self._off_loop("start()")
+        if self._closed or self._started:
+            return  # a second start starts nothing twice
         try:
             self._start_agent()
         finally:
@@ -2903,6 +3025,12 @@ class Session:
         try:
             with in_component(_component(slot)):
                 await producer.start(slot.deliver)
+        except asyncio.CancelledError:
+            # Cut while starting (the session closing): stopped all the same, a half-started one
+            # releasing there, and off. Nothing shows as on while it is not working.
+            slot.producing = True
+            await self._deactivate(slot)
+            raise
         except Exception as exc:
             logger.exception("capability %r failed to start", slot.name)
             # Stopped all the same: a half-started one releases there.
@@ -2963,6 +3091,7 @@ class Session:
         A preparation or a switch in progress ends first, so that no body is entered behind the
         teardown and none is exited in the middle of a switch (specs/embodiment-switch.md,
         "Closing during a switch")."""
+        self._off_loop("close()")
         if self._closed:
             return
         self._closed = True
@@ -3043,20 +3172,21 @@ class Session:
 
     async def _settle_bodies(self) -> None:
         """Cancel at once the preparations of bodies kept ready, which nobody waits for; let the
-        other preparations and the switches in progress end, up to ``_SETTLE_TIMEOUT_S``, then
+        other preparations, the switches and the changes (an activation, a deactivation, an add,
+        a removal) in progress end, up to ``_SETTLE_TIMEOUT_S``, then
         cancel them; and wait for what the cancelled do (a preparation exits the body it was
         entering), up to ``_EXIT_TIMEOUT_S``."""
         kept = {t for t in self._preparing if not t.done()}
         for task in kept:
             task.cancel()
-        others = {t for t in self._body_tasks if not t.done()} - kept
+        others = {t for t in self._body_tasks | self._changes if not t.done()} - kept
         pending: set[asyncio.Task[Any]] = set()
         if others:
             _, pending = await asyncio.wait(others, timeout=_SETTLE_TIMEOUT_S)
             if pending:
                 logger.warning(
-                    "closing: %d body preparation(s) or switch(es) still running after %g s, "
-                    "cancelled",
+                    "closing: %d change(s), body preparation(s) or switch(es) still running "
+                    "after %g s, cancelled",
                     len(pending),
                     _SETTLE_TIMEOUT_S,
                 )

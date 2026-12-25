@@ -115,7 +115,8 @@ class _Watcher:
     def _on_change(self, change: Change) -> None:
         self._owner.refresh()
         deliver = self._deliver
-        if deliver is not None and change.by != "agent" and not change.at_start:
+        told = change.by == "agent" or change.at_start or change.held_only
+        if deliver is not None and not told:
             deliver(CAPABILITY_CHANGE, _worded(change))
 
 
