@@ -108,6 +108,9 @@ class Embodiment:
         self.display_name = display_name
         # Degrade lines gathered while entering, one per component; the banner shows them verbatim.
         self.missing: list[str] = []
+        # The devices it was declared with, and those of them filling a slot now: one that failed
+        # to open is out until the next entry.
+        self._declared: dict[str, Device] = {}
         self._devices: dict[str, Device] = {}
         # The capabilities bound to it, in the order added: its own and anyone else's.
         self._capabilities: list[Capability] = []
@@ -141,13 +144,14 @@ class Embodiment:
             raise ValueError(
                 f"{self.display_name}: slot {slot!r} is already filled; remove its device first"
             )
-        self._devices[slot] = device
+        self._devices[slot] = self._declared[slot] = device
 
     def remove_device(self, slot: str) -> Device:
         """Empty *slot*, before the body is entered, and return its device (``KeyError`` on an
         empty one)."""
         self._changeable()
-        return self._devices.pop(slot)
+        self._devices.pop(slot, None)
+        return self._declared.pop(slot)
 
     def _changeable(self) -> None:
         if self._entered:
@@ -179,7 +183,8 @@ class Embodiment:
     async def enter(self) -> None:
         """Connect, then open each device in the order the slots were filled, on the app loop. A
         raise from ``connect`` means "no embodiment"; a device that fails to open leaves its slot
-        empty, with a ``missing`` line."""
+        empty, with a ``missing`` line, until the next entry, which tries it again."""
+        self._devices = dict(self._declared)
         await self.connect()
         for slot, device in list(self._devices.items()):
             try:
@@ -214,8 +219,8 @@ class Embodiment:
         cannot be the agent's."""
 
     async def stop(self) -> None:
-        """Stop what ``start`` began, the connection kept: run by the session before the body is
-        exited. Nothing by default."""
+        """Stop what ``start`` began, the connection kept: run by the session when the body is no
+        longer the agent's, before it is exited or while it is kept ready. Nothing by default."""
 
     async def on_activation(self) -> None:
         """This body was just activated: it is the agent's body now (specs/embodiment-switch.md,

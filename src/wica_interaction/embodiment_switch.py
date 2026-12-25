@@ -61,7 +61,8 @@ class CapabilityRecord:
     *activated* is whether it is on the agent, *suspended* why it is suspended (``None``: it is
     not). *misfit* is why it cannot run with the target body (a slot it needs, another body
     type), *rebind* whether it needs the target's devices before it can be on there. *commands* are the Commands it registered,
-    *voice* whether it carries an output, *refusal* why it cannot be turned off right now."""
+    *voice* whether it carries an output, *refusal* why it cannot be turned off right now,
+    *embodiments* the bodies its definition is for (``None``: every body)."""
 
     name: str
     own_name: str
@@ -76,6 +77,7 @@ class CapabilityRecord:
     commands: tuple[str, ...] = ()
     voice: bool = False
     refusal: str | None = None
+    embodiments: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,65 @@ def misfit(capability: Capability, body: Embodiment, name: str) -> str | None:
     if not written_for(type(capability), type(body)):
         return f"is for a {type(capability).embodiment} embodiment"
     return None
+
+
+def _settle(
+    candidates: Sequence[CapabilityRecord], on_names: set[str], target: str
+) -> tuple[list[CapabilityRecord], list[tuple[CapabilityRecord, str]]]:
+    """Which of *candidates*, each able to run with the body *target*, stay on next to the
+    capabilities named *on_names*, and why each other does not. Of two of a kind, turned on with
+    different bodies, one is kept: the most specific, then the one that is on; what requires a
+    capability that is not there goes too. One that would lack what it requires takes no other's
+    place (specs/embodiment-switch.md, "The plan")."""
+    out: list[tuple[CapabilityRecord, str]] = []
+    pool = list(candidates)
+    while True:
+        out += _without_required(pool, on_names)
+        staying = list(pool)
+        beaten: list[tuple[CapabilityRecord, str]] = []
+        winners: list[CapabilityRecord] = []
+        for kind in dict.fromkeys(r.kind for r in pool):
+            rivals = [r for r in pool if r.kind == kind]
+            if len(rivals) < 2:
+                continue
+            winner = max(
+                rivals, key=lambda r: (r.pinned, r.embodiments is not None, r.activated)
+            )
+            winners.append(winner)
+            for record in rivals:
+                if record is winner:
+                    continue
+                staying.remove(record)
+                own = winner.embodiments is not None and record.embodiments is None
+                why = f"is for {target}" if own else "is on"
+                beaten.append((record, f"{winner.name} {why}"))
+        lacking = _without_required(staying, on_names)
+        lost = [(r, why) for r, why in lacking if r in winners]
+        if not lost:
+            return staying, [*out, *beaten, *lacking]
+        # A winner that cannot be on after all leaves its place: settled again without it.
+        out += lost
+        for record, _ in lost:
+            pool.remove(record)
+
+
+def _without_required(
+    records: list[CapabilityRecord], on_names: set[str]
+) -> list[tuple[CapabilityRecord, str]]:
+    """Take off *records* each one that requires what is neither among them nor in *on_names*,
+    until nothing more goes; returns those, with why."""
+    gone: list[tuple[CapabilityRecord, str]] = []
+    changed = True
+    while changed:
+        changed = False
+        for record in list(records):
+            there = on_names | {r.own_name for r in records}
+            absent = [r for r in record.requires if r not in there]
+            if absent:
+                records.remove(record)
+                gone.append((record, f"needs {', '.join(absent)}"))
+                changed = True
+    return gone
 
 
 def plan_switch(
@@ -172,20 +233,9 @@ def plan_switch(
             suspended[record.name] = why
         else:
             still[record.name] = why
-    on_names |= {r.own_name for r in staying}
-    # What requires a capability that goes is suspended with it, until nothing more goes.
-    changed = True
-    while changed:
-        changed = False
-        for record in list(staying):
-            absent = [r for r in record.requires if r not in on_names]
-            if not absent:
-                continue
-            staying.remove(record)
-            on_names.discard(record.own_name)
-            why = f"needs {', '.join(absent)}"
-            (suspended if record.activated else still)[record.name] = why
-            changed = True
+    staying, left = _settle(staying, on_names, name)
+    for record, why in left:
+        (suspended if record.activated else still)[record.name] = why
 
     resumed = tuple(r.name for r in staying if not r.activated)
     rebound = tuple(r.name for r in staying if r.activated and r.rebind)

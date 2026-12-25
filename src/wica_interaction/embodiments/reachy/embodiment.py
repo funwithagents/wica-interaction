@@ -502,8 +502,8 @@ class ReachyEmbodiment(Embodiment):
 
     async def on_activation(self) -> None:
         """The robot is the agent's body now: it plays one short welcoming emotion of its library,
-        when its library has one (specs/embodiment-switch.md, "The hooks"). The bridge puts it to
-        sleep when it stops, so it does nothing when deactivated."""
+        when its library has one (specs/embodiment-switch.md, "The hooks"). It goes to sleep
+        when the bridge disconnects, so it does nothing when deactivated."""
         if not self._running or self._bridge is None or not self._emotions:
             return
         name = welcoming_emotion(self._emotions)

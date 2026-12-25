@@ -188,6 +188,9 @@ class HearingCapability(Capability):
             wrapper.encoding = took.encoding
         return engine
 
+    def mute(self, muted: bool) -> None:
+        self.mic.muted = muted
+
     async def rebind(self, context: BuildContext) -> None:
         """Read the microphone of the body in *context*: its source behind the same mutable mic,
         the mute kept; the recognizer kept, unless the new source declares another format, when

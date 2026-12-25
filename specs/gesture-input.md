@@ -277,7 +277,7 @@ class GestureInput:
 
 ## Changing body
 
-`HandSignsCapability` builds its `GestureInput` over a feed whose source can change between a stop and a start; its `rebind` gives that feed the new body's camera, so the hand models stay loaded and the settings and entries stay the same ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability").
+`HandSignsCapability` builds its `GestureInput` over a feed whose source can change between a stop and a start; its `rebind` gives that feed the new body's camera, so the settings and entries stay the same; the pipeline loads its models again, from the cache, when it starts ([embodiment-switch.md](embodiment-switch.md), "Rebinding a capability").
 
 ## Testing
 

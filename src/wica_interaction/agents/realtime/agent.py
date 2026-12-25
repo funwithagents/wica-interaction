@@ -193,6 +193,9 @@ class RealtimeAgent(ExternalAgent):
             self.engine.set_voice(fn)
         self._output = fn
 
+    def mute(self, muted: bool) -> None:
+        self.mic.muted = muted
+
     def cancel_command(self, call_id: str) -> None:
         if self.engine is not None:
             self.engine.cancel_command(call_id)
@@ -259,7 +262,7 @@ class RealtimeAgent(ExternalAgent):
                 raise RuntimeError(f"interrupt judge: {exc}") from exc
         connection = await self._connect()
         output: ClockPlayer | ClockVoice
-        # The mode is settled here, for the run: every output Command has been given by now.
+        # The mode is settled here, until a switch of body: every output Command has been given.
         self._mode = self.current_reply_mode
         sections = dict(self._sections)
         if self._mode == "audio":

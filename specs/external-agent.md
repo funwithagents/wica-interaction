@@ -197,7 +197,8 @@ Three members, for a session with several bodies ([embodiment-switch.md](embodim
 - **The World, conversation and reaction panels and the latency view keep reading `session.wica`.** They show what the agent emits on its Events.
 - **The panels are given the output Command's name** (`output_command_name=`, a callable reading the session's), since a `Wica` without an agent has none to read.
 - **The page says when an external agent runs**, under its heading, by the agent's type. With WICA's own the page is unchanged.
-- An agent may expose parts for the page as attributes, as a capability does (the realtime agent's mutable microphone, for the mute button).
+- An agent may expose parts for the page as attributes, as a capability does (the realtime agent's mutable microphone, whose state the mute button shows).
+- **`mute(muted)`** is called when the person mutes the microphone or unmutes it, from any thread: an agent that hears by itself hears silence while muted. Nothing by default ([asr-bridge.md](asr-bridge.md), "Muting the microphone").
 
 ## What changes in the other specs
 

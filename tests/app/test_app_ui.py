@@ -7,6 +7,7 @@ components, tested in WICA's own suite, not here. See specs/app.md ("What the us
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -78,11 +79,24 @@ def test_display_entry_labels_the_app_entries() -> None:
     assert display_entry(_entry("something_else", "value")) is None
 
 
+@dataclass(frozen=True)
+class _Shown(AppSystem):
+    """A system showing the parts it is given, which `AppSystem` looks up in its session."""
+
+    input_displays: Any = None  # pyright: ignore[reportIncompatibleMethodOverride]
+    bridge: AsrBridge | None = None  # pyright: ignore[reportIncompatibleMethodOverride]
+    gesture: GestureInput | None = None  # pyright: ignore[reportIncompatibleMethodOverride]
+    mic: Any = None  # pyright: ignore[reportIncompatibleMethodOverride]
+
+    def set_muted(self, muted: bool) -> None:
+        self.mic.muted = muted
+
+
 def test_entry_display_labels_the_bodys_entries_by_their_own_wording() -> None:
     """An embodiment's entry is labelled by its own `display_fn` (the robot's `👤 …`); a cleared one
     (`None`, still labelling a reaction whose prompt carried it) and every app entry fall through to
     `display_entry`, so the app's labels are unchanged."""
-    system = AppSystem(
+    system = _Shown(
         loop=None,
         display_name="fake body",
         embodiment=None,
@@ -135,7 +149,7 @@ def _system(
     the body's, as `build_system` sets it; pass it alone for a body that failed to enter."""
     if display_name is None and embodiment is not None:
         display_name = embodiment.display_name
-    return AppSystem(
+    return _Shown(
         loop=None,
         display_name=display_name,
         embodiment=embodiment,
@@ -488,7 +502,7 @@ def test_an_agent_that_hears_by_itself_says_so_with_its_error_and_its_mute() -> 
     from wica_interaction.agents.realtime.audio import MuteSwitch
 
     switch = MuteSwitch()
-    system = AppSystem(
+    system = _Shown(
         loop=None,
         display_name=None,
         embodiment=None,
@@ -500,7 +514,7 @@ def test_an_agent_that_hears_by_itself_says_so_with_its_error_and_its_mute() -> 
     assert tick_asr(system)[1] == "**Hearing:** the realtime agent's server"
     label, status = toggle_mute(system)
     assert switch.muted and label == "Unmute microphone" and "Muted" in status
-    stopped = AppSystem(
+    stopped = _Shown(
         loop=None,
         display_name=None,
         embodiment=None,

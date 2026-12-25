@@ -72,6 +72,10 @@ def _worded(change: Change) -> str:
 
 def _switched(switch: EmbodimentSwitch) -> str:
     """What the agent is told of a switch it did not make."""
+    if switch.by == "agent":
+        # Its Command was cancelled, and says so: too late (specs/embodiment-switch.md,
+        # "Cancelling a switch").
+        return f"The switch you cancelled was already being made. {switch.message}"
     who = "The person" if switch.by == "person" else "The app"
     return f"{who} switched your body to {switch.target}. {switch.message}".strip()
 
@@ -104,7 +108,8 @@ class _Watcher:
     def _on_switch(self, switch: EmbodimentSwitch) -> None:
         self._owner.refresh()
         deliver = self._deliver
-        if deliver is not None and switch.by != "agent" and self._owner.switches:
+        told = switch.by == "agent" and not switch.cancelled
+        if deliver is not None and not told and self._owner.switches:
             deliver(EMBODIMENT_CHANGE, _switched(switch))
 
     def _on_change(self, change: Change) -> None:
@@ -217,7 +222,10 @@ class SelfSetupCapability(Capability):
             return (
                 f"{current} is not yours to switch from; the person does it on the page"
             )
-        return (await self.session.aswitch_embodiment(name, by="agent")).message
+        outcome = await self.session.aswitch_embodiment(
+            name, by="agent", command="switch_embodiment"
+        )
+        return outcome.message
 
     def _description(self, name: str) -> str:
         held = next((h for h in self.session.held if h.name == name), None)

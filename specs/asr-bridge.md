@@ -63,7 +63,7 @@ Muting acts on the audio, upstream of the recognizer, and touches nothing else. 
 - **Unmuted**, each chunk of the wrapped source passes through unchanged.
 - **Muted**, each chunk is replaced by silence of the same length, in the same format and at the same rhythm: zero bytes for `linear16`, `0xFF` for `mulaw`. The recognizer keeps receiving a continuous stream, so its connection stays up and unmuting is immediate; it hears a silent room.
 
-The engine, the bridge and the delivery to `speech_input` are the same muted or not, and none of them knows about the mute. `muted` is a plain attribute of the mic, written from the page's thread and read once per chunk.
+The engine, the bridge and the delivery to `speech_input` are the same muted or not, and none of them knows about the mute. `muted` is a plain attribute of the mic, written from the page's thread and read once per chunk. A capability that cannot be muted costs only itself: the others are muted, and it does not start while the person has the microphone muted.
 
 ```python
 class MutableMic:  # an asr-engine AudioSource
@@ -92,6 +92,7 @@ class MutableMic:  # an asr-engine AudioSource
 - **A dictation stays open.** The mute does not end a dictation in progress; it only removes audio from it. In `timeout` mode the silence closes the passage as any pause does. In `trigger_word` mode no timer runs, so the passage stays open across the mute, and what is said before and after it arrives as one passage.
 - **Only hearing is muted.** Typed text (`typed_input`) still reaches the agent, the agent still speaks, hand signs and the robot's people still wake it.
 - **It is the app's, not a browser tab's.** Every open page shows the same state. The app starts unmuted; the mute is not in the config.
+- **It is the person's, not one microphone's.** `Session.mute(muted)` keeps the state and gives it to every capability held and to the external agent, through their `mute(muted)`; `hearing` sets its `mic.muted`. While it is on, the session mutes what is turned on, rebound or built again before starting it: no switch of body lets a word through. `Capability.mute` does nothing by default: one that listens to the person implements it ([capability.md](capability.md)).
 - **The agent is not told.** A muted person is, to the agent, a silent person: no World entry, no persona line.
 - **The voice activity reads "no speech" while muted**, since silence is what the VAD hears. The page says the mic is muted ahead of it, so a mute never reads as a dead microphone.
 
