@@ -31,7 +31,7 @@ tests:
 
 # Device
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -71,6 +71,8 @@ It also fixes, ahead of the body switch, what happens to a capability whose hard
 - **A device class belongs to the body it is for** (2026-12-25), in that body's package: the robots' microphone and camera read their bridge, and the computer's drive the machine's sound card and webcam, with no recognizer or vision library between. No other body uses the computer's, so they have no package of their own; "Standalone devices" ("Later") would be the reason to give them one.
 - **One module per kind** (2026-12-25): `device.py` holds `Device` alone, and `microphone_device.py`, `camera_device.py` and `speaker_device.py` each hold a kind, the types it carries and what every body's device of that kind shares (the mute, `StreamFeed`, `play_stream`). They were all in `device.py`, which mixed the notion of a device with threads, queues and playback.
 - **The base install holds no recognizer, vision or audio library** (2026-12-25): asr-engine and vision-modules leave it. The computer no longer runs on the base install: what drives its three devices is the `computer` extra ([project.md](project.md), "Extras").
+
+- **One capture, several users** (2026-12-25), for a microphone as for a camera ("One capture, several listeners", "One camera, several readers"). A second listener on a robot's microphone, or on the computer's with audio processing, silently stopped the first; a second reader of the webcam opened it again. A robot's bridge already shares its camera and its microphone that way.
 
 ## Devices
 
@@ -123,7 +125,7 @@ class SpeakerDevice(Device):
 
 - **`open` and `close` do nothing by default.** A device may leave its hardware to first use: a webcam is opened by its feed's `open()`, when `hand_signs` starts, so a camera nobody reads is never opened. A device whose `open()` raises costs that device only: its slot is left empty, with one line in the body's `missing`, `<slot>: <why>`.
 - **`error` is capture health.** It is what `mic_error` and a feed's `capture_error` were: why the device went silent while the app still runs. The ASR line and the Vision line show it.
-- **`MicrophoneDevice.source(preferred)`** returns the `AudioSource` a listener reads: the one the device gives through `capture(preferred)`, silent while the microphone is muted ("Muting the microphone"). `preferred` is the recognizer's own format. A device that can open at any format honours it (a plain input device); one with a format of its own ignores it and declares its `audio_format`, which the listener converts from (the computer's processed microphone, the robot's). The recognizer never opens a microphone itself: the "no microphone object" case of the computer is gone ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
+- **`MicrophoneDevice.source(preferred)`** returns the `AudioSource` a listener reads: the one the device gives through `capture(preferred)`, silent while the microphone is muted ("Muting the microphone"), and shared with the other listeners ("One capture, several listeners"). `preferred` is the listener's own format. A device that can open at any format honours it (a plain input device); one with a format of its own ignores it and declares its `audio_format`, which the listener converts from (the computer's processed microphone, the robot's). The recognizer never opens a microphone itself: the "no microphone object" case of the computer is gone ([asr-bridge.md](asr-bridge.md), "The mic is the embodiment's").
 - **`CameraDevice.feed(fps=…)`** returns the latest-value frame slot the hand stage samples ([gesture-input.md](gesture-input.md), "Frames come from the embodiment"), `fps` being the rate to deliver at if the camera can pace itself. `latest()` is the newest frame it published, `None` before the first: what a page shows.
 - **`SpeakerDevice`** is where a voice plays. Without a `sink`, a TTS engine plays through its own player on `output_device`. With one, it plays through the sink, which is how the computer's echo canceller takes its reference ([audio-processing.md](audio-processing.md), "Far-end path"); `bind_rate` gives the sink the engine's sample rate once it is known. `output_latency` is, with a sink, the delay from audio queued on it to the sound, when the body knows it: what the voice adds to its first audio for the latency view ([latency-view.md](latency-view.md), "`EffectStart`"). The speaker names no span or event of a TTS engine: the voice, which owns its engine, declares the effect.
 
@@ -190,6 +192,28 @@ class CameraFeed(Protocol):
 
 A capability names its library's types in its own package only. A device, a body and an external agent name the core's.
 
+### One capture, several listeners
+
+Any number of listeners read one microphone, each through a source of its own: `hearing`, an external agent, a capability from another package. The base class does it, so every body has it and a microphone class still writes `capture` alone.
+
+```
+capture (one per microphone) ─▶ mute (once) ─┬─▶ queue ─▶ listener 1
+                                             └─▶ queue ─▶ listener 2
+```
+
+- **The first listener to start starts the capture, the last to stop stops it.** One that joins hears from then on, not what came before; one that leaves changes nothing for the others. A source can be started again after a stop; a second `start()` with no `stop()` between gives that listener a new queue and ends its old one, the others untouched. Stopping one that is not started does nothing.
+- **Each listener has a queue of its own, holding at most 5 s of audio.** One that falls behind loses its own oldest chunks, with one warning in the log each time it starts to, and the others lose nothing. This is the one place where a listener's lag is absorbed: nothing upstream needs a bound for it.
+- **The format is fixed by the first listener that asks**, not the first that starts: a listener reads `audio_format` as soon as it has its source, to build its conversion before any audio. So the first `source(preferred)` calls `capture(preferred)`, once, and every source declares the format of that capture: what it declares, else that first `preferred`. A later listener that prefers another converts, as it does already from a robot's microphone. The core converts nothing. Where the order matters (a listener at 8 kHz asking first would leave the others with 8 kHz), the body's config sets the format.
+- **It lasts until the body is exited.** `Embodiment.exit()` stops the capture if it still runs and forgets it with its format, before it closes the device, so the next entry captures afresh (a robot connected again has another stream). A listener asks for its source again after an entry, as rebinding to a body does.
+- **A capture that cannot start raises to the listener that started it**, and the next `start()` tries again. One that dies while running is the device's `error`, as before: every listener's queue goes quiet.
+- **Everything runs on the app loop**: `source`, a source's `start` and `stop`, and the one task that hands the chunks out.
+
+### A stream as a microphone's capture
+
+A robot's bridge gives its microphone as an async stream of chunks. **`StreamSource(stream, audio_format)`** makes an `AudioSource` of one, for any body: `stream` is a function that opens it (`bridge.audio_input`), called at each `start()`. A task reads it into the queue; `stop()` ends the task, and so the stream. A stream that raises, or ends by itself, is logged and kept as `capture_error` (`mic stream failed: …`, `mic stream ended`), which the device returns as its `error`; a new `start()` clears it.
+
+A body that changes the audio on its way wraps the stream, not the source: the NAOqi body's silence while the robot speaks is a generator over `bridge.audio_input()` ([naoqi-embodiment.md](naoqi-embodiment.md)).
+
 ### Muting the microphone
 
 The person can mute the microphone, talk to someone else in the room, and unmute: nothing said in between reaches the agent. The mute is the **microphone's**, not that of what listens to it: whatever reads the body's microphone hears silence, `hearing`, an external agent or a capability from another package, with nothing to implement and no way to forget it.
@@ -197,7 +221,7 @@ The person can mute the microphone, talk to someone else in the room, and unmute
 - **`source(preferred)` belongs to the base class, `capture(preferred)` to the device class.** A microphone class writes `capture`; the base class wraps what it gives. A subclass that overrides `source` is refused with a `TypeError` where it is defined, naming `capture`: its audio would not be muted.
 - **Unmuted**, each chunk passes through unchanged. **Muted**, each chunk is replaced by silence of the same length, in the same format and at the same rhythm: zero bytes for `linear16`, `0xFF` for `mulaw`. What listens keeps receiving a continuous stream, so its connection stays up and unmuting is immediate; it hears a silent room.
 - **The format is the captured source's.** `audio_format` forwards what that source declares. One that declares nothing gives `preferred`, and its silence follows `preferred`'s encoding.
-- **`muted` is a plain attribute**, written from any thread and read once per chunk. Every source a device has given reads it, so two readers are muted together.
+- **`muted` is a plain attribute**, written from any thread and read once per chunk, before the chunk is handed to the listeners, so they are muted together.
 - **It comes last**, after the body's own processing. The computer's echo canceller keeps hearing the real room and stays adapted while muted; a NAOqi robot's gate, which gives silence while the robot speaks, is under it and independent of it.
 - **Every microphone is muted the same way**, one that reads a file included.
 
@@ -220,6 +244,17 @@ The person can mute the microphone, talk to someone else in the room, and unmute
 A robot's bridge publishes its camera's newest frame, which is what a `CameraFeed` is. A webcam is read instead, frame after frame. **`StreamFeed(source)`** is the thread between the two, for any body: it reads `source` and publishes each image as a `Frame`, numbered from 1, stamped when it was read, not mirrored. `open()` opens the source and starts the thread, `close()` stops both; `latest()` is the newest frame, `published_count` how many were published, `capture_error` the source's.
 
 What it asks of a source, a `CameraSource`, is `open()`, `read()`, `close()` and `capture_error`, with three rules: a source paces itself; a missing frame is not the end (only `close()` makes `read()` return `None`); a read that fails is recorded and tried again. Until 2026-12-25 `StreamFeed` wrapped vision-modules' provider, so that the core needed that library.
+
+### One camera, several readers
+
+Reading a feed was shared already: `latest()` takes nothing from another reader. Opening it was not. **`SharedFeed(source)`** shares a `CameraSource` between readers, for any body whose camera is read: `reader(fps=…)` gives each a `CameraFeed` of its own, over one `StreamFeed`.
+
+- **The first reader to open opens the camera, the last to close closes it.** `open()` and `close()` are a reader's own: calling one twice counts once, and one reader's `close()` never stops another.
+- **The camera runs at the fastest rate its open readers asked for**, set again when one opens or closes, through the source's `set_fps(fps)`; a source without one runs at its own rate. So a reader may be given frames faster than it asked, as from a robot's camera, and samples at its own pace.
+- **`latest()`, `published_count` and `capture_error`** are the one feed's, the same for every reader, and for the page through the device's `latest()`.
+- **`open()` and `close()` may be called from any thread**, one at a time.
+
+The computer's camera uses it. A robot's does not need it: its bridge owns the camera and shares it, and its feed's `open()` and `close()` do nothing.
 
 ## The embodiment
 
@@ -314,7 +349,7 @@ A definition's `type` under `embodiments` names an `Embodiment` subclass that se
 
 ### The robot
 
-`ReachyEmbodiment` has `microphone` (a device over `RobotMicSource`) and `camera` (one over `RobotCameraFeed`), each filled when the file activates it, constructed over the bridge and opened once it is started. Its config stays the bridge's, untouched, and its catalogue is unchanged: `speech`, `robot_control`, `people`, `tracking`.
+`ReachyEmbodiment` has `microphone` (a device over a `StreamSource` of the bridge's feed) and `camera` (one over `RobotCameraFeed`), each filled when the file activates it, constructed over the bridge and opened once it is started. Its config stays the bridge's, untouched, and its catalogue is unchanged: `speech`, `robot_control`, `people`, `tracking`.
 
 ## Needs
 
@@ -442,6 +477,8 @@ Recorded so that nothing here has to be undone.
 ## Testing
 
 - **`tests/test_device.py`**: a device opens and closes to nothing and is healthy.
+- **Sharing a microphone** (`tests/test_microphone_device.py`), over a captured source that counts its starts and stops: two listeners each get every chunk, in order, from one start; the first to leave changes nothing for the other, the last stops the capture; one that joins gets what follows; a stalled listener keeps its newest 5 s while the other loses nothing; the second to ask is given the first's format, before either starts; a start that raises leaves the next one able to start; after a body's exit, a new source captures again. `StreamSource`: chunks in order, a stop closing the stream, a stream that raises or ends as `capture_error`, cleared by a restart.
+- **Sharing a camera** (`tests/test_camera_device.py`), over a scripted source: two readers, one open; one closing leaves the other its frames, the last closes the source; the rate follows the fastest open reader; a double `close()` counts once.
 - **`tests/test_microphone_device.py`**: a microphone leaves its capture to its device. `AudioFormat` refusing an unknown encoding and a rate or a count that is not positive. The mute, over a captured source fed chunk by chunk: chunks pass unchanged; muted, each comes out as silence of the same length, for `linear16` and for `mulaw`, declared by the source or taken from `preferred`; unmuting passes the next chunk; two sources of one device are muted together; a stop then a start feeds again; the declared format is forwarded; a subclass that overrides `source` is refused.
 - **`tests/test_camera_device.py`**: a camera has shown nothing by default and leaves its feed to its device. `StreamFeed` over a scripted source: numbered frames published between `open` and `close`, a source with nothing to read never ending it, the source's error forwarded, a feed opened again counting on.
 - **`tests/test_speaker_device.py`**: a speaker has no sink by default and refuses to play a stream. `play_stream` over a sink: fed what is given, in order, at its rate, then drained. The cut is in `tests/agents/realtime/test_speaker_cut.py`.
@@ -455,5 +492,5 @@ Recorded so that nothing here has to be undone.
 ## Open questions
 
 1. **Muting a microphone that reads a file.** The mute applied only to a live device, since the recognizer read a file itself. With every microphone a device, the mute applies to all of them. Harmless; said here because it changes the page for a file.
-2. **The muted source's queue is unbounded.** A robot's microphone source bounds its queue and drops its oldest chunk when its reader stalls; the wrapper drains it into a queue of its own, which has no bound, so a stalled reader accumulates audio there. Recognizers drain continuously, reconnects included: to bound if a stall is ever observed.
+2. **The muted source's queue is unbounded.** Settled on 2026-12-25: each listener's queue is bounded ("One capture, several listeners").
 3. **Starting muted.** A config key to start the app muted, for a noisy room, is not there; to add if wanted.

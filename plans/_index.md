@@ -104,6 +104,7 @@ Implementation plans for WICA Interaction (formerly Reachy Mini Interaction WICA
 | [202612250033_trim-the-fast-tier.md](202612250033_trim-the-fast-tier.md) | The fast tier trimmed: 87 repeated or empty cases removed or merged, two shutdown tests made to prove what they say | Done |
 | [202612250912_mute-at-the-microphone.md](202612250912_mute-at-the-microphone.md) | The mute at the microphone: the body's microphone device gives silence while muted, whatever listens to it | Done |
 | [202612251505_neutral-device-kinds.md](202612251505_neutral-device-kinds.md) | Device kinds that import no engine: a core module per kind with the core's own audio and frame types, the computer's own microphone, speaker and webcam code behind a `computer` extra, asr-engine and vision-modules out of the base install, and one perception span for any input in the latency view | Done |
+| [202612252346_shared-microphone-and-camera.md](202612252346_shared-microphone-and-camera.md) | One capture per microphone and one per webcam, shared by every listener and reader: the mute applied once, a bounded queue per listener, `StreamSource` for the robots' microphones, `SharedFeed` for a camera that is read | Todo |
 | _(add plans here — see [_plan-template.md](_plan-template.md))_ | | |
 
 ## Status legend
