@@ -158,6 +158,7 @@ The mapping is many-to-many. Update it in the same change when you move, rename,
 - Write functional tests: exercise what a feature actually does (inputs → outputs, state changes, side effects), not just that it runs or matches its signature.
 - Avoid trivial or tautological tests (asserting a constant, that an object is not `None`, that a mock was called). If a test would pass for a broken implementation, it is not worth writing.
 - Prefer driving the public API the way a real caller would over asserting on internals.
+- The fast tier runs in parallel by default, on up to eight workers (pytest-xdist, `addopts` in `pyproject.toml`), so a test depends on no other and on no order. `uv run pytest -n 0` runs it serially: for a debugger, or when a timing assertion looks flaky. `tests-e2e/` always runs serially.
 
 ### Live/e2e tests
 

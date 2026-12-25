@@ -219,8 +219,11 @@ def test_the_latency_view_reads_a_reply_to_speech_from_the_agents_spans() -> Non
         session = Session.from_config(config, embodiment=body, latency=collector)
         try:
             session.start()
-            for chunk in (tone(0.3), bytes(16000 * 2)):
-                session.loop.call_soon_threadsafe(source.feed, chunk)
+            session.loop.call_soon_threadsafe(source.feed, tone(0.3))
+            # The silence comes later, as a person's does: fed at once, the turn could end on the
+            # same tick of the wall clock as the speech (15.6 ms on Windows), with no wait to show.
+            time.sleep(0.1)
+            session.loop.call_soon_threadsafe(source.feed, bytes(16000 * 2))
 
             async def recorded() -> None:
                 await until(lambda: collector.snapshot().records, 5.0)
