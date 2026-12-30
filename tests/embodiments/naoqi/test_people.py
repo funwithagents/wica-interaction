@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import pytest
 from naoqi_bridge import NaoqiBridge
 from naoqi_bridge.fake_robot import FakeNaoqiRobot, fake_person
 
@@ -153,6 +154,102 @@ def test_the_followed_person_leaving_is_a_waking_event() -> None:
             assert event == (PersonChange("left", 3, wakes=True),)
             assert "whom your head was following" in events_text(event)
             assert delivered.last(PEOPLE_IN_VIEW) == ()
+
+    run(scenario())
+
+
+HUMAN_TRACKED = "ALBasicAwareness/HumanTracked"
+
+
+async def _followed(
+    bridge: NaoqiBridge, robot: FakeNaoqiRobot, delivered: Delivered, person: int
+) -> None:
+    """*person* arrives and the head follows them, awareness having chosen them itself."""
+    await bridge.start_awareness()
+    arrive(robot, person)
+    assert await until(lambda: delivered.of(PERSON_EVENT))
+    from_naoqi(lambda: robot.awareness_event(HUMAN_TRACKED, person))
+    assert await until(
+        lambda: delivered.last(TRACKED_PERSON) == TrackedPerson(True, person)
+    )
+    await asyncio.sleep(0.6)  # past the window that joins events
+
+
+@pytest.mark.parametrize("cleared", [False, True], ids=["never", "after"])
+def test_the_followed_person_gone_an_arrival_wakes_again(cleared: bool) -> None:
+    """NAOqi goes on naming a followed person who left, or says so only after they did."""
+
+    async def scenario() -> None:
+        async with _seeing() as (bridge, robot, delivered):
+            await _followed(bridge, robot, delivered, 3)
+            leave(robot, 3)
+            assert await until(lambda: len(delivered.of(PERSON_EVENT)) == 2)
+            if cleared:
+                from_naoqi(lambda: robot.awareness_event(HUMAN_TRACKED, -1))
+                assert await until(
+                    lambda: bridge.awareness.value.tracked_person_id is None
+                )
+            else:
+                assert bridge.awareness.value.tracked_person_id == 3
+            await asyncio.sleep(0.6)  # past the window, and several refreshes
+
+            arrive(robot, 4)
+            assert await until(lambda: len(delivered.of(PERSON_EVENT)) == 3)
+            [change] = delivered.last(PERSON_EVENT)
+            assert (change.kind, change.person, change.wakes) == ("arrived", 4, True)
+
+    run(scenario())
+
+
+def test_an_arrival_on_the_report_that_loses_the_followed_person_is_told_too() -> None:
+    async def scenario() -> None:
+        async with _seeing() as (bridge, robot, delivered):
+            await _followed(bridge, robot, delivered, 3)
+            robot.people = {4: fake_person(4, (1.0, 0.0, 0.5))}
+            from_naoqi(lambda: robot.people_event("PeoplePerception/PopulationUpdated"))
+            assert await until(lambda: len(delivered.of(PERSON_EVENT)) == 3)
+            assert [(c.kind, c.person) for c in delivered.last(PERSON_EVENT)] == [
+                ("left", 3),
+                ("arrived", 4),
+            ]
+
+    run(scenario())
+
+
+def test_the_agent_is_not_told_its_head_follows_someone_who_left() -> None:
+    async def scenario() -> None:
+        async with _seeing() as (bridge, robot, delivered):
+            await _followed(bridge, robot, delivered, 3)
+            leave(robot, 3)
+            assert await until(
+                lambda: delivered.last(TRACKED_PERSON) == TrackedPerson(True)
+            )
+            assert bridge.awareness.value.tracked_person_id == 3  # NAOqi still says so
+
+    run(scenario())
+
+
+def test_someone_followed_who_left_while_stopped_does_not_silence_the_next() -> None:
+    async def scenario() -> None:
+        async with started(people=True) as (bridge, robot):
+            people = PeopleInput(bridge, refresh_s=0.05)
+            before = Delivered()
+            await people.start(before)
+            await asyncio.sleep(0)
+            await _followed(bridge, robot, before, 3)
+            await people.stop()
+            leave(robot, 3)
+            assert await until(lambda: not bridge.people.value.people)
+
+            after = Delivered()
+            await people.start(after)
+            await asyncio.sleep(0)
+            try:
+                arrive(robot, 4)
+                assert await until(lambda: after.of(PERSON_EVENT))
+                assert after.last(PERSON_EVENT)[0].person == 4
+            finally:
+                await people.stop()
 
     run(scenario())
 
