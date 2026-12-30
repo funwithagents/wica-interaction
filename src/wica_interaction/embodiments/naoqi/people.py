@@ -211,12 +211,20 @@ def people_in_view(report: PeopleReport) -> tuple[PersonInView, ...] | None:
     )
 
 
-def tracked_person(report: AwarenessReport) -> TrackedPerson:
+def tracked_person(report: AwarenessReport, people: PeopleReport) -> TrackedPerson:
+    """Whom the head follows, as the standing entry holds it. Awareness may go on naming a person
+    who left: one *people* no longer holds is followed no more (while perception is off, who is
+    present is unknown, and awareness is taken at its word)."""
     if not (report.active and report.running):
         return TrackedPerson(active=False)
-    return TrackedPerson(
-        active=True, person=report.tracked_person_id, pinned=report.engaged_person_id
-    )
+    person = report.tracked_person_id
+    if people.active and person not in present_ids(people):
+        person = None
+    return TrackedPerson(active=True, person=person, pinned=report.engaged_person_id)
+
+
+def present_ids(report: PeopleReport) -> frozenset[int]:
+    return frozenset(p.person_id for p in report.people)
 
 
 def tracked_ids(report: AwarenessReport) -> frozenset[int]:
@@ -294,6 +302,7 @@ class PeopleInput:
         """Deliver who is already there, then follow the bridge's reports. The subscriptions are
         taken in the same loop step as the snapshot, so nothing published in between is lost."""
         self._deliver = deliver
+        self._tracked = set()  # departures while stopped were not judged
         people = self._bridge.people.changes(every=True)
         awareness = self._bridge.awareness.changes(every=True)
         snapshot = self._bridge.people.value
@@ -347,14 +356,8 @@ class PeopleInput:
             logger.exception("the people refresher failed")
 
     def _on_people(self, report: PeopleReport) -> None:
-        by_id = {p.person_id: p for p in report.people}
-        arrived = [by_id[i] for i in report.arrived if i in by_id]
-        if arrived:
-            self._event(
-                [self._change("arrived", p) for p in arrived],
-                origin=report.ts,
-                arrivals=True,
-            )
+        # Departures first: someone arriving on the report that loses the followed person arrives
+        # while nobody is followed.
         # Only a person seen walking away is an event, and only the one the head followed: the
         # others just disappear from who is in view.
         gone = [d.person_id for d in report.left if d.reason == "left"]
@@ -366,6 +369,14 @@ class PeopleInput:
                 arrivals=False,
             )
         self._tracked -= {d.person_id for d in report.left}
+        by_id = {p.person_id: p for p in report.people}
+        arrived = [by_id[i] for i in report.arrived if i in by_id]
+        if arrived:
+            self._event(
+                [self._change("arrived", p) for p in arrived],
+                origin=report.ts,
+                arrivals=True,
+            )
         self._refresh()
 
     def _change(
@@ -395,17 +406,22 @@ class PeopleInput:
             self._write(PERSON_EVENT, value)
 
     def _note_tracked(self) -> None:
-        """Refresh who is tracked from awareness, keeping one it dropped because they are no
-        longer present: the people watcher judges their departure, and may run after this."""
-        present = {p.person_id for p in self._bridge.people.value.people}
-        kept = {i for i in self._tracked if i not in present}
-        self._tracked = set(tracked_ids(self._bridge.awareness.value)) | kept
+        """Refresh who is tracked: whom awareness names, among the people present, since NAOqi may
+        go on naming someone who left. One tracked who is no longer present is kept until the
+        people watcher, which may run after this, has judged their departure."""
+        present = present_ids(self._bridge.people.value)
+        unjudged = self._tracked - present
+        named = tracked_ids(self._bridge.awareness.value)
+        self._tracked = set((named & present) | unjudged)
 
     def _refresh(self) -> None:
         """Re-render the standing entries; write each only when its value changed."""
         self._note_tracked()
         self._standing(PEOPLE_IN_VIEW, people_in_view(self._bridge.people.value))
-        self._standing(TRACKED_PERSON, tracked_person(self._bridge.awareness.value))
+        self._standing(
+            TRACKED_PERSON,
+            tracked_person(self._bridge.awareness.value, self._bridge.people.value),
+        )
 
     def _standing(self, key: str, value: Any) -> None:
         if key in self._standing_values and self._standing_values[key] == value:
